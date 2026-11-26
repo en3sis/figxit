@@ -1544,6 +1544,25 @@ describe.skipIf(!bash)("bash with the bridge", () => {
     },
     30000,
   );
+
+  test(
+    "with stty tostop, the bridge keeps asking the terminal and the shell keeps reading keys",
+    async () => {
+      const b = await start("stty tostop");
+      try {
+        await b.typed("echo a");
+        await b.query(1);
+        await b.answer(1);
+        await b.typed(" b c");
+        await b.query(2);
+        await b.answer(2);
+        expect(b.sent()).toEqual([`C|1|${AT}`, `C|2|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
 });
 
 const ALIASES = new Map([
@@ -1652,4 +1671,42 @@ describe.skipIf(!fish)("fish key bindings", () => {
     const out = Bun.spawnSync([fish!, "--no-config", "-c", script]).stdout.toString().trim().split("\n");
     expect(out).toEqual(["BIND '' self-insert _figxit_hook", "BIND ctrl-v fish_clipboard_paste _figxit_hook"]);
   });
+});
+
+describe.skipIf(!fish)("fish bridge restart", () => {
+  test("replaces a stopped bridge at the prompt, and leaves another stopped process with the old pid alone", () => {
+    const dir = mkdtempSync(join(work, "restart-"));
+    const pids: number[] = [];
+    try {
+      const run = Bun.spawnSync([
+        fish!,
+        "--no-config",
+        "-c",
+        [
+          `set -g _figxit_bound 1; set -g _figxit_turn 0; set -g _figxit_dir ${dir}`,
+          "function _figxit_open; return 1; end",
+          readFileSync(join(root, "shell/fish/hooks.fish"), "utf8").match(/^function _figxit_prompt [\s\S]*?\nend$/m)![0],
+          `set -l bridge (command sh -c 'sh -c "sleep 5; :" sh --dir "$0" "$1" >/dev/null 2>&1 & echo $!' $_figxit_dir $fish_pid)`,
+          `set -l other (command sh -c 'sleep 5 >/dev/null 2>&1 & echo $!')`,
+          "echo PIDS $bridge $other",
+          "command kill -STOP $bridge $other",
+          "for pid in $bridge $other; while not string match -q 'T*' -- (command ps -o stat= -p $pid); end; end",
+          "set -g _figxit_lost 1; set -g _figxit_pid $other; _figxit_prompt",
+          'echo "OTHER [$_figxit_pid]" (command ps -o stat= -p $other)',
+          "set -g _figxit_lost 1; set -g _figxit_pid $bridge; _figxit_prompt",
+          'echo "BRIDGE [$_figxit_pid]" (command ps -o stat= -p $bridge)',
+        ].join("\n"),
+      ], { timeout: 15000 });
+      const out = run.stdout.toString();
+      pids.push(...(/PIDS (\d+) (\d+)/.exec(out)?.slice(1).map(Number) ?? []));
+      expect(out).toContain(`OTHER [${pids[1]}] T`);
+      expect(out).toMatch(/^BRIDGE \[\]( [^T]\S*)?$/m);
+    } finally {
+      for (const pid of pids) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {}
+      }
+    }
+  }, 20000);
 });

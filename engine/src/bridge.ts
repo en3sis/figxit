@@ -12,6 +12,9 @@ const WATCH_MS = 2000;
 const LOCATE_MS = 60;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
+const SIGTTIN = 21;
+const SIGTTOU = 22;
+const SIG_IGN = 1n;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
@@ -210,18 +213,38 @@ function launch() {
   else if (home && existsSync(join(home, "dist/Figxit.app"))) Bun.spawn(["open", "-g", join(home, "dist/Figxit.app")], quiet);
 }
 
-function terminal() {
+function system() {
+  try {
+    return dlopen("libSystem.B.dylib", {
+      select: { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+      signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+      tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
+      getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
+    }).symbols;
+  } catch {
+    return null;
+  }
+}
+
+function terminal(owner: number, calls: ReturnType<typeof system>) {
   let out: number | null = null;
   let input: number | null = null;
   let reports = true;
   let size = "";
   let cell = SEP;
-  let select: ((count: number, read: unknown, write: unknown, fail: unknown, wait: unknown) => number) | null | undefined;
+  const select = process.env.FIGXIT_NO_POLL ? null : calls?.select;
   const chunk = Buffer.alloc(4096);
+
+  function owned(fd: number): boolean {
+    if (!calls) return true;
+    const group = calls.tcgetpgrp(fd);
+    return group > 0 && group === calls.getpgid(owner);
+  }
 
   function write(text: string): boolean {
     try {
       out ??= openSync("/dev/tty", "w");
+      if (!owned(out)) return false;
       writeSync(out, text);
       return true;
     } catch {
@@ -248,15 +271,6 @@ function terminal() {
   }
 
   function waiting(): boolean {
-    if (select === undefined) {
-      try {
-        if (process.env.FIGXIT_NO_POLL) throw new Error("off");
-        const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
-        select = dlopen("libSystem.B.dylib", { select: kinds }).symbols.select;
-      } catch {
-        select = null;
-      }
-    }
     const fd = source();
     if (!select || fd === null || fd >= 1024) return false;
     const set = new Uint8Array(128);
@@ -375,7 +389,9 @@ export async function bridge(args: string[]) {
   let retryAt = 0;
   let held: string | null = null;
   let fromEngine = "";
-  const tty = terminal();
+  const calls = system();
+  for (const signal of [SIGTTIN, SIGTTOU]) calls?.signal(signal, SIG_IGN);
+  const tty = terminal(dir ? 0 : parent, calls);
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
