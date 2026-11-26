@@ -14,7 +14,7 @@ const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
-export const QUERY = `\x1b[c${CELL}\x1b[6n`;
+export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
 
 export interface Located {
   fields: string[] | null;
@@ -28,6 +28,7 @@ export interface Wires {
   tty: (text: string) => boolean;
   delay: (run: () => void, ms: number) => () => void;
   locate?: (cols: string, lines: string) => Located;
+  resume?: () => void;
 }
 
 export function parseReports(raw: string, cols: string, lines: string, cell: string): { fields: string[] | null; cell: string; typed: string } {
@@ -76,6 +77,7 @@ export class Bridge {
   private plain = false;
   private typing = false;
   private reports = true;
+  private paused = false;
   private again = false;
   private asked: string | null = null;
   private next: string | null = null;
@@ -113,6 +115,8 @@ export class Bridge {
       }
       case "L":
         this.idle();
+        this.paused = false;
+        this.wires.resume?.();
         if (f[1]) this.wires.shell(`s${SEP}${f[1]}`);
         break;
       case "N":
@@ -164,7 +168,7 @@ export class Bridge {
       else this.empty(seq);
       return;
     }
-    if (!this.plain || !this.reports || !this.typing) return this.empty(seq);
+    if (!this.plain || !this.reports || this.paused || !this.typing) return this.empty(seq);
     this.next = seq;
     if (this.asked !== null) return;
     this.settle ??= this.wires.delay(() => {
@@ -172,10 +176,7 @@ export class Bridge {
       const wanted = this.next;
       this.next = null;
       if (wanted === null) return;
-      if (!this.wires.tty(QUERY)) {
-        this.reports = false;
-        return this.empty(wanted);
-      }
+      if (!this.wires.tty(QUERY)) return this.empty(wanted);
       this.asked = wanted;
       this.expire = this.wires.delay(() => this.report([]), REPORT_MS);
     }, SETTLE_MS);
@@ -191,7 +192,8 @@ export class Bridge {
     this.again = retry;
     if (retry) this.next ??= seq;
     else if (fields.length < 2) {
-      if (fields.length === 0) this.reports = false;
+      if (fields.length === 0) this.paused = true;
+      if (fields[0] === "end") this.reports = false;
       this.empty(seq);
     } else this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
     if (this.next !== null) this.ask(this.next);
@@ -269,10 +271,7 @@ function terminal() {
     const busy = raw !== "";
     const typed = (text: string) => Buffer.from(text, "latin1").toString();
     const fresh = `${cols} ${lines}` !== size;
-    if (!reports || !write(`${fresh ? CELL : ""}\x1b[6n`)) {
-      reports = false;
-      return { fields: null, typed: typed(raw), busy };
-    }
+    if (!reports || !write(`${fresh ? CELL : ""}\x1b[6n`)) return { fields: null, typed: typed(raw), busy };
     const stop = performance.now() + LOCATE_MS;
     while (performance.now() < stop && !/\x1b\[\d+;\d+R/.test(raw)) raw += read();
     const parsed = parseReports(raw, cols, lines, fresh ? SEP : cell);
@@ -283,7 +282,7 @@ function terminal() {
     return { fields: parsed.fields, typed: typed(parsed.typed), busy };
   }
 
-  return { write, locate };
+  return { write, locate, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -401,7 +400,7 @@ export async function bridge(args: string[]) {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
-    ...(dir ? { locate: tty.locate } : {}),
+    ...(dir ? { locate: tty.locate, resume: tty.resume } : {}),
   });
 
   async function connect() {

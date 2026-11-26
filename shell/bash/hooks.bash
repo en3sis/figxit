@@ -1,5 +1,9 @@
 _figxit_hook() {
   _figxit_unpush
+  _figxit_update
+}
+
+_figxit_update() {
   if (( _figxit_recall )); then
     _figxit_recall=0
     _figxit_last="$READLINE_POINT$_figxit_sep$READLINE_LINE"
@@ -23,6 +27,7 @@ _figxit_prompt() {
   if [[ " $_figxit_bound " != *" $mode "* ]]; then
     _figxit_bound+=" $mode"
     [[ -n $(trap -p PIPE) ]] && _figxit_trap=0
+    [[ -z $(trap -p INT) && $BASH_VERSION != 5.0.* ]] && _figxit_int=1
     if [[ $mode == vi ]]; then
       _figxit_bind vi-insert
       _figxit_bind_command

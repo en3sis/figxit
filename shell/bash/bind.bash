@@ -62,6 +62,7 @@ _figxit_bind() {
 
   bind -m "$map" -x "\"\\C-x\\C-_r\": _figxit_report $map"
   bind -m "$map" '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+  bind -m "$map" '"\e[0n": ""'
 }
 
 _figxit_bind_command() {
@@ -79,6 +80,7 @@ _figxit_bind_command() {
   bind -m vi-command -x '"\C-x\C-_r": _figxit_report vi-command'
   bind -m vi-command '"\C-x\C-_p": ""'
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+  bind -m vi-command '"\e[0n": ""'
 }
 
 _figxit_keytimeout() {
