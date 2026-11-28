@@ -222,12 +222,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func appActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard let shown = shown, let app = app, app.processIdentifier == shown.pid,
-              let terminal = Geometry.frontTerminal()
-        else { return popup.hide() }
-        if Caret.handles(terminal) { return placeAtCaret() }
-        guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return popup.hide() }
-        popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        guard let shown = shown, app?.processIdentifier != shown.pid else { return }
+        forget()
+        popup.hide()
+        server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
     }
 
     private func handle(_ line: Data) -> Data? {
