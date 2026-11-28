@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
+import { pinnedEnv } from "./env";
 
 const root = join(import.meta.dir, "../..");
 const work = mkdtempSync(join(tmpdir(), "figxit-shell-"));
@@ -27,7 +28,7 @@ const fish = Bun.which("fish");
 const bash = ["/opt/homebrew/bin/bash", "/usr/local/bin/bash", Bun.which("bash") ?? ""].find((path) => {
   if (!path) return false;
   try {
-    return Number(Bun.spawnSync([path, "-c", "echo ${BASH_VERSINFO[0]}"]).stdout.toString()) >= 5;
+    return Number(Bun.spawnSync([path, "-c", "echo ${BASH_VERSINFO[0]}"], { env: pinnedEnv(work) }).stdout.toString()) >= 5;
   } catch {
     return false;
   }
@@ -1135,7 +1136,7 @@ describe.skipIf(!bash)("bash reply reader", () => {
   );
 
   function read(reply: string) {
-    return result(Bun.spawnSync([bash!, script], { stdin: Buffer.from(reply, "latin1"), stderr: "ignore" }).stdout.toString());
+    return result(Bun.spawnSync([bash!, script], { env: pinnedEnv(work), stdin: Buffer.from(reply, "latin1"), stderr: "ignore" }).stdout.toString());
   }
 
   test("reads past the R in the ReportCellSize reply", () => {
@@ -1164,7 +1165,7 @@ const ALIASES = new Map([
 function aliasRun(command: string[], script: (sock: string) => string[], folder = true) {
   const dir = mkdtempSync(join(work, "aliases-"));
   if (folder) mkdirSync(join(dir, "aliases"));
-  const run = Bun.spawnSync([...command, script(join(dir, "e.sock")).join("\n")]);
+  const run = Bun.spawnSync([...command, script(join(dir, "e.sock")).join("\n")], { env: pinnedEnv(dir) });
   const files = folder ? readdirSync(join(dir, "aliases")) : [];
   return {
     sent: run.stdout.toString().split("\n").filter(Boolean),
