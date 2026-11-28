@@ -41,6 +41,8 @@ _figxit_tab() {
     _figxit_hook
   else
     _figxit_to "$1" pass
+    _figxit_send N
+    _figxit_watch 0
   fi
 }
 
@@ -56,6 +58,7 @@ _figxit_enter() {
 
 _figxit_done() {
   local line=
+  _figxit_watch 0
   _figxit_visible=0
   _figxit_last=
   _figxit_send X || return 0
@@ -81,5 +84,19 @@ _figxit_move() {
 _figxit_esc() {
   _figxit_unpush
   _figxit_drain
+  _figxit_shown=0
   (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
+}
+
+_figxit_blur() {
+  _figxit_unpush
+  _figxit_drain
+  (( _figxit_shown )) && _figxit_restore=1
+  _figxit_send "N${_figxit_sep}blur"
+}
+
+_figxit_focus() {
+  (( _figxit_restore && _figxit_shown )) || return 0
+  _figxit_restore=0 _figxit_last=
+  _figxit_hook
 }

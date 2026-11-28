@@ -128,6 +128,14 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
+  test("the hide a focus-out sends closes the popup, and Tab changes nothing", async () => {
+    expect((await show(type("make ")))?.items[0]?.label).toBe("build");
+    const from = shown.length;
+    shell?.write(`${line("N", "blur")}\n`);
+    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await accept()).toBe(line("A", -1, ""));
+  }, 20000);
+
   for (const [name, word, folder, chars, cells] of [
     ["a CJK letter", "日", "日本/", 1, 2],
     ["an emoji", "🎉", "🎉x/", 1, 2],

@@ -43,7 +43,7 @@ figxit-enter() {
 }
 
 _figxit_recalled() {
-  _figxit_last="$CURSOR$_figxit_sep$BUFFER"
+  _figxit_last="$CURSOR$_figxit_sep$BUFFER" _figxit_shown=0
   _figxit_send N
   return $1
 }
@@ -61,11 +61,27 @@ figxit-down() {
 }
 
 figxit-esc() {
+  _figxit_shown=0
   if (( _figxit_visible && ! _figxit_depth )); then
     _figxit_send "K${_figxit_sep}esc"
     [[ ${_figxit_orig[figxit-esc]:-undefined-key} == undefined-key ]] && return
   fi
   _figxit_fallback figxit-esc beep
+}
+
+figxit-focus() {
+  if [[ $KEYS == $'\e[O' ]]; then
+    (( _figxit_shown )) && _figxit_restore=1
+    _figxit_send "N${_figxit_sep}blur"
+  elif (( _figxit_restore && _figxit_shown )); then
+    _figxit_restore=0 _figxit_last=
+  fi
+  return 0
+}
+
+figxit-focus-pending() {
+  local REPLY
+  zle .read-command && zle $REPLY
 }
 
 figxit-esc-esc() {
@@ -79,6 +95,9 @@ figxit-esc-esc() {
   elif [[ $next == '[0n' ]]; then
     _figxit_typed+=$'\e'
     zle figxit-report-end
+  elif [[ $next == '[I' || $next == '[O' ]]; then
+    zle -U -- $'\e'$next
+    zle figxit-esc
   else
     [[ -n $next ]] && zle -U -- "$next"
     _figxit_held=0
