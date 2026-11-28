@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pinnedEnv } from "./env";
 
 const root = join(import.meta.dir, "../..");
 const work = mkdtempSync("/tmp/fx-");
@@ -12,7 +13,7 @@ const failures: string[] = [];
 
 await Bun.$`mkdir -p ${project}`;
 writeFileSync(join(project, "Makefile"), "admin-url:\nbuild:\ndeploy:\ndev: ## Start the stack\n");
-Bun.spawnSync(["sh", "-c", "git init -q -b main && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init && git branch feature-x"], { cwd: project });
+Bun.spawnSync(["sh", "-c", "git init -q -b main && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init && git branch feature-x"], { cwd: project, env: pinnedEnv(work) });
 writeFileSync(join(project, "a.txt"), "");
 writeFileSync(join(project, "b.txt"), "");
 for (const folder of ["日本docs", "🎉party"]) mkdirSync(join(project, folder));
@@ -62,21 +63,16 @@ const fakeHelper = Bun.listen({
 });
 
 const env: Record<string, string | undefined> = {
-  ...process.env,
-  LC_ALL: "en_US.UTF-8",
-  ZDOTDIR: work,
-  ...(real ? {} : { FIGXIT_ATUIN_DB: join(work, "none.db"), FIGXIT_USER_ALIASES: join(work, "user-aliases") }),
+  ...pinnedEnv(work),
+  HOME: process.env.HOME,
   FIGXIT_AUTOSTART: "1",
   FIGXIT_SOCK: engineSock,
   FIGXIT_HELPER_SOCK: helperSock,
   FIGXIT_ENGINE: `${engine} daemon ${work}`,
   FIGXIT_BRIDGE: `${engine} bridge ${work}`,
-  INPUTRC: "/dev/null",
-  ...(name === "fish" ? { XDG_CONFIG_HOME: join(work, "config"), XDG_DATA_HOME: join(work, "data") } : {}),
 };
 delete env.TMUX;
 delete env.TMUX_PANE;
-delete env.FIGXIT_APP;
 
 const tmux = (...args: string[]) =>
   Bun.spawnSync(["tmux", "-L", tmuxName, "-f", "/dev/null", ...args], { env, stdout: "pipe", stderr: "pipe" });

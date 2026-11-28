@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
+import { pinnedEnv } from "./env";
 
 const SEP = "\x1f";
 const line = (...fields: (string | number)[]) => fields.join(SEP);
@@ -60,16 +61,7 @@ describe("daemon", () => {
     writeFileSync(join(work, "bin", "zoxide"), "#!/bin/sh\nsleep 0.1\necho /tmp/alpha\necho /tmp/alps\n", { mode: 0o755 });
     const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
     helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      FIGXIT_SOCK: join(work, "e.sock"),
-      FIGXIT_HELPER_SOCK: join(work, "h.sock"),
-      FIGXIT_ATUIN_DB: join(work, "none.db"),
-      FIGXIT_EXTRAS_DIR: join(work, "extras"),
-      FIGXIT_USER_ALIASES: join(work, "user-aliases"),
-    };
-    delete env.FIGXIT_SPECS;
-    delete env.FIGXIT_APP;
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
     daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });
     const toShell = lines((reply) => {
       const f = reply.split(SEP);
