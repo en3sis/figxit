@@ -29,7 +29,7 @@ const launch: Record<string, string[]> = {
 };
 if (!launch[name]) throw new Error(`unknown shell ${name}`);
 const shell = plain ? ["env", "-u", "TMUX", "-u", "TMUX_PANE", ...launch[name]] : launch[name];
-const rc = real ? `source $HOME/.zshrc` : `PS1='> '`;
+const rc = real ? `source $HOME/.zshrc\nunset FIGXIT_APP\nHISTFILE=${work}/history` : `PS1='> '`;
 writeFileSync(join(work, ".zshrc"), `${rc}\nalias m=make\nsource ${root}/shell/zsh/figxit.zsh\n`);
 writeFileSync(join(work, "menu.zsh"), "zmodload zsh/complist\nautoload -Uz compinit && compinit -D -u\nzstyle ':completion:*' menu select\n");
 mkdirSync(join(work, "config/fish"), { recursive: true });
