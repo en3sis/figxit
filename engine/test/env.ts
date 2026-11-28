@@ -1,6 +1,5 @@
 import { join } from "node:path";
 
-// Besides FIGXIT_*, these make bash, sh, fish, git and make read the developer's files even when HOME is the work folder.
 const dropped = (name: string) => /^(FIGXIT|GIT)_/.test(name) || ["BASH_ENV", "ENV", "XDG_DATA_DIRS", "MAKEFILES"].includes(name);
 
 export function pinnedEnv(work: string): Record<string, string | undefined> {
