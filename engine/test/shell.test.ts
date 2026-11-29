@@ -929,7 +929,15 @@ describe("zsh with an engine that stops reading", () => {
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: work,
       env: { PATH: "/usr/bin:/bin", HOME: work, ZDOTDIR: zdot, FIGXIT_SOCK: sock, TERM: "xterm", LANG: "en_US.UTF-8" },
-      terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString("latin1");
+          out += text;
+          if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[?62;22c${text.includes(`${ESC}[14t`) ? PLAIN : ""}${ESC}[5;12R${text.includes(`${ESC}[5n`) ? END : ""}`);
+        },
+      },
     });
     const shell = {
       out: () => out,
@@ -1047,21 +1055,41 @@ describe("zsh with an engine that stops reading", () => {
       await shell.type("echo done-$((6*7))");
       shell.write("\r");
       expect(await until(() => shell.out().includes("done-42"))).toBe(true);
+      await shell.fill();
       shell.engine().write(`S${SEP}1\n`);
       await Bun.sleep(200);
       shell.write("\x1b[A");
       await Bun.sleep(200);
       shell.write("\r");
       expect(await until(() => shell.out().split("done-42").length === 3)).toBe(true);
+      await shell.fill();
       await shell.type("echo pending");
 
       await shell.resume();
+      expect(shell.connections()).toBe(3);
       expect(shell.received()).not.toContain("done");
       shell.engine().write(`S${SEP}0\n`);
       expect(await until(() => /\nL\nE\x1f12\x1f[^\x1f\n]*\x1fecho pending\x1f120 35\n$/.test(shell.received()))).toBe(true);
       await shell.type("x");
       expect(await until(() => /\nE\x1f13\x1f[^\x1f\n]*\x1fecho pendingx\x1f120 35\n$/.test(shell.received()))).toBe(true);
       expect(shell.lines().filter((l) => !/^([HLXNU]|E(\x1f[^\x1f]*){4})(\x1f|$)/.test(l))).toEqual([]);
+    } finally {
+      shell.stop();
+    }
+  }, 60000);
+
+  test("sends L before it answers the first cursor question after the engine reads again", async () => {
+    const shell = await start(true);
+    try {
+      shell.engine().write(`Q${SEP}1\n`);
+      expect(await until(() => shell.out().includes(`${ESC}[6n`))).toBe(true);
+      await shell.fill();
+      expect(await shell.type("x")).toBe(1);
+      await shell.resume();
+      const from = shell.received().length;
+      shell.engine().write(`Q${SEP}2\n`);
+      expect(await until(() => shell.received().includes(`C${SEP}2${SEP}`, from))).toBe(true);
+      expect(shell.received().slice(from)).toMatch(/^L\nE\x1f1\x1f[^\n]*\x1fx\x1f120 35\nC\x1f2\x1f5\x1f12\x1f/);
     } finally {
       shell.stop();
     }
@@ -1116,6 +1144,152 @@ describe("zsh with an engine that stops reading", () => {
       expect(shell.out().split("bad file descriptor").length - 1).toBe(1);
     } finally {
       shell.stop();
+    }
+  }, 60000);
+});
+
+describe("zsh with the engine", () => {
+  const dir = join(work, "live");
+  const zdot = join(dir, "zdot");
+  mkdirSync(zdot, { recursive: true });
+  writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
+  for (const name of [`s${"x".repeat(200)}`, "deploy.txt", "dev.txt"]) writeFileSync(join(dir, name), "");
+
+  async function start() {
+    const state = mkdtempSync(join(work, "e-"));
+    writeFileSync(join(state, "stopped"), "");
+    const sent: any[] = [];
+    let pending = "";
+    const helper = Bun.listen({
+      unix: join(state, "h.sock"),
+      socket: {
+        data(_socket, chunk) {
+          pending += Buffer.from(chunk).toString();
+          for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) sent.push(JSON.parse(pending.slice(0, newline)));
+        },
+      },
+    });
+    const sock = join(state, "e.sock");
+    const env = { ...pinnedEnv(state), FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") };
+    const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
+    let screen = "";
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(sent.slice(-3))} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    await until("engine socket", () => readdirSync(state).includes("e.sock"));
+    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+      cwd: dir,
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_SOCK: sock, TERM: "xterm", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString("latin1");
+          screen += text;
+          if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[?62;22c${text.includes(`${ESC}[14t`) ? PLAIN : ""}${ESC}[5;12R${text.includes(`${ESC}[5n`) ? END : ""}`);
+        },
+      },
+    });
+    const z = {
+      daemon,
+      sent,
+      until,
+      shows: () => sent.filter((message) => message.cmd === "show"),
+      shells: () => readFileSync(join(state, "shells"), "utf8").trim(),
+      queries: () => screen.split(`${ESC}[6n`).length - 1,
+      prompts: () => screen.split("> ").length - 1,
+      screen: () => screen,
+      write: (keys: string) => proc.terminal!.write(keys),
+      async type(text: string) {
+        for (const key of text) {
+          const from = screen.length;
+          proc.terminal!.write(key);
+          await until(`echo of ${key}`, () => screen.length > from);
+        }
+      },
+      async stop() {
+        daemon.kill("SIGCONT");
+        daemon.kill();
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+        helper.stop(true);
+      },
+    };
+    await until("prompt", () => z.prompts() > 0);
+    return z;
+  }
+
+  test("a command started while the engine was not reading: no popup shows when the engine reads again", async () => {
+    const z = await start();
+    try {
+      await z.type("cat s");
+      await z.until("popup for cat s", () => z.shows().some((message) => message.items.every((item: any) => item.label.startsWith("s"))));
+      z.daemon.kill("SIGSTOP");
+      await z.type("x".repeat(95));
+      z.write("\x15");
+      await z.type("echo running-$((6*7)); cat");
+      z.write("\r");
+      await z.until("command", () => z.screen().includes("running-42"));
+      const from = z.sent.length;
+      z.daemon.kill("SIGCONT");
+      await z.until("message after the pause", () => z.sent.length > from);
+      expect(z.sent[from]?.cmd).toBe("hide");
+      await z.until("closed connection", () => z.shells() === "0");
+      z.write("\x04");
+      const prompts = z.prompts();
+      await z.until("next prompt", () => z.prompts() > prompts);
+      const before = z.sent.length;
+      await z.type("cat s");
+      await z.until("next popup", () => z.sent.slice(before).some((message) => message.cmd === "show"));
+      expect(z.sent.slice(from, before).filter((message) => message.cmd === "show")).toEqual([]);
+    } finally {
+      await z.stop();
+    }
+  }, 60000);
+
+  test("zsh's own list for Tab while the engine was not reading: no popup shows when the engine reads again", async () => {
+    const z = await start();
+    try {
+      await z.type("cat s");
+      await z.until("popup for cat s", () => z.shows().some((message) => message.items.every((item: any) => item.label.startsWith("s"))));
+      z.daemon.kill("SIGSTOP");
+      await z.type("x".repeat(95));
+      z.write("\x15");
+      await z.type("cat de");
+      const from = z.sent.length;
+      const listed = z.screen().length;
+      z.write("\t");
+      await z.until("zsh's list", () => z.screen().slice(listed).includes("dev.txt"));
+      z.daemon.kill("SIGCONT");
+      await z.until("message after the pause", () => z.sent.length > from);
+      expect(z.sent[from]?.cmd).toBe("hide");
+      const before = z.sent.length;
+      z.write("\x15");
+      await z.type("cat s");
+      await z.until("next popup", () => z.sent.slice(before).some((message) => message.cmd === "show"));
+      expect(z.sent.slice(from, before).filter((message) => message.cmd === "show")).toEqual([]);
+    } finally {
+      await z.stop();
+    }
+  }, 60000);
+
+  test("Ctrl-L in the middle of a word: the next key asks the terminal where the cursor is", async () => {
+    const z = await start();
+    try {
+      await z.type("ls de");
+      await z.until("popup", () => z.shows().at(-1)?.items.length === 2);
+      const asked = z.queries();
+      const prompts = z.prompts();
+      z.write("\x0c");
+      await z.until("cleared screen", () => z.prompts() > prompts);
+      await z.type("p");
+      await z.until("popup for ls dep", () => z.shows().at(-1)?.items.length === 1);
+      expect(z.queries()).toBe(asked + 1);
+    } finally {
+      await z.stop();
     }
   }, 60000);
 });

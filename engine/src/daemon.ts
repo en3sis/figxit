@@ -24,6 +24,7 @@ const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const PROMPTS = join(dirname(SOCK), "extra-prompts");
 const PROMPT_LIMIT = 5;
 const DOWNLOAD = { icon: "sf:arrow.down.circle.fill", tint: "0A84FF" };
+const INPUT = new Set(["E", "K", "A", "R", "N", "X"]);
 
 interface Session {
   socket: Socket<Session>;
@@ -60,6 +61,7 @@ interface Session {
 const history = new History();
 const helper = new Helper();
 let active: Session | null = null;
+let typist: Session | null = null;
 let shells = 0;
 
 let historySource: string | null | undefined;
@@ -121,8 +123,11 @@ function startDownload(s: Session, name: string) {
       });
     downloads.set(name, running);
   }
+  const line = s.line;
   refresh(s);
-  running.then(() => refresh(s));
+  running.then(() => {
+    if (active === s && s.line === line) refresh(s);
+  });
 }
 
 function noteHistory() {
@@ -151,6 +156,7 @@ function setVisible(s: Session, visible: boolean) {
 function hide(s: Session) {
   s.seq++;
   s.items = [];
+  s.anchorKey = null;
   if (s.visible || active === s) helper.send({ cmd: "hide" });
   setVisible(s, false);
 }
@@ -165,7 +171,7 @@ function follow(s: Session) {
 }
 
 function render(s: Session) {
-  if (!s.anchor || s.items.length === 0) return;
+  if (typist !== s || !s.anchor || s.items.length === 0) return;
   follow(s);
   const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
   helper.send({ cmd: "show", grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
@@ -232,7 +238,7 @@ async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
 
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
   const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
-  if (s.anchorKey === key && s.anchor) return true;
+  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
   if (seq !== s.seq) return false;
@@ -335,7 +341,10 @@ function accept(s: Session, typedOnly: boolean, runs = false) {
 
 function onLine(s: Session, line: string) {
   const f = line.split(SEP);
-  if ((f[0] === "E" || f[0] === "L") && active && active !== s) hide(active);
+  if (INPUT.has(f[0]!) && line !== `N${SEP}blur`) {
+    typist = s;
+    if (active && active !== s) hide(active);
+  }
   switch (f[0]) {
     case "H":
       s.tmux = f[2] && f[3] ? { socket: f[2], pane: f[3] } : null;
@@ -450,9 +459,11 @@ export async function daemon() {
         const s = socket.data;
         s.pending += s.decoder.decode(chunk, { stream: true });
         let newline: number;
+        let edits = 0;
         while ((newline = s.pending.indexOf("\n")) >= 0) {
           const line = s.pending.slice(0, newline);
           s.pending = s.pending.slice(newline + 1);
+          if (line.startsWith(`E${SEP}`) && ++edits === 2) s.anchorKey = null;
           if (line) onLine(s, line);
         }
       },
