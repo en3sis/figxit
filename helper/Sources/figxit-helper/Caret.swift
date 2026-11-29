@@ -85,12 +85,28 @@ enum Caret {
     }
 
     static func refresh() {
-        guard wanted, FileManager.default.fileExists(atPath: bundled.path),
-              (try? FileManager.default.destinationOfSymbolicLink(atPath: installed.path)) != bundled.path
-        else { return }
-        try? FileManager.default.removeItem(at: installed)
-        guard (try? FileManager.default.createSymbolicLink(at: installed, withDestinationURL: bundled)) != nil else { return }
-        TISRegisterInputSource(installed as CFURL)
+        guard wanted, FileManager.default.fileExists(atPath: bundled.path) else { return }
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: installed.path)) != bundled.path {
+            try? FileManager.default.removeItem(at: installed)
+            guard (try? FileManager.default.createSymbolicLink(at: installed, withDestinationURL: bundled)) != nil else { return }
+            TISRegisterInputSource(installed as CFURL)
+        }
+        let executable = bundled.appendingPathComponent("Contents/MacOS/figxit-input").path
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: inputBundleID) where stale(pid: app.processIdentifier, executable: executable) {
+            app.terminate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if !app.isTerminated { app.forceTerminate() }
+            }
+        }
+    }
+
+    static func stale(pid: pid_t, executable: String) -> Bool {
+        var info = proc_bsdinfo()
+        var file = stat()
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0, stat(executable, &file) == 0 else { return true }
+        let started = Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000
+        let written = Double(file.st_ctimespec.tv_sec) + Double(file.st_ctimespec.tv_nsec) / 1_000_000_000
+        return started < written
     }
 
     static func turnOff() {

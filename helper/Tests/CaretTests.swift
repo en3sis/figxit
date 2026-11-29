@@ -32,4 +32,21 @@ final class CaretTests: XCTestCase {
         client.ask { _ in }
         XCTAssertEqual(posted, [1, 2])
     }
+
+    func testAnInputMethodStartedAfterItsExecutableWasWrittenIsNotStale() throws {
+        let executable = try XCTUnwrap(Bundle.main.executablePath)
+        let link = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: executable)
+        defer { try? FileManager.default.removeItem(atPath: link) }
+        XCTAssertFalse(Caret.stale(pid: getpid(), executable: executable))
+        XCTAssertFalse(Caret.stale(pid: getpid(), executable: link))
+    }
+
+    func testAnInputMethodStartedBeforeItsExecutableWasReplacedIsStale() throws {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        try FileManager.default.copyItem(at: try XCTUnwrap(Bundle.main.executableURL).resolvingSymlinksInPath(), to: URL(fileURLWithPath: copy))
+        defer { try? FileManager.default.removeItem(atPath: copy) }
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: copy)
+        XCTAssertTrue(Caret.stale(pid: getpid(), executable: copy))
+    }
 }
