@@ -1,6 +1,6 @@
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
-import { escapePath, fileCandidates, lookup, queryHead, type GenContext, type Lookup } from "./generators";
+import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
 import { commandIcon, emit, list, loadSpec, locate, toCandidate, type Emitted, type Spec } from "./specs";
@@ -33,12 +33,28 @@ export function secretLike(token: string, previous?: string): boolean {
   return SECRET.test(token) || (previous !== undefined && SECRET_FLAG.test(previous));
 }
 const EMPTY: Result = { now: null, more: null };
+const FOLDS: Record<string, string> = {
+  "\u00b5": "μ", "ß": "ss", "ŉ": "ʼn", "ſ": "s", "\u0345": "ι", "ς": "σ", "ϐ": "β", "ϑ": "θ", "ϕ": "φ", "ϖ": "π", "ϰ": "κ", "ϱ": "ρ", "ϵ": "ε",
+  "և": "եւ", "ᲀ": "в", "ᲁ": "д", "ᲂ": "о", "ᲃ": "с", "ᲄ": "т", "ᲅ": "т", "ᲆ": "ъ", "ᲇ": "ѣ", "ᲈ": "ꙋ", "ẚ": "aʾ",
+  "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st", "ﬓ": "մն", "ﬔ": "մե", "ﬕ": "մի", "ﬖ": "վն", "ﬗ": "մխ",
+};
+const UNFOLDED = new RegExp(`[${Object.keys(FOLDS).join("")}]`, "g");
+const DECOMPOSE = /[\u1e9b\u1f80-\u1fff]/;
+const ASCII = /^[\x00-\x7f]*$/;
+
+function fold(name: string): string {
+  if (ASCII.test(name)) return name.toLowerCase();
+  const lower = name.normalize("NFC").toLowerCase();
+  return (DECOMPOSE.test(lower) ? lower.normalize("NFD") : lower).replace(UNFOLDED, (c) => FOLDS[c]!).normalize("NFC");
+}
 
 export function matchScore(label: string, prefix: string): number {
   if (prefix === "") return 1;
-  const a = label.toLowerCase();
-  const b = prefix.toLowerCase();
-  if (a.startsWith(b)) return label.startsWith(prefix) ? 1 : 0.9;
+  const name = label.normalize("NFC");
+  const typed = prefix.normalize("NFC");
+  const a = fold(name);
+  const b = fold(typed);
+  if (a.startsWith(b)) return name.startsWith(typed) ? 1 : 0.9;
   const coverage = b.length / a.length;
   if (a.includes(b)) return 0.4 + 0.1 * coverage;
   let index = 0;
@@ -176,7 +192,7 @@ async function complete(
   const slots: { found: Lookup; head: string; filtered: boolean }[] = [];
   if (emitted && !project.authoritative) {
     if (emitted.templates.size > 0) {
-      files.push(...fileCandidates(valuePrefix, cwd, !emitted.templates.has("filepaths")));
+      files.push(...fileCandidates(valuePrefix, cwd, !emitted.templates.has("filepaths"), matchScore));
     }
     if (project.candidates.length === 0) {
       const plain = ![...valueWords, valuePrefix].some((word) => SHELL.test(word) || BARE.test(word));
@@ -253,9 +269,11 @@ async function complete(
     }
 
     let exact: Candidate | undefined;
+    const word = prefix.normalize("NFC");
+    const folded = fold(prefix);
     if (prefix !== "") {
       for (const candidate of merged.values()) {
-        if (candidate.label === prefix || candidate.aliases?.includes(prefix)) {
+        if (candidate.label.normalize("NFC") === word || candidate.aliases?.includes(prefix)) {
           exact = candidate;
           break;
         }
@@ -279,7 +297,7 @@ async function complete(
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
       if (candidate === exact) continue;
-      if (depth === 0 && candidate.label !== prefix && candidate.label.toLowerCase() === prefix.toLowerCase()) continue;
+      if (depth === 0 && candidate.label !== prefix && fold(candidate.label) === folded) continue;
       if (candidate.insert === undefined && (candidate.label === prefix || UNSAFE.test(candidate.label))) continue;
       let match = candidate.matched ? 1 : matchScore(candidate.label, prefix);
       for (const name of candidate.aliases ?? []) match = Math.max(match, matchScore(name, prefix));
@@ -289,6 +307,9 @@ async function complete(
       matches.set(item, match);
       items.push(item);
     }
+    const own = [folded, `${folded}/`];
+    const sibling = (item: Candidate) => (item.icon === ICONS.folder.icon || item.icon === ICONS.file.icon) && !own.includes(fold(item.label));
+    if (!exact && valuePrefix !== "" && items.some(sibling) && pathExists(valuePrefix, cwd)) exact = { label: prefix, detail: "", score: 0 };
     if (prefix !== "" && (prefixed || exact)) items = items.filter((item) => matches.get(item)! >= 0.9);
     if (items.length === 0 && (!exact || held || here)) return null;
 
