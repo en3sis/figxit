@@ -1259,6 +1259,158 @@ describe.skipIf(!fish)("fish key bindings", () => {
       "_figxit_bind",
     ].join("\n");
     const out = Bun.spawnSync([fish!, "--no-config", "-c", script]).stdout.toString().trim().split("\n");
-    expect(out).toEqual(["BIND '' self-insert _figxit_hook", "BIND ctrl-v fish_clipboard_paste _figxit_hook"]);
+    expect(out).toEqual(["BIND '' self-insert _figxit_hook"]);
   });
+});
+
+describe.skipIf(!fish)("fish keys", () => {
+  const dir = join(work, "fish");
+  const bin = join(dir, "bin");
+  const rc = join(dir, "rc.fish");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "pbpaste"), "#!/bin/sh\nprintf PASTED\n", { mode: 0o755 });
+  writeFileSync(
+    rc,
+    [
+      "function fish_prompt; echo -n '> '; end",
+      "set -g fish_autosuggestion_enabled 0",
+      "function _fx_before --on-event fish_prompt",
+      "    functions -e _fx_before",
+      "    bind -a >$FX_DIR/before",
+      "end",
+      `source ${root}/shell/fish/figxit.fish`,
+      "set -g _figxit_pid $fish_pid",
+      "set -g _figxit_plain 0",
+      "set -g _figxit_dir $FX_DIR",
+      "function _figxit_send",
+      '    string match -q -- "E$_figxit_sep*" $argv[1]; and echo "SENT $(string split -f4 -- $_figxit_sep $argv[1])" >>$FX_OUT',
+      "end",
+      "function _fx_ran --on-event fish_preexec",
+      "    printf %s $argv[1] >$FX_DIR/ran",
+      "    echo RAN >>$FX_OUT",
+      "end",
+      "function _fx_line",
+      "    commandline >$FX_DIR/line",
+      "    echo LINE (commandline -C) >>$FX_OUT",
+      "end",
+      "function _fx_after --on-event fish_prompt",
+      "    functions -e _fx_after",
+      "    bind -a >$FX_DIR/after",
+      "end",
+      "bind f12 _fx_line",
+      "echo READY >>$FX_OUT",
+      "",
+    ].join("\n"),
+  );
+
+  async function start(term = "xterm", config: string[] = []) {
+    const home = mkdtempSync(join(dir, "s-"));
+    const out = join(home, "out");
+    writeFileSync(out, "");
+    let screen = "";
+    const proc = Bun.spawn([fish!, "--no-config", "-i", "-C", `source ${rc}`, ...config.flatMap((line) => ["-C", line])], {
+      cwd: home,
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, TERM: term, LANG: "en_US.UTF-8", FX_DIR: home, FX_OUT: out },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data: (terminal, data) => {
+          const text = Buffer.from(data).toString("latin1");
+          screen += text;
+          if (/\x1b\[0?c/.test(text)) terminal.write(`${ESC}[?62c`);
+        },
+      },
+    });
+    const lines = () => readFileSync(out, "utf8").split("\n").filter(Boolean);
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(lines())} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    const f = {
+      type: (keys: string) => proc.terminal!.write(keys),
+      sent: () => lines().filter((line) => line.startsWith("SENT ")).map((line) => line.slice(5)),
+      screen: () => screen,
+      bindings: (when: string) => readFileSync(join(home, when), "utf8").split("\n").filter((line) => line.startsWith("bind ")),
+      async line() {
+        const count = lines().length;
+        const found = () => lines().slice(count).find((line) => line.startsWith("LINE "));
+        f.type(`${ESC}[24~`);
+        await until("line", () => found() !== undefined);
+        return { line: readFileSync(join(home, "line"), "utf8").slice(0, -1), cursor: Number(found()!.slice(5)) };
+      },
+      async ran() {
+        await until("command", () => lines().includes("RAN"));
+        return readFileSync(join(home, "ran"), "utf8");
+      },
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+    await until("prompt", () => lines().includes("READY") && screen.includes("> "));
+    return f;
+  }
+
+  test("with TERM=xterm-256color, typed letters go into the line and to the engine instead of pasting, and Esc Space e p still pastes", async () => {
+    const f = await start("xterm-256color");
+    try {
+      f.type("echo hi\r");
+      expect(await f.ran()).toBe("echo hi");
+      expect(f.sent()).toContain("echo hi");
+      f.type(`${ESC} ep`);
+      expect(await f.line()).toEqual({ line: "PASTED", cursor: 6 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  for (const term of ["xterm", "xterm-256color"]) {
+    test(`with TERM=${term}, only the keys Figxit uses get new bindings, and every other preset and user binding stays byte for byte`, async () => {
+      const used = ["tab", "ctrl-i", "enter", "ctrl-j", "ctrl-m", "up", "down", "escape", "''", "space", "shift-space", "\\;", "\\|", "\\&", "\\>", "\\<", "\\)", "alt-enter", "shift-enter", "backspace", "shift-backspace", "ctrl-h", "delete", "ctrl-w", "alt-backspace", "ctrl-alt-h", "alt-d", "ctrl-u", "ctrl-k", "ctrl-y", "ctrl-z", "ctrl-_", "left", "right", "ctrl-b", "ctrl-f", "alt-b", "alt-f", "alt-left", "alt-right", "home", "end", "ctrl-a", "ctrl-e", "ctrl-p", "ctrl-n"];
+      const f = await start(term, ["bind ! 'commandline -i !'", "bind \\e\\x20x 'commandline -i X'", "bind alt-s 'commandline -i \"a b\"'", "bind backspace 'commandline -f backward-delete-char'"]);
+      try {
+        const key = (line: string) => /^bind (?:--preset )?(\S+) /.exec(line)![1]!;
+        const before = f.bindings("before");
+        const after = f.bindings("after");
+        const added = after.filter((line) => !before.includes(line));
+        const removed = before.filter((line) => !after.includes(line));
+        expect(added.map(key).sort()).toEqual([...used].sort());
+        expect(added.filter((line) => !line.includes("_figxit_"))).toEqual([]);
+        expect(removed.map(key).filter((name) => !used.includes(name))).toEqual([]);
+        expect(after).toContain("bind \\e\\uF50Ex 'commandline -i X'");
+        expect(after).toContain("bind backspace 'commandline -f backward-delete-char' _figxit_hook");
+        f.type(`a!b${ESC} x`);
+        expect(await f.line()).toEqual({ line: "a!bX", cursor: 4 });
+        expect(f.screen()).not.toMatch(/fish:|bind:|test:/);
+      } finally {
+        await f.close();
+      }
+    }, 30000);
+  }
+
+  test("the characters fish binds apart from letters, Ctrl-U, Ctrl-W, Ctrl-Y, Left, Alt-B, Ctrl-A, Ctrl-K and Ctrl-_ each send the line to the engine", async () => {
+    const f = await start();
+    try {
+      const keys = async (text: string) => {
+        const count = f.sent().length;
+        f.type(text);
+        await f.line();
+        return f.sent().slice(count);
+      };
+      expect(await keys("a;b|c&d>e<f) g")).toEqual([..."a;b|c&d>e<f) g"].map((_, at, all) => all.slice(0, at + 1).join("")));
+      expect(await keys("\x15")).toEqual([""]);
+      await keys("echo one two");
+      expect(await keys("\x17")).toEqual(["echo one "]);
+      expect(await keys("\x19")).toEqual(["echo one two"]);
+      expect(await keys(`${ESC}[D`)).toEqual(["echo one two"]);
+      expect(await keys(`${ESC}b`)).toEqual(["echo one two"]);
+      expect(await keys("\x01")).toEqual(["echo one two"]);
+      expect(await keys("\x0b")).toEqual([""]);
+      expect(await keys("\x1f")).toEqual(["echo one two"]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
 });
