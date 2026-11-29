@@ -1,8 +1,9 @@
 _figxit_bind() {
-  local map=$1 tag=${1:0:1} line key value id=0 name
+  local map=$1 tag=${1:0:1} line key value id=0 name wrap
   local -A function macro command
   local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
+  local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert ' plain="bind -m $map" wrapped="bind -m $map"
   while IFS= read -r line; do
     [[ $line =~ ^\"(.+)\":\ (.+)$ ]] && function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m "$map" -p)
@@ -14,18 +15,36 @@ _figxit_bind() {
   done < <(bind -m "$map" -X)
 
   bind -m "$map" -x '"\C-x\C-_h": _figxit_hook'
+  bind -m "$map" -x '"\C-x\C-_m": _figxit_modal'
+  bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal; _figxit_unwrap $map"
   bind -m "$map" '"\C-x\C-_p": ""'
   for key in "${!function[@]}"; do
     value=${function[$key]}
+    case $value in
+      reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
+      beginning-of-history | end-of-history | possible-*completions | quoted-insert) wrap='\C-x\C-_m' ;;
+      *) wrap= ;;
+    esac
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
-    elif [[ $edit == *" $key "* ]]; then
+    elif [[ -n $wrap || $edit == *" $key "* ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
-      bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_h\""
+      if [[ -n $wrap ]]; then
+        wrap+="\\C-x\\C-_$name"
+      else
+        wrap="\\C-x\\C-_$name\\C-x\\C-_h"
+      fi
+      bind -m "$map" "\"$key\": \"$wrap\""
+      if [[ $search == *" $key "* || $search == *" $value "* ]]; then
+        plain+=" '\"$key\": $value'"
+        wrapped+=" '\"$key\": \"$wrap\"'"
+      fi
     fi
   done
+  _figxit_plain["$map"]=$plain
+  _figxit_wrapped["$map"]=$wrapped
 
   id=0
   for key in "${!nav[@]}"; do
@@ -79,6 +98,17 @@ _figxit_bind_command() {
   bind -m vi-command -x '"\C-x\C-_r": _figxit_report vi-command'
   bind -m vi-command '"\C-x\C-_p": ""'
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+}
+
+_figxit_unwrap() {
+  eval "${_figxit_plain[$1]}"
+  _figxit_unwrapped=$1
+}
+
+_figxit_rewrap() {
+  [[ -n $_figxit_unwrapped ]] || return 0
+  eval "${_figxit_wrapped[$_figxit_unwrapped]}"
+  _figxit_unwrapped=
 }
 
 _figxit_keytimeout() {

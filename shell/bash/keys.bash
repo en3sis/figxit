@@ -41,6 +41,8 @@ _figxit_tab() {
     _figxit_hook
   else
     _figxit_to "$1" pass
+    _figxit_visible=0
+    _figxit_send N
   fi
 }
 
@@ -82,4 +84,11 @@ _figxit_esc() {
   _figxit_unpush
   _figxit_drain
   (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
+}
+
+_figxit_modal() {
+  _figxit_unpush
+  _figxit_drain
+  _figxit_visible=0 _figxit_last=
+  _figxit_send N
 }

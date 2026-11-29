@@ -1,5 +1,6 @@
 _figxit_hook() {
   _figxit_unpush
+  _figxit_rewrap
   if (( _figxit_recall )); then
     _figxit_recall=0
     _figxit_last="$READLINE_POINT$_figxit_sep$READLINE_LINE"
@@ -30,6 +31,7 @@ _figxit_prompt() {
       _figxit_bind emacs
     fi
   fi
+  _figxit_rewrap
   _figxit_open || return 0
   _figxit_drain
   _figxit_aliases

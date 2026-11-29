@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "bun";
@@ -1153,6 +1153,279 @@ describe.skipIf(!bash)("bash reply reader", () => {
   test("sends no position without a cursor reply", () => {
     expect(read(`${ESC}[?62cxy`)).toEqual({ sent: "c", left: "xy" });
   });
+});
+
+describe.skipIf(!bash)("bash readline commands", () => {
+  const ANSWERS: Record<string, string> = { c: `${ESC}[?62;22c`, "14t": `${ESC}[4;600;960t`, "16t": `${ESC}[6;20;8t`, "6n": `${ESC}[5;12R` };
+  const engines = new Map<Socket<unknown>, { lines: string[]; visible: boolean; pending: string; decoder: TextDecoder }>();
+  let dir = "";
+  let server: ReturnType<typeof Bun.listen> | undefined;
+
+  beforeAll(() => {
+    dir = mkdtempSync("/tmp/fx");
+    writeFileSync(join(dir, "stopped"), "");
+    mkdirSync(join(dir, "many"));
+    for (let i = 0; i < 150; i++) writeFileSync(join(dir, "many", `f${String(i).padStart(3, "0")}`), "");
+    mkdirSync(join(dir, "long"));
+    for (let i = 0; i < 90; i++) writeFileSync(join(dir, "long", `l${String(i).padStart(2, "0")}${"x".repeat(70)}`), "");
+    writeFileSync(join(dir, "showall"), "set show-all-if-ambiguous on\n");
+    writeFileSync(join(dir, "pager"), "set show-all-if-ambiguous on\nset completion-query-items 0\n");
+    writeFileSync(join(dir, "editor"), ["#!/bin/sh", 'printf "EDIT\\n" >> "$FX_OUT"', 'while [ ! -e "$FX_RELEASE" ]; do sleep 0.01; done', 'printf "fx edited\\n" > "$1"', ""].join("\n"), { mode: 0o755 });
+    writeFileSync(
+      join(dir, "bashrc"),
+      [
+        "PS1='> '",
+        "unset HISTFILE",
+        `source ${root}/shell/bash/figxit.bash`,
+        "[[ $FX_MODE == vi ]] && set -o vi",
+        "[[ -n $FX_NOVARS ]] && shopt -u promptvars",
+        'history -r "$FX_HISTORY"',
+        `fx() { printf 'RAN %s\\n' "$*" >> "$FX_OUT"; }`,
+        `slow() { printf 'STARTED\\n' >> "$FX_OUT"; while [[ ! -e $FX_RELEASE ]]; do sleep 0.01; done; printf 'DONE %s\\n' "$*" >> "$FX_OUT"; }`,
+        `_fx_state() { _figxit_drain; printf 'STATE %s [%s] %s\\n' "$_figxit_visible" "$READLINE_LINE" "$READLINE_POINT" >> "$FX_OUT"; }`,
+        `bind -m emacs -x '"\\e[24~": _fx_state'`,
+        `bind -m vi-insert -x '"\\e[24~": _fx_state'`,
+        "",
+      ].join("\n"),
+    );
+    server = Bun.listen({
+      unix: join(dir, "e.sock"),
+      socket: {
+        open(socket) {
+          engines.set(socket, { lines: [], visible: false, pending: "", decoder: new TextDecoder() });
+        },
+        data(socket, chunk) {
+          const engine = engines.get(socket)!;
+          engine.pending += engine.decoder.decode(chunk, { stream: true });
+          for (let newline: number; (newline = engine.pending.indexOf("\n")) >= 0; ) {
+            const line = engine.pending.slice(0, newline);
+            engine.pending = engine.pending.slice(newline + 1);
+            engine.lines.push(line);
+            if (engine.visible && (line === "N" || line === "X" || line === "L" || line === "K\x1fesc")) {
+              engine.visible = false;
+              socket.write("S\x1f0\n");
+            }
+          }
+        },
+      },
+    });
+  });
+
+  afterAll(() => {
+    server?.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  type Mark = { engine: number; out: number; queries: number };
+
+  async function start(options: { cwd?: string; inputrc?: string; history?: string[]; env?: Record<string, string> } = {}) {
+    const id = Math.random().toString(36).slice(2);
+    const log = join(dir, `out-${id}`);
+    const history = join(dir, `history-${id}`);
+    const release = join(dir, `release-${id}`);
+    writeFileSync(log, "");
+    writeFileSync(history, (options.history ?? []).map((line) => `${line}\n`).join(""));
+    let out = "";
+    let scanned = 0;
+    let queries = 0;
+    const proc = Bun.spawn([bash!, "--noprofile", "--rcfile", join(dir, "bashrc"), "-i"], {
+      cwd: join(dir, options.cwd ?? ""),
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: dir,
+        LC_ALL: "en_US.UTF-8",
+        TERM: "xterm-256color",
+        INPUTRC: options.inputrc ? join(dir, options.inputrc) : "/dev/null",
+        FIGXIT_SOCK: join(dir, "e.sock"),
+        FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
+        VISUAL: join(dir, "editor"),
+        FX_OUT: log,
+        FX_HISTORY: history,
+        FX_RELEASE: release,
+        ...options.env,
+      },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data(terminal, data) {
+          out += Buffer.from(data).toString("latin1");
+          let answer = "";
+          let end = scanned;
+          for (const query of out.slice(scanned).matchAll(/\x1b\[(c|14t|16t|6n)/g)) {
+            answer += ANSWERS[query[1]!];
+            if (query[1] === "6n") queries++;
+            end = scanned + query.index! + query[0].length;
+          }
+          scanned = end;
+          if (answer) terminal.write(answer);
+        },
+      },
+    });
+    const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+    let engine: { lines: string[]; visible: boolean } | undefined;
+    let socket: Socket<unknown> | undefined;
+    async function until<T>(what: string, find: () => T | undefined | false, ms = 10000): Promise<T> {
+      for (const stop = performance.now() + ms; ; await Bun.sleep(10)) {
+        const found = find();
+        if (found !== undefined && found !== false) return found;
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(engine?.lines.slice(-8))} ${JSON.stringify(lines().slice(-4))} ${JSON.stringify(out.slice(-200))}`);
+      }
+    }
+    const since = (mark: Mark) => engine!.lines.slice(mark.engine);
+    const edits = (mark: Mark) => since(mark).filter((line) => line[0] === "E").map((line) => line.split("\x1f")[3]);
+    const z = {
+      out: () => out,
+      lines,
+      until,
+      since,
+      edits,
+      type: (keys: string) => proc.terminal!.write(keys),
+      mark: (): Mark => ({ engine: engine!.lines.length, out: out.length, queries }),
+      bells: (mark: Mark) => out.slice(mark.out).split("\x07").length - 1,
+      queries: (mark: Mark) => queries - mark.queries,
+      ran: () => lines().filter((line) => line.startsWith("RAN ")).map((line) => line.slice(4)),
+      moves: (mark: Mark) => since(mark).filter((line) => line[0] === "K"),
+      got: (mark: Mark, line: string, ms?: number) => until(line, () => since(mark).includes(line), ms),
+      edit: (mark: Mark, text: string) => until(`E ${text}`, () => edits(mark).includes(text)),
+      show() {
+        engine!.visible = true;
+        socket!.write("S\x1f1\n");
+      },
+      ask: (seq: number) => socket!.write(`Q\x1f${seq}\n`),
+      release: () => writeFileSync(release, ""),
+      async state() {
+        const before = lines().length;
+        z.type(`${ESC}[24~`);
+        return (await until("state", () => lines().slice(before).find((line) => line.startsWith("STATE ")))).slice(6);
+      },
+      async settle(expected: string) {
+        let state = await z.state();
+        for (const stop = performance.now() + 3000; state !== expected && performance.now() < stop; ) state = await z.state();
+        expect(state).toBe(expected);
+      },
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+    try {
+      [socket, engine] = await until("engine", () => [...engines].find(([, found]) => found.lines[0]?.startsWith(`H\x1f${proc.pid}\x1f`) && found.lines.includes("L")));
+    } catch (error) {
+      await z.close();
+      throw error;
+    }
+    return z;
+  }
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `Ctrl-R in ${mode} mode: a second Ctrl-R, Backspace, Ctrl-H, Ctrl-W and Ctrl-Y work on the search, and Enter runs the match`,
+      async () => {
+        const z = await start({ history: ["fx twice-1", "fx twice-2", "fx needle-42", "fx other-7"], env: { FX_MODE: mode } });
+        try {
+          for (const keys of ["\x12twice\x12", "\x12needlx\x7fe", "\x12needlx\x08e", "\x12needle\x17", "zz\x15\x12needle\x19"]) {
+            // L comes from PROMPT_COMMAND, before readline takes the terminal out of canonical mode, where the terminal driver takes Ctrl-R as its reprint key
+            await z.state();
+            const mark = z.mark();
+            z.type(`${keys}\r`);
+            await z.got(mark, "L");
+          }
+          expect(z.ran()).toEqual(["twice-1", "needle-42", "needle-42", "needle-42", "needle-42"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "after a Ctrl-R search, Backspace sends the line again",
+    async () => {
+      const z = await start({ history: ["fx needle-42"] });
+      try {
+        // the same wait for readline as in the Ctrl-R tests above
+        await z.state();
+        let mark = z.mark();
+        z.type("\x12needle\x07ab");
+        await z.edit(mark, "ab");
+        mark = z.mark();
+        z.type("\x7f");
+        await z.edit(mark, "a");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  for (const [name, keys] of [
+    ["Ctrl-R", "\x12needle-4"],
+    ["M-<", `${ESC}<`],
+  ]) {
+    test(
+      `${name} closes the popup, and Down afterwards moves in history`,
+      async () => {
+        const z = await start({ history: ["fx needle-42", "fx after-needle"] });
+        try {
+          let mark = z.mark();
+          z.type("zz");
+          await z.edit(mark, "zz");
+          z.show();
+          await z.settle("1 [zz] 2");
+          mark = z.mark();
+          z.type(keys!);
+          await z.got(mark, "N");
+          const moved = z.mark();
+          z.type(`${ESC}[B`);
+          await z.got(moved, "N");
+          expect(await z.state()).toBe("0 [fx after-needle] 15");
+          expect(z.moves(mark)).toEqual([]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  for (const reader of [
+    { name: "Tab's y/n prompt", cwd: "many", inputrc: "showall", line: "echo f", key: "\t", shows: "Display all 150 possibilities", leave: "n" },
+    { name: "Tab's --More-- pager", cwd: "long", inputrc: "pager", line: "echo l", key: "\t", shows: "--More--", leave: "q" },
+    { name: "M-?'s y/n prompt", cwd: "many", line: "echo f", key: `${ESC}?`, shows: "Display all 150 possibilities", leave: "n" },
+    { name: "a Ctrl-R search", line: "fx ", key: "\x12needle", shows: "reverse-i-search", leave: "\x07" },
+    { name: "Ctrl-V", line: "fx abc", key: "\x16", leave: "x" },
+  ]) {
+    test(
+      `a late cursor question during ${reader.name} writes nothing to the terminal, and later questions still get a position`,
+      async () => {
+        const z = await start({ cwd: reader.cwd, inputrc: reader.inputrc, history: ["fx needle-42"] });
+        try {
+          let mark = z.mark();
+          z.type(reader.line);
+          await z.edit(mark, reader.line);
+          mark = z.mark();
+          z.type(reader.key);
+          if (reader.shows) await z.until(reader.shows, () => z.out().slice(mark.out).includes(reader.shows));
+          await z.got(mark, "N");
+          mark = z.mark();
+          z.ask(7);
+          await z.until("C 7", () => z.since(mark).some((line) => line.startsWith("C\x1f7")));
+          expect({ answers: z.since(mark).filter((line) => line[0] === "C"), queries: z.queries(mark), bells: z.bells(mark) }).toEqual({ answers: ["C\x1f7"], queries: 0, bells: 0 });
+          z.type(reader.leave);
+          mark = z.mark();
+          z.type("z");
+          await z.until("E after the reader", () => z.edits(mark).length > 0);
+          z.ask(8);
+          expect(await z.until("C 8", () => z.since(mark).find((line) => line.startsWith("C\x1f8")))).toStartWith("C\x1f8\x1f5\x1f12\x1f");
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
 });
 
 const ALIASES = new Map([
