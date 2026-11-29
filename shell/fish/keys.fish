@@ -55,7 +55,8 @@ function _figxit_recalled
 end
 
 function _figxit_move
-    if _figxit_visible
+    _figxit_state
+    if _figxit_visible; and test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"
         _figxit_send "K$_figxit_sep$argv[2]"
     else
         _figxit_pass $argv[1]

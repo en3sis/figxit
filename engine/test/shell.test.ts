@@ -1284,7 +1284,9 @@ describe.skipIf(!fish)("fish keys", () => {
       "set -g _figxit_plain 0",
       "set -g _figxit_dir $FX_DIR",
       "function _figxit_send",
+      '    string match -q -- "K$_figxit_sep*" $argv[1]; and echo "KEY $(string split -f2 -- $_figxit_sep $argv[1])" >>$FX_OUT',
       '    string match -q -- "E$_figxit_sep*" $argv[1]; and echo "SENT $(string split -f4 -- $_figxit_sep $argv[1])" >>$FX_OUT',
+      '    test "$argv[1]" = N; and echo HIDE >>$FX_OUT',
       '    string match -q -- "a$_figxit_sep*" $argv[1]; or return 0',
       "    set -l f (string split -- $_figxit_sep $argv[1])",
       "    echo $f[2]$_figxit_sep(command cat $_figxit_dir/answer) >$_figxit_dir/reply",
@@ -1338,7 +1340,9 @@ describe.skipIf(!fish)("fish keys", () => {
         writeFileSync(join(home, "answer"), answer);
         writeFileSync(join(home, "state"), "1\n");
       },
+      keys: () => lines().filter((line) => line.startsWith("KEY ")).map((line) => line.slice(4)),
       sent: () => lines().filter((line) => line.startsWith("SENT ")).map((line) => line.slice(5)),
+      hides: () => lines().filter((line) => line === "HIDE").length,
       screen: () => screen,
       bindings: (when: string) => readFileSync(join(home, when), "utf8").split("\n").filter((line) => line.startsWith("bind ")),
       async line() {
@@ -1514,6 +1518,45 @@ describe.skipIf(!fish)("fish keys", () => {
       f.show(`2${SEP}two ${SEP}1`);
       f.type("\r");
       expect(await f.ran()).toBe("echo one\necho two ");
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Up and Down go to fish while the popup is hidden, and to the popup while its rows are for the line as it is", async () => {
+    const f = await start();
+    try {
+      f.type("echo one");
+      f.type(`${ESC}\r`);
+      f.type("echo two");
+      f.type(`${ESC}[A`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 8 });
+      f.type(`${ESC}[B`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 17 });
+      expect(f.hides()).toBe(2);
+      f.show("");
+      f.type(`${ESC}[A${ESC}[B`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 17 });
+      expect({ keys: f.keys(), hides: f.hides() }).toEqual({ keys: ["up", "down"], hides: 2 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("after Ctrl-Left or Ctrl-Right, Up and Down move the cursor in fish and close the popup for the old line", async () => {
+    const f = await start();
+    try {
+      f.type("echo one");
+      f.type(`${ESC}\r`);
+      f.type("echo two");
+      await f.line();
+      f.show("");
+      f.type(`${ESC}[1;5D${ESC}[A`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 5 });
+      f.show("");
+      f.type(`${ESC}[1;5C${ESC}[B`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 17 });
+      expect({ keys: f.keys(), hides: f.hides() }).toEqual({ keys: [], hides: 2 });
     } finally {
       await f.close();
     }
