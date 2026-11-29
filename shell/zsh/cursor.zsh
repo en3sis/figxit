@@ -29,7 +29,7 @@ _figxit_ask() {
   local REPLY
   _figxit_report ask && return 0
   _figxit_ends=0
-  kill -INT $$
+  builtin kill -INT $$
 }
 
 _figxit_report() {
