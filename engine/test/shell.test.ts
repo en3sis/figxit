@@ -1426,6 +1426,79 @@ describe.skipIf(!bash)("bash readline commands", () => {
       30000,
     );
   }
+
+  test(
+    "Ctrl-X Ctrl-E closes the popup before the editor opens, and Up afterwards recalls history",
+    async () => {
+      const z = await start();
+      try {
+        let mark = z.mark();
+        z.type("fx one");
+        await z.edit(mark, "fx one");
+        z.show();
+        await z.settle("1 [fx one] 6");
+        mark = z.mark();
+        z.type("\x18\x05");
+        await z.until("editor", () => z.lines().includes("EDIT"));
+        await z.got(mark, "X", 3000);
+        z.release();
+        await z.until("edited command", () => z.ran().includes("edited"));
+        z.type(`${ESC}[A`);
+        expect(await z.state()).toBe("0 [fx edited] 9");
+        expect(z.moves(mark)).toEqual([]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Ctrl-O closes the popup while its command runs and still runs it, also after PS0 was set again",
+    async () => {
+      const z = await start();
+      try {
+        let mark = z.mark();
+        z.type("PS0=\r");
+        await z.got(mark, "L");
+        mark = z.mark();
+        z.type("slow 1");
+        await z.edit(mark, "slow 1");
+        z.show();
+        await z.settle("1 [slow 1] 6");
+        mark = z.mark();
+        z.type("\x0f");
+        await z.until("command", () => z.lines().includes("STARTED"));
+        await z.got(mark, "X", 3000);
+        expect(z.since(mark)).not.toContain("L");
+        z.release();
+        await z.until("end of command", () => z.lines().includes("DONE 1"));
+        await z.got(mark, "L");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "with promptvars off, commands print nothing extra, also when it is turned off at the prompt",
+    async () => {
+      const z = await start({ env: { FX_NOVARS: "1" } });
+      try {
+        for (const command of ["fx 1", "shopt -s promptvars", "fx 2", "shopt -u promptvars", "fx 3"]) {
+          const mark = z.mark();
+          z.type(`${command}\r`);
+          await z.got(mark, "L");
+        }
+        expect(z.ran()).toEqual(["1", "2", "3"]);
+        expect(z.out()).not.toContain("_figxit");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
 });
 
 const ALIASES = new Map([

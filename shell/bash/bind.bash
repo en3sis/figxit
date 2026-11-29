@@ -17,12 +17,14 @@ _figxit_bind() {
   bind -m "$map" -x '"\C-x\C-_h": _figxit_hook'
   bind -m "$map" -x '"\C-x\C-_m": _figxit_modal'
   bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal; _figxit_unwrap $map"
+  bind -m "$map" -x '"\C-x\C-_d": _figxit_done'
   bind -m "$map" '"\C-x\C-_p": ""'
   for key in "${!function[@]}"; do
     value=${function[$key]}
     case $value in
       reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
       beginning-of-history | end-of-history | possible-*completions | quoted-insert) wrap='\C-x\C-_m' ;;
+      *edit-and-execute-command) wrap='\C-x\C-_d' ;;
       *) wrap= ;;
     esac
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' ) ]]; then
@@ -90,8 +92,8 @@ _figxit_bind_command() {
     [[ $line =~ ^\"(.+)\":\ (.+)$ ]] && function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m vi-command -p)
   bind -m vi-command -x '"\C-x\C-_d": _figxit_done'
-  for key in '\C-m' '\C-j'; do
-    [[ -n ${function[$key]+x} ]] || continue
+  for key in "${!function[@]}"; do
+    [[ $key == '\C-m' || $key == '\C-j' || ${function[$key]} == *edit-and-execute-command ]] || continue
     bind -m vi-command "\"\\C-x\\C-_a$id\": ${function[$key]}"
     bind -m vi-command "\"$key\": \"\\C-x\\C-_d\\C-x\\C-_a$(( id++ ))\""
   done

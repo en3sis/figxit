@@ -32,6 +32,12 @@ _figxit_prompt() {
     fi
   fi
   _figxit_rewrap
+  local ps0="\$(_figxit_send X >/dev/null)"
+  if shopt -q promptvars; then
+    [[ ${PS0-} == *"$ps0"* ]] || PS0+=$ps0
+  elif [[ ${PS0-} == *"$ps0"* ]]; then
+    PS0=${PS0//"$ps0"}
+  fi
   _figxit_open || return 0
   _figxit_drain
   _figxit_aliases
