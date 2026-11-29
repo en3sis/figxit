@@ -9,7 +9,9 @@ function _figxit_accept
     set -l text $_figxit_reply[3]
     test "$count" -ge 0 2>/dev/null; or return 1
     set -l keep (math $_figxit_cursor - $count)
-    commandline -r -- (string sub -l $keep -- $_figxit_buffer)$text(string sub -s (math $_figxit_cursor + 1) -- $_figxit_buffer)
+    set -l head (string sub -l $keep -- $_figxit_buffer)
+    set -l tail (string sub -s (math $_figxit_cursor + 1) -- $_figxit_buffer)
+    commandline -r -- $head[1..-2] "$head[-1]$text$tail[1]" $tail[2..-1]
     commandline -C (math $keep + (string length -- "$text"))
     return 0
 end

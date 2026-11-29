@@ -1264,6 +1264,7 @@ describe.skipIf(!fish)("fish key bindings", () => {
 });
 
 describe.skipIf(!fish)("fish keys", () => {
+  const SEP = "\x1f";
   const dir = join(work, "fish");
   const bin = join(dir, "bin");
   const rc = join(dir, "rc.fish");
@@ -1284,6 +1285,9 @@ describe.skipIf(!fish)("fish keys", () => {
       "set -g _figxit_dir $FX_DIR",
       "function _figxit_send",
       '    string match -q -- "E$_figxit_sep*" $argv[1]; and echo "SENT $(string split -f4 -- $_figxit_sep $argv[1])" >>$FX_OUT',
+      '    string match -q -- "a$_figxit_sep*" $argv[1]; or return 0',
+      "    set -l f (string split -- $_figxit_sep $argv[1])",
+      "    echo $f[2]$_figxit_sep(command cat $_figxit_dir/answer) >$_figxit_dir/reply",
       "end",
       "function _fx_ran --on-event fish_preexec",
       "    printf %s $argv[1] >$FX_DIR/ran",
@@ -1307,6 +1311,7 @@ describe.skipIf(!fish)("fish keys", () => {
     const home = mkdtempSync(join(dir, "s-"));
     const out = join(home, "out");
     writeFileSync(out, "");
+    writeFileSync(join(home, "state"), "0\n");
     let screen = "";
     const proc = Bun.spawn([fish!, "--no-config", "-i", "-C", `source ${rc}`, ...config.flatMap((line) => ["-C", line])], {
       cwd: home,
@@ -1329,6 +1334,10 @@ describe.skipIf(!fish)("fish keys", () => {
     };
     const f = {
       type: (keys: string) => proc.terminal!.write(keys),
+      show(answer: string) {
+        writeFileSync(join(home, "answer"), answer);
+        writeFileSync(join(home, "state"), "1\n");
+      },
       sent: () => lines().filter((line) => line.startsWith("SENT ")).map((line) => line.slice(5)),
       screen: () => screen,
       bindings: (when: string) => readFileSync(join(home, when), "utf8").split("\n").filter((line) => line.startsWith("bind ")),
@@ -1409,6 +1418,102 @@ describe.skipIf(!fish)("fish keys", () => {
       expect(await keys("\x01")).toEqual(["echo one two"]);
       expect(await keys("\x0b")).toEqual([""]);
       expect(await keys("\x1f")).toEqual(["echo one two"]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("after an emoji and wide characters, the engine gets the whole line and Tab replaces only the word", async () => {
+    const f = await start();
+    try {
+      f.type("echo 🎉 日本 && make dep");
+      await f.line();
+      expect(f.sent().at(-1)).toBe("echo 🎉 日本 && make dep");
+      f.show(`3${SEP}deploy `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "echo 🎉 日本 && make deploy ", cursor: 25 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Tab on the second line of a block replaces only the word before the cursor", async () => {
+    const f = await start();
+    try {
+      f.type("for x in 1 2\rmake dep");
+      await f.line();
+      f.show(`3${SEP}deploy `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "for x in 1 2\nmake deploy ", cursor: 25 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Tab on the first word of the second line keeps the line break before it", async () => {
+    const f = await start();
+    try {
+      f.type("for x in 1 2\rec");
+      await f.line();
+      f.show(`2${SEP}echo `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "for x in 1 2\necho ", cursor: 18 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Tab on the first line keeps the lines after the cursor once", async () => {
+    const f = await start();
+    try {
+      f.type(`make dep${ESC}\r`);
+      f.type("echo done");
+      f.type(`${ESC}[D`.repeat(10));
+      expect(await f.line()).toEqual({ line: "make dep\necho done", cursor: 8 });
+      f.show(`3${SEP}deploy `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "make deploy \necho done", cursor: 12 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("after Alt-Enter the engine sees the line break, and Tab on the empty line keeps it", async () => {
+    const f = await start();
+    try {
+      f.type("make dep");
+      f.type(`${ESC}\r`);
+      await f.line();
+      expect(f.sent().at(-1)).toBe("make dep\x1e");
+      f.show(`0${SEP}make `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "make dep\nmake ", cursor: 14 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Backspace to an empty line sends the empty line to the engine", async () => {
+    const f = await start();
+    try {
+      f.type("ab\x7f\x7f");
+      await f.line();
+      expect(f.sent()).toEqual(["a", "ab", "a", ""]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Enter on a row in a two-line command runs both lines with only the word completed", async () => {
+    const f = await start();
+    try {
+      f.type("echo one");
+      f.type(`${ESC}\r`);
+      f.type("echo tw");
+      await f.line();
+      f.show(`2${SEP}two ${SEP}1`);
+      f.type("\r");
+      expect(await f.ran()).toBe("echo one\necho two ");
     } finally {
       await f.close();
     }
