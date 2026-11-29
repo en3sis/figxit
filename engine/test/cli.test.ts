@@ -141,6 +141,22 @@ test("doctor stops waiting for a slow ~/.zshenv after 2 seconds", () => {
   }
 }, 30000);
 
+test("doctor says when zsh's line points to a missing Figxit", () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-rc-"));
+  try {
+    const engine = join(work, "gone/Figxit.app/Contents/MacOS/figxit-engine");
+    writeFileSync(join(work, ".zshrc"), `eval "$('${engine}' init zsh)"\n`);
+    const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
+      env: { HOME: work, PATH: process.env.PATH ?? "/usr/bin:/bin", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdout: "pipe", stderr: "pipe",
+    });
+    const rows: { level: string; name: string; detail: string }[] = JSON.parse(result.stdout.toString());
+    expect(rows.find((row) => row.name === "zsh")).toMatchObject({ level: "bad", detail: expect.stringContaining(`~/.zshrc points to a missing Figxit at ${engine}`) });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
+
 test("open asks a running app to show its icon and Settings instead of relaunching it", async () => {
   const work = mkdtempSync("/tmp/fx");
   const received: string[] = [];

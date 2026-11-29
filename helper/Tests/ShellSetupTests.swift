@@ -158,6 +158,50 @@ final class ShellSetupTests: XCTestCase {
         }
     }
 
+    func testALineToAMissingFigxitIsNotReady() throws {
+        try inTemporaryHome { home in
+            write(home + "/.zshrc", Array("eval \"$('\(home)/gone/Figxit.app/Contents/MacOS/figxit-engine' init zsh)\"\n".utf8))
+
+            XCTAssertFalse(Checks.ready)
+        }
+    }
+
+    func testFixSaysWhenItCannotFindTheOldPath() throws {
+        try inTemporaryHome { home in
+            let line = Array("eval \"$('/Users/Caf".utf8) + [0xE9] + Array("/Figxit.app/Contents/MacOS/figxit-engine' init zsh)\"\n".utf8)
+            write(home + "/.zshrc", line)
+
+            let status = click("fixLine:", .zsh)
+
+            XCTAssertEqual(bytes(home + "/.zshrc"), line)
+            XCTAssertEqual(status, "Could not find the old path in ~/.zshrc. Edit it by hand.")
+        }
+    }
+
+    func testFixPointsTheLineToThisCopyThroughASymlink() throws {
+        try inTemporaryHome { home in
+            let real = home + "/dotfiles/zshrc"
+            let latin1 = Array("# Caf".utf8) + [0xE9] + Array("\n".utf8)
+            write(real, latin1 + Array("eval \"$('/Volumes/Figxit/Figxit.app/Contents/MacOS/figxit-engine' init zsh)\"\n".utf8))
+            try FileManager.default.createSymbolicLink(atPath: home + "/.zshrc", withDestinationPath: real)
+
+            _ = click("fixLine:", .zsh)
+
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: home + "/.zshrc"), real)
+            XCTAssertEqual(bytes(real), latin1 + Array("\(Shell.zsh.line)\n".utf8))
+        }
+    }
+
+    func testFixRewritesOnlyThePathThatRunsInit() throws {
+        try inTemporaryHome { home in
+            write(home + "/.zshrc", Array("# eval \"$(/opt/gone/figxit init zsh)\"\nsource /opt/gone/figxit-extras.zsh\nalias fx=/opt/gone/figxit; eval \"$(/opt/gone/figxit init zsh)\"\nalias fy=/opt/gone/figxit\n".utf8))
+
+            _ = click("fixLine:", .zsh)
+
+            XCTAssertEqual(String(decoding: bytes(home + "/.zshrc"), as: UTF8.self), "# eval \"$(/opt/gone/figxit init zsh)\"\nsource /opt/gone/figxit-extras.zsh\nalias fx=/opt/gone/figxit; \(Shell.zsh.line)\nalias fy=/opt/gone/figxit\n")
+        }
+    }
+
     func testTheLineRunsTheEngineFromAFolderWithQuotesAndDollarSigns() throws {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
         let dir = work + "/Jo's \"Apps\" $(touch ran) `touch ran` \\' Apps"
@@ -196,4 +240,11 @@ final class ShellSetupTests: XCTestCase {
         XCTAssertNil(Shell.setupCommand(in: "eval \"$(figxit init bash)\"", for: .zsh))
     }
 
+    func testOnlyACopyOutsideADiskImageOrTranslocationWritesTheLine() {
+        XCTAssertTrue(Install.needsMove("/Volumes/Figxit/Figxit.app/Contents/MacOS/figxit-engine", readOnly: false))
+        XCTAssertTrue(Install.needsMove("/private/var/folders/x/T/AppTranslocation/0A1B/d/Figxit.app/Contents/MacOS/figxit-engine", readOnly: false))
+        XCTAssertTrue(Install.needsMove("/Applications/Figxit.app/Contents/MacOS/figxit-engine", readOnly: true))
+        XCTAssertFalse(Install.needsMove("/Applications/Figxit.app/Contents/MacOS/figxit-engine", readOnly: false))
+        XCTAssertFalse(Install.needsMove(NSHomeDirectory() + "/Applications/Figxit.app/Contents/MacOS/figxit-engine", readOnly: false))
+    }
 }

@@ -179,9 +179,22 @@ enum Shell: String, CaseIterable {
         }
     }
 
-    var loadedFrom: String? {
-        files.first { Shell.setupCommand(in: Shell.text($0), for: self) != nil }
+    var loaded: (file: String, command: String)? {
+        for file in files {
+            if let command = Shell.setupCommand(in: Shell.text(file), for: self) { return (file, command) }
+        }
+        return nil
     }
+
+    var loadedFrom: String? { loaded?.file }
+
+    var missing: String? {
+        guard let command = loaded?.command else { return nil }
+        let engine = Shell.unquoted(command, for: self)
+        return engine.hasPrefix("/") && !FileManager.default.isExecutableFile(atPath: engine) ? engine : nil
+    }
+
+    var ready: Bool { loadedFrom != nil && missing == nil && !tooOld }
 
     static func setupCommand(in text: String, for shell: Shell) -> String? {
         let single = shell == .fish ? #"'(?:[^'\\]|\\.)*'"# : #"'(?:[^']|'\\'')*'"#
@@ -232,6 +245,16 @@ enum Install {
 
     static var cliURL: URL? {
         Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("figxit-engine")
+    }
+
+    static func needsMove(_ path: String, readOnly: Bool) -> Bool {
+        readOnly || path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/")
+    }
+
+    static var needsMove: Bool {
+        guard let cli = cliURL else { return false }
+        let readOnly = (try? cli.deletingLastPathComponent().resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
+        return needsMove(cli.path, readOnly: readOnly)
     }
 
     static var engineSocket: String {
@@ -336,7 +359,7 @@ enum Checks {
         searchPaths.map { $0 + "/" + tool }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    static var ready: Bool { Shell.found.contains { $0.loadedFrom != nil && !$0.tooOld } }
+    static var ready: Bool { Shell.found.contains(where: \.ready) }
 
     static func all() -> [Check] {
         let running = Install.engineRunning
@@ -526,6 +549,7 @@ final class SetupWindow: NSObject {
     private let status = NSTextField(labelWithString: "")
     private var timer: Timer?
     private var shownState = ""
+    private static let moveFirst = "Move Figxit to Applications and open it from there first."
 
     func show(note: String = "") {
         if window == nil { build() }
@@ -587,11 +611,19 @@ final class SetupWindow: NSObject {
             }
             return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag, detail: detail, trailing: trailing)
         }
+        let index = Shell.allCases.firstIndex(of: shell) ?? 0
+        if let file = shell.loadedFrom, let missing = shell.missing {
+            let fix = NSButton(title: "Fix", target: self, action: #selector(fixLine(_:)))
+            fix.tag = index
+            fix.bezelStyle = .rounded
+            fix.toolTip = "Points the line in \(Shell.shown(file)) to this copy of Figxit"
+            return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
+                       detail: "\(Shell.shown(file)) points to a missing Figxit at \(missing).", trailing: [Panel.state("Broken", .bad), fix])
+        }
         if let file = shell.loadedFrom {
             return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
                        detail: "\(version) at \(shell.path ?? ""). Loaded from \(Shell.shown(file)).", trailing: [Panel.state("Set up", .ok)])
         }
-        let index = Shell.allCases.firstIndex(of: shell) ?? 0
         let copy = NSButton(title: "Copy Line", target: self, action: #selector(copyLine(_:)))
         let add = NSButton(title: "Set Up", target: self, action: #selector(addLine(_:)))
         for button in [copy, add] {
@@ -607,13 +639,13 @@ final class SetupWindow: NSObject {
     private func reload() {
         let shells = Shell.found
         let checks = Checks.all()
-        let key = (shells.map { "\($0)|\($0.loadedFrom ?? "")|\($0.path ?? "")|\($0.newer ?? "")" } + checks.map { "\($0.status)|\($0.detail)" })
+        let key = (shells.map { "\($0)|\($0.loadedFrom ?? "")|\($0.missing ?? "")|\($0.path ?? "")|\($0.newer ?? "")" } + checks.map { "\($0.status)|\($0.detail)" })
             .joined(separator: "\n")
         guard key != shownState else { return }
         shownState = key
         Panel.fill(shellRows, shells.map(row))
         Panel.fill(checkRows, checks.map(row))
-        let on = shells.filter { $0.loadedFrom != nil && !$0.tooOld }.map(\.rawValue)
+        let on = shells.filter(\.ready).map(\.rawValue)
         summary.stringValue = on.isEmpty
             ? "Set up a shell to start."
             : "Set up for \(ListFormatter.localizedString(byJoining: on)). It works in tmux and without tmux."
@@ -701,6 +733,10 @@ final class SetupWindow: NSObject {
 
     @objc private func copyLine(_ sender: NSButton) {
         let shell = Shell.allCases[sender.tag]
+        if Install.needsMove {
+            status.stringValue = Self.moveFirst
+            return
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(shell.line, forType: .string)
         status.stringValue = "Copied the line for \(shell.rawValue). Add it to \(Shell.shown(shell.target))."
@@ -718,8 +754,31 @@ final class SetupWindow: NSObject {
         try append((current.isEmpty ? "" : current.last == 0x0A ? "\n" : "\n\n") + "# Figxit\n" + line + "\n", to: path)
     }
 
+    static func replace(_ old: String, with new: String, in path: String, for shell: Shell) throws -> Bool {
+        var current = try Data(contentsOf: URL(fileURLWithPath: path))
+        guard let line = current.split(separator: 0x0A).first(where: { Shell.setupCommand(in: String(decoding: $0, as: UTF8.self), for: shell) == old }) else { return false }
+        var found = line.range(of: Data(old.utf8))
+        while let range = found {
+            let rest = line[range.upperBound...]
+            let gap = rest.prefix { $0 == 0x20 || $0 == 0x09 }.count
+            if gap > 0, rest.dropFirst(gap).starts(with: Data("init".utf8)) { break }
+            found = rest.range(of: Data(old.utf8))
+        }
+        guard let range = found else { return false }
+        current.replaceSubrange(range, with: Data(new.utf8))
+        guard let handle = FileHandle(forWritingAtPath: path) else { throw CocoaError(.fileWriteNoPermission) }
+        try handle.write(contentsOf: current)
+        try handle.truncate(atOffset: UInt64(current.count))
+        try handle.close()
+        return true
+    }
+
     @objc private func addLine(_ sender: NSButton) {
         let shell = Shell.allCases[sender.tag]
+        if Install.needsMove {
+            status.stringValue = Self.moveFirst
+            return
+        }
         let path = shell.target
         if let found = shell.loadedFrom {
             status.stringValue = "\(Shell.shown(found)) already loads Figxit."
@@ -732,6 +791,25 @@ final class SetupWindow: NSObject {
             status.stringValue = "Added to \(Shell.shown(path)). Open a new terminal."
         } catch {
             status.stringValue = "Could not add the line to \(Shell.shown(path)): \(error.localizedDescription) Use Copy Line and add it by hand."
+        }
+    }
+
+    @objc private func fixLine(_ sender: NSButton) {
+        let shell = Shell.allCases[sender.tag]
+        if Install.needsMove {
+            status.stringValue = Self.moveFirst
+            return
+        }
+        guard let loaded = shell.loaded, let cli = Install.cliURL else { return }
+        do {
+            guard try Self.replace(loaded.command, with: Shell.quoted(cli.path, for: shell), in: loaded.file, for: shell) else {
+                status.stringValue = "Could not find the old path in \(Shell.shown(loaded.file)). Edit it by hand."
+                return
+            }
+            reload()
+            status.stringValue = "Fixed \(Shell.shown(loaded.file)). Open a new terminal."
+        } catch {
+            status.stringValue = "Could not fix \(Shell.shown(loaded.file)): \(error.localizedDescription) Edit it by hand."
         }
     }
 }

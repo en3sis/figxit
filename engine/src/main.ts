@@ -144,11 +144,12 @@ function setupCommand(text: string, shell: string): string | null {
   return null;
 }
 
-function setupIn(name: string): string | null {
+function setupIn(name: string): { file: string; command: string } | null {
   for (const rc of RC[name]!) {
     const file = join(rcDir(name), rc);
     try {
-      if (setupCommand(readFileSync(file, "utf8"), name) !== null) return file;
+      const command = setupCommand(readFileSync(file, "utf8"), name);
+      if (command !== null) return { file, command };
     } catch {}
   }
   return null;
@@ -220,8 +221,13 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
       rows.push([loginShell() === name ? null : false, name, `${place}, too old, ${fix}`]);
       continue;
     }
-    const file = setupIn(name)?.replace(homedir(), "~");
-    rows.push([file !== undefined, name, file ? `${place}, ${short ? "loaded from" : "set up in"} ${file}` : short ? place : `${place}, not set up, ${setupHint(name)}`]);
+    const found = setupIn(name);
+    const file = found?.file.replace(homedir(), "~");
+    if (found && found.command.startsWith("/") && !executable(found.command)) {
+      rows.push([null, name, `${place}, ${file} points to a missing Figxit at ${found.command}`]);
+      continue;
+    }
+    rows.push([found !== null, name, found ? `${place}, ${short ? "loaded from" : "set up in"} ${file}` : short ? place : `${place}, not set up, ${setupHint(name)}`]);
   }
   return rows;
 }
