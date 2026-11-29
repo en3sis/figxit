@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { figxit } from "../src/figxit/figxit";
@@ -27,6 +27,34 @@ test("open launches the app with the menu bar recovery flag and preserves launch
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("init quotes the app path, so the shell runs nothing from the folder name", () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-init-"));
+  try {
+    const app = join(work, "Jo's \"Apps\" $(touch ran) `touch ran` \\' $HOME", "Figxit.app");
+    for (const shell of ["zsh", "bash", "fish"]) {
+      mkdirSync(join(app, "Contents/Resources/shell", shell), { recursive: true });
+      writeFileSync(join(app, "Contents/Resources/shell", shell, `figxit.${shell}`), 'echo "app=$FIGXIT_APP"\n');
+    }
+    const runs: [string, string[]][] = [
+      ["zsh", ["/bin/zsh", "-f", "-c"]],
+      ["bash", ["/bin/bash", "--norc", "--noprofile", "-c"]],
+      ...(fish ? [["fish", [fish, "--no-config", "-c"]] as [string, string[]]] : []),
+    ];
+    for (const [shell, run] of runs) {
+      const script = shell === "fish" ? '"$FX_BUN" "$FX_CLI" init fish | source; echo after' : `eval "$("$FX_BUN" "$FX_CLI" init ${shell})"; echo after`;
+      const result = Bun.spawnSync([...run, script], {
+        cwd: work,
+        env: { HOME: work, PATH: "/usr/bin:/bin", FIGXIT_APP: app, FX_BUN: process.execPath, FX_CLI: cli },
+        stdout: "pipe", stderr: "pipe",
+      });
+      expect(`${shell}: ${result.stdout}`).toBe(`${shell}: app=${app}\nafter\n`);
+    }
+    expect(existsSync(join(work, "ran"))).toBe(false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
 
 test("doctor reads zsh's line from $ZDOTDIR and fish's from XDG_CONFIG_HOME", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-rc-"));

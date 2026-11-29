@@ -154,6 +154,10 @@ function setupIn(name: string): string | null {
   return null;
 }
 
+function quoted(value: string, shell?: string): string {
+  return shell === "fish" ? `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 const MINIMUM: Record<string, number> = { bash: 5, fish: 4 };
 
 function loginPath(): string {
@@ -233,7 +237,7 @@ function init(shell: string | undefined): number {
     console.error("figxit init: Figxit.app with its shell files was not found. Run make build first.");
     return 1;
   }
-  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${JSON.stringify(app)}` : `export FIGXIT_APP=${JSON.stringify(app)}`);
+  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${quoted(app, shell)}` : `export FIGXIT_APP=${quoted(app, shell)}`);
   for (const line of entry.lines) console.log(line);
   return 0;
 }

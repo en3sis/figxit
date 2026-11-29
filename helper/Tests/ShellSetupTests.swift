@@ -158,6 +158,36 @@ final class ShellSetupTests: XCTestCase {
         }
     }
 
+    func testTheLineRunsTheEngineFromAFolderWithQuotesAndDollarSigns() throws {
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let dir = work + "/Jo's \"Apps\" $(touch ran) `touch ran` \\' Apps"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: work) }
+        let engine = dir + "/figxit-engine"
+        FileManager.default.createFile(atPath: engine, contents: Data("#!/bin/sh\necho \"echo engine-$2\"\n".utf8), attributes: [.posixPermissions: 0o755])
+        var runs: [(Shell, String, [String])] = [(.zsh, "/bin/zsh", ["-f", "-c"]), (.bash, "/bin/bash", ["--norc", "--noprofile", "-c"])]
+        if let fish = Checks.find("fish") { runs.append((.fish, fish, ["--no-config", "--interactive", "-c"])) }
+
+        for (shell, path, arguments) in runs {
+            let process = Process()
+            let pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = arguments + [shell.line(engine: engine)]
+            process.currentDirectoryURL = URL(fileURLWithPath: work)
+            process.environment = ["HOME": work, "PATH": "/usr/bin:/bin", "TERM": "dumb"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+
+            XCTAssertEqual(output, "engine-\(shell.rawValue)\n", shell.rawValue)
+            XCTAssertEqual(Shell.unquoted(Shell.setupCommand(in: shell.line(engine: engine), for: shell) ?? "", for: shell), engine, shell.rawValue)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: work + "/ran"))
+    }
+
     func testSetupCommandFindsOnlyAFigxitLineThatRuns() {
         XCTAssertEqual(Shell.setupCommand(in: "alias g=git\neval \"$(figxit init zsh)\"\n", for: .zsh), "figxit")
         XCTAssertEqual(Shell.setupCommand(in: "status is-interactive; and '/Applications/Figxit.app/Contents/MacOS/figxit-engine' init fish | source", for: .fish), "'/Applications/Figxit.app/Contents/MacOS/figxit-engine'")

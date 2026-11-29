@@ -65,7 +65,8 @@ enum Shell: String, CaseIterable {
         guard let newer = newer else { return nil }
         let listed = ((try? String(contentsOfFile: "/etc/shells", encoding: .utf8)) ?? "")
             .split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == newer }
-        return (listed ? "" : "echo \(newer) | sudo tee -a /etc/shells && ") + "chsh -s \(newer)"
+        let path = Shell.quoted(newer, for: Shell.login)
+        return (listed ? "" : "echo \(path) | sudo tee -a /etc/shells && ") + "chsh -s \(path)"
     }
 
     static func version(at path: String) -> String {
@@ -194,6 +195,12 @@ enum Shell: String, CaseIterable {
         return nil
     }
 
+    static func quoted(_ path: String, for shell: Shell) -> String {
+        shell == .fish
+            ? "'" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'"
+            : "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     static func unquoted(_ command: String, for shell: Shell) -> String {
         guard let quote = command.first, quote == "'" || quote == "\"" else { return command }
         let inner = String(command.dropFirst().dropLast())
@@ -201,12 +208,15 @@ enum Shell: String, CaseIterable {
         return shell == .fish ? inner.replacing(#/\\([\\'])/#) { String($0.output.1) } : inner.replacingOccurrences(of: "'\\''", with: "'")
     }
 
-    var line: String {
-        let cli = Install.cliURL?.path ?? "/Applications/Figxit.app/Contents/MacOS/figxit-engine"
+    func line(engine: String) -> String {
         switch self {
-        case .zsh, .bash: return "eval \"$('\(cli)' init \(rawValue))\""
-        case .fish: return "status is-interactive; and '\(cli)' init fish | source"
+        case .zsh, .bash: return "eval \"$(\(Shell.quoted(engine, for: self)) init \(rawValue))\""
+        case .fish: return "status is-interactive; and \(Shell.quoted(engine, for: self)) init fish | source"
         }
+    }
+
+    var line: String {
+        line(engine: Install.cliURL?.path ?? "/Applications/Figxit.app/Contents/MacOS/figxit-engine")
     }
 }
 
