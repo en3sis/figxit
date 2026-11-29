@@ -7,6 +7,7 @@ enum Shell: String, CaseIterable {
     case zsh, bash, fish
 
     private static var versions: [String: String] = [:]
+    private static var zdotdirs: [String: String] = [:]
 
     static var loginPath: String {
         if let entry = getpwuid(getuid()), let shell = entry.pointee.pw_shell { return String(cString: shell) }
@@ -85,7 +86,10 @@ enum Shell: String, CaseIterable {
         return found
     }
 
-    static func forgetVersions() { versions = [:] }
+    static func forget() {
+        versions = [:]
+        zdotdirs = [:]
+    }
 
     var version: String { path.map(Shell.version) ?? "" }
 
@@ -99,34 +103,102 @@ enum Shell: String, CaseIterable {
 
     var tooOld: Bool { path.map { !meetsMinimum($0) } ?? false }
 
-    private func exists(_ name: String) -> Bool {
-        FileManager.default.fileExists(atPath: NSHomeDirectory() + "/" + name)
+    static func read(_ path: String) throws -> Data {
+        do {
+            return try Data(contentsOf: URL(fileURLWithPath: path))
+        } catch CocoaError.fileReadNoSuchFile {
+            return Data()
+        }
     }
 
-    private func text(_ name: String) -> String {
-        (try? String(contentsOfFile: NSHomeDirectory() + "/" + name, encoding: .utf8)) ?? ""
+    static func text(_ path: String) -> String {
+        String(decoding: (try? read(path)) ?? Data(), as: UTF8.self)
+    }
+
+    static func shown(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+
+    static func zdotdir(zsh: String, home: String, environment: [String: String]) -> String {
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard FileManager.default.createFile(atPath: output.path, contents: nil), let handle = try? FileHandle(forWritingTo: output) else { return home }
+        defer { try? FileManager.default.removeItem(at: output) }
+        let process = Process()
+        let exited = DispatchSemaphore(value: 0)
+        process.executableURL = URL(fileURLWithPath: zsh)
+        process.arguments = ["-c", "print -r -- \"${ZDOTDIR:-$HOME}\""]
+        process.environment = environment.merging(["HOME": home]) { $1 }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = handle
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in exited.signal() }
+        guard (try? process.run()) != nil else { return home }
+        guard exited.wait(timeout: .now() + 2) == .success else {
+            process.terminate()
+            return home
+        }
+        let dir = String(decoding: (try? Data(contentsOf: output)) ?? Data(), as: UTF8.self).split(separator: "\n").last.map(String.init) ?? ""
+        return process.terminationStatus == 0 && dir.hasPrefix("/") ? dir : home
+    }
+
+    static func fishDir(home: String, environment: [String: String]) -> String {
+        (environment["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? home + "/.config") + "/fish"
+    }
+
+    var dir: String {
+        let home = NSHomeDirectory()
+        let environment = ProcessInfo.processInfo.environment
+        switch self {
+        case .bash: return home
+        case .fish: return Shell.fishDir(home: home, environment: environment)
+        case .zsh:
+            if let hit = Shell.zdotdirs[home] { return hit }
+            let found = path.map { Shell.zdotdir(zsh: $0, home: home, environment: environment) } ?? home
+            Shell.zdotdirs[home] = found
+            return found
+        }
     }
 
     var files: [String] {
         switch self {
-        case .zsh: return [".zshrc"]
-        case .bash: return [".bashrc", ".bash_profile", ".bash_login", ".profile"]
-        case .fish: return [".config/fish/conf.d/figxit.fish", ".config/fish/config.fish"]
+        case .zsh: return [dir + "/.zshrc"]
+        case .bash: return [".bashrc", ".bash_profile", ".bash_login", ".profile"].map { dir + "/" + $0 }
+        case .fish: return [dir + "/conf.d/figxit.fish", dir + "/config.fish"]
         }
     }
 
     var target: String {
         switch self {
-        case .zsh: return ".zshrc"
-        case .fish: return ".config/fish/conf.d/figxit.fish"
+        case .zsh, .fish: return files[0]
         case .bash:
-            guard let login = [".bash_profile", ".bash_login", ".profile"].first(where: exists) else { return ".bash_profile" }
-            return text(login).contains(".bashrc") ? ".bashrc" : login
+            let home = NSHomeDirectory()
+            let logins = [".bash_profile", ".bash_login", ".profile"].map { home + "/" + $0 }
+            guard let login = logins.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return logins[0] }
+            return Shell.text(login).contains(".bashrc") ? home + "/.bashrc" : login
         }
     }
 
     var loadedFrom: String? {
-        files.first { text($0).lowercased().contains("figxit") }
+        files.first { Shell.setupCommand(in: Shell.text($0), for: self) != nil }
+    }
+
+    static func setupCommand(in text: String, for shell: Shell) -> String? {
+        let single = shell == .fish ? #"'(?:[^'\\]|\\.)*'"# : #"'(?:[^']|'\\'')*'"#
+        guard let pattern = try? Regex(#"(\#(single)|"[^"]*"|[^\s'"()`;|&]+)\s+init\s+\#(shell.rawValue)\b"#) else { return nil }
+        for line in text.split(separator: "\n") where !line.drop(while: \.isWhitespace).hasPrefix("#") {
+            for match in line.matches(of: pattern) {
+                guard let command = match.output[1].substring.map(String.init) else { continue }
+                if ["figxit", "figxit-engine"].contains((unquoted(command, for: shell) as NSString).lastPathComponent) { return command }
+            }
+        }
+        return nil
+    }
+
+    static func unquoted(_ command: String, for shell: Shell) -> String {
+        guard let quote = command.first, quote == "'" || quote == "\"" else { return command }
+        let inner = String(command.dropFirst().dropLast())
+        if quote == "\"" { return inner }
+        return shell == .fish ? inner.replacing(#/\\([\\'])/#) { String($0.output.1) } : inner.replacingOccurrences(of: "'\\''", with: "'")
     }
 
     var line: String {
@@ -447,6 +519,7 @@ final class SetupWindow: NSObject {
 
     func show(note: String = "") {
         if window == nil { build() }
+        Shell.forget()
         status.stringValue = note
         reload()
         NSApp.activate(ignoringOtherApps: true)
@@ -506,7 +579,7 @@ final class SetupWindow: NSObject {
         }
         if let file = shell.loadedFrom {
             return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
-                       detail: "\(version) at \(shell.path ?? ""). Loaded from ~/\(file).", trailing: [Panel.state("Set up", .ok)])
+                       detail: "\(version) at \(shell.path ?? ""). Loaded from \(Shell.shown(file)).", trailing: [Panel.state("Set up", .ok)])
         }
         let index = Shell.allCases.firstIndex(of: shell) ?? 0
         let copy = NSButton(title: "Copy Line", target: self, action: #selector(copyLine(_:)))
@@ -515,7 +588,7 @@ final class SetupWindow: NSObject {
             button.tag = index
             button.bezelStyle = .rounded
         }
-        add.toolTip = "Adds one line to ~/\(shell.target)"
+        add.toolTip = "Adds one line to \(Shell.shown(shell.target))"
         copy.toolTip = "Copies the line, to add it yourself"
         return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
                    detail: "\(version) at \(shell.path ?? "").", trailing: [Panel.state("Not set up", .off), copy, add])
@@ -598,7 +671,7 @@ final class SetupWindow: NSObject {
     }
 
     @objc private func checkAgain() {
-        Shell.forgetVersions()
+        Shell.forget()
         shownState = ""
         reload()
         status.stringValue = Checks.ready ? "Figxit is ready." : "No shell is set up."
@@ -620,7 +693,7 @@ final class SetupWindow: NSObject {
         let shell = Shell.allCases[sender.tag]
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(shell.line, forType: .string)
-        status.stringValue = "Copied the line for \(shell.rawValue). Add it to ~/\(shell.target)."
+        status.stringValue = "Copied the line for \(shell.rawValue). Add it to \(Shell.shown(shell.target))."
     }
 
     static func append(_ text: String, to path: String) throws {
@@ -630,23 +703,25 @@ final class SetupWindow: NSObject {
         try handle.write(contentsOf: Data(text.utf8))
     }
 
+    static func add(_ line: String, to path: String) throws {
+        let current = try Shell.read(path)
+        try append((current.isEmpty ? "" : current.last == 0x0A ? "\n" : "\n\n") + "# Figxit\n" + line + "\n", to: path)
+    }
+
     @objc private func addLine(_ sender: NSButton) {
         let shell = Shell.allCases[sender.tag]
-        let name = shell.target
-        let path = NSHomeDirectory() + "/" + name
+        let path = shell.target
         if let found = shell.loadedFrom {
-            status.stringValue = "~/\(found) already mentions figxit. Edit it by hand."
+            status.stringValue = "\(Shell.shown(found)) already loads Figxit."
             return
         }
-        let current = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        let addition = (current.isEmpty || current.hasSuffix("\n") ? "" : "\n") + (current.isEmpty ? "" : "\n") + "# Figxit\n" + shell.line + "\n"
         do {
             try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-            try Self.append(addition, to: path)
+            try Self.add(shell.line, to: path)
             reload()
-            status.stringValue = "Added to ~/\(name). Open a new terminal."
+            status.stringValue = "Added to \(Shell.shown(path)). Open a new terminal."
         } catch {
-            status.stringValue = "Could not write ~/\(name): \(error.localizedDescription)"
+            status.stringValue = "Could not add the line to \(Shell.shown(path)): \(error.localizedDescription) Use Copy Line and add it by hand."
         }
     }
 }

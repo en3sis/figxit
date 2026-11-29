@@ -1,5 +1,5 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
@@ -66,19 +66,19 @@ const SHELLS: Record<string, { file: string; lines: string[]; setup: string; rel
   zsh: {
     file: "shell/zsh/figxit.zsh",
     lines: ['source "$FIGXIT_APP/Contents/Resources/shell/zsh/figxit.zsh"'],
-    setup: 'add to ~/.zshrc: eval "$(figxit init zsh)"',
+    setup: 'eval "$(figxit init zsh)"',
     reload: "exec zsh",
   },
   bash: {
     file: "shell/bash/figxit.bash",
     lines: ['source "$FIGXIT_APP/Contents/Resources/shell/bash/figxit.bash"'],
-    setup: 'add to ~/.bashrc: eval "$(figxit init bash)"',
+    setup: 'eval "$(figxit init bash)"',
     reload: "exec bash",
   },
   fish: {
     file: "shell/fish/figxit.fish",
     lines: ['source "$FIGXIT_APP/Contents/Resources/shell/fish/figxit.fish"'],
-    setup: "add to ~/.config/fish/conf.d/figxit.fish: figxit init fish | source",
+    setup: "figxit init fish | source",
     reload: "exec fish",
   },
 };
@@ -86,8 +86,73 @@ const SHELLS: Record<string, { file: string; lines: string[]; setup: string; rel
 const RC: Record<string, string[]> = {
   zsh: [".zshrc"],
   bash: [".bashrc", ".bash_profile", ".bash_login", ".profile"],
-  fish: [".config/fish/conf.d/figxit.fish", ".config/fish/config.fish"],
+  fish: ["conf.d/figxit.fish", "config.fish"],
 };
+
+let zdotdir: string | undefined;
+
+function rcDir(name: string): string {
+  if (name === "bash") return homedir();
+  if (name === "fish") return join(process.env.XDG_CONFIG_HOME?.startsWith("/") ? process.env.XDG_CONFIG_HOME : join(homedir(), ".config"), "fish");
+  if (zdotdir === undefined) {
+    let dir = "";
+    const work = mkdtempSync(join(tmpdir(), "figxit-zsh-"));
+    try {
+      const zsh = findShell("zsh")?.path;
+      const out = openSync(join(work, "out"), "w");
+      const result = zsh ? Bun.spawnSync([zsh, "-c", 'print -r -- "${ZDOTDIR:-$HOME}"'], { stdin: "ignore", stdout: out, stderr: "ignore", timeout: 2000, killSignal: "SIGKILL" }) : null;
+      closeSync(out);
+      if (result?.success) dir = readFileSync(join(work, "out"), "utf8").trim().split("\n").pop() ?? "";
+    } catch {}
+    rmSync(work, { recursive: true, force: true });
+    zdotdir = dir.startsWith("/") ? dir : homedir();
+  }
+  return zdotdir;
+}
+
+function setupFile(name: string): string {
+  if (name !== "bash") return join(rcDir(name), RC[name]![0]!);
+  const logins = [".bash_profile", ".bash_login", ".profile"].map((rc) => join(homedir(), rc));
+  const login = logins.find((file) => existsSync(file));
+  if (!login) return logins[0]!;
+  try {
+    if (readFileSync(login, "utf8").includes(".bashrc")) return join(homedir(), ".bashrc");
+  } catch {}
+  return login;
+}
+
+function setupHint(name: string): string {
+  return `add to ${setupFile(name).replace(homedir(), "~")}: ${SHELLS[name]!.setup}`;
+}
+
+function unquoted(command: string, shell: string): string {
+  if (command.startsWith('"')) return command.slice(1, -1);
+  if (!command.startsWith("'")) return command;
+  return shell === "fish" ? command.slice(1, -1).replace(/\\([\\'])/g, "$1") : command.slice(1, -1).replaceAll("'\\''", "'");
+}
+
+function setupCommand(text: string, shell: string): string | null {
+  const single = shell === "fish" ? String.raw`'(?:[^'\\]|\\.)*'` : String.raw`'(?:[^']|'\\'')*'`;
+  const pattern = new RegExp(String.raw`(${single}|"[^"]*"|[^\s'"()\`;|&]+)\s+init\s+${shell}\b`, "g");
+  for (const line of text.split("\n")) {
+    if (line.trimStart().startsWith("#")) continue;
+    for (const match of line.matchAll(pattern)) {
+      const command = unquoted(match[1]!, shell);
+      if (["figxit", "figxit-engine"].includes(command.split("/").pop()!)) return command;
+    }
+  }
+  return null;
+}
+
+function setupIn(name: string): string | null {
+  for (const rc of RC[name]!) {
+    const file = join(rcDir(name), rc);
+    try {
+      if (setupCommand(readFileSync(file, "utf8"), name) !== null) return file;
+    } catch {}
+  }
+  return null;
+}
 
 const MINIMUM: Record<string, number> = { bash: 5, fish: 4 };
 
@@ -151,14 +216,8 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
       rows.push([loginShell() === name ? null : false, name, `${place}, too old, ${fix}`]);
       continue;
     }
-    const file = RC[name]!.find((rc) => {
-      try {
-        return readFileSync(join(homedir(), rc), "utf8").toLowerCase().includes("figxit");
-      } catch {
-        return false;
-      }
-    });
-    rows.push([file !== undefined, name, file ? `${place}, ${short ? "loaded from" : "set up in"} ~/${file}` : short ? place : `${place}, not set up, ${SHELLS[name]!.setup}`]);
+    const file = setupIn(name)?.replace(homedir(), "~");
+    rows.push([file !== undefined, name, file ? `${place}, ${short ? "loaded from" : "set up in"} ${file}` : short ? place : `${place}, not set up, ${setupHint(name)}`]);
   }
   return rows;
 }
@@ -289,7 +348,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [
       Boolean(process.env.FIGXIT_APP),
       "shell integration",
-      process.env.FIGXIT_APP ? "loaded" : `not loaded, ${login.setup}`,
+      process.env.FIGXIT_APP ? "loaded" : `not loaded, ${setupHint(loginShell())}`,
     ],
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
