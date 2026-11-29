@@ -1479,6 +1479,44 @@ describe.skipIf(!bash)("bash readline commands", () => {
     30000,
   );
 
+  for (const run of [
+    { name: "Enter", lines: [["fx 1", "\r"]], ran: "1", sent: ["X", "L"] },
+    { name: "Enter in vi insert mode", mode: "vi", lines: [["fx 1", "\r"]], ran: "1", sent: ["X", "L"] },
+    { name: "Enter in vi command mode", mode: "vi", lines: [["fx 1", `${ESC}\r`]], ran: "1", sent: ["X", "L"] },
+    { name: "Ctrl-O", lines: [["fx 1", "\x0f"]], ran: "1", sent: ["X", "L"] },
+    { name: "Enter on a continuation line", lines: [["fx 1 \\", "\r"], ["2", "\r"]], ran: "1 2", sent: ["X", "X", "L"] },
+    { name: "Ctrl-O on a continuation line", lines: [["fx 1 \\", "\r"], ["2", "\x0f"]], ran: "1 2", sent: ["X", "X", "L"] },
+    { name: "Ctrl-X Ctrl-E", lines: [["fx 1", "\x18\x05"]], editor: true, ran: "edited", sent: ["X"] },
+  ]) {
+    test(
+      `${run.name} sends X once for each line it ends`,
+      async () => {
+        const z = await start({ env: { FX_MODE: run.mode ?? "emacs" } });
+        try {
+          const mark = z.mark();
+          for (const [text, end] of run.lines) {
+            const typed = z.mark();
+            z.type(text!);
+            await z.edit(typed, text!);
+            z.type(end!);
+          }
+          if (run.editor) {
+            await z.until("editor", () => z.lines().includes("EDIT"));
+            z.release();
+          }
+          await z.until("command", () => z.ran().includes(run.ran));
+          const after = z.mark();
+          z.type("z");
+          await z.until("next edit", () => z.edits(after).length > 0);
+          expect(z.since(mark).filter((line) => ["X", "L"].includes(line))).toEqual(run.sent);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
   test(
     "with promptvars off, commands print nothing extra, also when it is turned off at the prompt",
     async () => {

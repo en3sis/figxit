@@ -61,6 +61,7 @@ _figxit_done() {
   _figxit_visible=0
   _figxit_last=
   _figxit_send X || return 0
+  _figxit_ended=1
   while IFS= read -r -t 0.05 -u "$_figxit_in" line; do
     [[ $line == Z"$_figxit_sep"* ]] && break
     _figxit_apply "$line"
