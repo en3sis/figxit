@@ -1325,7 +1325,6 @@ describe.skipIf(!bash)("bash readline commands", () => {
         const z = await start({ history: ["fx twice-1", "fx twice-2", "fx needle-42", "fx other-7"], env: { FX_MODE: mode } });
         try {
           for (const keys of ["\x12twice\x12", "\x12needlx\x7fe", "\x12needlx\x08e", "\x12needle\x17", "zz\x15\x12needle\x19"]) {
-            // L comes from PROMPT_COMMAND, before readline takes the terminal out of canonical mode, where the terminal driver takes Ctrl-R as its reprint key
             await z.state();
             const mark = z.mark();
             z.type(`${keys}\r`);
@@ -1345,7 +1344,6 @@ describe.skipIf(!bash)("bash readline commands", () => {
     async () => {
       const z = await start({ history: ["fx needle-42"] });
       try {
-        // the same wait for readline as in the Ctrl-R tests above
         await z.state();
         let mark = z.mark();
         z.type("\x12needle\x07ab");
