@@ -3,9 +3,13 @@ _figxit_bind() {
   local -A function macro command
   local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
-  local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert ' plain="bind -m $map" wrapped="bind -m $map"
+  local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert bracketed-paste-begin ' plain="bind -m $map" wrapped="bind -m $map"
   while IFS= read -r line; do
-    [[ $line =~ ^\"(.+)\":\ (.+)$ ]] && function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    if [[ $line =~ ^\"(.+)\":\ (.+)$ ]]; then
+      function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    elif [[ $line == \"?\":\ * ]]; then
+      function[${line:1:1}]=${line#*\": }
+    fi
   done < <(bind -m "$map" -p)
   while IFS= read -r line; do
     [[ $line =~ ^\"(.+)\":\ \"(.*)\"$ ]] && macro[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
@@ -23,11 +27,11 @@ _figxit_bind() {
     value=${function[$key]}
     case $value in
       reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
-      beginning-of-history | end-of-history | possible-*completions | quoted-insert) wrap='\C-x\C-_m' ;;
+      beginning-of-history | end-of-history | possible-*completions | quoted-insert | bracketed-paste-begin) wrap='\C-x\C-_m' ;;
       *edit-and-execute-command) wrap='\C-x\C-_d' ;;
       *) wrap= ;;
     esac
-    if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' ) ]]; then
+    if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' || $key =~ ^\\[23][0-7][0-7]$ ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
     elif [[ -n $wrap || $edit == *" $key "* ]]; then

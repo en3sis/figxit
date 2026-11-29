@@ -1499,6 +1499,78 @@ describe.skipIf(!bash)("bash readline commands", () => {
     },
     30000,
   );
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `a non-ASCII character in ${mode} mode sends the line with it`,
+      async () => {
+        const z = await start({ env: { FX_MODE: mode } });
+        try {
+          let mark = z.mark();
+          z.type("cd ");
+          await z.edit(mark, "cd ");
+          mark = z.mark();
+          let line = "cd ";
+          for (const char of ["é", "日", "🎉"]) {
+            line += char;
+            z.type(char);
+            await z.edit(mark, line);
+          }
+          expect(z.edits(mark)).toEqual(["cd é", "cd é日", "cd é日🎉"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "a bracketed paste closes the popup and keeps the pasted text, and Up then recalls history",
+    async () => {
+      const z = await start({ history: ["fx hist"] });
+      try {
+        let mark = z.mark();
+        z.type("cd ");
+        await z.edit(mark, "cd ");
+        z.show();
+        await z.settle("1 [cd ] 3");
+        mark = z.mark();
+        z.type(`${ESC}[200~zz 'q"é${ESC}[201~`);
+        await z.got(mark, "N");
+        expect(await z.state()).toBe(`0 [cd zz 'q"é] 10`);
+        z.type(`${ESC}[A`);
+        expect(await z.state()).toBe("0 [fx hist] 7");
+        expect(z.moves(mark)).toEqual([]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Up after a line change that sent nothing recalls history",
+    async () => {
+      const z = await start({ history: ["fx hist"] });
+      try {
+        let mark = z.mark();
+        z.type("fx ab");
+        await z.edit(mark, "fx ab");
+        z.show();
+        await z.settle("1 [fx ab] 5");
+        mark = z.mark();
+        z.type("\x14");
+        expect(await z.state()).toBe("1 [fx ba] 5");
+        z.type(`${ESC}[A`);
+        expect(await z.state()).toBe("0 [fx hist] 7");
+        expect(z.moves(mark)).toEqual([]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
 });
 
 const ALIASES = new Map([

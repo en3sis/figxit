@@ -72,11 +72,11 @@ _figxit_done() {
 _figxit_move() {
   _figxit_unpush
   _figxit_drain
-  if (( _figxit_visible )) && _figxit_send "K${_figxit_sep}$2"; then
+  if (( _figxit_visible )) && [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] && _figxit_send "K${_figxit_sep}$2"; then
     _figxit_to "$1" eat
   else
     _figxit_to "$1" pass
-    _figxit_recall=1
+    _figxit_visible=0 _figxit_recall=1
   fi
 }
 
