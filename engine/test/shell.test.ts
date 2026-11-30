@@ -1176,6 +1176,17 @@ describe.skipIf(!bash)("bash readline commands", () => {
     writeFileSync(join(dir, "kills"), '"\\C-h": backward-kill-word\nset keymap vi-insert\n"\\C-h": backward-kill-word\n"\\C-b": yank-pop\n');
     writeFileSync(join(dir, "menu"), "TAB: menu-complete\nset keymap vi-insert\nTAB: menu-complete\n");
     writeFileSync(
+      join(dir, "bindx"),
+      [
+        "for m in emacs vi-insert; do",
+        `  bind -m $m -x '"\\C-i": _vt tab "it'\\''s" "a\\\\b" "x\\"y"'`,
+        `  bind -m $m -x '"\\e[A": _vt up "a\\\\b" '\\''sq x'\\'''`,
+        `  bind -m $m -x '"\\C-j": _vt ctrlj "x\\"y"'`,
+        "done",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
       join(dir, "bashrc"),
       [
         "PS1='> '",
@@ -1187,8 +1198,10 @@ describe.skipIf(!bash)("bash readline commands", () => {
         `fx() { printf 'RAN %s\\n' "$*" >> "$FX_OUT"; }`,
         `slow() { printf 'STARTED\\n' >> "$FX_OUT"; while [[ ! -e $FX_RELEASE ]]; do sleep 0.01; done; printf 'DONE %s\\n' "$*" >> "$FX_OUT"; }`,
         `_fx_state() { _figxit_drain; printf 'STATE %s [%s] %s\\n' "$_figxit_visible" "$READLINE_LINE" "$READLINE_POINT" >> "$FX_OUT"; }`,
+        `_vt() { printf 'VT'; printf ' <%s>' "$@"; printf '\\n'; } >> "$FX_OUT"`,
         `bind -m emacs -x '"\\e[24~": _fx_state'`,
         `bind -m vi-insert -x '"\\e[24~": _fx_state'`,
+        '[[ -n $FX_RC ]] && source "$FX_RC"',
         "",
       ].join("\n"),
     );
@@ -1891,6 +1904,71 @@ describe.skipIf(!bash)("bash readline commands", () => {
     },
     30000,
   );
+
+  for (const [name, mode, enter] of [
+    ["emacs mode", "emacs", "\r"],
+    ["vi insert mode", "vi", "\r"],
+    ["vi command mode", "vi", `${ESC}\r`],
+  ]) {
+    test(
+      `$_ holds the last argument of the previous command, with Enter in ${name}`,
+      async () => {
+        const z = await start({ env: { FX_MODE: mode! } });
+        try {
+          for (const line of ["fx foo bar", 'fx "$_"']) {
+            const mark = z.mark();
+            z.type(`${line}${enter}`);
+            await z.got(mark, "L");
+          }
+          expect(z.ran()).toEqual(["foo bar", "bar"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "$_ holds the last argument of the previous command after Ctrl-N in vi insert mode",
+    async () => {
+      const z = await start({ env: { FX_MODE: "vi" } });
+      try {
+        for (const line of ["fx foo bar", 'fx "$_" three/\x0e']) {
+          const mark = z.mark();
+          z.type(`${line}\r`);
+          await z.got(mark, "L");
+        }
+        expect(z.ran()).toEqual(["foo bar", "bar three/alpha"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `user bind -x commands on Tab, Up and Ctrl-J in ${mode} mode get their arguments unchanged`,
+      async () => {
+        const z = await start({ env: { FX_MODE: mode, FX_RC: join(dir, "bindx") } });
+        const commands = () => z.lines().filter((line) => line.startsWith("VT "));
+        try {
+          z.type("\t");
+          await z.until("Tab command", () => commands().length === 1);
+          z.type(`${ESC}[A`);
+          await z.until("Up command", () => commands().length === 2);
+          z.type("\n");
+          await z.until("Ctrl-J command", () => commands().length === 3);
+          expect(commands()).toEqual([`VT <tab> <it's> <a\\b> <x"y>`, "VT <up> <a\\b> <sq x>", `VT <ctrlj> <x"y>`]);
+          expect(z.out()).not.toContain("unexpected EOF");
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
 });
 
 const ALIASES = new Map([
