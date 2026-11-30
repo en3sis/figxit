@@ -710,6 +710,43 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
+  test("a show names its shell, and in tmux the client that shows the pane, as tmux names it now, without a tmux run of its own", async () => {
+    const message = await show(type("make d"));
+    expect(message?.pid).toBe(process.pid);
+    expect(message?.client).toBeUndefined();
+    const bin = join(work, "bin-client");
+    const client = join(work, "tmux-client");
+    const alone = join(work, "tmux-client-alone");
+    mkdirSync(bin);
+    writeFileSync(client, "1111");
+    writeFileSync(alone, "");
+    writeFileSync(
+      join(bin, "tmux"),
+      `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n'#{client_pid}') echo >> '${alone}'; cat '${client}' ;;\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30 $(cat '${client}')" ;;\nesac\n`,
+    );
+    chmodSync(join(bin, "tmux"), 0o755);
+    const t = await session(28, line("H", 4242, join(work, "tmux.sock"), "%2", `${bin}:${process.env.PATH ?? ""}`, ""));
+    const clients: unknown[] = [];
+    const next = async () => {
+      const from = t.shows().length;
+      t.send("L", E("make d"));
+      const message = await until(() => t.shows()[from]);
+      expect(message?.pid).toBe(4242);
+      clients.push(message?.client);
+    };
+    try {
+      await next();
+      writeFileSync(client, "2222");
+      await Bun.sleep(1100);
+      for (const stop = Date.now() + 5000; clients.at(-1) !== 2222 && Date.now() < stop; await Bun.sleep(50)) await next();
+    } finally {
+      t.end();
+    }
+    expect(clients[0]).toBe(1111);
+    expect(clients.at(-1)).toBe(2222);
+    expect(readFileSync(alone, "utf8")).toBe("");
+  }, 20000);
+
   test("a cursor past the end of the line is read as the end", async () => {
     const message = await show(type("cd 🎉", 99));
     expect(message?.items[0]?.label).toBe("🎉x/");

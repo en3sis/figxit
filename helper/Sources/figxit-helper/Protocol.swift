@@ -23,6 +23,8 @@ struct Item: Decodable {
 struct Request: Decodable {
     let cmd: String
     let id: Int?
+    let pid: Int?
+    let client: Int?
     let grid: Grid?
     let items: [Item]?
     let selected: Int?

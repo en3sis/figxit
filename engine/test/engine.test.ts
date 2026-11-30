@@ -1183,6 +1183,11 @@ describe("tmux pane kept between words", () => {
     const cursor = parseShell(["4", "9", "80", "50"], { x: 0, y: 0 })!;
     expect(placeInPane(origin, cursor)).toBeNull();
   });
+
+  test("keeps the pid of the client tmux names, and none for a detached session", () => {
+    expect(parseOrigin("100 1 7 20 200 52 17 37 on top xterm-ghostty 100 50 4321\n", pad)?.client).toBe(4321);
+    expect(parseOrigin("0 0 8 0     on bottom  80 24 \n", pad)?.client).toBeUndefined();
+  });
 });
 
 describe("herdr panes", () => {
