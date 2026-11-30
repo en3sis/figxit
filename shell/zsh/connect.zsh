@@ -51,7 +51,9 @@ _figxit_connect() {
   fi
   _figxit_fd=$REPLY
   zle -F -w $_figxit_fd _figxit_recv
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${TERM_PROGRAM}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
+  local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
+  term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
 }
 
 _figxit_apply() {

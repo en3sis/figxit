@@ -168,6 +168,14 @@ enum Install {
         FileManager.default.fileExists(atPath: splitFlag)
     }
 
+    static var editorFlag: String {
+        (stoppedFlag as NSString).deletingLastPathComponent + "/editor-tree"
+    }
+
+    static var editorSeen: Bool {
+        FileManager.default.fileExists(atPath: editorFlag)
+    }
+
     static var enterInsertsFlag: String {
         (stoppedFlag as NSString).deletingLastPathComponent + "/enter-inserts"
     }
@@ -222,6 +230,7 @@ enum Install {
 
 enum Access {
     static let detail = "Needed in split panes (Cmd+D) and editor terminals, such as VS Code."
+    static let editorDetail = "Finds terminals in VS Code, Cursor and other Electron apps. Later windows start in screen reader mode until the app quits."
 
     static func request() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -262,6 +271,7 @@ enum Checks {
         let tmux = find("tmux") != nil
         let history = Install.historyFound
         let access = AXIsProcessTrusted()
+        let editors = Geometry.editorTree
         return [
             Check(icon: "sf:bolt.fill", tint: "3A3A3C", title: "Engine",
                   detail: running ? "Makes the rows of the popup." : "Select Resume Suggestions in the menu.",
@@ -276,6 +286,10 @@ enum Checks {
                   detail: access ? "Accessibility is on. The popup finds the pane." : Access.detail,
                   status: access ? "Allowed" : "Not allowed", level: access ? .ok : Install.splitSeen ? .bad : .off,
                   action: access ? nil : ("Allow…", #selector(SetupWindow.allowAccess))),
+            Check(icon: "sf:chevron.left.forwardslash.chevron.right", tint: "0A84FF", title: "Terminals in Electron apps",
+                  detail: Access.editorDetail,
+                  status: editors ? "On" : "Off", level: editors ? .ok : Install.editorSeen ? .bad : .off,
+                  action: editors ? nil : ("Turn On", #selector(SetupWindow.turnOnEditors))),
             Check(icon: "sf:clock.arrow.circlepath", tint: "8E8E93", title: "Atuin history",
                   detail: "Optional. Ranks the rows by your history.",
                   status: history ? "Found" : "Not found", level: history ? .ok : .off),
@@ -609,6 +623,12 @@ final class SetupWindow: NSObject {
         status.stringValue = "Turn on Figxit in the list that System Settings opened."
     }
 
+    @objc func turnOnEditors() {
+        Geometry.editorTree = true
+        reload()
+        status.stringValue = "Type in the editor's terminal again."
+    }
+
     @objc private func copyLoginFix(_ sender: NSButton) {
         guard let fix = Shell.allCases[sender.tag].loginFix else { return }
         NSPasteboard.general.clearContents()
@@ -742,6 +762,12 @@ final class StatusController: NSObject, NSMenuDelegate {
         FileManager.default.createFile(atPath: Install.splitFlag, contents: nil)
         refresh()
         setup.show(note: "The popup is hidden in this pane. Click Allow… on Panes and editors.")
+    }
+
+    func editorWithoutTree() {
+        guard !Install.editorSeen else { return }
+        FileManager.default.createFile(atPath: Install.editorFlag, contents: nil)
+        setup.show(note: "The popup is hidden in this app. Click Turn On on Terminals in Electron apps.")
     }
 
     private func refresh() {
