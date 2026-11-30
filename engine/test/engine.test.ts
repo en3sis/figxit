@@ -17,6 +17,7 @@ import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Alia
 import { loadSpec, registerSpec } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
 import { verbOf } from "../src/verbs";
+import { pinnedEnv } from "./env";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -391,7 +392,7 @@ describe("aliases", () => {
 
   test("the alias directive runs its command in the current directory", async () => {
     const repo = mkdtempSync(join(tmpdir(), "figxit-git-"));
-    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, stdout: "ignore", stderr: "ignore" });
+    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: pinnedEnv(repo), stdout: "ignore", stderr: "ignore" });
     git("init", "-q");
     git("config", "alias.figxit-test-sw", "checkout");
     registerSpec("gitish", {
