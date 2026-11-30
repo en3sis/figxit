@@ -22,24 +22,33 @@ _figxit_accept() {
 
 _figxit_fallback() {
   if (( _figxit_depth )); then
-    zle ${_figxit_base[$1]:-$2}
+    zle $1 -- "${@:2}"
     return
   fi
   _figxit_depth=1
-  { zle ${_figxit_orig[$1]:-$2} } always { _figxit_depth=0 }
+  { zle $1 -- "${@:2}" } always { _figxit_depth=0 }
+}
+
+_figxit_widget() {
+  local role=$_figxit_keys[$KEYS]
+  if [[ -n $role ]] && (( ! _figxit_depth )); then
+    $role "$@"
+  else
+    zle $1 -- "${@:2}"
+  fi
 }
 
 figxit-tab() {
   (( _figxit_visible && ! _figxit_depth )) && _figxit_accept && return
   _figxit_hold
-  _figxit_fallback figxit-tab expand-or-complete
+  _figxit_fallback ${1:-expand-or-complete} "${@:2}"
 }
 
 figxit-enter() {
   if (( _figxit_visible && ! _figxit_depth )) && _figxit_accept "R${_figxit_sep}1"; then
     (( _figxit_go )) || return 0
   fi
-  _figxit_fallback figxit-enter accept-line
+  _figxit_fallback ${1:-accept-line} "${@:2}"
 }
 
 _figxit_recalled() {
@@ -50,13 +59,13 @@ _figxit_recalled() {
 
 figxit-up() {
   (( _figxit_visible && ! _figxit_depth )) && _figxit_send "K${_figxit_sep}up" && return
-  _figxit_fallback figxit-up up-line-or-history
+  _figxit_fallback ${1:-up-line-or-history} "${@:2}"
   _figxit_recalled $?
 }
 
 figxit-down() {
   (( _figxit_visible && ! _figxit_depth )) && _figxit_send "K${_figxit_sep}down" && return
-  _figxit_fallback figxit-down down-line-or-history
+  _figxit_fallback ${1:-down-line-or-history} "${@:2}"
   _figxit_recalled $?
 }
 
@@ -64,9 +73,9 @@ figxit-esc() {
   _figxit_shown=0
   if (( _figxit_visible && ! _figxit_depth )); then
     _figxit_send "K${_figxit_sep}esc"
-    [[ ${_figxit_orig[figxit-esc]:-undefined-key} == undefined-key ]] && return
+    (( $# )) || return 0
   fi
-  _figxit_fallback figxit-esc beep
+  _figxit_fallback ${1:-undefined-key} "${@:2}"
 }
 
 figxit-focus() {
@@ -85,7 +94,7 @@ figxit-focus-pending() {
 }
 
 figxit-esc-esc() {
-  local c next=
+  local c next= esc
   read -s -k 1 -t 0 c && next=$c
   [[ $next == '[' ]] && read -s -k 1 -t 0 c && next+=$c
   [[ $next == '[0' ]] && read -s -k 1 -t 0 c && next+=$c
@@ -97,10 +106,11 @@ figxit-esc-esc() {
     zle figxit-report-end
   elif [[ $next == '[I' || $next == '[O' ]]; then
     zle -U -- $'\e'$next
-    zle figxit-esc
+    esc=${"$(bindkey -M main '\e')"##* }
+    figxit-esc ${esc:#figxit-esc}
   else
     [[ -n $next ]] && zle -U -- "$next"
     _figxit_held=0
-    _figxit_fallback figxit-esc-esc undefined-key
+    _figxit_fallback ${1:-undefined-key} "${@:2}"
   fi
 }

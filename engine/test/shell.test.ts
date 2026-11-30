@@ -1337,7 +1337,7 @@ describe("zsh cursor query", () => {
       "typeset -g _figxit_sep=$'\\x1f' _figxit_asked= _figxit_size= _figxit_cell= _figxit_typed=",
       "typeset -gF _figxit_asked_at=0 _figxit_wait=${FX_WAIT:-5}",
       "typeset -gi _figxit_reports=1 _figxit_seen=0 _figxit_ends=0 _figxit_visible=0 _figxit_held=0 _figxit_depth=0",
-      "typeset -gA _figxit_orig _figxit_base",
+      "typeset -gA _figxit_wrapped",
       "typeset -g _figxit_last= _figxit_fd= _figxit_sock=$PWD/none.sock",
       `source ${root}/shell/zsh/connect.zsh`,
       `source ${root}/shell/zsh/cursor.zsh`,
@@ -1984,6 +1984,412 @@ describe("zsh cursor query", () => {
         expect(z.lines().includes("ESC")).toBe(false);
       } finally {
         await z.close();
+      }
+    },
+    30000,
+  );
+});
+
+describe("zsh widgets that Figxit wraps", () => {
+  const SEP = "\x1f";
+  let dir = "";
+  let zdot = "";
+  let engines = 0;
+
+  beforeAll(() => {
+    dir = mkdtempSync("/tmp/fx");
+    zdot = join(dir, "zdot");
+    mkdirSync(zdot);
+    writeFileSync(
+      join(zdot, ".zshrc"),
+      [
+        "PS1='> '",
+        "[[ -n $FX_VI ]] && bindkey -v && bindkey -M viins '^R' history-incremental-search-backward",
+        "for _fx_entry in ${(s:|:)FX_HISTORY}; do print -s -- $_fx_entry; done",
+        "autoload -Uz add-zle-hook-widget history-search-end",
+        'if [[ -n $FX_SUDO ]]; then KEYTIMEOUT=30; _fx_sudo() { LBUFFER="sudo $LBUFFER" }; zle -N _fx_sudo; bindkey "\\e\\e" _fx_sudo; fi',
+        'if [[ -n $FX_UP ]]; then _fx_up() { BUFFER=MY-UP }; zle -N _fx_up; bindkey -M emacs "^[[A" _fx_up; fi',
+        "if [[ -n $FX_TAB ]]; then _fx_tab() { LBUFFER+=Z }; zle -N _fx_tab; bindkey '^I' _fx_tab; fi",
+        "_fx_search() {",
+        "  zle -N history-beginning-search-backward-end history-search-end",
+        "  zle -N history-beginning-search-forward-end history-search-end",
+        "  bindkey '^[[A' history-beginning-search-backward-end '^[[B' history-beginning-search-forward-end",
+        "}",
+        "_fx_suggest() {",
+        '  local want="echo alpha-beta-gamma"',
+        "  zle .self-insert",
+        "  POSTDISPLAY=",
+        '  [[ $want == "$BUFFER"?* ]] && POSTDISPLAY=${want#$BUFFER}',
+        "}",
+        "_fx_clear() { POSTDISPLAY=; zle _fx_orig_$1 }",
+        '_fx_modify() { local p=$POSTDISPLAY b=$BUFFER; POSTDISPLAY=; zle _fx_orig_$1; [[ $BUFFER == "$b" ]] && POSTDISPLAY=$p }',
+        "_fx_wrap() {",
+        "  local widget=$(bindkey '^M') action=modify",
+        "  widget=${widget##* }",
+        "  [[ $widgets[$widget] == user:_fx_wrapped_* ]] && return",
+        "  [[ $widget == accept-line ]] && action=clear",
+        "  zle -A $widget _fx_orig_$(( ++_fx_wraps ))",
+        '  functions[_fx_wrapped_$_fx_wraps]="_fx_$action $_fx_wraps"',
+        "  zle -N $widget _fx_wrapped_$_fx_wraps",
+        "}",
+        '_fx_finish() { print -r -- "FINISH [$POSTDISPLAY]" >> $FX_OUT }',
+        "if [[ -n $FX_SUGGEST ]]; then zle -N self-insert _fx_suggest; zle -N _fx_finish; add-zle-hook-widget line-finish _fx_finish; fi",
+        "if [[ -n $FX_REDEFINE ]]; then _fx_accept() { print -r -- ACCEPT >> $FX_OUT; zle .accept-line }; _fx_redefine() { zle -N accept-line _fx_accept }; precmd_functions+=(_fx_redefine); fi",
+        'if [[ -n $FX_BYNAME ]]; then _fx_byname() { (( ++_fx_prompts == 2 )) || return 0; _fx_prev=${${widgets[accept-line]#user:}:#builtin}; zle -N accept-line _fx_named }; _fx_named() { print -r -- NAMED >> $FX_OUT; if [[ -n $_fx_prev ]]; then $_fx_prev "$@"; else zle .accept-line; fi }; precmd_functions+=(_fx_byname); fi',
+        "[[ $FX_SUGGEST == before ]] && precmd_functions+=(_fx_wrap)",
+        "[[ $FX_SEARCH == before ]] && _fx_search",
+        `source ${root}/shell/zsh/figxit.zsh`,
+        "[[ $FX_SUGGEST == after ]] && precmd_functions+=(_fx_wrap)",
+        "[[ $FX_SEARCH == after ]] && _fx_search",
+        "[[ -n $FX_BREAK ]] && bindkey -M isearch '\\e' send-break",
+        '_fx_state() { print -r -- "STATE $KEYMAP $_figxit_visible [$BUFFER]" >> $FX_OUT }',
+        "zle -N _fx_state",
+        "for _fx_map in emacs viins vicmd; do bindkey -M $_fx_map '^[[24~' _fx_state; done",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  async function until<T>(what: string, find: () => T | undefined, ms = 10000): Promise<T> {
+    for (const stop = performance.now() + ms; ; await Bun.sleep(10)) {
+      const found = find();
+      if (found !== undefined) return found;
+      if (performance.now() > stop) throw new Error(`no ${what}`);
+    }
+  }
+
+  async function start(env: Record<string, string> = {}) {
+    const sock = join(dir, `e${++engines}.sock`);
+    const log = join(dir, `out${engines}`);
+    writeFileSync(log, "");
+    let client: Socket | undefined;
+    let received = "";
+    let read = 0;
+    let line = "";
+    let out = "";
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        open(socket) {
+          client = socket;
+        },
+        data(socket, chunk) {
+          received += Buffer.from(chunk).toString();
+          for (let end: number; (end = received.indexOf("\n", read)) >= 0; read = end + 1) {
+            const f = received.slice(read, end).split(SEP);
+            if (f[0] === "E") {
+              line = f[3] ?? "";
+              if (line.endsWith("cd al")) socket.write(`S${SEP}1\n`);
+            } else if (f[0] === "A" || f[0] === "R") {
+              socket.write(line === "cd al" ? `A${SEP}2${SEP}alpha/${f[0] === "R" ? `${SEP}1` : ""}\nS${SEP}0\n` : `A${SEP}-1${SEP}\n`);
+            } else if (f[0] === "N" || f[0] === "X" || f[0] === "L" || (f[0] === "K" && f[1] === "esc")) {
+              socket.write(`S${SEP}0\n`);
+            }
+          }
+        },
+      },
+    });
+    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+      cwd: dir,
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", FX_OUT: log, ...env },
+      terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
+    });
+    const output = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+    const states = () => output().filter((entry) => entry.startsWith("STATE "));
+    const z = {
+      out: () => out,
+      output,
+      reports: () => out.lastIndexOf(`${ESC}[?1004h`) > out.lastIndexOf(`${ESC}[?1004l`),
+      lines: () => received.split("\n").slice(0, -1),
+      prompts: () => z.lines().filter((entry) => entry === "L").length,
+      engine: (message: string) => client!.write(`${message}\n`),
+      type: (keys: string) => proc.terminal!.write(keys),
+      async run(command: string) {
+        const prompts = z.prompts();
+        z.type(`${command}\r`);
+        await until("prompt", () => (z.prompts() > prompts ? true : undefined));
+      },
+      async state(ms = 10000) {
+        const before = states().length;
+        z.type(`${ESC}[24~`);
+        return (await until("state", () => states()[before], ms)).replace(/^STATE /, "");
+      },
+      async settle(expected: string) {
+        let state = await z.state();
+        for (const stop = performance.now() + 3000; state !== expected && performance.now() < stop; ) state = await z.state();
+        expect(state).toBe(expected);
+      },
+      close() {
+        proc.kill(9);
+        proc.terminal!.close();
+        server.stop(true);
+      },
+    };
+    await until("prompt", () => (z.prompts() > 0 ? true : undefined));
+    return z;
+  }
+
+  async function press(z: Awaited<ReturnType<typeof start>>, keys: string[]) {
+    for (const key of keys) {
+      z.type(key);
+      if (key === ESC) await Bun.sleep(300);
+    }
+  }
+
+  test(
+    "Up and Down bound to history-search-end widgets find the entries that start with the line, with Figxit sourced before or after them",
+    async () => {
+      const got: Record<string, string[]> = {};
+      for (const order of ["before", "after"]) {
+        const z = await start({ FX_SEARCH: order, FX_HISTORY: "echo needle one|echo needle two|echo needle three|echo other" });
+        try {
+          z.type(`echo ne${ESC}[A`);
+          const first = await z.state();
+          z.type(`${ESC}[B${ESC}[A${ESC}[A${ESC}[A${ESC}[B`);
+          got[order] = [first, await z.state(), z.out().includes("No such widget") ? "error" : "no error"];
+        } finally {
+          z.close();
+        }
+      }
+      const found = ["main 0 [echo needle three]", "main 0 [echo needle two]", "no error"];
+      expect(got).toEqual({ before: found, after: found });
+    },
+    30000,
+  );
+
+  test(
+    "a plugin that wraps the widget on Enter at every prompt, like zsh-autosuggestions, leaves no suggestion on the accepted line and stops wrapping",
+    async () => {
+      const got: Record<string, { finish: string; wraps: boolean }> = {};
+      for (const order of ["before", "after"]) {
+        const z = await start({ FX_SUGGEST: order });
+        try {
+          await z.run("");
+          z.type("echo al");
+          expect(await z.state()).toBe("main 0 [echo al]");
+          const finished = z.output().filter((entry) => entry.startsWith("FINISH ")).length;
+          await z.run("");
+          const finish = z.output().filter((entry) => entry.startsWith("FINISH "))[finished]!;
+          await z.run("print -r -- WRAPS $_fx_wraps >> $FX_OUT");
+          await z.run("");
+          await z.run("print -r -- WRAPS $_fx_wraps >> $FX_OUT");
+          const wraps = z.output().filter((entry) => entry.startsWith("WRAPS "));
+          got[order] = { finish, wraps: wraps.length === 2 && wraps[0] === wraps[1] };
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual({ before: { finish: "FINISH []", wraps: true }, after: { finish: "FINISH []", wraps: true } });
+    },
+    30000,
+  );
+
+  test(
+    "a hook that defines the widget on Enter again at every prompt leaves one wrapper, and Enter still runs the hook's widget",
+    async () => {
+      const z = await start({ FX_REDEFINE: "1" });
+      try {
+        const count = "print -r -- WRAPS ${#${(M)${(k)widgets}:#.figxit-*-accept-line}} ${#${(M)${(k)functions}:#_figxit_*_accept-line}} >> $FX_OUT";
+        await z.run(count);
+        for (let i = 0; i < 3; i++) await z.run("");
+        await z.run(count);
+        const wraps = z.output().filter((entry) => entry.startsWith("WRAPS "));
+        const accepted = z.output().filter((entry) => entry === "ACCEPT").length;
+        expect({ wraps, accepted }).toEqual({ wraps: [wraps[0]!, wraps[0]!], accepted: 5 });
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a widget on Enter that a hook defines after the first prompt, calling the widget it replaced by its function name, runs at every Enter",
+    async () => {
+      const z = await start({ FX_BYNAME: "1" });
+      try {
+        for (let i = 0; i < 3; i++) await z.run("");
+        expect(z.output().filter((entry) => entry === "NAMED").length).toBe(2);
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "vi mode: the / search box closes with Enter and with Esc, r then Esc changes nothing, and Esc finishes : and Ctrl-R",
+    async () => {
+      const cases: [string, string[], string][] = [
+        ["/ then Enter", ["echo x", ESC, "/needle", "\r"], "vicmd 0 [echo needle-42]"],
+        ["/ then Esc", ["echo x", ESC, "/needle", ESC], "vicmd 0 [echo needle-42]"],
+        ["r then Esc", ["echo abcdef", ESC, "0r", ESC], "vicmd 0 [echo abcdef]"],
+        [": then Esc", ["echo abc def", ESC, ":backward-kill-line", ESC], "vicmd 0 [f]"],
+        ["Ctrl-R search then Esc", ["\x12needle", ESC, "x"], "main 0 [echo xneedle-42]"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, keys] of cases) {
+        const z = await start({ FX_VI: "1", FX_HISTORY: "echo needle-42" });
+        try {
+          await press(z, keys);
+          got[name] = await z.state(3000).catch(() => "still reading");
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "a keymap switched away from and back to at the prompt keeps its own Esc, also in : and Ctrl-R, and its own Up",
+    async () => {
+      const cases: [string, Record<string, string>, string[], string[], string][] = [
+        ["emacs, vi, emacs: Esc then x", {}, ["bindkey -v", "bindkey -e"], ["echo a", ESC, "x"], "main 0 [echo ax]"],
+        ["vi, emacs, vi: Esc then x", { FX_VI: "1" }, ["bindkey -e", "bindkey -v"], ["echo abc", ESC, "x"], "vicmd 0 [echo ab]"],
+        ["vi, emacs, vi: : then Esc", { FX_VI: "1" }, ["bindkey -e", "bindkey -v"], ["echo abc def", ESC, ":backward-kill-line", ESC], "vicmd 0 [f]"],
+        ["vi, emacs, vi: Ctrl-R then Esc", { FX_VI: "1", FX_HISTORY: "echo needle-42" }, ["bindkey -e", "bindkey -v"], ["\x12needle", ESC, "x"], "main 0 [echo xneedle-42]"],
+        ["emacs, vi, emacs: Ctrl-R then Esc, then b", { FX_HISTORY: "echo one two" }, ["bindkey -v", "bindkey -e"], ["\x12one", ESC, "b"], "main 0 [echo one two]"],
+        ["emacs, vi, emacs: Up bound in emacs only", { FX_UP: "1" }, ["bindkey -v", "bindkey -e"], [`${ESC}[A`], "main 0 [MY-UP]"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, commands, keys] of cases) {
+        const z = await start(env);
+        try {
+          for (const command of commands) await z.run(command);
+          await press(z, keys);
+          got[name] = await z.state();
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "Esc in a Ctrl-R search still waits for a Meta key in emacs mode, also after vi mode, and an Esc the user bound there is kept",
+    async () => {
+      const cases: [string, Record<string, string>, string[], string[], string][] = [
+        ["emacs: Esc, then b", {}, [], ["\x12one", ESC, "b"], "main 0 [echo one two]"],
+        ["vi, then emacs: Esc, then b", { FX_VI: "1" }, ["bindkey -e"], ["\x12one", ESC, "b"], "main 0 [echo one two]"],
+        ["emacs, then vi: Esc, then x", {}, ["bindkey -v; bindkey -M viins '^R' history-incremental-search-backward"], ["\x12one", ESC, "x"], "main 0 [echo xone two]"],
+        ["emacs: the user's Esc", { FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main 0 [xyz]"],
+        ["vi: the user's Esc", { FX_VI: "1", FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main 0 [xyz]"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, commands, keys] of cases) {
+        const z = await start({ FX_HISTORY: "echo one two", ...env });
+        try {
+          for (const command of commands) await z.run(command);
+          await press(z, keys);
+          got[name] = await z.state();
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "with the popup open, Up, Down, Esc, Tab and Enter still go to it while Ctrl-P and Ctrl-J do not, and Esc also leaves vi insert mode, after Esc Esc too",
+    async () => {
+      const sent = (z: Awaited<ReturnType<typeof start>>, from: number) => z.lines().slice(from).filter((entry) => /^[AKR]/.test(entry));
+      const z = await start();
+      try {
+        z.type("ls x");
+        await z.state();
+        const from = z.lines().length;
+        z.engine(`S${SEP}1`);
+        await z.settle("main 1 [ls x]");
+        z.type(`${ESC}[A${ESC}[B`);
+        await z.settle("main 1 [ls x]");
+        z.type(ESC);
+        await z.settle("main 0 [ls x]");
+        z.engine(`S${SEP}1`);
+        await z.settle("main 1 [ls x]");
+        z.type("\t");
+        await z.settle("main 0 [ls x]");
+        z.type("x\x7f");
+        await z.state();
+        z.engine(`S${SEP}1`);
+        await z.settle("main 1 [ls x]");
+        const prompts = z.prompts();
+        z.type("\r");
+        await until("prompt", () => (z.prompts() > prompts ? true : undefined));
+        expect(sent(z, from)).toEqual([`K${SEP}up`, `K${SEP}down`, `K${SEP}esc`, "A", `R${SEP}1`]);
+        z.type("ls y");
+        await z.state();
+        const later = z.lines().length;
+        z.engine(`S${SEP}1`);
+        await z.settle("main 1 [ls y]");
+        z.type("\x10");
+        await z.settle("main 1 [ls x]");
+        const next = z.prompts();
+        z.type("\n");
+        await until("prompt", () => (z.prompts() > next ? true : undefined));
+        expect(sent(z, later)).toEqual([]);
+      } finally {
+        z.close();
+      }
+      for (const [env, keys] of [[{ FX_VI: "1" }, [ESC]], [{ FX_VI: "1", FX_SUDO: "1" }, [`${ESC}${ESC}[O`]]] as const) {
+        const vi = await start(env);
+        try {
+          vi.type("ls x");
+          await vi.state();
+          const from = vi.lines().length;
+          vi.engine(`S${SEP}1`);
+          await vi.settle("main 1 [ls x]");
+          await press(vi, [...keys]);
+          await vi.settle("vicmd 0 [ls x]");
+          expect([...new Set(sent(vi, from))]).toEqual([`K${SEP}esc`]);
+        } finally {
+          vi.close();
+        }
+      }
+    },
+    60000,
+  );
+
+  test(
+    "after Tab bound to a widget of any name, the popup stays hidden until a key is typed",
+    async () => {
+      const z = await start({ FX_TAB: "1" });
+      try {
+        z.type("ls x");
+        await z.state();
+        const from = z.lines().length;
+        z.type("\t");
+        expect(await z.state()).toBe("main 0 [ls xZ]");
+        z.type("y");
+        expect(await z.state()).toBe("main 0 [ls xZy]");
+        expect(z.lines().slice(from).filter((entry) => entry.startsWith(`E${SEP}`)).map((entry) => entry.split(SEP)[3])).toEqual(["ls xZy"]);
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a row that Tab inserts goes to the engine as the new line at once, and focus reports stay on",
+    async () => {
+      const z = await start();
+      try {
+        z.type("cd al");
+        await z.settle("main 1 [cd al]");
+        const from = z.lines().length;
+        z.type("\t");
+        const line = await until("line after Tab", () => z.lines().slice(from).find((entry) => entry !== "A"));
+        expect({ line: line.split(SEP).filter((_, i) => i !== 1 && i !== 2), reports: z.reports() }).toEqual({ line: ["E", "cd alpha/", "120 35"], reports: true });
+      } finally {
+        z.close();
       }
     },
     30000,
