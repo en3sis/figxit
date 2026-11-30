@@ -54,7 +54,7 @@ function _figxit_prompt --on-event fish_prompt
     set _figxit_last
     set _figxit_painted 0
     _figxit_open; or return 0
-    test -d $_figxit_dir; and echo 0 >$_figxit_dir/shown
+    test -n "$_figxit_pid" -a -d "$_figxit_dir"; and echo 0 >$_figxit_dir/shown
     _figxit_aliases
     set _figxit_turn (math $_figxit_turn + 1)
     _figxit_send "L$_figxit_sep$_figxit_turn"
@@ -70,6 +70,7 @@ end
 function _figxit_watch
     test "$TERM" != dumb -a -z "$STY"; or return 0
     test $argv[1] -eq $_figxit_watching; and return 0
+    test $argv[1] -eq 0 -o -S "$_figxit_sock"; or return 0
     set _figxit_watching $argv[1]
     if test $argv[1] -eq 1
         printf '\e[?1004h' >/dev/tty

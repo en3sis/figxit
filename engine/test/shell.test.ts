@@ -880,6 +880,23 @@ describe("focus reports", () => {
     );
 
     test.skipIf(skip)(
+      `${shell}: without the engine's socket, focus reports stay off`,
+      async () => {
+        const z = await start(shell, { FIGXIT_SOCK: join(dir, "none.sock") });
+        try {
+          z.type(`echo ready-${product}`);
+          await until("typed line", () => (z.out().includes("ready-") ? true : undefined));
+          z.type("\r");
+          await until("command output", () => (z.out().includes("ready-42") ? true : undefined));
+          expect(z.out().includes(ON)).toBe(false);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
       `${shell}: a shell that runs one command with -c and exits writes nothing to the terminal`,
       async () => {
         const command = shell === "bash" ? [bash!, "--noprofile", "--rcfile", bashrc, "-i", "-c", "echo done"] : shell === "fish" ? [fish!, "-i", "-c", "echo done"] : ["zsh", "-d", "-i", "-c", "echo done"];

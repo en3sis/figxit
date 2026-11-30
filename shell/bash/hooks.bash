@@ -19,7 +19,7 @@ _figxit_watch() {
   [[ ${TERM-} == dumb || -n ${STY-} ]] && return 0
   (( $1 == _figxit_watching )) && return 0
   if (( $1 )); then
-    [[ ${PS0-} == *$'\e[?1004l' ]] || return 0
+    [[ ${PS0-} == *$'\e[?1004l' && -S $_figxit_sock ]] || return 0
     _figxit_watching=1
     { printf '\e[?1004h' >/dev/tty; } 2>/dev/null
   else
