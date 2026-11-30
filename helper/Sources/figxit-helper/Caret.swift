@@ -103,7 +103,7 @@ enum Caret {
     static func stale(pid: pid_t, executable: String) -> Bool {
         var info = proc_bsdinfo()
         var file = stat()
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0, stat(executable, &file) == 0 else { return true }
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0, stat(executable, &file) == 0 else { return false }
         let started = Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000
         let written = Double(file.st_ctimespec.tv_sec) + Double(file.st_ctimespec.tv_nsec) / 1_000_000_000
         return started < written
