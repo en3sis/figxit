@@ -1187,6 +1187,17 @@ describe.skipIf(!bash)("bash readline commands", () => {
       ].join("\n"),
     );
     writeFileSync(
+      join(dir, "atuin"),
+      [
+        "for m in emacs vi-insert; do",
+        `  bind -m $m '"\\C-x\\C-_A0\\a": ""'`,
+        `  bind -m $m -x '"\\C-x\\C-_A4\\a": _vt atuin'`,
+        `  bind -m $m '"\\e[A": "\\C-x\\C-_A4\\a\\C-x\\C-_A0\\a"'`,
+        "done",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
       join(dir, "bashrc"),
       [
         "PS1='> '",
@@ -1962,6 +1973,30 @@ describe.skipIf(!bash)("bash readline commands", () => {
           await z.until("Ctrl-J command", () => commands().length === 3);
           expect(commands()).toEqual([`VT <tab> <it's> <a\\b> <x"y>`, "VT <up> <a\\b> <sq x>", `VT <ctrlj> <x"y>`]);
           expect(z.out()).not.toContain("unexpected EOF");
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+
+    test(
+      `an Up macro that runs another tool's bind -x command moves in the popup in ${mode} mode, and runs the tool when the popup is closed`,
+      async () => {
+        const z = await start({ env: { FX_MODE: mode, FX_RC: join(dir, "atuin") } });
+        const runs = () => z.lines().filter((line) => line === "VT <atuin>").length;
+        try {
+          z.type(`${ESC}[A`);
+          await z.until("tool", () => runs() === 1);
+          let mark = z.mark();
+          z.type("zz");
+          await z.edit(mark, "zz");
+          z.show();
+          await z.settle("1 [zz] 2");
+          mark = z.mark();
+          z.type(`${ESC}[A`);
+          await z.got(mark, "K\x1fup");
+          expect(runs()).toBe(1);
         } finally {
           await z.close();
         }

@@ -76,7 +76,7 @@ _figxit_bind() {
       fi
       _figxit_pass[$name]="bind -m $map -x '${line//\'/\'\\\'\'}'"
     elif [[ -n ${macro[$key]+x} ]]; then
-      [[ ${macro[$key]} == *'\C-x\C-_'* ]] && continue
+      [[ ${macro[$key]} =~ ^'\C-x\C-_1'[a-z][0-9]+'\C-x\C-_2'[a-z][0-9]+('\C-x\C-_h')?$ ]] && continue
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": \"${macro[$key]//\'/\'\\\'\'}\"'"
     elif [[ -n ${function[$key]+x} ]]; then
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": ${function[$key]}'"
