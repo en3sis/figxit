@@ -39,7 +39,7 @@ _figxit_report() {
   local -a match mbegin mend
   local -A size
   local -F stop=$(( EPOCHREALTIME + _figxit_wait ))
-  [[ $1 == ask ]] && trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); print -n -- "\e[5n" >/dev/tty' INT
+  [[ $1 == ask ]] && trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); builtin print -n -- "\e[5n" >/dev/tty' INT
   # Inside _figxit_recv, a read through zle runs every fd handler, and zle then runs the others,
   # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
   # instead, and take new queries from the engine by hand.

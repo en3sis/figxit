@@ -1023,36 +1023,38 @@ describe("aliases defined before Figxit", () => {
     30000,
   );
 
+  const ctrlCWhileZshWaits = async (rc: string) => {
+    const z = await zsh(rc);
+    try {
+      await z.until("line start", () => z.kinds().includes("L"));
+      z.engine(`Q${SEP}1`);
+      await z.until("query 1", () => z.count(`${ESC}[6n`) === 1);
+      z.type(`${ESC}[?62;22c${PLAIN}${ESC}[5;12R${END}`);
+      await z.until("answer to 1", () => z.kinds().includes("C"));
+      z.engine(`Q${SEP}2`);
+      await z.until("query 2", () => z.count(`${ESC}[6n`) === 2);
+      const prompts = z.count("> ");
+      let marks = z.count(`${ESC}[5n`);
+      z.type("\x03");
+      await z.until("new prompt", () => {
+        for (; marks < z.count(`${ESC}[5n`); marks++) z.type(END);
+        return z.count("> ") > prompts && z.kinds().at(-1) === "L";
+      });
+      z.type("echo alive-$((6*7))\r");
+      await z.until("command", () => z.count("alive-42") === 1);
+      expect(z.screen()).not.toContain("illegal pid");
+    } finally {
+      await z.close();
+    }
+  };
+
   for (const [name, kill] of [
     ["an alias", KILL],
     ["a function", 'kill() { builtin kill -9 "$@"; }'],
   ]) {
     test(
       `zsh: with kill -9 as ${name}, Ctrl-C while zsh waits for a reply ends the line and the shell keeps running`,
-      async () => {
-        const z = await zsh(kill!);
-        try {
-          await z.until("line start", () => z.kinds().includes("L"));
-          z.engine(`Q${SEP}1`);
-          await z.until("query 1", () => z.count(`${ESC}[6n`) === 1);
-          z.type(`${ESC}[?62;22c${PLAIN}${ESC}[5;12R${END}`);
-          await z.until("answer to 1", () => z.kinds().includes("C"));
-          z.engine(`Q${SEP}2`);
-          await z.until("query 2", () => z.count(`${ESC}[6n`) === 2);
-          const prompts = z.count("> ");
-          let marks = z.count(`${ESC}[5n`);
-          z.type("\x03");
-          await z.until("new prompt", () => {
-            for (; marks < z.count(`${ESC}[5n`); marks++) z.type(END);
-            return z.count("> ") > prompts && z.kinds().at(-1) === "L";
-          });
-          z.type("echo alive-$((6*7))\r");
-          await z.until("command", () => z.count("alive-42") === 1);
-          expect(z.screen()).not.toContain("illegal pid");
-        } finally {
-          await z.close();
-        }
-      },
+      () => ctrlCWhileZshWaits(kill!),
       30000,
     );
 
@@ -1078,6 +1080,12 @@ describe("aliases defined before Figxit", () => {
       30000,
     );
   }
+
+  test(
+    "zsh: with print -r as an alias, Ctrl-C while zsh waits for a reply ends the line and the shell keeps running",
+    () => ctrlCWhileZshWaits("alias print='print -r'"),
+    30000,
+  );
 
   test.skipIf(!bash)("bash: Figxit's functions are the same as without the aliases, and a second load keeps the aliases on", () => {
     const clean = loadBash(bash!, "");
