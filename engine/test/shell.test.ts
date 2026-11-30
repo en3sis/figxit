@@ -1154,21 +1154,28 @@ describe("zsh with the engine", () => {
   mkdirSync(zdot, { recursive: true });
   writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
   for (const name of [`s${"x".repeat(200)}`, "deploy.txt", "dev.txt"]) writeFileSync(join(dir, name), "");
+  writeFileSync(join(dir, "Makefile"), "deploy:\n\t@echo DEPLOY-$$((6*7))\n");
 
-  async function start() {
+  async function start(helping = true) {
     const state = mkdtempSync(join(work, "e-"));
     writeFileSync(join(state, "stopped"), "");
     const sent: any[] = [];
     let pending = "";
-    const helper = Bun.listen({
-      unix: join(state, "h.sock"),
-      socket: {
-        data(_socket, chunk) {
-          pending += Buffer.from(chunk).toString();
-          for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) sent.push(JSON.parse(pending.slice(0, newline)));
-        },
-      },
-    });
+    const helper = helping
+      ? Bun.listen({
+          unix: join(state, "h.sock"),
+          socket: {
+            data(socket, chunk) {
+              pending += Buffer.from(chunk).toString();
+              for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) {
+                const message = JSON.parse(pending.slice(0, newline));
+                sent.push(message);
+                if (message.cmd === "show") socket.write(`${JSON.stringify({ event: "shown", id: message.id })}\n`);
+              }
+            },
+          },
+        })
+      : null;
     const sock = join(state, "e.sock");
     const env = { ...pinnedEnv(state), FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") };
     const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
@@ -1215,7 +1222,7 @@ describe("zsh with the engine", () => {
         proc.kill(9);
         await proc.exited;
         proc.terminal!.close();
-        helper.stop(true);
+        helper?.stop(true);
       },
     };
     await until("prompt", () => z.prompts() > 0);
@@ -1288,6 +1295,20 @@ describe("zsh with the engine", () => {
       await z.type("p");
       await z.until("popup for ls dep", () => z.shows().at(-1)?.items.length === 1);
       expect(z.queries()).toBe(asked + 1);
+    } finally {
+      await z.stop();
+    }
+  }, 60000);
+
+  test("Enter with no helper to show the popup: zsh runs the line as typed", async () => {
+    const z = await start(false);
+    try {
+      await z.type("make dep");
+      await Bun.sleep(500);
+      z.write("\r");
+      await z.until("make's answer", () => /No rule to make target|DEPLOY-42/.test(z.screen()));
+      expect(z.screen()).toContain("No rule to make target");
+      expect(z.screen()).not.toContain("DEPLOY-42");
     } finally {
       await z.stop();
     }
