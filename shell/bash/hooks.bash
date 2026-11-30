@@ -28,6 +28,13 @@ _figxit_watch() {
   fi
 }
 
+# First in PROMPT_COMMAND: after Ctrl-C, reports are still on while the user's prompt commands run.
+_figxit_unwatch() {
+  local status=$?
+  _figxit_watch 0
+  return "$status"
+}
+
 _figxit_prompt() {
   _figxit_watch 0
   _figxit_last=

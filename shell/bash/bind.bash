@@ -15,6 +15,7 @@ _figxit_bind() {
 
   bind -m "$map" -x '"\C-x\C-_h": _figxit_hook'
   bind -m "$map" '"\C-x\C-_p": ""'
+  bind -m "$map" -x '"\C-x\C-_o": _figxit_watch 0'
   for key in "${!function[@]}"; do
     value=${function[$key]}
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' ) ]]; then
@@ -24,6 +25,10 @@ _figxit_bind() {
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_h\""
+    elif [[ $value == edit-and-execute-command || $value == vi-edit-and-execute-command ]]; then
+      printf -v name 'x%02d' $(( id++ ))
+      bind -m "$map" "\"\\C-x\\C-_$name\": $value"
+      bind -m "$map" "\"$key\": \"\\C-x\\C-_o\\C-x\\C-_$name\""
     fi
   done
 
@@ -81,6 +86,12 @@ _figxit_bind_command() {
     [[ -n ${function[$key]+x} ]] || continue
     bind -m vi-command "\"\\C-x\\C-_a$id\": ${function[$key]}"
     bind -m vi-command "\"$key\": \"\\C-x\\C-_d\\C-x\\C-_a$(( id++ ))\""
+  done
+  bind -m vi-command -x '"\C-x\C-_o": _figxit_watch 0'
+  for key in "${!function[@]}"; do
+    [[ ${function[$key]} == edit-and-execute-command || ${function[$key]} == vi-edit-and-execute-command ]] || continue
+    bind -m vi-command "\"\\C-x\\C-_x$id\": ${function[$key]}"
+    bind -m vi-command "\"$key\": \"\\C-x\\C-_o\\C-x\\C-_x$(( id++ ))\""
   done
   bind -m vi-command -x '"\C-x\C-_r": _figxit_report vi-command'
   bind -m vi-command '"\C-x\C-_p": ""'

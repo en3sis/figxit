@@ -1,6 +1,6 @@
 _figxit_line_init() {
   _figxit_last= _figxit_typed=
-  _figxit_visible=0 _figxit_held=0 _figxit_shown=0
+  _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
   _figxit_connect || return 0
   _figxit_bind
   _figxit_watch 1
@@ -20,6 +20,7 @@ _figxit_redraw() {
     return 0
   fi
   _figxit_held=0
+  [[ $widgets[$LASTWIDGET] == user:edit-command-line ]] && _figxit_watching=0
   (( _figxit_watching )) || _figxit_watch 1
   (( PENDING )) && return 0
   if (( _figxit_stalled )); then
@@ -50,6 +51,10 @@ _figxit_watch() {
   (( $1 == _figxit_watching )) && return 0
   _figxit_watching=$1
   if (( $1 )); then
+    # zle prints the second string when it stops reading a line, also on Ctrl-C, which skips
+    # zle-line-finish, and edit-command-line prints it before it starts the editor.
+    [[ ${zle_bracketed_paste[2]-} == *$'\e[?1004l' ]] ||
+      zle_bracketed_paste=("${zle_bracketed_paste[1]-}" "${zle_bracketed_paste[2]-}"$'\e[?1004l')
     print -n -- $'\e[?1004h' >/dev/tty
   else
     print -n -- $'\e[?1004l' >/dev/tty
