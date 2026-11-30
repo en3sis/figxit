@@ -395,6 +395,7 @@ describe("files in a folder", () => {
     const flags = async (buffer: string) =>
       ((await suggest(buffer, buffer.length, cwd, history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
     expect(await flags("view agz")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view pi.1")).toEqual([["api.1.gz", false, false]]);
     expect(await flags("view AP")).toEqual([["api.1.gz", true, true]]);
   });
 });
