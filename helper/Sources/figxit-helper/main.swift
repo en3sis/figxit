@@ -222,10 +222,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func appActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard let shown = shown, app?.processIdentifier != shown.pid else { return }
+        guard Self.hidesPopup(shown: shown?.pid, activated: app?.processIdentifier) else { return }
         forget()
         popup.hide()
         server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
+    }
+
+    /// Another app coming forward hides the popup. Its own terminal coming back draws nothing:
+    /// the popup returns only through its shell's focus in, so it never shows over another tab.
+    static func hidesPopup(shown: pid_t?, activated: pid_t?) -> Bool {
+        guard let shown = shown else { return false }
+        return activated != shown
     }
 
     private func handle(_ line: Data) -> Data? {
