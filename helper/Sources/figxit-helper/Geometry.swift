@@ -10,9 +10,15 @@ struct Terminal {
 enum Geometry {
     static let assumedTitlebar: CGFloat = 28
     static let physicalPixels = "com.mitchellh.ghostty"
+    static let editors: Set<String> = ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92"]
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
     private static var treeRequested: Set<pid_t> = []
+
+    static var editorTree: Bool {
+        get { UserDefaults.standard.bool(forKey: "editorTree") }
+        set { UserDefaults.standard.set(newValue, forKey: "editorTree") }
+    }
 
     static func frontTerminal() -> Terminal? {
         guard let app = NSWorkspace.shared.frontmostApplication,
@@ -76,12 +82,21 @@ enum Geometry {
         return (element, AXNode(depth: 0, role: axRole(element), frame: axFrame(element).map(Rect.init)))
     }
 
-    static func axSurface(pid: pid_t) -> CGRect? {
-        let app = AXUIElementCreateApplication(pid)
+    static func manualAccessibility(_ pid: pid_t) {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    static func requestTree(_ terminal: Terminal, wanted: Bool = editorTree, write: (pid_t) -> Void = manualAccessibility) -> Bool {
+        guard wanted, editors.contains(terminal.bundleId ?? ""), !treeRequested.contains(terminal.pid) else { return false }
+        treeRequested.insert(terminal.pid)
+        write(terminal.pid)
+        return true
+    }
+
+    static func axSurface(_ terminal: Terminal) -> CGRect? {
+        let app = AXUIElementCreateApplication(terminal.pid)
         var element = axElement(app, kAXFocusedUIElementAttribute)
-        if element == nil, !treeRequested.contains(pid) {
-            treeRequested.insert(pid)
-            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        if element == nil, requestTree(terminal) {
             element = axElement(app, kAXFocusedUIElementAttribute)
         }
         for _ in 0...surfaceDepth {
@@ -145,10 +160,16 @@ enum Geometry {
 
     static func locate(grid: Grid, terminal: Terminal, window: CGRect?) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
-        let surface = AXIsProcessTrusted() ? axSurface(pid: terminal.pid) : nil
+        let surface = AXIsProcessTrusted() ? axSurface(terminal) : nil
+        let scale = (surface ?? window).flatMap { screen(containing: $0)?.backingScaleFactor } ?? 2
+        return place(grid: grid, terminal: terminal, surface: surface, window: window, scale: scale)
+    }
+
+    static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat) -> (placement: Placement?, split: Bool) {
+        let bundleId = terminal.bundleId ?? ""
+        if surface == nil, editors.contains(bundleId) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
-        let scale = screen(containing: base)?.backingScaleFactor ?? 2
-        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: terminal.bundleId == physicalPixels)
+        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: bundleId == physicalPixels)
     }
 
     static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool) -> (placement: Placement?, split: Bool) {

@@ -146,11 +146,11 @@ After Esc, the shell waits to tell it apart from arrow keys: 400 ms in zsh, 500 
 |---|---|
 | Shells | zsh, bash 5 or later, fish 4 or later |
 | Terminals | Ghostty, iTerm2, Terminal. Herdr.app, experimental, with the same setting as Zed |
-| Editors | VS Code and Cursor, with Accessibility. Zed, experimental, with a setting |
+| Editors | VS Code and Cursor, with Accessibility and a setting. Zed, experimental, with a setting |
 | Multiplexers | tmux and herdr, in any terminal app |
 | Not tested yet | WezTerm, Alacritty, and kitty without tmux, other editors built on VS Code, JetBrains IDEs |
 
-Split panes and the terminal in VS Code or Cursor need Accessibility. Zed and Herdr.app need a setting. See below.
+Split panes need Accessibility. The terminal in VS Code or Cursor needs Accessibility and a setting, and Zed and Herdr.app need a setting. See below.
 
 ## Extra completions
 
@@ -182,7 +182,9 @@ These need Accessibility, and the list stays hidden without it:
 
 To allow it, click **Allow…** in Figxit Setup or in Settings, then turn on Figxit in System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27). Figxit opens Setup the first time it finds one of these terminals without the permission, and `figxit doctor` shows the state.
 
-Figxit uses Accessibility to read the position and size of the focused text area, nothing else. It does not read the text, and it does not click or type. In editors built on Electron, like VS Code, it also turns on the accessibility tree the first time you type in the terminal, so the first list after the editor starts can be missing.
+Figxit uses Accessibility to read the position and size of the focused text area, nothing else. It does not read the text, and it does not click or type.
+
+VS Code and Cursor keep their accessibility tree off until an app asks for it, and without it Figxit cannot find their terminal. When **Settings > Permissions > VS Code and Cursor terminals** is on, Figxit asks for the tree the first time you type in their terminal, so the first list after the editor starts can be missing. The editor then behaves as if a screen reader were running, until you quit it: windows you open or reload start in Screen Reader Optimized mode and can play its sounds. The setting is off by default. Setup offers it the first time one of these terminals asks for the list. Turning it off does not change an editor that already has the tree until you quit that editor.
 
 Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet.
 
@@ -215,6 +217,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 
 - macOS only.
 - Without Accessibility, the list stays hidden in split panes of the terminal app and in editor terminals.
+- The terminal in VS Code and Cursor needs the VS Code and Cursor terminals setting.
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
 - Outside tmux, the terminal must report its cursor position.

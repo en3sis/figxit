@@ -18,6 +18,14 @@ final class GeometryTests: XCTestCase {
         Geometry.visibleSurface(frame, parentRole: role, parentFrame: parent)
     }
 
+    private func place(_ json: String, in app: String, surface: CGRect? = nil, window: CGRect) -> (placement: Placement?, split: Bool) {
+        Geometry.place(grid: grid(json), terminal: Terminal(pid: 1, name: nil, bundleId: app), surface: surface, window: window, scale: 2)
+    }
+
+    private func requestTree(pid: pid_t, app: String, wanted: Bool, writes: inout [pid_t]) -> Bool {
+        Geometry.requestTree(Terminal(pid: pid, name: nil, bundleId: app), wanted: wanted) { writes.append($0) }
+    }
+
     func testShellThatFillsTheWindowIsPlaced() {
         let result = fit(#"{"cols":120,"rows":35,"col":6,"row":2,"cellPxW":8,"cellPxH":21,"pane":true}"#)
         XCTAssertFalse(result.split)
@@ -111,5 +119,46 @@ final class GeometryTests: XCTestCase {
         XCTAssertNil(surface(textArea, in: CGRect(x: 0, y: 344, width: 597, height: 353)))
         XCTAssertEqual(surface(textArea, in: CGRect(x: 479, y: 91, width: 597, height: 353)), CGRect(x: 479, y: 91, width: 101, height: 353))
         XCTAssertEqual(surface(textArea, in: CGRect(x: 0, y: 343, width: 597, height: 353)), CGRect(x: 0, y: 343, width: 580, height: 101))
+    }
+
+    func testAppsOutsideTheEditorListGetNoTreeRequest() {
+        var writes: [pid_t] = []
+        for (pid, app) in zip(70001..., ["com.googlecode.iterm2", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.mitchellh.ghostty"]) {
+            XCTAssertFalse(requestTree(pid: pid_t(pid), app: app, wanted: true, writes: &writes))
+        }
+        XCTAssertEqual(writes, [])
+    }
+
+    func testEditorsGetNoTreeRequestWhileTheSettingIsOff() {
+        var writes: [pid_t] = []
+        XCTAssertFalse(requestTree(pid: 70101, app: "com.microsoft.VSCode", wanted: false, writes: &writes))
+        XCTAssertFalse(requestTree(pid: 70102, app: "com.todesktop.230313mzl4w4u92", wanted: false, writes: &writes))
+        XCTAssertEqual(writes, [])
+    }
+
+    func testEachEditorProcessGetsOneTreeRequestWhileTheSettingIsOn() {
+        var writes: [pid_t] = []
+        XCTAssertTrue(requestTree(pid: 70201, app: "com.microsoft.VSCode", wanted: true, writes: &writes))
+        XCTAssertFalse(requestTree(pid: 70201, app: "com.microsoft.VSCode", wanted: true, writes: &writes))
+        XCTAssertTrue(requestTree(pid: 70202, app: "com.todesktop.230313mzl4w4u92", wanted: true, writes: &writes))
+        XCTAssertEqual(writes, [70201, 70202])
+    }
+
+    func testEditorTerminalWithoutItsSurfaceIsHiddenAsASplit() {
+        let window = CGRect(x: 0, y: 0, width: 1720, height: 1000)
+        for app in ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"] {
+            let result = place(#"{"cols":229,"rows":53,"col":6,"row":40,"cellPxW":7,"cellPxH":17,"pane":true}"#, in: app, window: window)
+            XCTAssertNil(result.placement)
+            XCTAssertTrue(result.split)
+        }
+    }
+
+    func testEditorTerminalWithItsSurfaceIsPlacedInTheSurface() {
+        let screen = CGRect(x: 48, y: 70, width: 1653, height: 908)
+        let result = place(#"{"cols":229,"rows":53,"col":6,"row":40,"cellPxW":7,"cellPxH":17,"pane":true}"#, in: "com.microsoft.VSCode",
+                           surface: screen, window: CGRect(x: 0, y: 0, width: 1720, height: 1000))
+        XCTAssertEqual(result.placement?.source, "ax")
+        XCTAssertEqual(result.placement?.x, 48 + 6 * 7)
+        XCTAssertEqual(result.placement?.yTop, 70 + 40 * 17)
     }
 }

@@ -57,7 +57,7 @@ async function accessibility(): Promise<boolean | null> {
 }
 
 function accessDetail(allowed: boolean, splitSeen: boolean): string {
-  if (allowed) return "allowed, the popup works in split panes (Cmd+D) and editor terminals";
+  if (allowed) return "allowed, the popup works in split panes (Cmd+D), and in VS Code and Cursor once their setting is on in Figxit Settings";
   const hidden = "not allowed, the popup stays hidden in split panes (Cmd+D) and editor terminals";
   return splitSeen ? `${hidden}. One was used: open Figxit Setup and click Allow… on Panes and editors` : `${hidden}, optional`;
 }

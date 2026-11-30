@@ -250,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let located = terminal.map { Geometry.locate(grid: grid, terminal: $0, window: window?.frame) }
             guard let terminal = terminal, let placement = located?.placement else {
                 if located?.split == true, !AXIsProcessTrusted() { status?.splitWithoutAccess() }
+                if located?.split == true, AXIsProcessTrusted(), !Geometry.editorTree, Geometry.editors.contains(terminal?.bundleId ?? "") { status?.editorWithoutTree() }
                 forget()
                 popup.hide()
                 server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
