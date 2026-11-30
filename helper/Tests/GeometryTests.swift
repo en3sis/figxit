@@ -161,4 +161,46 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(result.placement?.x, 48 + 6 * 7)
         XCTAssertEqual(result.placement?.yTop, 70 + 40 * 17)
     }
+
+    func testQuarterPaneWithoutCellSizeIsNotPlacedFromTheWindow() {
+        let result = fit(#"{"cols":106,"rows":29,"col":6,"row":5,"pane":true}"#, base: CGRect(x: 0, y: 0, width: 1720, height: 1000))
+        XCTAssertNil(result.placement)
+    }
+
+    func testKittyHalfWidthSplitWithAWindowWideSurfaceIsHidden() {
+        let result = place(#"{"cols":74,"rows":48,"col":5,"row":10,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "net.kovidgoyal.kitty",
+                           surface: CGRect(x: 0, y: 53, width: 1200, height: 800), window: CGRect(x: 0, y: 25, width: 1200, height: 828))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testKittyQuarterPaneWithAWindowWideSurfaceIsHidden() {
+        let result = place(#"{"cols":75,"rows":25,"col":5,"row":10,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "net.kovidgoyal.kitty",
+                           surface: CGRect(x: 0, y: 53, width: 1200, height: 800), window: CGRect(x: 0, y: 25, width: 1200, height: 828))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testKittyWithOnePaneIsPlacedInTheWindowWideSurface() {
+        let result = place(#"{"cols":150,"rows":50,"col":5,"row":10,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "net.kovidgoyal.kitty",
+                           surface: CGRect(x: 0, y: 53, width: 1200, height: 800), window: CGRect(x: 0, y: 25, width: 1200, height: 828))
+        XCTAssertEqual(result.placement?.source, "ax")
+        XCTAssertEqual(result.placement?.x, 5 * 8)
+        XCTAssertEqual(result.placement?.yTop, 53 + 10 * 16)
+    }
+
+    func testBottomPaneOfAnITermSplitStillUsesItsSurface() {
+        let result = place(#"{"cols":120,"rows":20,"col":5,"row":3,"cellPxW":8,"cellPxH":17,"pane":true}"#, in: "com.googlecode.iterm2",
+                           surface: CGRect(x: 0, y: 425, width: 960, height: 400), window: CGRect(x: 0, y: 25, width: 960, height: 800))
+        XCTAssertEqual(result.placement?.source, "ax")
+        XCTAssertEqual(result.placement?.x, 5 * 8)
+        XCTAssertEqual(result.placement?.yTop, 425 + 3 * 17)
+    }
+
+    func testWezTermQuarterPaneOnARetinaScreenIsHidden() {
+        let result = place(#"{"cols":59,"rows":20,"col":6,"row":2,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "com.github.wez.wezterm",
+                           window: CGRect(x: 100, y: 80, width: 979, height: 684))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
 }
