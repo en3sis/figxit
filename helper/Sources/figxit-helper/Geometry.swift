@@ -10,7 +10,6 @@ struct Terminal {
 enum Geometry {
     static let assumedTitlebar: CGFloat = 28
     static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
-    static let editors: Set<String> = ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92"]
     static let cellPadding: [String: CGSize] = ["com.github.wez.wezterm": CGSize(width: 1, height: 0.5)]
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
@@ -87,8 +86,18 @@ enum Geometry {
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
-    static func requestTree(_ terminal: Terminal, wanted: Bool = editorTree, write: (pid_t) -> Void = manualAccessibility) -> Bool {
-        guard wanted, editors.contains(terminal.bundleId ?? ""), !treeRequested.contains(terminal.pid) else { return false }
+    static func bundleURL(_ pid: pid_t) -> URL? {
+        NSRunningApplication(processIdentifier: pid)?.bundleURL
+    }
+
+    static func electron(_ terminal: Terminal, bundle: (pid_t) -> URL? = bundleURL) -> Bool {
+        guard let app = bundle(terminal.pid) else { return false }
+        return FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
+    }
+
+    static func requestTree(_ terminal: Terminal, wanted: Bool = editorTree, bundle: (pid_t) -> URL? = bundleURL,
+                            write: (pid_t) -> Void = manualAccessibility) -> Bool {
+        guard wanted, !treeRequested.contains(terminal.pid), electron(terminal, bundle: bundle) else { return false }
         treeRequested.insert(terminal.pid)
         write(terminal.pid)
         return true
@@ -166,9 +175,10 @@ enum Geometry {
         return place(grid: grid, terminal: terminal, surface: surface, window: window, scale: scale)
     }
 
-    static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat) -> (placement: Placement?, split: Bool) {
+    static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat,
+                      bundle: (pid_t) -> URL? = bundleURL) -> (placement: Placement?, split: Bool) {
         let bundleId = terminal.bundleId ?? ""
-        if surface == nil, editors.contains(bundleId) { return (nil, true) }
+        if surface == nil, electron(terminal, bundle: bundle) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
         let physical = physicalPixels.contains(bundleId)
         let padCells = cellPadding[bundleId] ?? .zero

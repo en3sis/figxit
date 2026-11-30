@@ -5,6 +5,27 @@ final class GeometryTests: XCTestCase {
     private let window = CGRect(x: 100, y: 80, width: 987, height: 777)
     private let textArea = CGRect(x: 0, y: -245, width: 580, height: 689)
     private let scrollArea = CGRect(x: 0, y: 91, width: 597, height: 353)
+    private static let electronApps = ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf"]
+    private static let otherApps = ["com.googlecode.iterm2", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.mitchellh.ghostty"]
+    private static let apps = FileManager.default.temporaryDirectory.appendingPathComponent("figxit-apps-\(UUID().uuidString)")
+
+    override class func setUp() {
+        super.setUp()
+        for app in electronApps + otherApps {
+            let frameworks = bundle(app).appendingPathComponent("Contents/Frameworks")
+            let folder = electronApps.contains(app) ? frameworks.appendingPathComponent("Electron Framework.framework") : frameworks
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+    }
+
+    override class func tearDown() {
+        try? FileManager.default.removeItem(at: apps)
+        super.tearDown()
+    }
+
+    private static func bundle(_ app: String) -> URL {
+        apps.appendingPathComponent("\(app).app")
+    }
 
     private func grid(_ json: String) -> Grid {
         try! JSONDecoder().decode(Grid.self, from: Data(json.utf8))
@@ -19,11 +40,13 @@ final class GeometryTests: XCTestCase {
     }
 
     private func place(_ json: String, in app: String, surface: CGRect? = nil, window: CGRect) -> (placement: Placement?, split: Bool) {
-        Geometry.place(grid: grid(json), terminal: Terminal(pid: 1, name: nil, bundleId: app), surface: surface, window: window, scale: 2)
+        Geometry.place(grid: grid(json), terminal: Terminal(pid: 1, name: nil, bundleId: app), surface: surface, window: window, scale: 2,
+                       bundle: { _ in Self.bundle(app) })
     }
 
     private func requestTree(pid: pid_t, app: String, wanted: Bool, writes: inout [pid_t]) -> Bool {
-        Geometry.requestTree(Terminal(pid: pid, name: nil, bundleId: app), wanted: wanted) { writes.append($0) }
+        Geometry.requestTree(Terminal(pid: pid, name: nil, bundleId: app), wanted: wanted, bundle: { _ in Self.bundle(app) },
+                             write: { writes.append($0) })
     }
 
     func testShellThatFillsTheWindowIsPlaced() {
@@ -121,12 +144,20 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(surface(textArea, in: CGRect(x: 0, y: 343, width: 597, height: 353)), CGRect(x: 0, y: 343, width: 580, height: 101))
     }
 
-    func testAppsOutsideTheEditorListGetNoTreeRequest() {
+    func testAppsNotBuiltOnElectronGetNoTreeRequest() {
         var writes: [pid_t] = []
-        for (pid, app) in zip(70001..., ["com.googlecode.iterm2", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.mitchellh.ghostty"]) {
+        for (pid, app) in zip(70001..., Self.otherApps) {
             XCTAssertFalse(requestTree(pid: pid_t(pid), app: app, wanted: true, writes: &writes))
         }
         XCTAssertEqual(writes, [])
+    }
+
+    func testOtherEditorBuiltOnElectronGetsOneTreeRequestWhileTheSettingIsOn() {
+        var writes: [pid_t] = []
+        XCTAssertFalse(requestTree(pid: 70301, app: "com.exafunction.windsurf", wanted: false, writes: &writes))
+        XCTAssertTrue(requestTree(pid: 70302, app: "com.exafunction.windsurf", wanted: true, writes: &writes))
+        XCTAssertFalse(requestTree(pid: 70302, app: "com.exafunction.windsurf", wanted: true, writes: &writes))
+        XCTAssertEqual(writes, [70302])
     }
 
     func testEditorsGetNoTreeRequestWhileTheSettingIsOff() {
@@ -146,7 +177,7 @@ final class GeometryTests: XCTestCase {
 
     func testEditorTerminalWithoutItsSurfaceIsHiddenAsASplit() {
         let window = CGRect(x: 0, y: 0, width: 1720, height: 1000)
-        for app in ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92"] {
+        for app in Self.electronApps {
             let result = place(#"{"cols":229,"rows":53,"col":6,"row":40,"cellPxW":7,"cellPxH":17,"pane":true}"#, in: app, window: window)
             XCTAssertNil(result.placement)
             XCTAssertTrue(result.split)
