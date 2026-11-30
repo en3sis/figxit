@@ -203,4 +203,11 @@ final class GeometryTests: XCTestCase {
         XCTAssertNil(result.placement)
         XCTAssertTrue(result.split)
     }
+
+    func testWezTermPaddingOfOneCellAtTheSidesAndHalfACellAtTheBottomIsCounted() {
+        let result = place(#"{"cols":120,"rows":40,"col":6,"row":2,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "com.github.wez.wezterm",
+                           window: CGRect(x: 100, y: 80, width: 979, height: 684))
+        XCTAssertEqual(result.placement?.x, 100 + 8 + 6 * 8)
+        XCTAssertEqual(result.placement?.yTop, 80 + 28 + 8 + 2 * 16)
+    }
 }

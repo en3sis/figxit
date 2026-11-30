@@ -11,6 +11,7 @@ enum Geometry {
     static let assumedTitlebar: CGFloat = 28
     static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
     static let editors: Set<String> = ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92"]
+    static let cellPadding: [String: CGSize] = ["com.github.wez.wezterm": CGSize(width: 1, height: 0.5)]
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
     private static var treeRequested: Set<pid_t> = []
@@ -170,11 +171,12 @@ enum Geometry {
         if surface == nil, editors.contains(bundleId) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
         let physical = physicalPixels.contains(bundleId)
+        let padCells = cellPadding[bundleId] ?? .zero
         if let surface = surface, let window = window, windowWide(surface, in: window) {
-            let check = fit(grid: grid, base: window, focused: false, scale: scale, physical: physical)
+            let check = fit(grid: grid, base: window, focused: false, scale: scale, physical: physical, padCells: padCells)
             if check.placement == nil { return check }
         }
-        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: physical)
+        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: physical, padCells: padCells)
     }
 
     static func windowWide(_ surface: CGRect, in window: CGRect) -> Bool {
@@ -182,25 +184,27 @@ enum Geometry {
             && surface.minY - window.minY <= 2 * assumedTitlebar
     }
 
-    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool) -> (placement: Placement?, split: Bool) {
+    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool, padCells: CGSize = .zero) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
-        let padX = CGFloat(grid.padX ?? 0)
-        let padY = CGFloat(grid.padY ?? 0)
+        let fixedX = CGFloat(grid.padX ?? 0)
+        let fixedY = CGFloat(grid.padY ?? 0)
         let cols = CGFloat(max(grid.cols, 1))
         let rows = CGFloat(max(grid.rows, 1))
         let source = focused ? "ax" : "cg"
-        var cellW = cellPoints(px: grid.cellPxW, scale: scale, estimate: (base.width - 2 * padX) / cols)
+        var cellW = cellPoints(px: grid.cellPxW, scale: scale, estimate: (base.width - 2 * fixedX) / cols)
+        var cellH: CGFloat = 0
+        var padX: CGFloat { fixedX + padCells.width * cellW }
+        var padY: CGFloat { fixedY + padCells.height * cellH }
 
-        var cellH: CGFloat
         var top: CGFloat
         if source == "ax" {
-            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - 2 * padY) / rows)
+            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - 2 * fixedY) / rows)
             top = base.minY
         } else if grid.cellPxH != nil {
-            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - assumedTitlebar - 2 * padY) / rows)
+            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - assumedTitlebar - 2 * fixedY) / rows)
             top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
         } else {
-            cellH = (base.height - assumedTitlebar - 2 * padY) / rows
+            cellH = (base.height - assumedTitlebar - 2 * fixedY) / rows
             top = base.minY + assumedTitlebar
         }
 
