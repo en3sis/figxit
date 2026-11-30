@@ -230,7 +230,7 @@ enum Install {
 
 enum Access {
     static let detail = "Needed in split panes (Cmd+D) and editor terminals, such as VS Code."
-    static let editorDetail = "Later windows start in screen reader mode until the editor quits."
+    static let editorDetail = "Finds terminals in VS Code, Cursor and other Electron apps. Later windows start in screen reader mode until the app quits."
 
     static func request() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -286,7 +286,7 @@ enum Checks {
                   detail: access ? "Accessibility is on. The popup finds the pane." : Access.detail,
                   status: access ? "Allowed" : "Not allowed", level: access ? .ok : Install.splitSeen ? .bad : .off,
                   action: access ? nil : ("Allow…", #selector(SetupWindow.allowAccess))),
-            Check(icon: "sf:chevron.left.forwardslash.chevron.right", tint: "0A84FF", title: "VS Code and Cursor terminals",
+            Check(icon: "sf:chevron.left.forwardslash.chevron.right", tint: "0A84FF", title: "Terminals in Electron apps",
                   detail: Access.editorDetail,
                   status: editors ? "On" : "Off", level: editors ? .ok : Install.editorSeen ? .bad : .off,
                   action: editors ? nil : ("Turn On", #selector(SetupWindow.turnOnEditors))),
@@ -767,7 +767,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     func editorWithoutTree() {
         guard !Install.editorSeen else { return }
         FileManager.default.createFile(atPath: Install.editorFlag, contents: nil)
-        setup.show(note: "The popup is hidden in this editor. Click Turn On on VS Code and Cursor terminals.")
+        setup.show(note: "The popup is hidden in this app. Click Turn On on Terminals in Electron apps.")
     }
 
     private func refresh() {

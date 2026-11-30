@@ -97,7 +97,7 @@ final class SettingsWindow: NSObject {
             Panel.row(
                 icon: "sf:chevron.left.forwardslash.chevron.right",
                 tint: "0A84FF",
-                title: "VS Code and Cursor terminals",
+                title: "Terminals in Electron apps",
                 tag: nil,
                 detail: Access.editorDetail,
                 trailing: [editors]
