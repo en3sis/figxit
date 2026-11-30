@@ -144,7 +144,7 @@ describe("reading the line", () => {
   test("options of sudo, time and command are skipped with their values", () => {
     expect(commandWords(["sudo", "-u", "root", "git", "checkout"])).toEqual(["git", "checkout"]);
     expect(commandWords(["sudo", "-E", "-H", "git"])).toEqual(["git"]);
-    expect(commandWords(["sudo", "-a", "pam", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-r", "sysadm_r", "-t", "sysadm_t", "git"])).toEqual(["git"]);
     expect(commandWords(["sudo", "-Eu", "root", "git"])).toEqual(["git"]);
     expect(commandWords(["sudo", "-uroot", "FOO=1", "git"])).toEqual(["git"]);
     expect(commandWords(["sudo", "--", "git"])).toEqual(["git"]);
@@ -459,6 +459,8 @@ describe("redirections and wrapper options", () => {
       "exec -a x scm checkout ma",
       "sudo --user=root scm checkout ma",
       "sudo --group staff --preserve-env scm checkout ma",
+      "sudo -l scm checkout ma",
+      "sudo --list scm checkout ma",
     ];
     for (const line of lines) {
       expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
