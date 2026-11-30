@@ -4,10 +4,11 @@ _figxit_accept() {
   _figxit_drain
   (( _figxit_visible )) || return 1
   [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] || return 1
-  _figxit_send "$1" || return 1
+  _figxit_id=$(( _figxit_id + 1 ))
+  _figxit_send "$1$_figxit_sep$_figxit_id" || return 1
   while IFS= read -r -t 0.3 -u "$_figxit_in" line; do
-    if [[ $line == A"$_figxit_sep"* ]]; then
-      line=${line#*"$_figxit_sep"}
+    if [[ $line == A"$_figxit_sep$_figxit_id$_figxit_sep"* ]]; then
+      line=${line#A"$_figxit_sep$_figxit_id$_figxit_sep"}
       count=${line%%"$_figxit_sep"*}
       text=${line#*"$_figxit_sep"}
       (( count < 0 )) && return 1

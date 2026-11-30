@@ -99,10 +99,12 @@ export class Bridge {
         this.position = this.located;
         this.located = null;
         break;
-      case "a":
-        this.accepting = f[1] ?? "";
-        if (!this.wires.engine(f[2] === "R" ? (f[3] === "1" ? `R${SEP}1` : "R") : "A")) this.answer(`-1${SEP}`);
+      case "a": {
+        const id = f[1] ?? "";
+        this.accepting = id;
+        if (!this.wires.engine(f[2] === "R" ? `R${SEP}${f[3] === "1" ? 1 : ""}${SEP}${id}` : `A${SEP}${id}`)) this.answer(`${id}${SEP}-1${SEP}`);
         return;
+      }
       case "p": {
         const found = this.plain && this.wires.locate ? this.wires.locate(f[2] ?? "", f[3] ?? "") : { fields: null, typed: "", busy: false };
         const typed = splitTyped(found.typed);
@@ -138,13 +140,13 @@ export class Bridge {
 
   lost() {
     this.idle();
-    if (this.accepting !== null) this.answer(`-1${SEP}`);
+    if (this.accepting !== null) this.answer(`${this.accepting}${SEP}-1${SEP}`);
     this.wires.shell(`S${SEP}0`);
   }
 
   private answer(rest: string) {
-    this.wires.shell(`r${SEP}${this.accepting}${SEP}${rest}`);
-    this.accepting = null;
+    this.wires.shell(`r${SEP}${rest}`);
+    if (rest.startsWith(`${this.accepting}${SEP}`)) this.accepting = null;
   }
 
   private idle() {
