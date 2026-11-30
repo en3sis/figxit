@@ -200,12 +200,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let shown = shown else { return forget() }
         guard let terminal = Geometry.frontTerminal(), terminal.pid == shown.pid else { return }
         let current = Geometry.cgWindow(pid: shown.pid)
-        if current?.id != shown.window { return dismiss(shown.id) }
-        guard current?.frame != shown.frame else { return }
+        let follow = Geometry.follow(current, window: shown.window, frame: shown.frame, grid: shown.grid, terminal: terminal)
         self.shown?.frame = current?.frame
-        if Caret.handles(terminal) { return placeAtCaret() }
-        if let placement = Geometry.locate(grid: shown.grid, terminal: terminal, window: current?.frame).placement {
-            popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        switch follow {
+        case .kept: break
+        case .hidden: dismiss(shown.id)
+        case .caret: placeAtCaret()
+        case .placed(let placement): popup.show(items: shown.items, selected: shown.selected, placement: placement)
         }
     }
 

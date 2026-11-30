@@ -7,6 +7,11 @@ struct Terminal {
     let bundleId: String?
 }
 
+enum Follow {
+    case kept, hidden, caret
+    case placed(Placement)
+}
+
 enum Geometry {
     static let assumedTitlebar: CGFloat = 28
     static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
@@ -41,6 +46,16 @@ enum Geometry {
             return (id, rect)
         }
         return nil
+    }
+
+    static func follow(_ current: (id: Int, frame: CGRect)?, window: Int?, frame: CGRect?, grid: Grid, terminal: Terminal,
+                       caret: (Terminal) -> Bool = Caret.handles,
+                       locate: (Grid, Terminal, CGRect?) -> (placement: Placement?, split: Bool) = Geometry.locate(grid:terminal:window:)) -> Follow {
+        if current?.id != window { return .hidden }
+        guard current?.frame != frame else { return .kept }
+        if caret(terminal) { return .caret }
+        guard let placement = locate(grid, terminal, current?.frame).placement else { return .hidden }
+        return .placed(placement)
     }
 
     static func cgWindowFrame(pid: pid_t) -> CGRect? {
