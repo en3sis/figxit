@@ -1157,7 +1157,7 @@ describe.skipIf(!bash)("bash reply reader", () => {
 
 describe.skipIf(!bash)("bash readline commands", () => {
   const ANSWERS: Record<string, string> = { c: `${ESC}[?62;22c`, "14t": `${ESC}[4;600;960t`, "16t": `${ESC}[6;20;8t`, "6n": `${ESC}[5;12R` };
-  const engines = new Map<Socket<unknown>, { lines: string[]; visible: boolean; pending: string; decoder: TextDecoder }>();
+  const engines = new Map<Socket<unknown>, { lines: string[]; visible: boolean; pending: string; decoder: TextDecoder; line: string; row?: { line: string; text: string } }>();
   let dir = "";
   let server: ReturnType<typeof Bun.listen> | undefined;
 
@@ -1171,6 +1171,10 @@ describe.skipIf(!bash)("bash readline commands", () => {
     writeFileSync(join(dir, "showall"), "set show-all-if-ambiguous on\n");
     writeFileSync(join(dir, "pager"), "set show-all-if-ambiguous on\nset completion-query-items 0\n");
     writeFileSync(join(dir, "editor"), ["#!/bin/sh", 'printf "EDIT\\n" >> "$FX_OUT"', 'while [ ! -e "$FX_RELEASE" ]; do sleep 0.01; done', 'printf "fx edited\\n" > "$1"', ""].join("\n"), { mode: 0o755 });
+    mkdirSync(join(dir, "three"));
+    for (const name of ["alpha", "beta", "delta"]) writeFileSync(join(dir, "three", name), "");
+    writeFileSync(join(dir, "kills"), '"\\C-h": backward-kill-word\nset keymap vi-insert\n"\\C-h": backward-kill-word\n"\\C-b": yank-pop\n');
+    writeFileSync(join(dir, "menu"), "TAB: menu-complete\nset keymap vi-insert\nTAB: menu-complete\n");
     writeFileSync(
       join(dir, "bashrc"),
       [
@@ -1192,7 +1196,7 @@ describe.skipIf(!bash)("bash readline commands", () => {
       unix: join(dir, "e.sock"),
       socket: {
         open(socket) {
-          engines.set(socket, { lines: [], visible: false, pending: "", decoder: new TextDecoder() });
+          engines.set(socket, { lines: [], visible: false, pending: "", decoder: new TextDecoder(), line: "" });
         },
         data(socket, chunk) {
           const engine = engines.get(socket)!;
@@ -1201,6 +1205,8 @@ describe.skipIf(!bash)("bash readline commands", () => {
             const line = engine.pending.slice(0, newline);
             engine.pending = engine.pending.slice(newline + 1);
             engine.lines.push(line);
+            if (line[0] === "E") engine.line = line.split("\x1f")[3]!;
+            if (engine.row && (line === "A" || line[0] === "R")) socket.write(engine.row.line === engine.line ? `A\x1f0\x1f${engine.row.text}\n` : "A\x1f-1\x1f\n");
             if (engine.visible && (line === "N" || line === "X" || line === "L" || line === "K\x1fesc")) {
               engine.visible = false;
               socket.write("S\x1f0\n");
@@ -1262,7 +1268,7 @@ describe.skipIf(!bash)("bash readline commands", () => {
       },
     });
     const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
-    let engine: { lines: string[]; visible: boolean } | undefined;
+    let engine: { lines: string[]; visible: boolean; line: string; row?: { line: string; text: string } } | undefined;
     let socket: Socket<unknown> | undefined;
     async function until<T>(what: string, find: () => T | undefined | false, ms = 10000): Promise<T> {
       for (const stop = performance.now() + ms; ; await Bun.sleep(10)) {
@@ -1285,11 +1291,20 @@ describe.skipIf(!bash)("bash readline commands", () => {
       queries: (mark: Mark) => queries - mark.queries,
       ran: () => lines().filter((line) => line.startsWith("RAN ")).map((line) => line.slice(4)),
       moves: (mark: Mark) => since(mark).filter((line) => line[0] === "K"),
+      stale(mark: Mark) {
+        const lines = since(mark);
+        const sent = lines.findIndex((line) => line[0] === "E");
+        return lines.slice(0, sent < 0 ? undefined : sent).filter((line) => line === "A" || line[0] === "R" || line === "K\x1fup" || line === "K\x1fdown");
+      },
       got: (mark: Mark, line: string, ms?: number) => until(line, () => since(mark).includes(line), ms),
       edit: (mark: Mark, text: string) => until(`E ${text}`, () => edits(mark).includes(text)),
       show() {
         engine!.visible = true;
         socket!.write("S\x1f1\n");
+      },
+      offer(text: string) {
+        engine!.row = { line: engine!.line, text };
+        z.show();
       },
       ask: (seq: number) => socket!.write(`Q\x1f${seq}\n`),
       release: () => writeFileSync(release, ""),
@@ -1565,6 +1580,311 @@ describe.skipIf(!bash)("bash readline commands", () => {
         z.type(`${ESC}[A`);
         expect(await z.state()).toBe("0 [fx hist] 7");
         expect(z.moves(mark)).toEqual([]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  for (const [name, key, inputrc] of [
+    ["Ctrl-W", "\x17", undefined],
+    ["Ctrl-H as backward-kill-word", "\x08", "kills"],
+  ] as const) {
+    test(
+      `${name} twice in emacs mode kills both words as one text, which Ctrl-Y puts back`,
+      async () => {
+        const z = await start({ inputrc });
+        try {
+          const mark = z.mark();
+          z.type(`fx one two three${key}${key}\x19\r`);
+          await z.got(mark, "L");
+          expect(z.ran()).toEqual(["one two three"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  for (const [name, mode, pop, inputrc] of [
+    ["M-y twice after Ctrl-Y in emacs mode", "emacs", `${ESC}y`, undefined],
+    ["Ctrl-B as yank-pop twice after Ctrl-Y in vi insert mode", "vi", "\x02", "kills"],
+  ] as const) {
+    test(
+      `${name} goes back through the kills one at a time`,
+      async () => {
+        const z = await start({ inputrc, env: { FX_MODE: mode } });
+        try {
+          const mark = z.mark();
+          z.type(`fx aa bb cc\x17${ESC}[D${ESC}[C\x17${ESC}[D${ESC}[C\x17\x19${pop}${pop}\r`);
+          await z.got(mark, "L");
+          expect(z.ran()).toEqual(["cc"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `Tab and Enter right after Ctrl-W or Ctrl-Y in ${mode} mode never take a row made for the line before`,
+      async () => {
+        const z = await start({ cwd: "three", env: { FX_MODE: mode } });
+        try {
+          for (const [line, edit, before, key, after] of [
+            ["fx a de", "\x17", "fx a ", "\t", "fx a "],
+            ["fx a de", "\x17", "fx a ", "\r", undefined],
+            ["fx ", "\x19", "fx de", "\t", "fx delta "],
+          ] as const) {
+            let mark = z.mark();
+            z.type(line);
+            await z.edit(mark, line);
+            z.offer("ROW");
+            await z.settle(`1 [${line}] ${line.length}`);
+            mark = z.mark();
+            z.type(edit);
+            expect(await z.state()).toBe(`1 [${before}] ${before.length}`);
+            z.type(key);
+            if (after !== undefined) {
+              expect(await z.state()).toBe(`0 [${after}] ${after.length}`);
+              z.type("\r");
+            }
+            await z.got(mark, "L");
+            expect(z.stale(mark)).toEqual([]);
+          }
+          expect(z.ran()).toEqual(["a", "a", "delta"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+
+    test(
+      `Up and Down right after Ctrl-W in ${mode} mode move in history, not in the popup's rows for the line before`,
+      async () => {
+        const z = await start({ history: ["fx hist"], env: { FX_MODE: mode } });
+        try {
+          for (const [key, after] of [
+            [`${ESC}[A`, "fx hist"],
+            [`${ESC}[B`, "fx a "],
+          ] as const) {
+            let mark = z.mark();
+            z.type("fx a de");
+            await z.edit(mark, "fx a de");
+            z.offer("ROW");
+            await z.settle("1 [fx a de] 7");
+            mark = z.mark();
+            z.type("\x17");
+            expect(await z.state()).toBe("1 [fx a ] 5");
+            z.type(key);
+            expect(await z.state()).toBe(`0 [${after}] ${after.length}`);
+            z.type("\r");
+            await z.got(mark, "L");
+            expect(z.stale(mark)).toEqual([]);
+          }
+          expect(z.ran()).toEqual(["hist", "a"]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "after Ctrl-U, the same line typed again in one burst is sent again",
+    async () => {
+      const z = await start();
+      try {
+        let mark = z.mark();
+        z.type("fx ab");
+        await z.edit(mark, "fx ab");
+        z.show();
+        await z.settle("1 [fx ab] 5");
+        z.type("\x15");
+        expect(await z.state()).toBe("1 [] 0");
+        mark = z.mark();
+        z.type("fx ab");
+        await z.edit(mark, "fx ab");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Down and Enter typed in one burst insert the popup's row",
+    async () => {
+      const z = await start();
+      try {
+        let mark = z.mark();
+        z.type("fx a de");
+        await z.edit(mark, "fx a de");
+        z.offer("ROW");
+        await z.settle("1 [fx a de] 7");
+        mark = z.mark();
+        z.type(`${ESC}[B\r`);
+        expect(await z.state()).toBe("1 [fx a deROW] 10");
+        expect(z.since(mark).filter((line) => line[0] !== "E")).toEqual(["K\x1fdown", "R\x1f1"]);
+        expect(z.ran()).toEqual([]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Up typed twice in one burst moves twice in the popup",
+    async () => {
+      const z = await start({ history: ["fx hist"] });
+      try {
+        let mark = z.mark();
+        z.type("fx a de");
+        await z.edit(mark, "fx a de");
+        z.show();
+        await z.settle("1 [fx a de] 7");
+        mark = z.mark();
+        z.type(`${ESC}[A${ESC}[A`);
+        expect(await z.state()).toBe("1 [fx a de] 7");
+        await z.until("two moves", () => z.since(mark).length >= 2);
+        expect(z.since(mark)).toEqual(["K\x1fup", "K\x1fup"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `a second Tab in ${mode} mode lists the completions`,
+      async () => {
+        const z = await start({ env: { FX_MODE: mode } });
+        try {
+          let mark = z.mark();
+          z.type("fx three/");
+          await z.edit(mark, "fx three/");
+          mark = z.mark();
+          z.type("\t");
+          await z.got(mark, "N");
+          z.type("\t");
+          await z.until("list", () => /alpha\s+beta\s+delta/.test(z.out().slice(mark.out)));
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+
+    test(
+      `with menu-complete on Tab in ${mode} mode, each Tab moves to the next completion`,
+      async () => {
+        const z = await start({ inputrc: "menu", env: { FX_MODE: mode } });
+        try {
+          const mark = z.mark();
+          z.type("fx three/");
+          await z.edit(mark, "fx three/");
+          z.type("\t\t\t");
+          expect(await z.state()).toBe("0 [fx three/delta ] 15");
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "Ctrl-N and Ctrl-P in vi insert mode move through the completions",
+    async () => {
+      const z = await start({ env: { FX_MODE: "vi" } });
+      try {
+        const mark = z.mark();
+        z.type("fx three/");
+        await z.edit(mark, "fx three/");
+        z.type("\x0e\x0e\x0e\x10");
+        expect(await z.state()).toBe("0 [fx three/beta ] 14");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "with menu-complete on Tab in vi mode, Ctrl-N after Tab moves to the next completion",
+    async () => {
+      const z = await start({ inputrc: "menu", env: { FX_MODE: "vi" } });
+      try {
+        const mark = z.mark();
+        z.type("fx three/");
+        await z.edit(mark, "fx three/");
+        z.type("\t\x0e");
+        expect(await z.state()).toBe("0 [fx three/beta ] 14");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Ctrl-N in vi insert mode closes the popup, also after the next key",
+    async () => {
+      const z = await start({ env: { FX_MODE: "vi" } });
+      try {
+        let mark = z.mark();
+        z.type("fx three/");
+        await z.edit(mark, "fx three/");
+        z.show();
+        await z.settle("1 [fx three/] 9");
+        mark = z.mark();
+        z.type("\x0e");
+        await z.got(mark, "N");
+        expect(await z.state()).toBe("0 [fx three/alpha ] 15");
+        mark = z.mark();
+        z.type("b");
+        await z.edit(mark, "fx three/alpha b");
+        z.show();
+        await z.settle("1 [fx three/alpha b] 16");
+        mark = z.mark();
+        z.type("\x0e");
+        await z.got(mark, "N");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "after a Tab that the popup did not take, a paste keeps its Tab, and after a search and the next key Tab goes to the popup again",
+    async () => {
+      const z = await start();
+      try {
+        let mark = z.mark();
+        z.type("fx three/");
+        await z.edit(mark, "fx three/");
+        mark = z.mark();
+        z.type("\t");
+        await z.got(mark, "N");
+        z.type(`${ESC}[200~a\tb${ESC}[201~`);
+        expect(await z.state()).toBe("0 [fx three/a\tb] 12");
+        mark = z.mark();
+        z.type("\x12zzz\x07\x05");
+        await z.edit(mark, "fx three/a\tb");
+        z.show();
+        await z.settle("1 [fx three/a\tb] 12");
+        mark = z.mark();
+        z.type("\t");
+        await z.got(mark, "A");
       } finally {
         await z.close();
       }

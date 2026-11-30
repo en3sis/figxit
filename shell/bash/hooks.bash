@@ -8,8 +8,11 @@ _figxit_hook() {
     return 0
   fi
   [[ -n $_figxit_out ]] || return 0
-  read -t 0 && return 0
   local state="$READLINE_POINT$_figxit_sep$READLINE_LINE"
+  if read -t 0; then
+    [[ $state == "$_figxit_last" ]] || _figxit_last=
+    return 0
+  fi
   [[ $state == "$_figxit_last" ]] && return 0
   _figxit_last=$state
   _figxit_send "E${_figxit_sep}${READLINE_POINT}${_figxit_sep}${PWD}${_figxit_sep}${READLINE_LINE//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"

@@ -4,6 +4,7 @@ _figxit_bind() {
   local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
   local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert bracketed-paste-begin ' plain="bind -m $map" wrapped="bind -m $map"
+  _figxit_plain["$map-complete"]="bind -m $map" _figxit_wrapped["$map-complete"]="bind -m $map"
   while IFS= read -r line; do
     if [[ $line =~ ^\"(.+)\":\ (.+)$ ]]; then
       function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
@@ -21,6 +22,7 @@ _figxit_bind() {
   bind -m "$map" -x '"\C-x\C-_h": _figxit_hook'
   bind -m "$map" -x '"\C-x\C-_m": _figxit_modal'
   bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal; _figxit_unwrap $map"
+  bind -m "$map" -x "\"\\C-x\\C-_c\": _figxit_modal; _figxit_unwrap $map-complete"
   bind -m "$map" -x '"\C-x\C-_d": _figxit_done'
   bind -m "$map" '"\C-x\C-_p": ""'
   for key in "${!function[@]}"; do
@@ -29,8 +31,10 @@ _figxit_bind() {
       reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
       beginning-of-history | end-of-history | possible-*completions | quoted-insert | bracketed-paste-begin) wrap='\C-x\C-_m' ;;
       *edit-and-execute-command) wrap='\C-x\C-_d' ;;
+      *kill* | *rubout | unix-line-discard | *yank* | copy-*) continue ;;
       *) wrap= ;;
     esac
+    [[ -z $wrap && $value == *complete* && $edit == *" $key "* ]] && wrap='\C-x\C-_c'
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' || $key =~ ^\\[23][0-7][0-7]$ ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
@@ -47,6 +51,10 @@ _figxit_bind() {
         plain+=" '\"$key\": $value'"
         wrapped+=" '\"$key\": \"$wrap\"'"
       fi
+      if [[ $wrap == '\C-x\C-_c'* ]]; then
+        _figxit_plain["$map-complete"]+=" '\"$key\": $value'"
+        _figxit_wrapped["$map-complete"]+=" '\"$key\": \"$wrap\"'"
+      fi
     fi
   done
   _figxit_plain["$map"]=$plain
@@ -62,6 +70,10 @@ _figxit_bind() {
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": \"${macro[$key]//\'/\'\\\'\'}\"'"
     elif [[ -n ${function[$key]+x} ]]; then
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": ${function[$key]}'"
+      if [[ ${nav[$key]} == tab ]]; then
+        _figxit_plain["$map-complete"]+=" '\"$key\": ${function[$key]}'"
+        _figxit_wrapped["$map-complete"]+=" '\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\"'"
+      fi
     else
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": \"\"'"
     fi
@@ -107,6 +119,7 @@ _figxit_bind_command() {
 }
 
 _figxit_unwrap() {
+  _figxit_rewrap
   eval "${_figxit_plain[$1]}"
   _figxit_unwrapped=$1
 }

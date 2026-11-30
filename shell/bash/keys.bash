@@ -43,6 +43,7 @@ _figxit_tab() {
     _figxit_to "$1" pass
     _figxit_visible=0
     _figxit_send N
+    _figxit_unwrap "${_figxit_keymap[$1]}-complete"
   fi
 }
 
