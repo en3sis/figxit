@@ -1018,6 +1018,54 @@ describe("zsh cursor query", () => {
   );
 
   test(
+    "a query that comes while the first reply of a shell is on its way is asked again once that reply is in",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("git ch");
+        z.engine("Q\x1f6");
+        await z.until("query 6", () => z.queries() > 0);
+        z.engine("Q\x1f7", "Q\x1f8");
+        await Bun.sleep(200);
+        z.type(`${ESC}[?62;22c${PLAIN}${ESC}[5;10R${END}`);
+        await z.until("query 8", () => z.queries() > 1, 3000);
+        z.type(`${ESC}[?62;22c${ESC}[5;12R${END}`);
+        await z.until("answer to 8", () => z.sent().some((line) => line.startsWith("SENT C|8")));
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({
+          queries: 2,
+          sent: ["SENT C|6|5|10|120|35|20|8|600|960", "SENT C|8|5|12|120|35|20|8|600|960"],
+        });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in a shell whose replies come without an end marker, a late reply to a query zsh gave up on is not sent as the answer to the next query",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6, [`${ESC}[?62;22c${PLAIN}${ESC}[5;12R`]);
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        await Bun.sleep(700);
+        z.engine("Q\x1f8");
+        await z.until("answer to 8", () => z.sent().some((line) => line.startsWith("SENT C|8")));
+        z.type(`${ESC}[?62;22c${ESC}[5;12R${END}`);
+        await z.typed("x");
+        expect(await z.line()).toEqual(["LINE [wc x] REPORTS 0"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 2, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|8"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
     "a terminal reply that reaches the prompt with no query open is dropped at once, and the next query still gets a position",
     async () => {
       const z = await start();

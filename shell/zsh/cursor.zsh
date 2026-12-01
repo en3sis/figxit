@@ -1,16 +1,16 @@
 _figxit_ask() {
   if (( $funcstack[(I)_figxit_report] )); then
-    _figxit_asked=$1
+    _figxit_next=$1
     return
   fi
   if [[ -n $_figxit_asked ]]; then
     if (( EPOCHREALTIME - _figxit_asked_at < _figxit_wait )); then
-      _figxit_asked=$1
+      _figxit_next=$1
       return
     fi
-    _figxit_asked=
-    (( _figxit_seen )) || _figxit_reports=0
+    _figxit_asked= _figxit_reports=0
   fi
+  _figxit_next=
   if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed ]]; then
     _figxit_send "C${_figxit_sep}$1"
     return
@@ -25,7 +25,7 @@ _figxit_ask() {
   _figxit_asked=$1
   _figxit_asked_at=$EPOCHREALTIME
   print -n -- $ask >/dev/tty
-  (( _figxit_seen && _figxit_ends )) || return 0
+  (( _figxit_seen && _figxit_ends )) && [[ -n $_figxit_from ]] || return 0
   local REPLY
   if _figxit_report ask; then
     [[ -n $REPLY ]] && { LBUFFER+=$REPLY; (( $+widgets[zle-line-pre-redraw] )) && zle zle-line-pre-redraw; zle -R }
@@ -98,6 +98,8 @@ _figxit_report() {
   fi
   [[ -n $tty ]] && exec {tty}<&-
   seq=$_figxit_asked
+  [[ $1 == ask && -n $_figxit_next ]] && seq=$_figxit_next
+  [[ -n $1 ]] && _figxit_next=
   _figxit_asked=
   if [[ -n $row ]]; then
     if (( at - _figxit_asked_at < _figxit_wait )); then
@@ -143,7 +145,7 @@ _figxit_queued() {
   local line
   while IFS= read -r -t 0 -u $_figxit_from line; do
     if [[ $line == Q$_figxit_sep* ]]; then
-      _figxit_asked=${line#*$_figxit_sep}
+      _figxit_next=${line#*$_figxit_sep}
     else
       _figxit_apply $line
     fi
@@ -167,5 +169,6 @@ figxit-report() {
 figxit-report-end() {
   _figxit_ends=1
   _figxit_release
+  [[ -n $_figxit_next && -z $_figxit_asked ]] && _figxit_ask $_figxit_next
   return 0
 }
