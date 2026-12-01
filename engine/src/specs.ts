@@ -34,6 +34,7 @@ const CONTROL = /[\x00-\x1f]/;
 const NAME = /^[\w@.+-]+(\/[\w@.+-]+)*$/;
 const ALIAS = /^[\w@.+:-]{1,48}$/;
 const MAX_ALIAS_DEPTH = 5;
+const MAX_FLAGS = 64;
 
 const modules = new Map<string, Promise<Spec | null>>(
   Object.entries(FIGXIT_SPECS).map(([name, spec]) => [name, Promise.resolve(spec)]),
@@ -154,6 +155,20 @@ function findOption(path: Spec[], name: string): Spec | null {
   return null;
 }
 
+function splitFlags(path: Spec[], word: string): string[] | null {
+  const directives = path.findLast((node) => node.parserDirectives)?.parserDirectives;
+  if (word.length < 3 || word.startsWith("--") || directives?.flagsArePosixNoncompliant) return null;
+  const flags: string[] = [];
+  for (let i = 1; i < word.length; i++) {
+    const name = `-${word[i]}`;
+    const option = name === "--" || i > MAX_FLAGS ? null : findOption(path, name);
+    if (!option) return null;
+    if (list(option.args).length && i < word.length - 1) return [...flags, `${name}=${word.slice(i + 1)}`];
+    flags.push(name);
+  }
+  return flags;
+}
+
 export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Position> {
   let node = spec;
   const path = [spec];
@@ -187,6 +202,11 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
       const equals = word.indexOf("=");
       const name = equals > 0 ? word.slice(0, equals) : word;
       const option = findOption(path, name);
+      const flags = option || equals >= 0 ? null : splitFlags(path, word);
+      if (flags) {
+        queue.unshift(...flags);
+        continue;
+      }
       used.add(name);
       if (option) {
         for (const alias of namesOf(option)) used.add(alias);

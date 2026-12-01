@@ -1483,3 +1483,131 @@ describe("option values after =", () => {
     expect(await labels("bat --style ")).toContain("numbers");
   });
 });
+
+describe("a group of short flags", () => {
+  registerSpec("pack", {
+    name: "pack",
+    options: [
+      { name: ["-x", "--extract"] },
+      { name: ["-z", "--gzip"] },
+      { name: ["-v", "--verbose"] },
+      { name: ["-f", "--file"], args: { name: "archive", template: "filepaths" } },
+    ],
+    args: { name: "member", isOptional: true, isVariadic: true, suggestions: ["all-members"] },
+  });
+  registerSpec("note", {
+    name: "note",
+    options: [
+      { name: ["-a", "--all"] },
+      { name: ["-m", "--message"], args: { name: "message", suggestions: ["fix typo"] } },
+      { name: ["-v", "--verbose"] },
+      { name: ["-u", "--untracked"], args: { name: "mode", isOptional: true, suggestions: ["no", "all"] } },
+      { name: ["-n", "--no-verify"] },
+      { name: ["-o", "--only"] },
+      { name: "--" },
+    ],
+    args: { name: "pathspec", isOptional: true, isVariadic: true, template: "filepaths" },
+  });
+  registerSpec("scan", {
+    name: "scan",
+    options: [{ name: "-name", args: { name: "pattern", suggestions: ["notes"] } }, { name: "-n" }, { name: "-a" }, { name: "-m" }, { name: "-e" }],
+    args: { name: "path", suggestions: ["here"] },
+  });
+  registerSpec("seek", {
+    name: "seek",
+    parserDirectives: { flagsArePosixNoncompliant: true },
+    options: [
+      { name: "-name", args: { name: "pattern", suggestions: ["notes"] } },
+      { name: "-a" },
+      { name: "-n", args: { name: "count", suggestions: ["5"] } },
+    ],
+    subcommands: [
+      { name: "deep", options: [{ name: "-a" }, { name: "-n", args: { name: "count", suggestions: ["5"] } }], args: { name: "path", suggestions: ["here"] } },
+      { name: "loose", parserDirectives: { flagsArePosixNoncompliant: false }, options: [{ name: "-a" }, { name: "-n", args: { name: "count", suggestions: ["5"] } }] },
+    ],
+    args: { name: "path", suggestions: ["here"] },
+  });
+  registerSpec("seal", {
+    name: "seal",
+    options: [
+      { name: ["-a", "--armor"] },
+      { name: ["-o", "--output"], args: { name: "file", template: "filepaths" } },
+      { name: ["-r", "--recipient"], args: { name: "name", suggestions: ["alice"] } },
+    ],
+    subcommands: [{ name: ["-e", "--encrypt"] }, { name: ["-s", "--sign"] }],
+  });
+
+  const labels = async (buffer: string, cwd = "/a") => ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => i.label);
+
+  test("the last flag of the group takes the next word: pack -xzf lists files, then the members", async () => {
+    const cwd = project({ "a.tgz": "" });
+    expect(await labels("pack -xzf ", cwd)).toEqual(["a.tgz"]);
+    expect(await labels("pack -vxzf ", cwd)).toEqual(["a.tgz"]);
+    expect(await labels("pack -xzf a.tgz ", cwd)).toEqual(["all-members"]);
+  });
+
+  test("note -am lists the message values and no files", async () => {
+    const cwd = project({ "a.txt": "" });
+    expect(await labels("note -am ", cwd)).toEqual(["fix typo"]);
+    expect(await labels("note -vam ", cwd)).toEqual(["fix typo"]);
+  });
+
+  test("every flag of the group and its long name count as used", async () => {
+    expect((await labels("pack -xz -")).sort()).toEqual(["-f", "-v"]);
+    expect((await labels("pack -xz --")).sort()).toEqual(["--file", "--verbose"]);
+  });
+
+  test("a flag that takes a value takes the rest of the word: pack -fa.tgz and note -uno leave nothing pending", async () => {
+    const cwd = project({ "a.tgz": "" });
+    expect(await labels("pack -fa.tgz ", cwd)).toEqual(["all-members"]);
+    expect(await labels("pack -xfa.tgz ", cwd)).toEqual(["all-members"]);
+    expect((await labels("pack -xfa.tgz -")).sort()).toEqual(["-v", "-z"]);
+    expect((await labels("note -uno -")).sort()).toEqual(["--", "-a", "-m", "-n", "-o", "-v"]);
+  });
+
+  test("a group with a letter that names no option stays one unknown word", async () => {
+    const cwd = project({ "a.txt": "" });
+    expect(await labels("note -aq ", cwd)).toEqual(["a.txt"]);
+    expect(await labels("note -aq -")).toContain("-a");
+    expect(await labels("note -a- -")).toContain("-m");
+  });
+
+  test("a group of more than 64 flags stays one unknown word, but the value after the flags may be longer", async () => {
+    const cwd = project({ "a.tgz": "" });
+    expect(await labels(`pack -${"x".repeat(63)}f `, cwd)).toEqual(["a.tgz"]);
+    expect(await labels(`pack -${"x".repeat(64)}f `, cwd)).toEqual(["all-members"]);
+    expect((await labels(`pack -xf${"a".repeat(200)} -`)).sort()).toEqual(["-v", "-z"]);
+  });
+
+  test("a word of a million flag letters stays one word and costs about as much as a million letters that name no option", async () => {
+    const plain = `pack -${"q".repeat(1_000_000)} `;
+    const flags = `pack -${"x".repeat(1_000_000)} `;
+    let start = performance.now();
+    expect(await labels(plain)).toEqual(["all-members"]);
+    const plainMs = performance.now() - start;
+    start = performance.now();
+    expect(await labels(flags)).toEqual(["all-members"]);
+    expect(performance.now() - start).toBeLessThan(plainMs * 2 + 250);
+  }, 20000);
+
+  test("a single-dash option with a longer name wins over the flags it spells: scan -name", async () => {
+    expect(await labels("scan -name ")).toEqual(["notes"]);
+    expect((await labels("scan -name x -")).sort()).toEqual(["-a", "-e", "-m", "-n"]);
+  });
+
+  test("a spec with flagsArePosixNoncompliant keeps the word whole, also in subcommands that set no directives of their own", async () => {
+    expect(await labels("seek -name ")).toEqual(["notes"]);
+    expect(await labels("seek -an ")).toEqual(["deep", "here", "loose"]);
+    expect(await labels("seek deep -an ")).toEqual(["here"]);
+    expect(await labels("seek deep -an -")).toContain("-a");
+    expect(await labels("seek loose -an ")).toEqual(["5"]);
+  });
+
+  test("after a subcommand named like an option, such as seal -e, the group reads the command's own options", async () => {
+    const cwd = project({ "a.txt": "" });
+    expect(await labels("seal -e -o ", cwd)).toEqual(["a.txt"]);
+    expect(await labels("seal -e -ao ", cwd)).toEqual(["a.txt"]);
+    expect(await labels("seal --encrypt -ar ")).toEqual(["alice"]);
+    expect(await labels("seal -s -ao a.txt -")).toEqual(["-r"]);
+  });
+});
