@@ -294,6 +294,7 @@ async function complete(
 
     let items: Candidate[] = [];
     let prefixed = false;
+    const dashes = prefix === "-" || prefix === "--";
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
       if (candidate === exact) continue;
@@ -304,6 +305,7 @@ async function complete(
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
       const item = { ...candidate, score: candidate.score * match };
       if (match >= 0.9) prefixed = true;
+      if (match < 0.9 || dashes) item.pick = item.likely = false;
       matches.set(item, match);
       items.push(item);
     }
