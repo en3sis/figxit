@@ -79,6 +79,7 @@ _figxit_move() {
 }
 
 _figxit_esc() {
+  _figxit_held=1
   _figxit_unpush
   _figxit_drain
   (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"

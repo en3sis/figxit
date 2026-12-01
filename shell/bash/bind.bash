@@ -1,5 +1,5 @@
 _figxit_bind() {
-  local map=$1 tag=${1:0:1} line key value id=0 name
+  local map=$1 tag=${1:0:1} line key value id=0 name insert=
   local -A function macro command
   local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
@@ -14,18 +14,27 @@ _figxit_bind() {
   done < <(bind -m "$map" -X)
 
   bind -m "$map" -x '"\C-x\C-_h": _figxit_hook'
+  bind -m "$map" -x "\"\\C-x\\C-_b\": _figxit_hook $map"
   bind -m "$map" '"\C-x\C-_p": ""'
+  bind -m "$map" '"\C-x\C-_n": ""'
   for key in "${!function[@]}"; do
     value=${function[$key]}
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
-      bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
+      bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_b\\C-x\\C-_p\""
+      insert+=${key: -1}
     elif [[ $edit == *" $key "* ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_h\""
     fi
   done
+  [[ -n ${macro[*]+x} ]] && insert=
+  [[ $map == emacs && $BASH_VERSION == 5.0.* ]] && insert=
+  for key in "${!function[@]}" "${!command[@]}"; do
+    [[ $key == [!\\]?* || $key == \\[\\\"]?* ]] && insert=
+  done
+  _figxit_insert["$map"]=$insert
 
   id=0
   for key in "${!nav[@]}"; do
@@ -70,6 +79,7 @@ _figxit_bind_command() {
   while IFS= read -r line; do
     [[ $line =~ ^\"(.+)\":\ (.+)$ ]] && function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m vi-command -p)
+  [[ -z $(bind -m vi-command -s) ]] || _figxit_insert["vi-insert"]=
   bind -m vi-command -x '"\C-x\C-_d": _figxit_done'
   for key in '\C-m' '\C-j'; do
     [[ -n ${function[$key]+x} ]] || continue
@@ -78,6 +88,7 @@ _figxit_bind_command() {
   done
   bind -m vi-command -x '"\C-x\C-_r": _figxit_report vi-command'
   bind -m vi-command '"\C-x\C-_p": ""'
+  bind -m vi-command '"\C-x\C-_n": ""'
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
 }
 
