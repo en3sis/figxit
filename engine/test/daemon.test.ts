@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
@@ -45,23 +45,85 @@ describe("the cursor from the shell", () => {
 describe("daemon", () => {
   const work = mkdtempSync("/tmp/fx");
   const cwd = join(work, "proj");
+  const late = join(work, "late");
   const COL = 41;
   const shown: any[] = [];
   const replies: string[] = [];
   let shell: Socket | undefined;
   let daemon: ReturnType<typeof Bun.spawn> | undefined;
   let helper: ReturnType<typeof Bun.listen> | undefined;
+  let toEngine: Socket<unknown> | undefined;
+  let extras: ReturnType<typeof Bun.serve> | undefined;
+  let status = 503;
+  let release = () => {};
+  let gate = Promise.resolve();
+  const event = (name: string, id: number) => `${JSON.stringify({ event: name, id })}\n`;
+  const confirm = (message: any) => (message.cmd === "show" ? event("shown", message.id) : "");
+  let answer = confirm;
+  let later = Promise.resolve();
+  const fromEngine = lines((reply) => {
+    const message = JSON.parse(reply);
+    shown.push(message);
+    const sent = answer(message);
+    if (sent) toEngine?.write(sent);
+  });
+  const listen = () =>
+    Bun.listen({
+      unix: join(work, "h.sock"),
+      socket: {
+        open: (socket) => void (toEngine = socket),
+        data: (_socket, chunk) => fromEngine(chunk),
+      },
+    });
 
   beforeAll(async () => {
     mkdirSync(cwd);
+    mkdirSync(late);
     for (const name of ["日本", "🎉x", "👨‍👩‍👧x", "🇪🇸x", "e\u0301t"]) mkdirSync(join(cwd, name));
     writeFileSync(join(cwd, "Makefile"), "build:\ndeploy:\ndev:\n");
+    mkdirSync(join(cwd, "logs"));
+    writeFileSync(join(cwd, "logs", "api.1.gz"), "");
     writeFileSync(join(work, "stopped"), "");
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, "bin", "zoxide"), "#!/bin/sh\nsleep 0.1\necho /tmp/alpha\necho /tmp/alps\n", { mode: 0o755 });
-    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
-    helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
-    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const specs = join(work, "user-specs");
+    mkdirSync(specs);
+    chmodSync(specs, 0o755);
+    writeFileSync(
+      join(specs, "slowcmd.js"),
+      'export default { name: "slowcmd", args: { name: "thing", generators: { script: ["/bin/sh", "-c", "until [ -e gate ]; do sleep 0.01; done"], scriptTimeout: 10000, postProcess: () => [{ name: "one" }, { name: "two" }] } } };\n',
+    );
+    chmodSync(join(specs, "slowcmd.js"), 0o644);
+    writeFileSync(
+      join(specs, "slowmix.js"),
+      'export default { name: "slowmix", subcommands: [{ name: "zeta" }], args: { name: "thing", generators: { script: ["/bin/sh", "-c", "until [ -e gate ]; do sleep 0.01; done"], scriptTimeout: 10000, postProcess: () => [{ name: "alpha" }] } } };\n',
+    );
+    chmodSync(join(specs, "slowmix.js"), 0o644);
+    const manifest: Record<string, object> = {};
+    for (const name of ["aws", "az", "gcloud"]) {
+      const source = join(work, "extras-source", name);
+      mkdirSync(source, { recursive: true });
+      writeFileSync(join(source, `${name}.js`), `export default { name: "${name}", subcommands: [{ name: "from-download" }] };\n`);
+      Bun.spawnSync(["/usr/bin/tar", "-czf", join(work, `${name}.tar.gz`), "-C", source, `${name}.js`]);
+      const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(join(work, `${name}.tar.gz`)).bytes()).digest("hex");
+      manifest[name] = { file: `${name}.tar.gz`, sha256, bytes: 1, size: 1 };
+    }
+    writeFileSync(join(work, "extras.json"), JSON.stringify(manifest));
+    extras = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        await gate;
+        return status === 200 ? new Response(Bun.file(join(work, new URL(request.url).pathname.slice(1)))) : new Response("", { status });
+      },
+    });
+    helper = listen();
+    const env = {
+      ...pinnedEnv(work),
+      FIGXIT_SOCK: join(work, "e.sock"),
+      FIGXIT_HELPER_SOCK: join(work, "h.sock"),
+      FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"),
+      FIGXIT_EXTRAS_URL: `http://127.0.0.1:${extras.port}/`,
+    };
     daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });
     const toShell = lines((reply) => {
       const f = reply.split(SEP);
@@ -78,6 +140,8 @@ describe("daemon", () => {
     shell?.end();
     daemon?.kill();
     helper?.stop(true);
+    release();
+    extras?.stop(true);
     rmSync(work, { recursive: true, force: true });
   });
 
@@ -94,11 +158,54 @@ describe("daemon", () => {
 
   const show = (from: number) => until(() => shown.slice(from).find((message) => message.cmd === "show"));
 
-  function accept(): Promise<string | undefined> {
+  function accept(request = "A"): Promise<string | undefined> {
     const from = replies.length;
-    shell?.write("A\n");
+    shell?.write(`${request}\n`);
     return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
+
+  function enter(): Promise<string | undefined> {
+    const from = replies.length;
+    shell?.write(`${line("R", 1)}\n`);
+    return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
+  }
+
+  const E = (text: string, at = cwd) => line("E", [...text].length, at, text, "120 30");
+  const HELLO = line("H", process.pid, "", "", `${join(work, "bin")}:${process.env.PATH ?? ""}`, "");
+
+  async function session(row: number, hello = HELLO, col = COL) {
+    const got: string[] = [];
+    const start = shown.length;
+    let queries = 0;
+    let held = false;
+    let socket: Socket | undefined;
+    const receive = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] !== "Q") return void got.push(reply);
+      queries++;
+      if (!held) socket?.write(line("C", f[1]!, row, col, 120, 30, "") + "\n");
+    });
+    socket = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => receive(chunk) } });
+    socket.write(`${hello}\n`);
+    return {
+      got,
+      queries: () => queries,
+      send: (...sent: string[]) => void socket!.write(sent.map((text) => `${text}\n`).join("")),
+      state: () => got.filter((reply) => reply.startsWith(`S${SEP}`)).at(-1),
+      shows: () => shown.slice(start).filter((message) => message.cmd === "show" && message.grid.row === row - 1),
+      accept(request = "A") {
+        const from = got.length;
+        socket!.write(`${request}\n`);
+        return until(() => got.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
+      },
+      hold: () => void (held = true),
+      end: () => socket!.end(),
+    };
+  }
+
+  type Session = Awaited<ReturnType<typeof session>>;
+  const hidden = (s: Session) => until(() => (s.state() === line("S", 0)) || undefined);
+  const counted = () => Number(readFileSync(join(work, "shells"), "utf8"));
 
   test("an emoji before the word: the popup completes the word and Tab replaces only the word", async () => {
     const message = await show(type("echo 🎉 && make dep"));
@@ -120,6 +227,215 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
+  test("a late list from a shell you left: the popup stays with the shell you type in", async () => {
+    const a = await session(3);
+    const b = await session(13);
+    try {
+      a.send("L", E("slowcmd ", late));
+      expect(await a.accept()).toBe(line("A", -1, ""));
+      b.send("L", E("make d"));
+      expect((await until(() => b.shows()[0]))?.items.map((item: any) => item.label)).toEqual(["deploy", "dev"]);
+      writeFileSync(join(late, "gate"), "");
+      b.send(E("slowcmd ", late));
+      expect(await until(() => b.shows().find((message) => message.items[0]?.label === "one"))).toBeDefined();
+      expect(a.shows()).toEqual([]);
+      expect(a.got).not.toContain(line("S", 1));
+      expect(await b.accept()).toBe(line("A", 0, "one "));
+      expect(await a.accept()).toBe(line("A", -1, ""));
+    } finally {
+      a.end();
+      b.end();
+    }
+  }, 20000);
+
+  test("Up, Down, Tab, Enter, a hide or a command in another shell closes the popup", async () => {
+    const a = await session(3);
+    const b = await session(13);
+    try {
+      for (const input of [line("K", "up"), line("K", "down"), "A", line("R", 1), "N", "X"]) {
+        const from = shown.length;
+        a.send("L", E("make d"));
+        await until(() => (a.state() === line("S", 1)) || undefined);
+        b.send(input);
+        expect([input, await hidden(a)]).toEqual([input, true]);
+        expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+      }
+    } finally {
+      a.end();
+      b.end();
+    }
+  }, 30000);
+
+  test("a new prompt in another shell leaves the popup open", async () => {
+    const a = await session(3);
+    let b: Session | undefined;
+    try {
+      a.send("L", E("make d"));
+      await until(() => a.shows()[0]);
+      expect(await until(() => (counted() === 2) || undefined)).toBe(true);
+      b = await session(13, `${HELLO}\nL`);
+      expect(await until(() => (counted() === 3) || undefined)).toBe(true);
+      expect(a.state()).toBe(line("S", 1));
+      expect(await a.accept()).toBe(line("A", 1, "deploy "));
+    } finally {
+      a.end();
+      b?.end();
+    }
+  }, 20000);
+
+  test("a hide from a shell that lost focus leaves the popup open", async () => {
+    const a = await session(3);
+    const b = await session(13);
+    try {
+      b.send("L", E("make d"));
+      await until(() => (b.state() === line("S", 1)) || undefined);
+      b.send(line("N", "blur"));
+      expect(await hidden(b)).toBe(true);
+      b.send(E("make d"));
+      expect(await until(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await until(() => (counted() === 3) || undefined)).toBe(true);
+      const from = shown.length;
+      a.send(line("N", "blur"));
+      a.end();
+      expect(await until(() => (counted() === 2) || undefined)).toBe(true);
+      expect(shown.slice(from)).toEqual([]);
+      expect(b.state()).toBe(line("S", 1));
+      expect(await b.accept()).toBe(line("A", 1, "deploy "));
+    } finally {
+      a.end();
+      b.end();
+    }
+  }, 20000);
+
+  async function download(name: string, code: number, dismiss: (a: Session, b: Session) => Promise<unknown>) {
+    status = code;
+    gate = new Promise((resolve) => (release = resolve));
+    const a = await session(3);
+    const b = await session(13);
+    try {
+      a.send("L", E(`${name} `));
+      expect((await until(() => a.shows()[0]))?.items[0]?.label).toBe(`Download ${name} completions`);
+      a.send("A");
+      expect(await until(() => a.shows().find((message) => message.items[0]?.label === `Downloading ${name} completions…`))).toBeDefined();
+      expect(await dismiss(a, b)).toBeDefined();
+      const shows = a.shows().length;
+      const states = a.got.length;
+      const queries = a.queries();
+      release();
+      for (let label = "Downloading"; label.startsWith("Downloading"); ) {
+        const from = b.shows().length;
+        b.send(E(`${name} `));
+        label = (await until(() => b.shows()[from]))?.items[0]?.label ?? "";
+      }
+      expect(a.shows().slice(shows)).toEqual([]);
+      expect(a.got.slice(states)).not.toContain(line("S", 1));
+      expect(a.queries()).toBe(queries);
+      expect(b.state()).toBe(line("S", 1));
+    } finally {
+      release();
+      a.end();
+      b.end();
+    }
+  }
+
+  for (const [name, dismiss] of [
+    ["Esc", (a) => (a.send(line("K", "esc")), hidden(a))],
+    ["Esc and a hide", (a) => (a.send(line("K", "esc"), "N"), hidden(a))],
+    ["the helper hiding the popup", (a) => (toEngine?.write(event("hidden", a.shows().at(-1).id)), hidden(a))],
+    ["another shell's popup", (a, b) => (b.send("L", E("make d")), hidden(a))],
+    [
+      "closing the shell",
+      (a) => {
+        const from = shown.length;
+        a.end();
+        return until(() => shown.slice(from).find((message) => message.cmd === "hide"));
+      },
+    ],
+  ] as [string, (a: Session, b: Session) => Promise<unknown>][]) {
+    test(`a failed extras download after ${name}: the popup stays closed`, () => download("aws", 503, dismiss), 20000);
+  }
+
+  test("an extras download after Esc: the popup stays closed", () => download("gcloud", 200, (a) => (a.send(line("K", "esc")), hidden(a))), 20000);
+
+  test("an extras download with the popup still open: the downloaded list replaces the row", async () => {
+    status = 200;
+    gate = new Promise((resolve) => (release = resolve));
+    const a = await session(3);
+    try {
+      a.send("L", E("az "));
+      expect((await until(() => a.shows()[0]))?.items[0]?.label).toBe("Download az completions");
+      a.send("A");
+      expect(await until(() => a.shows().find((message) => message.items[0]?.label === "Downloading az completions…"))).toBeDefined();
+      release();
+      expect(await until(() => a.shows().find((message) => !message.items[0]?.label.startsWith("Download")))).toBeDefined();
+      expect(a.state()).toBe(line("S", 1));
+    } finally {
+      release();
+      a.end();
+    }
+  }, 20000);
+
+  test("a word that reaches the last column: the next key asks the terminal where the cursor is", async () => {
+    const d = await session(23, HELLO, 117);
+    try {
+      d.send("L");
+      for (const [text, queries] of [
+        ["make d", 1],
+        ["make de", 1],
+        ["make dep", 1],
+        ["make depl", 2],
+      ] as const) {
+        const from = d.shows().length;
+        d.send(E(text));
+        await until(() => d.shows()[from]);
+        expect([text, d.queries()]).toEqual([text, queries]);
+      }
+    } finally {
+      d.end();
+    }
+  }, 20000);
+
+  test("after a hide, the next key in the same word asks the terminal where the cursor is", async () => {
+    const d = await session(23);
+    try {
+      d.send("L", E("make d"));
+      await until(() => d.shows()[0]);
+      d.send("N", E("make de"));
+      await until(() => d.shows()[1]);
+      expect(d.queries()).toBe(2);
+    } finally {
+      d.end();
+    }
+  }, 20000);
+
+  test("a popup in tmux that stays open: the focus check slows down, and the next key speeds it up again", async () => {
+    const bin = join(work, "bin");
+    const log = join(work, "tmux-focus");
+    writeFileSync(log, "");
+    writeFileSync(
+      join(bin, "tmux"),
+      `#!/bin/sh\ncase "$*" in\n*window_active*) echo >> '${log}'; echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30" ;;\nesac\n`,
+    );
+    chmodSync(join(bin, "tmux"), 0o755);
+    const checks = () => readFileSync(log, "utf8").length;
+    const t = await session(27, line("H", process.pid, join(work, "tmux.sock"), "%1", `${bin}:${process.env.PATH ?? ""}`, ""));
+    try {
+      t.send("L", E("make d"));
+      await until(() => t.shows()[0]);
+      const before = checks();
+      await Bun.sleep(5000);
+      expect(t.state()).toBe(line("S", 1));
+      expect(checks() - before).toBeLessThanOrEqual(10);
+      const from = t.shows().length;
+      t.send(E("make de"));
+      await until(() => t.shows()[from]);
+      const after = checks();
+      expect(await until(() => (checks() > after) || undefined, 2000)).toBe(true);
+    } finally {
+      t.end();
+    }
+  }, 20000);
+
   for (const [name, word, folder, chars, cells] of [
     ["a CJK letter", "日", "日本/", 1, 2],
     ["an emoji", "🎉", "🎉x/", 1, 2],
@@ -134,6 +450,17 @@ describe("daemon", () => {
       expect(await accept()).toBe(line("A", chars, folder));
     }, 20000);
   }
+
+  test("a Tab reply starts with the id of its request", async () => {
+    expect((await show(type("make dep")))?.items[0]?.label).toBe("deploy");
+    expect(await accept(line("A", 7))).toBe(line("A", 7, 3, "deploy "));
+  }, 20000);
+
+  test("an Enter reply starts with the id of its request, and the run flag stays last", async () => {
+    expect((await show(type("make dep")))?.items[0]?.label).toBe("deploy");
+    shell?.write(`${line("K", "down")}\n`);
+    expect(await accept(line("R", 1, 8))).toBe(line("A", 8, 3, "deploy ", 1));
+  }, 20000);
 
   test("after a command name, the popup starts one cell right of the cursor", async () => {
     const message = await show(type("make"));
@@ -251,6 +578,232 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", 0, "build "));
   }, 20000);
 
+  test("Enter with no helper: the line runs as typed", async () => {
+    helper?.stop(true);
+    rmSync(join(work, "h.sock"), { force: true });
+    const a = await session(3);
+    try {
+      a.send("L", E("make dep"));
+      await until(() => a.queries() || undefined);
+      expect([await a.accept(line("R", 1)), await a.accept(line("R", 1))]).toEqual([line("A", -1, ""), line("A", -1, "")]);
+      expect(a.got).not.toContain(line("S", 1));
+    } finally {
+      a.end();
+      helper = listen();
+    }
+  }, 20000);
+
+  for (const [name, reply] of [
+    ["never answers", () => ""],
+    ["rejects the show", (message) => (message.cmd === "show" ? '{"ok":false,"error":"bad request"}\n' : "")],
+    [
+      "hides the popup 250 ms later without showing it",
+      (message) => {
+        if (message.cmd === "show") later = Bun.sleep(250).then(() => void toEngine?.write(event("hidden", message.id)));
+        return "";
+      },
+    ],
+  ] as [string, (message: any) => string][]) {
+    test(`Enter with a helper that ${name}: the line runs as typed`, async () => {
+      answer = reply;
+      const a = await session(3);
+      try {
+        a.send("L", E("make dep"));
+        await until(() => a.shows()[0]);
+        expect(await a.accept(line("R", 1))).toBe(line("A", -1, ""));
+        expect(a.got).not.toContain(line("S", 1));
+      } finally {
+        await later;
+        answer = confirm;
+        a.end();
+      }
+    }, 20000);
+  }
+
+  test("Enter after the helper quit with the popup open: the line runs as typed", async () => {
+    const a = await session(3);
+    try {
+      a.send("L", E("make dep"));
+      await until(() => (a.state() === line("S", 1)) || undefined);
+      helper?.stop(true);
+      expect(await hidden(a)).toBe(true);
+      expect(await a.accept(line("R", 1))).toBe(line("A", -1, ""));
+    } finally {
+      a.end();
+      rmSync(join(work, "h.sock"), { force: true });
+      helper = listen();
+    }
+  }, 20000);
+
+  for (const [name, other] of [
+    ["the same shell", false],
+    ["another shell", true],
+  ] as const) {
+    test(`a hidden event for an older popup leaves the newer popup in ${name} open`, async () => {
+      const a = await session(3);
+      const b = other ? await session(13) : a;
+      try {
+        a.send("L", E("make d"));
+        const old = await until(() => a.shows()[0]);
+        await until(() => (a.state() === line("S", 1)) || undefined);
+        b.send(other ? "L" : "N");
+        if (!other) await hidden(a);
+        answer = (message) => (message.cmd === "show" ? event("hidden", old.id) + event("shown", message.id) : "");
+        const from = b.shows().length;
+        b.send(E("make de"));
+        await until(() => b.shows()[from]);
+        expect(await until(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
+        expect(await b.accept()).toBe(line("A", 2, "deploy "));
+      } finally {
+        answer = confirm;
+        a.end();
+        if (other) b.end();
+      }
+    }, 20000);
+  }
+
+  test("the helper showing an older popup while the shell waits for the newer one: Tab inserts nothing", async () => {
+    const a = await session(3);
+    try {
+      answer = () => "";
+      a.send("L", E("make d"));
+      const old = await until(() => a.shows()[0]);
+      a.hold();
+      a.send(`${E("make d")}\n${E("make de")}`);
+      await until(() => a.queries() === 2 || undefined);
+      toEngine?.write(event("shown", old.id));
+      expect(await until(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await a.accept()).toBe(line("A", -1, ""));
+    } finally {
+      answer = confirm;
+      a.end();
+    }
+  }, 20000);
+
+  test("a shell that loses focus before the helper shows its popup: the popup stays closed when the helper shows it", async () => {
+    const a = await session(3);
+    try {
+      answer = () => "";
+      a.send("L", E("make d"));
+      const show = await until(() => a.shows()[0]);
+      const from = shown.length;
+      a.send(line("N", "blur"));
+      expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+      toEngine?.write(event("shown", show.id));
+      expect([await a.accept(), await a.accept()]).toEqual([line("A", -1, ""), line("A", -1, "")]);
+      expect(a.got).not.toContain(line("S", 1));
+    } finally {
+      answer = confirm;
+      a.end();
+    }
+  }, 20000);
+
+  test("another shell that loses focus before the helper shows the popup: the popup opens", async () => {
+    const a = await session(3);
+    const b = await session(13);
+    try {
+      answer = () => "";
+      a.send("L", E("make d"));
+      const show = await until(() => a.shows()[0]);
+      expect(await until(() => (counted() === 3) || undefined)).toBe(true);
+      b.send(line("N", "blur"));
+      b.end();
+      expect(await until(() => (counted() === 2) || undefined)).toBe(true);
+      toEngine?.write(event("shown", show.id));
+      expect(await until(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await a.accept()).toBe(line("A", 1, "deploy "));
+    } finally {
+      answer = confirm;
+      a.end();
+      b.end();
+    }
+  }, 20000);
+
+  test("slow rows that replace a popup the helper has shown: Tab waits until the helper shows the new list", async () => {
+    const mix = join(work, "mix");
+    mkdirSync(mix);
+    const a = await session(3);
+    try {
+      a.send("L", E("slowmix ", mix));
+      expect((await until(() => a.shows()[0]))?.items.map((item: any) => item.label)).toEqual(["zeta"]);
+      await until(() => (a.state() === line("S", 1)) || undefined);
+      answer = () => "";
+      writeFileSync(join(mix, "gate"), "");
+      await until(() => a.shows()[1]);
+      expect(await a.accept()).toBe(line("A", -1, ""));
+    } finally {
+      answer = confirm;
+      writeFileSync(join(mix, "gate"), "");
+      a.end();
+    }
+  }, 20000);
+
+  test("a popup the helper has not shown yet closes when the next key has only slow rows", async () => {
+    const slow = join(work, "slow");
+    mkdirSync(slow);
+    const a = await session(3);
+    try {
+      answer = () => "";
+      a.send("L", E("make d"));
+      await until(() => a.shows()[0]);
+      const from = shown.length;
+      a.send(E("slowcmd ", slow));
+      expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    } finally {
+      answer = confirm;
+      writeFileSync(join(slow, "gate"), "");
+      a.end();
+    }
+  }, 20000);
+
+  test("slow rows that come in time for a popup the helper has not shown yet: the popup stays open until the helper shows them", async () => {
+    const quick = join(work, "quick");
+    mkdirSync(quick);
+    writeFileSync(join(quick, "gate"), "");
+    const a = await session(3);
+    try {
+      answer = () => "";
+      a.send("L", E("make d"));
+      await until(() => a.shows()[0]);
+      const from = shown.length;
+      a.send(E("slowcmd ", quick));
+      const next = await until(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
+      expect(next?.items?.[0]?.label).toBe("one");
+      await Bun.sleep(500);
+      expect(shown.slice(from).filter((message) => message.cmd === "hide")).toEqual([]);
+      toEngine?.write(event("shown", next.id));
+      expect(await until(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await a.accept()).toBe(line("A", 0, "one "));
+    } finally {
+      answer = confirm;
+      a.end();
+    }
+  }, 20000);
+
+  test("a key with only slow rows, then a popup in another shell: the delayed close leaves the newer popup open", async () => {
+    const slow = join(work, "slow-other");
+    mkdirSync(slow);
+    const a = await session(3);
+    const b = await session(13);
+    try {
+      a.send("L", E("make d"));
+      await until(() => (a.state() === line("S", 1)) || undefined);
+      a.send(E("slowcmd ", slow));
+      expect(await a.accept()).toBe(line("A", -1, ""));
+      b.send("L", E("make d"));
+      const next = await until(() => b.shows()[0]);
+      expect(await until(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
+      await Bun.sleep(500);
+      expect(shown.slice(shown.indexOf(next)).filter((message) => message.cmd === "hide")).toEqual([]);
+      expect(b.state()).toBe(line("S", 1));
+      expect(await b.accept()).toBe(line("A", 1, "deploy "));
+    } finally {
+      writeFileSync(join(slow, "gate"), "");
+      a.end();
+      b.end();
+    }
+  }, 20000);
+
   test("removes the alias file of a shell that has exited, and keeps the others", async () => {
     const exited = Bun.spawn(["true"]);
     await exited.exited;
@@ -276,9 +829,92 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
+  test("a show names its shell, and in tmux the client that shows the pane, as tmux names it now, without a tmux run of its own", async () => {
+    const message = await show(type("make d"));
+    expect(message?.pid).toBe(process.pid);
+    expect(message?.client).toBeUndefined();
+    const bin = join(work, "bin-client");
+    const client = join(work, "tmux-client");
+    const alone = join(work, "tmux-client-alone");
+    mkdirSync(bin);
+    writeFileSync(client, "1111");
+    writeFileSync(alone, "");
+    writeFileSync(
+      join(bin, "tmux"),
+      `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n'#{client_pid}') echo >> '${alone}'; cat '${client}' ;;\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30 $(cat '${client}')" ;;\nesac\n`,
+    );
+    chmodSync(join(bin, "tmux"), 0o755);
+    const t = await session(28, line("H", 4242, join(work, "tmux.sock"), "%2", `${bin}:${process.env.PATH ?? ""}`, ""));
+    const clients: unknown[] = [];
+    const next = async () => {
+      const from = t.shows().length;
+      t.send("L", E("make d"));
+      const message = await until(() => t.shows()[from]);
+      expect(message?.pid).toBe(4242);
+      clients.push(message?.client);
+    };
+    try {
+      await next();
+      writeFileSync(client, "2222");
+      await Bun.sleep(1100);
+      for (const stop = Date.now() + 5000; clients.at(-1) !== 2222 && Date.now() < stop; await Bun.sleep(50)) await next();
+    } finally {
+      t.end();
+    }
+    expect(clients[0]).toBe(1111);
+    expect(clients.at(-1)).toBe(2222);
+    expect(readFileSync(alone, "utf8")).toBe("");
+  }, 20000);
+
   test("a cursor past the end of the line is read as the end", async () => {
     const message = await show(type("cd 🎉", 99));
     expect(message?.items[0]?.label).toBe("🎉x/");
     expect(await accept()).toBe(line("A", 1, "🎉x/"));
+  }, 20000);
+
+  test("a name that matches only by scattered letters is listed unselected, and Enter runs the line as typed", async () => {
+    const message = await show(type("rm logs/agz"));
+    expect(message?.items.map((item: any) => item.label)).toEqual(["logs/api.1.gz"]);
+    expect(message?.selected).toBe(-1);
+    expect(await enter()).toBe(line("A", -1, ""));
+  }, 20000);
+
+  test("Tab, or Down and Enter, still take a name that matches only by scattered letters", async () => {
+    await show(type("rm logs/agz"));
+    expect(await accept()).toBe(line("A", 8, "logs/api.1.gz "));
+    await show(type("rm logs/agz"));
+    const from = shown.length;
+    shell?.write(`${line("K", "down")}\n`);
+    expect((await until(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
+    expect(await enter()).toBe(line("A", 8, "logs/api.1.gz ", 1));
+  }, 20000);
+
+  test("a name that starts with the typed letters, in any case, is selected, and Enter takes it", async () => {
+    for (const word of ["logs/ap", "logs/AP"]) {
+      const message = await show(type(`rm ${word}`));
+      expect(message?.selected).toBe(0);
+      expect(await enter()).toBe(line("A", word.length, "logs/api.1.gz ", 1));
+    }
+  }, 20000);
+
+  test("a lone - or -- lists the options unselected, and Enter runs the line as typed", async () => {
+    for (const text of ["ls -", "ls --", "git -", "git --", "rm -"]) {
+      const message = await show(type(text));
+      expect({ text, first: message?.items[0]?.label.startsWith("-"), selected: message?.selected }).toEqual({ text, first: true, selected: -1 });
+      expect({ text, reply: await enter() }).toEqual({ text, reply: line("A", -1, "") });
+    }
+  }, 20000);
+
+  test("after a lone dash, Tab, or Down and Enter, take the first option, and a letter after the dashes selects it", async () => {
+    await show(type("git -"));
+    expect(await accept()).toBe(line("A", 1, "--bare "));
+    await show(type("rm -"));
+    const from = shown.length;
+    shell?.write(`${line("K", "down")}\n`);
+    expect((await until(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
+    expect(await enter()).toBe(line("A", 1, "-d ", 1));
+    const message = await show(type("git --b"));
+    expect(message?.selected).toBe(0);
+    expect(await enter()).toBe(line("A", 3, "--bare ", 1));
   }, 20000);
 });
