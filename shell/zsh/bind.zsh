@@ -29,7 +29,7 @@ _figxit_scan() {
 }
 
 _figxit_bind() {
-  local line key widget ours
+  local line key widget ours map
   local -a lines=(${(f)"$(bindkey -M main)"})
   _figxit_scan "${lines[@]}"
   for line in "${lines[@]}"; do
@@ -44,8 +44,10 @@ _figxit_bind() {
     bindkey -M main ${(Q)key} $ours
   done
   _figxit_bind_esc
-  bindkey -M main '^[[?' figxit-report
-  bindkey -M main '^[[0n' figxit-report-end
+  for map in main vicmd visual viopp; do
+    bindkey -M $map '^[[?' figxit-report
+    bindkey -M $map '^[[0n' figxit-report-end
+  done
 }
 
 _figxit_keytimeout() {

@@ -1087,6 +1087,28 @@ describe("zsh cursor query", () => {
   );
 
   test(
+    "in vi mode, an Esc right before the first reply of a shell goes to command mode, and the reply is still read",
+    async () => {
+      const z = await start({ FX_KEYS: "1" });
+      try {
+        z.type("bindkey -v; bindkey -M viins '^[[24~' _fx_line; bindkey -M vicmd '^[[24~' _fx_line\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN bindkey")));
+        await z.typed("echo hello");
+        await z.query(6, [ESC, 20, reply("")]);
+        expect(await z.line()).toEqual(["LINE [echo hello] REPORTS 1"]);
+        z.type("A");
+        expect(await z.line()).toEqual(["LINE [echo hello] REPORTS 1"]);
+        await z.query(7);
+        expect(await z.line()).toEqual(["LINE [echo hello] REPORTS 1"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|", "SENT C|7|5|12|120|35|"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
     "keys typed between Enter and a late first reply stay off the next line, and neither they nor the reply are echoed",
     async () => {
       const z = await start({ FX_WAIT: "1" });
