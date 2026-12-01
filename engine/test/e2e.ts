@@ -64,7 +64,8 @@ const fakeHelper = Bun.listen({
 
 const env: Record<string, string | undefined> = {
   ...pinnedEnv(work),
-  HOME: process.env.HOME,
+  ...(real ? { HOME: process.env.HOME } : {}),
+  TMUX_TMPDIR: work,
   FIGXIT_AUTOSTART: "1",
   FIGXIT_SOCK: engineSock,
   FIGXIT_HELPER_SOCK: helperSock,
