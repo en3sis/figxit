@@ -1381,6 +1381,42 @@ describe("user specs in ~/.config/figxit/specs", () => {
     });
   });
 
+  test.skipIf(process.platform !== "darwin")("a spec in a folder whose ACL lets others write falls back to the bundled spec", async () => {
+    await withUserSpecs(async (dir) => {
+      mkdirSync(join(dir, "tool-i"), { mode: 0o755 });
+      registerSpec("tool-i/plugin", { name: "plugin", subcommands: [{ name: "bundled" }] });
+      writeFileSync(join(dir, "tool-i/plugin.js"), spec('{ name: "plugin", subcommands: [{ name: "planted" }] }'), { mode: 0o644 });
+      expect(await subcommands("tool-i/plugin")).toEqual(["planted"]);
+      Bun.spawnSync(["/bin/chmod", "+a", "everyone allow add_file,delete_child", join(dir, "tool-i")]);
+      expect(await subcommands("tool-i/plugin")).toEqual(["bundled"]);
+    });
+  });
+
+  test.skipIf(process.platform !== "darwin")("a skipped spec's reason names an ACL that lets others write, and an ACL for the owner is fine", () => {
+    const home = mkdtempSync(join(tmpdir(), "figxit-acl-"));
+    const folder = join(home, ".config/figxit/specs/tool");
+    mkdirSync(folder, { recursive: true, mode: 0o755 });
+    const file = join(folder, "plugin.js");
+    writeFileSync(file, "", { mode: 0o644 });
+    const acl = (path: string, ...entries: string[]) => {
+      Bun.spawnSync(["/bin/chmod", "-N", path]);
+      for (const entry of entries) Bun.spawnSync(["/bin/chmod", "+a", entry, path]);
+    };
+    try {
+      acl(folder, "everyone allow add_file,delete_child");
+      expect(fileProblem(file, home)).toBe(`${realpathSync(folder)} has an ACL that can let others write to it`);
+      acl(folder);
+      for (const entry of ["group:staff allow append", "everyone allow write", "everyone allow writesecurity"]) {
+        acl(file, entry);
+        expect({ entry, problem: fileProblem(file, home) }).toEqual({ entry, problem: `${realpathSync(file)} has an ACL that can let others write to it` });
+      }
+      acl(file, `user:${userInfo().username} allow write,append`, "everyone deny write", "everyone allow read");
+      expect(fileProblem(file, home)).toBeNull();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("a skipped spec's reason names what others can write", () => {
     const home = mkdtempSync(join(tmpdir(), "figxit-why-"));
     const folder = join(home, ".config/figxit/specs/tool");
