@@ -8,6 +8,7 @@ const STATE = join(homedir(), ".local/state/figxit");
 export const ENGINE_SOCK = process.env.FIGXIT_SOCK ?? join(STATE, "engine.sock");
 export const HELPER_SOCK = process.env.FIGXIT_HELPER_SOCK ?? join(STATE, "helper.sock");
 export const SHELL_ALIASES = join(dirname(ENGINE_SOCK), "aliases");
+export const ENGINE_ERROR = join(dirname(ENGINE_SOCK), "engine-error");
 
 export function executable(): string {
   try {

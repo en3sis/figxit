@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { figxit } from "../src/figxit/figxit";
+import { pinnedEnv } from "./env";
 
 const cli = join(import.meta.dir, "../src/main.ts");
 
@@ -72,6 +73,24 @@ test("doctor says which user spec it skips and why", () => {
     expect(rows).toEqual([
       { level: "bad", name: "user specs", detail: `open/tool.js skipped: ${realpathSync(join(specs, "open"))} is writable by everyone` },
       { level: "ok", name: "user aliases", detail: join(work, "aliases") },
+    ]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("doctor says why the engine last stopped", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    writeFileSync(join(work, "engine-error"), "TypeError: runner.includes is not a function\n    at projectCandidates (sources.ts:215:14)\n");
+    const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
+      env: { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdout: "pipe", stderr: "pipe",
+    });
+    const rows = JSON.parse(result.stdout.toString()).filter((row: { name: string }) => row.name.startsWith("engine"));
+    expect(rows).toEqual([
+      { level: "bad", name: "engine", detail: join(work, "e.sock") },
+      { level: "bad", name: "engine error", detail: "TypeError: runner.includes is not a function, details in ~/engine-error" },
     ]);
   } finally {
     rmSync(work, { recursive: true, force: true });

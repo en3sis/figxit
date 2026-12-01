@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxGrid, tmuxOrigin, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
@@ -6,7 +6,7 @@ import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, shellAliases, sweepAliases } from "./aliases";
-import { ENGINE_SOCK, SHELL_ALIASES } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
 import { CAUTION } from "./verbs";
@@ -72,7 +72,8 @@ export function utf16Index(text: string, chars: number): number {
 
 function prompts(): Record<string, number> {
   try {
-    return JSON.parse(readFileSync(PROMPTS, "utf8"));
+    const counts = JSON.parse(readFileSync(PROMPTS, "utf8"));
+    return counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
   } catch {
     return {};
   }
@@ -104,8 +105,16 @@ function withRow(result: Suggestion | null, row: Candidate | null, cursor: numbe
   return { remove: 0, tokenStart: cursor, ...result, items: [row, ...(result?.items ?? [])] };
 }
 
+function run(s: Session) {
+  const editing = edit(s, s.point, s.cwd, s.line);
+  const seq = s.seq;
+  editing.catch(() => {
+    if (seq === s.seq) hide(s);
+  });
+}
+
 function refresh(s: Session) {
-  if (s.line) edit(s, s.point, s.cwd, s.line);
+  if (s.line) run(s);
 }
 
 function startDownload(s: Session, name: string) {
@@ -251,6 +260,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   s.fresh = false;
   s.navigated = false;
   const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases));
+  result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
   if (row) result.now = withRow(result.now, row, cursor);
@@ -368,7 +378,7 @@ function onLine(s: Session, line: string) {
       s.line = (f[3] ?? "").replaceAll("\x1e", "\n");
       s.cwd = f[2] ?? "";
       s.point = utf16Index(s.line, Number(f[1]) || 0);
-      edit(s, s.point, s.cwd, s.line);
+      run(s);
       break;
     case "K":
       navigate(s, f[1] ?? "down");
@@ -391,7 +401,20 @@ function onLine(s: Session, line: string) {
   }
 }
 
+function fail(error: unknown) {
+  const report = `${error instanceof Error ? error.stack || error.message : String(error)}\n`;
+  try {
+    writeFileSync(ENGINE_ERROR, report);
+  } catch {}
+  try {
+    writeSync(2, report);
+  } catch {}
+  process.exit(1);
+}
+
 export async function daemon() {
+  process.on("unhandledRejection", fail);
+  process.on("uncaughtException", fail);
   mkdirSync(dirname(SOCK), { recursive: true, mode: 0o700 });
   chmodSync(dirname(SOCK), 0o700);
   try {
@@ -401,6 +424,9 @@ export async function daemon() {
   } catch {}
   try {
     unlinkSync(SOCK);
+  } catch {}
+  try {
+    unlinkSync(ENGINE_ERROR);
   } catch {}
 
   mkdirSync(SHELL_ALIASES, { recursive: true, mode: 0o700 });
