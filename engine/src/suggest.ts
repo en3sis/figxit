@@ -159,9 +159,9 @@ async function complete(
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
 
   const parsed = scan(buffer.slice(0, cursor));
-  if (parsed.quoted) return EMPTY;
-  const words = commandWords(parsed.segments[parsed.segments.length - 1]!);
+  if (parsed.quoted || parsed.comment) return EMPTY;
   const prefix = parsed.prefix;
+  const words = commandWords([...parsed.segments[parsed.segments.length - 1]!, prefix]).slice(0, -1);
   const depth = words.length;
   if (depth === 0 && prefix === "") return EMPTY;
   if (UNSAFE.test(prefix)) return EMPTY;
