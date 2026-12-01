@@ -382,6 +382,34 @@ describe("daemon", () => {
     }
   }, 20000);
 
+  test("a popup in tmux that stays open: the focus check slows down, and the next key speeds it up again", async () => {
+    const bin = join(work, "bin");
+    const log = join(work, "tmux-focus");
+    writeFileSync(log, "");
+    writeFileSync(
+      join(bin, "tmux"),
+      `#!/bin/sh\ncase "$*" in\n*window_active*) echo >> '${log}'; echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30" ;;\nesac\n`,
+    );
+    chmodSync(join(bin, "tmux"), 0o755);
+    const checks = () => readFileSync(log, "utf8").length;
+    const t = await session(27, line("H", process.pid, join(work, "tmux.sock"), "%1", `${bin}:${process.env.PATH ?? ""}`, ""));
+    try {
+      t.send("L", E("make d"));
+      await until(() => t.shows()[0]);
+      const before = checks();
+      await Bun.sleep(5000);
+      expect(t.state()).toBe(line("S", 1));
+      expect(checks() - before).toBeLessThanOrEqual(10);
+      const from = t.shows().length;
+      t.send(E("make de"));
+      await until(() => t.shows()[from]);
+      const after = checks();
+      expect(await until(() => (checks() > after) || undefined, 2000)).toBe(true);
+    } finally {
+      t.end();
+    }
+  }, 20000);
+
   for (const [name, word, folder, chars, cells] of [
     ["a CJK letter", "日", "日本/", 1, 2],
     ["an emoji", "🎉", "🎉x/", 1, 2],

@@ -16,6 +16,7 @@ const SEP = "\x1f";
 const VISIBLE = 8;
 const SETTLE_MS = 12;
 const FOCUS_MS = 250;
+const FOCUS_MAX_MS = 4000;
 const CURSOR_MS = 500;
 const LOADING_MS = 300;
 const ORIGIN_MS = 1000;
@@ -293,14 +294,17 @@ helper.onHidden = () => {
 };
 
 let focusBusy = false;
+let focusSame = 0;
+let focusAt = 0;
 async function checkFocus() {
   const s = active;
-  if (!s || !s.visible || !s.tmux || focusBusy) return;
+  if (!s || !s.visible || !s.tmux || focusBusy || Date.now() < focusAt) return;
   focusBusy = true;
   const state = await tmuxQuery(s.tmux, FOCUS_FORMAT);
   focusBusy = false;
   if (active !== s || !s.visible) return;
   if (state === null || state.trim() !== "1 1 0") hide(s);
+  else if (++focusSame >= 4) focusAt = Date.now() + Math.min(FOCUS_MAX_MS, FOCUS_MS * 2 ** (focusSame - 3));
 }
 
 function navigate(s: Session, direction: string) {
@@ -343,6 +347,8 @@ function onLine(s: Session, line: string) {
   const f = line.split(SEP);
   if (INPUT.has(f[0]!) && line !== `N${SEP}blur`) {
     typist = s;
+    focusSame = 0;
+    focusAt = 0;
     if (active && active !== s) hide(active);
   }
   switch (f[0]) {
