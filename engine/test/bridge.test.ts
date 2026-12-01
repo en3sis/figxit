@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { advance, Bridge, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { advance, Bridge, launcher, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
 
 const SEP = "\x1f";
 const line = (...fields: (string | number)[]) => fields.join(SEP);
@@ -193,6 +195,51 @@ describe("bash bridge", () => {
     const { bridge, shell } = rig();
     bridge.lost();
     expect(shell).toEqual([line("S", 0)]);
+  });
+
+  test("launches the app at most once in 3, 6, 12 s and so on, and again at once after a connection", () => {
+    const state = mkdtempSync("/tmp/fx");
+    try {
+      const launched: number[] = [];
+      const commands: string[][] = [];
+      let now = 0;
+      const app = launcher(join(state, "e.sock"), { FIGXIT_APP: "/x/Figxit.app" }, (command) => {
+        launched.push(now);
+        commands.push(command);
+      });
+      for (now = 0; now <= 39000; now += 3000) app.launch(now);
+      expect(launched).toEqual([0, 3000, 9000, 21000]);
+      app.connected();
+      for (now = 42000; now <= 48000; now += 3000) app.launch(now);
+      expect(launched).toEqual([0, 3000, 9000, 21000, 42000, 45000]);
+      expect(commands.at(-1)).toEqual(["open", "-g", "/x/Figxit.app"]);
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
+  });
+
+  test("does not launch the app while stopped, when the state folder or a folder above it can't be searched, or for a socket path over 103 bytes", () => {
+    const state = mkdtempSync("/tmp/fx");
+    const launched: string[] = [];
+    const attempt = (sock: string) => launcher(sock, { FIGXIT_APP: "/x/Figxit.app" }, () => void launched.push(sock)).launch(0);
+    try {
+      writeFileSync(join(state, "stopped"), "");
+      attempt(join(state, "e.sock"));
+      rmSync(join(state, "stopped"));
+      chmodSync(state, 0);
+      attempt(join(state, "e.sock"));
+      attempt(join(state, "figxit", "e.sock"));
+      chmodSync(state, 0o700);
+      const long = join(state, "x".repeat(110 - state.length - 8), "e.sock");
+      expect(Buffer.byteLength(long)).toBe(110);
+      attempt(long);
+      expect(launched).toEqual([]);
+      attempt(join(state, "e.sock"));
+      expect(launched).toEqual([join(state, "e.sock")]);
+    } finally {
+      chmodSync(state, 0o700);
+      rmSync(state, { recursive: true, force: true });
+    }
   });
 });
 

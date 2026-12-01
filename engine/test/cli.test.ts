@@ -48,6 +48,34 @@ test("open asks a running app to show its icon and Settings instead of relaunchi
   }
 });
 
+test("doctor says when the state folder can't be created and when a socket path is over 103 bytes", () => {
+  const work = mkdtempSync("/tmp/fx");
+  const locked = join(work, "locked");
+  mkdirSync(locked, { mode: 0o555 });
+  const rows = (folder: string, sock: string) => {
+    const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
+      env: { HOME: work, PATH: process.env.PATH ?? "/usr/bin:/bin", FIGXIT_SOCK: join(folder, "e.sock"), FIGXIT_HELPER_SOCK: join(folder, sock), FIGXIT_USER_SPECS: join(work, "none"), FIGXIT_USER_ALIASES: join(work, "none") },
+      stdout: "pipe", stderr: "pipe",
+    });
+    return JSON.parse(result.stdout.toString()).filter((row: { name: string }) => row.name === "state folder" || row.name === "socket path");
+  };
+  try {
+    const state = join(locked, "figxit");
+    expect(rows(state, "h.sock")).toEqual([
+      { level: "bad", name: "state folder", detail: "~/locked/figxit can't be created, ~/locked is not writable" },
+      { level: "ok", name: "socket path", detail: `${state.length + 7} bytes, macOS allows 103` },
+    ]);
+    const long = "x".repeat(110 - work.length - 1);
+    expect(rows(work, long)).toEqual([
+      { level: "ok", name: "state folder", detail: "~" },
+      { level: "bad", name: "socket path", detail: "110 bytes, macOS allows 103, so Figxit can't start" },
+    ]);
+  } finally {
+    chmodSync(locked, 0o755);
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("help and completions expose the open command", () => {
   const result = Bun.spawnSync([process.execPath, cli, "--help"], { stdout: "pipe", stderr: "pipe" });
   expect(result.exitCode).toBe(0);

@@ -1,4 +1,4 @@
-import { appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
+import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
 import { dlopen, FFIType, ptr } from "bun:ffi";
@@ -6,6 +6,7 @@ import { ENGINE_SOCK } from "./paths";
 
 const SEP = "\x1f";
 const RETRY_MS = 3000;
+const LAUNCH_MS = 300000;
 const SETTLE_MS = 2;
 const REPORT_MS = 1000;
 const WATCH_MS = 2000;
@@ -198,14 +199,34 @@ export class Bridge {
   }
 }
 
-function launch() {
-  if (existsSync(join(dirname(ENGINE_SOCK), "stopped"))) return;
-  const quiet = { stdin: "ignore", stdout: "ignore", stderr: "ignore" } as const;
-  const home = process.env.FIGXIT_HOME;
-  if (process.env.FIGXIT_APP) Bun.spawn(["open", "-g", process.env.FIGXIT_APP], quiet);
-  else if (!process.env.FIGXIT_AUTOSTART) return;
-  else if (process.env.FIGXIT_ENGINE) Bun.spawn(["sh", "-c", `${process.env.FIGXIT_ENGINE} >/dev/null 2>&1 &`], quiet);
-  else if (home && existsSync(join(home, "dist/Figxit.app"))) Bun.spawn(["open", "-g", join(home, "dist/Figxit.app")], quiet);
+function stopped(dir: string): boolean {
+  try {
+    accessSync(join(dir, "stopped"));
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EACCES";
+  }
+}
+
+export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void) {
+  let at = 0;
+  let wait = RETRY_MS;
+  return {
+    launch(now = Date.now()) {
+      if (now < at || Buffer.byteLength(sock) > 103 || stopped(dirname(sock))) return;
+      at = now + wait;
+      wait = Math.min(wait * 2, LAUNCH_MS);
+      const home = env.FIGXIT_HOME;
+      if (env.FIGXIT_APP) spawn(["open", "-g", env.FIGXIT_APP]);
+      else if (!env.FIGXIT_AUTOSTART) return;
+      else if (env.FIGXIT_ENGINE) spawn(["sh", "-c", `${env.FIGXIT_ENGINE} >/dev/null 2>&1 &`]);
+      else if (home && existsSync(join(home, "dist/Figxit.app"))) spawn(["open", "-g", join(home, "dist/Figxit.app")]);
+    },
+    connected() {
+      at = 0;
+      wait = RETRY_MS;
+    },
+  };
 }
 
 function terminal() {
@@ -377,6 +398,7 @@ export async function bridge(args: string[]) {
   let held: string | null = null;
   let fromEngine = "";
   const tty = terminal();
+  const app = launcher(ENGINE_SOCK, process.env, (command) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
@@ -428,11 +450,12 @@ export async function bridge(args: string[]) {
           error() {},
         },
       });
+      app.connected();
       if (core.hello) socket.write(core.hello + "\n");
       if (held) socket.write(held + "\n");
     } catch {
       retryAt = Date.now() + RETRY_MS;
-      launch();
+      app.launch();
     }
     held = null;
     connecting = false;
