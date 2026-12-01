@@ -48,6 +48,8 @@ interface Session {
   anchorKey: string | null;
   anchor: Grid | null;
   seq: number;
+  showId: number;
+  showSeq: number;
   counted: boolean;
   fresh: boolean;
   navigated: boolean;
@@ -64,6 +66,7 @@ const helper = new Helper();
 let active: Session | null = null;
 let typist: Session | null = null;
 let shells = 0;
+let shows = 0;
 
 let historySource: string | null | undefined;
 const downloads = new Map<string, Promise<string | null>>();
@@ -175,9 +178,11 @@ function render(s: Session) {
   if (typist !== s || !s.anchor || s.items.length === 0) return;
   follow(s);
   const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
-  helper.send({ cmd: "show", grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
-  setVisible(s, true);
-  s.fresh = true;
+  active = s;
+  s.showId = ++shows;
+  s.showSeq = s.seq;
+  s.fresh = false;
+  helper.send({ cmd: "show", id: s.showId, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
 }
 
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
@@ -267,8 +272,8 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
     present(s, result.now, false, buffer, cursor);
     if (!(await anchor(s, seq, result.now, cwd, buffer))) return;
     render(s);
-  } else if (s.visible) {
-    setTimeout(() => seq === s.seq && !s.fresh && hide(s), LOADING_MS);
+  } else if (active === s) {
+    setTimeout(() => seq === s.seq && s.showSeq !== seq && hide(s), LOADING_MS);
   }
 
   if (!result.more) return;
@@ -285,12 +290,23 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   render(s);
 }
 
-helper.onHidden = () => {
+function dismiss(id: number) {
   const s = active;
-  if (!s) return;
+  if (!s || s.showId !== id) return;
   s.seq++;
   s.items = [];
   setVisible(s, false);
+}
+
+helper.onShown = (id) => {
+  const s = active;
+  if (!s || s.showId !== id) return;
+  setVisible(s, true);
+  s.fresh = s.showSeq === s.seq;
+};
+helper.onHidden = dismiss;
+helper.onClose = () => {
+  if (active) dismiss(active.showId);
 };
 
 let focusBusy = false;
@@ -451,6 +467,8 @@ export async function daemon() {
           anchorKey: null,
           anchor: null,
           seq: 0,
+          showId: 0,
+          showSeq: 0,
           counted: false,
           fresh: false,
           navigated: false,
