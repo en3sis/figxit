@@ -403,11 +403,12 @@ function files(dir: string, receive: (line: string) => void) {
       lines.push(...pending.slice(0, end + 1).split("\n").filter(Boolean));
       pending = pending.slice(end + 1);
     }
-    for (const line of current(lines)) receive(line);
-    if (lines.at(-1)?.[0] === "L" && !pending && offset > ROTATE && fstatSync(fd).size === offset) {
+    const last = lines.at(-1)?.split(SEP, 1)[0];
+    if ((last === "p" || last === "a") && !pending && offset > ROTATE && fstatSync(fd).size === offset) {
       ftruncateSync(fd, 0);
       offset = 0;
     }
+    for (const line of current(lines)) receive(line);
   }
 
   let timer: ReturnType<typeof setInterval> | null = null;

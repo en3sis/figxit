@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { advance, Bridge, current, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
@@ -90,8 +90,10 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
     send,
     reply,
     take: () => writeFileSync(join(work, "take"), ""),
+    seen: () => read("seen").trim(),
     note: () => read("reply").trim(),
     signal: (name: NodeJS.Signals) => proc.kill(name),
+    size: () => statSync(join(dir, "in")).size,
     async start(hello = line("H", process.pid, "", "", "/bin", "")) {
       await until(() => existsSync(join(dir, "state")) || undefined, "bridge");
       send(hello);
@@ -564,6 +566,9 @@ describe("fish bridge on a terminal", () => {
 });
 
 describe("fish request file", () => {
+  const filler = Array.from({ length: 700 }, (_, at) => line("E", at, "/p", "x".repeat(80), "80 24")).join("\n");
+  const tmux = line("H", process.pid, "/tmp/tmux", "%1", "/bin", "");
+
   test("skips a request that fish stopped waiting for", () => {
     const p = (id: number) => line("p", id, 80, 24, 0);
     expect(current([p(1), line("d", 1)])).toEqual([]);
@@ -572,6 +577,47 @@ describe("fish request file", () => {
     expect(current([line("d", 4)])).toEqual([]);
     expect(current([line("E", 1, "/p", "a", "80 24"), p(5)])).toEqual([line("E", 1, "/p", "a", "80 24"), p(5)]);
   });
+
+  test(
+    "is emptied only while fish waits for a reply",
+    async () => {
+      const bridge = fishBridge();
+      try {
+        await bridge.start(tmux);
+        bridge.send(filler, line("L", 1));
+        await until(() => (bridge.seen() === "1" ? true : undefined), "seen 1");
+        expect(bridge.size()).toBeGreaterThan(65536);
+        bridge.send(line("p", 1, 80, 24, 0));
+        await until(() => bridge.reply(1), "reply 1");
+        expect(bridge.size()).toBe(0);
+      } finally {
+        await bridge.stop();
+      }
+    },
+    20000,
+  );
+
+  test(
+    "loses no request that fish writes right after a prompt line",
+    async () => {
+      const bridge = fishBridge();
+      try {
+        await bridge.start(tmux);
+        const lost: number[] = [];
+        for (let turn = 1; turn <= 300; turn++) {
+          bridge.send(filler, line("L", turn));
+          for (const stop = Date.now() + 2000; bridge.seen() !== String(turn) && Date.now() < stop; );
+          bridge.send(line("p", turn, 80, 24, 0));
+          for (const stop = Date.now() + 2000; !bridge.reply(turn) && Date.now() < stop; await Bun.sleep(1));
+          if (!bridge.reply(turn)) lost.push(turn);
+        }
+        expect(lost).toEqual([]);
+      } finally {
+        await bridge.stop();
+      }
+    },
+    60000,
+  );
 });
 
 describe("bash bridge", () => {
