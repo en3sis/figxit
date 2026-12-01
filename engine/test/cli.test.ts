@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { figxit } from "../src/figxit/figxit";
@@ -75,6 +76,56 @@ test("doctor says when the state folder can't be created and when a socket path 
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test.skipIf(!Bun.which("make"))("make stop matches only the helper and engine of this checkout's dist/Figxit.app", () => {
+  const root = realpathSync(join(import.meta.dir, "../.."));
+  const printed = Bun.spawnSync(["make", "-n", "-C", root, "stop"], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
+  expect(printed).not.toContain("pkill -x");
+  const pattern = new RegExp(/pkill -f "([^"]+)"/.exec(printed)?.[1] ?? "^$");
+  const app = `${root}/dist/Figxit.app/Contents/MacOS`;
+  expect([`${app}/figxit-helper`, `${app}/figxit-engine daemon`, `${app}/figxit-engine bridge`].every((line) => pattern.test(line))).toBe(true);
+  for (const line of ["/Applications/Figxit.app/Contents/MacOS/figxit-helper", "/Applications/Figxit.app/Contents/MacOS/figxit-engine bridge", `${app}/figxit-engine-old daemon`, `/x${app}/figxit-helper`]) {
+    expect(pattern.test(line)).toBe(false);
+  }
+});
+
+test("make dev exits 0 and removes the stopped flag it wrote when it ends, even with no helper left to stop, and keeps one that was there before", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  let group = 0;
+  try {
+    const scripts = join(import.meta.dir, "../../scripts");
+    mkdirSync(join(work, "repo/scripts"), { recursive: true });
+    mkdirSync(join(work, "repo/engine"));
+    mkdirSync(join(work, "bin"));
+    writeFileSync(join(work, "repo/scripts/dev.sh"), readFileSync(join(scripts, "dev.sh")), { mode: 0o755 });
+    writeFileSync(join(work, "repo/scripts/lib.sh"), readFileSync(join(scripts, "lib.sh")));
+    writeFileSync(join(work, "repo/scripts/build.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(join(work, "bin/pkill"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    writeFileSync(join(work, "bin/open"), "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(join(work, "bin/bun"), '#!/bin/sh\n: >"$HOME/bun-running"\nexec sleep 30\n', { mode: 0o755 });
+    const state = join(work, ".local/state/figxit");
+    const session = async () => {
+      rmSync(join(work, "bun-running"), { force: true });
+      const dev = spawn(join(work, "repo/scripts/dev.sh"), [], { detached: true, stdio: "ignore", env: { PATH: `${join(work, "bin")}:/usr/bin:/bin`, HOME: work } });
+      const exited = new Promise<number | null>((resolve) => dev.on("exit", resolve));
+      group = dev.pid!;
+      for (let wait = 0; wait < 500 && !existsSync(join(work, "bun-running")); wait++) await Bun.sleep(10);
+      expect(existsSync(join(state, "stopped"))).toBe(true);
+      process.kill(-group, "SIGINT");
+      const code = await exited;
+      group = 0;
+      return { code, stopped: existsSync(join(state, "stopped")) };
+    };
+    expect(await session()).toEqual({ code: 0, stopped: false });
+    writeFileSync(join(state, "stopped"), "");
+    expect(await session()).toEqual({ code: 0, stopped: true });
+  } finally {
+    try {
+      if (group) process.kill(-group, "SIGKILL");
+    } catch {}
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 20000);
 
 test("help and completions expose the open command", () => {
   const result = Bun.spawnSync([process.execPath, cli, "--help"], { stdout: "pipe", stderr: "pipe" });
