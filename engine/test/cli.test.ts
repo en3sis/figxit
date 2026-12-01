@@ -140,7 +140,6 @@ test("init refuses a shell name that only Object.prototype has", async () => {
 test("doctor reads a login shell named like an Object.prototype member as zsh", async () => {
   const work = mkdtempSync("/tmp/fx");
   try {
-    // The login shell comes from the password database, which a test cannot change.
     const preload = join(work, "login-shell.js");
     writeFileSync(
       preload,
