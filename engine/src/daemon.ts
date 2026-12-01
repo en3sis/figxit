@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxGrid, tmuxOrigin, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
 import { Helper } from "./helper";
 import { History } from "./history";
@@ -16,14 +18,17 @@ const SEP = "\x1f";
 const VISIBLE = 8;
 const SETTLE_MS = 12;
 const FOCUS_MS = 250;
+const FOCUS_MAX_MS = 4000;
 const CURSOR_MS = 500;
 const LOADING_MS = 300;
 const ORIGIN_MS = 1000;
+const WATCH_MS = 2000;
 const ENTER_INSERTS = join(dirname(SOCK), "enter-inserts");
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const PROMPTS = join(dirname(SOCK), "extra-prompts");
 const PROMPT_LIMIT = 5;
 const DOWNLOAD = { icon: "sf:arrow.down.circle.fill", tint: "0A84FF" };
+const INPUT = new Set(["E", "K", "A", "R", "N", "X"]);
 
 interface Session {
   socket: Socket<Session>;
@@ -46,6 +51,8 @@ interface Session {
   anchorKey: string | null;
   anchor: Grid | null;
   seq: number;
+  showId: number;
+  showSeq: number;
   counted: boolean;
   fresh: boolean;
   navigated: boolean;
@@ -60,7 +67,9 @@ interface Session {
 const history = new History();
 const helper = new Helper();
 let active: Session | null = null;
+let typist: Session | null = null;
 let shells = 0;
+let shows = 0;
 
 let historySource: string | null | undefined;
 const downloads = new Map<string, Promise<string | null>>();
@@ -68,6 +77,11 @@ const failures = new Map<string, string>();
 
 export function utf16Index(text: string, chars: number): number {
   return [...text].slice(0, Math.max(0, chars)).join("").length;
+}
+
+function pidOf(text: string): number | undefined {
+  const pid = Number(text);
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
 }
 
 function prompts(): Record<string, number> {
@@ -130,8 +144,11 @@ function startDownload(s: Session, name: string) {
       });
     downloads.set(name, running);
   }
+  const line = s.line;
   refresh(s);
-  running.then(() => refresh(s));
+  running.then(() => {
+    if (active === s && s.line === line) refresh(s);
+  });
 }
 
 function noteHistory() {
@@ -140,6 +157,22 @@ function noteHistory() {
   try {
     writeFileSync(join(dirname(SOCK), "history"), `${history.source ?? ""}\n`);
   } catch {}
+}
+
+async function quit() {
+  await helper.notify({ cmd: "hide" });
+  process.exit(0);
+}
+
+function ignored(signal: number): boolean {
+  try {
+    const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
+    const { sigaction } = dlopen("libSystem.B.dylib", { sigaction: kinds }).symbols;
+    const action = new BigUint64Array(2);
+    return sigaction(signal, null, ptr(action)) === 0 && action[0] === 1n;
+  } catch {
+    return false;
+  }
 }
 
 function count(change: number) {
@@ -160,6 +193,7 @@ function setVisible(s: Session, visible: boolean) {
 function hide(s: Session) {
   s.seq++;
   s.items = [];
+  s.anchorKey = null;
   if (s.visible || active === s) helper.send({ cmd: "hide" });
   setVisible(s, false);
 }
@@ -174,12 +208,14 @@ function follow(s: Session) {
 }
 
 function render(s: Session) {
-  if (!s.anchor || s.items.length === 0) return;
+  if (typist !== s || !s.anchor || s.items.length === 0) return;
   follow(s);
   const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
-  helper.send({ cmd: "show", grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
-  setVisible(s, true);
-  s.fresh = true;
+  active = s;
+  s.showId = ++shows;
+  s.showSeq = s.seq;
+  s.fresh = false;
+  helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
 }
 
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
@@ -241,7 +277,7 @@ async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
 
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
   const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
-  if (s.anchorKey === key && s.anchor) return true;
+  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
   if (seq !== s.seq) return false;
@@ -270,8 +306,8 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
     present(s, result.now, false, buffer, cursor);
     if (!(await anchor(s, seq, result.now, cwd, buffer))) return;
     render(s);
-  } else if (s.visible) {
-    setTimeout(() => seq === s.seq && !s.fresh && hide(s), LOADING_MS);
+  } else if (active === s) {
+    setTimeout(() => seq === s.seq && s.showSeq !== seq && hide(s), LOADING_MS);
   }
 
   if (!result.more) return;
@@ -288,23 +324,37 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   render(s);
 }
 
-helper.onHidden = () => {
+function dismiss(id: number) {
   const s = active;
-  if (!s) return;
+  if (!s || s.showId !== id) return;
   s.seq++;
   s.items = [];
   setVisible(s, false);
+}
+
+helper.onShown = (id) => {
+  const s = active;
+  if (!s || s.showId !== id) return;
+  setVisible(s, true);
+  s.fresh = s.showSeq === s.seq;
+};
+helper.onHidden = dismiss;
+helper.onClose = () => {
+  if (active) dismiss(active.showId);
 };
 
 let focusBusy = false;
+let focusSame = 0;
+let focusAt = 0;
 async function checkFocus() {
   const s = active;
-  if (!s || !s.visible || !s.tmux || focusBusy) return;
+  if (!s || !s.visible || !s.tmux || focusBusy || Date.now() < focusAt) return;
   focusBusy = true;
   const state = await tmuxQuery(s.tmux, FOCUS_FORMAT);
   focusBusy = false;
   if (active !== s || !s.visible) return;
   if (state === null || state.trim() !== "1 1 0") hide(s);
+  else if (++focusSame >= 4) focusAt = Date.now() + Math.min(FOCUS_MAX_MS, FOCUS_MS * 2 ** (focusSame - 3));
 }
 
 function navigate(s: Session, direction: string) {
@@ -322,30 +372,36 @@ function navigate(s: Session, direction: string) {
   else render(s);
 }
 
-function accept(s: Session, typedOnly: boolean, runs = false) {
+function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = false) {
+  const head = id === undefined ? "A" : `A${SEP}${id}`;
   const item = s.visible && s.fresh ? s.items[s.selected] : undefined;
   if (!item || (typedOnly && (item.run || !chosen(s, item)))) {
-    s.socket.write(`A${SEP}-1${SEP}\n`);
+    s.socket.write(`${head}${SEP}-1${SEP}\n`);
     return;
   }
   if (item.download) {
-    s.socket.write(`A${SEP}0${SEP}\n`);
+    s.socket.write(`${head}${SEP}0${SEP}\n`);
     startDownload(s, item.download);
     return;
   }
   if (item.run) {
-    s.socket.write(`A${SEP}0${SEP} \n`);
+    s.socket.write(`${head}${SEP}0${SEP} \n`);
     hide(s);
     return;
   }
   const run = typedOnly && runs && item.tint !== CAUTION && !existsSync(ENTER_INSERTS);
-  s.socket.write(`A${SEP}${s.remove}${SEP}${item.insert ?? item.label + " "}${run ? `${SEP}1` : ""}\n`);
+  s.socket.write(`${head}${SEP}${s.remove}${SEP}${item.insert ?? item.label + " "}${run ? `${SEP}1` : ""}\n`);
   hide(s);
 }
 
 function onLine(s: Session, line: string) {
   const f = line.split(SEP);
-  if ((f[0] === "E" || f[0] === "L") && active && active !== s) hide(active);
+  if (INPUT.has(f[0]!) && line !== `N${SEP}blur`) {
+    typist = s;
+    focusSame = 0;
+    focusAt = 0;
+    if (active && active !== s) hide(active);
+  }
   switch (f[0]) {
     case "H":
       s.tmux = f[2] && f[3] ? { socket: f[2], pane: f[3] } : null;
@@ -384,10 +440,10 @@ function onLine(s: Session, line: string) {
       navigate(s, f[1] ?? "down");
       break;
     case "A":
-      accept(s, false);
+      accept(s, f[1], false);
       break;
     case "R":
-      accept(s, true, f[1] === "1");
+      accept(s, f[2], true, f[1] === "1");
       break;
     case "X":
       s.anchorKey = null;
@@ -397,6 +453,9 @@ function onLine(s: Session, line: string) {
       break;
     case "N":
       hide(s);
+      break;
+    case "T":
+      quit();
       break;
   }
 }
@@ -420,7 +479,7 @@ export async function daemon() {
   try {
     const probe = await Bun.connect({ unix: SOCK, socket: { data() {} } });
     probe.end();
-    process.exit(0);
+    process.exit(3);
   } catch {}
   try {
     unlinkSync(SOCK);
@@ -433,6 +492,14 @@ export async function daemon() {
   chmodSync(SHELL_ALIASES, 0o700);
   sweepAliases();
   history.refresh(0);
+  process.on("SIGTERM", quit);
+  if (!ignored(constants.signals.SIGINT)) process.on("SIGINT", quit);
+  const parent = Number(process.env.FIGXIT_PARENT);
+  if (parent) {
+    setInterval(() => {
+      if (process.ppid !== parent) quit();
+    }, WATCH_MS);
+  }
   count(0);
   helper.notify({ cmd: "hide" });
 
@@ -461,6 +528,8 @@ export async function daemon() {
           anchorKey: null,
           anchor: null,
           seq: 0,
+          showId: 0,
+          showSeq: 0,
           counted: false,
           fresh: false,
           navigated: false,
@@ -476,9 +545,11 @@ export async function daemon() {
         const s = socket.data;
         s.pending += s.decoder.decode(chunk, { stream: true });
         let newline: number;
+        let edits = 0;
         while ((newline = s.pending.indexOf("\n")) >= 0) {
           const line = s.pending.slice(0, newline);
           s.pending = s.pending.slice(newline + 1);
+          if (line.startsWith(`E${SEP}`) && ++edits === 2) s.anchorKey = null;
           if (line) onLine(s, line);
         }
       },

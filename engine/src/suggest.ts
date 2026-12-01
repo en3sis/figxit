@@ -3,7 +3,7 @@ import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
-import { commandIcon, emit, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
+import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";
 
@@ -19,6 +19,11 @@ export interface Result {
   more: Promise<Suggestion | null> | null;
 }
 
+interface Password {
+  option: string;
+  values?: string;
+}
+
 const MAX_ITEMS = 40;
 const MAX_TOKEN = 48;
 const UNSAFE = /['"`$\\*?<>!{}\[\]]/;
@@ -26,11 +31,68 @@ const SHELL = /['"`$\\*?<>!{}\[\];&|()\n]/;
 const BARE = /[\s#]/;
 const OPTION_VALUE = /^(--?[^\s=]+)=/;
 const SECRET =
-  /(key|token|secret|passwd|password|pass|pwd|pw|auth|bearer|credential)s?(?![a-z])[\w.-]*[=:]|:\/\/[^\/@\s]+:[^@\s]+@|^(gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|eyJ)|^[A-Za-z0-9+_=-]{32,}$/i;
-const SECRET_FLAG = /^(-[pua]|--?(password|passwd|pass|token|secret|key|apikey|api-key|auth|bearer|user))$/i;
+  /(key|token|secret|passwd|password|pass|pwd|pw|auth|bearer|credential)s?(?![a-z])[\w.-]*[=:]|:\/\/[^\/@\s]+:[^@\s]+@|^-u[^\s:]+:.|^(gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|eyJ)|^[A-Za-z0-9+_=-]{32,}$/i;
+const SECRET_FLAG = /^(-[pua]|--?(password|passwd|passphrase|pass|token|secret|key|apikey|api-key|auth|bearer|user))$/i;
+const SECRET_ARG = /pass|secret|token/i;
+const PASSWORDS: Record<string, Password> = {
+  "7z": { option: "-p" },
+  mariadb: { option: "-p", values: "DPSehu" },
+  "mariadb-admin": { option: "-p", values: "PSchiuw" },
+  "mariadb-dump": { option: "-p", values: "DPSThjruw" },
+  mysqladmin: { option: "-p", values: "PSchiuw" },
+  mysqldump: { option: "-p", values: "DPSThjruw" },
+  sshpass: { option: "-p", values: "Pdf" },
+  zip: { option: "-P" },
+};
 
-export function secretLike(token: string, previous?: string): boolean {
-  return SECRET.test(token) || (previous !== undefined && SECRET_FLAG.test(previous));
+function passwordOf(command: string | undefined): Password | undefined {
+  return command !== undefined && Object.hasOwn(PASSWORDS, command) ? PASSWORDS[command] : undefined;
+}
+
+function takesSecret(path: Spec[], command: string | undefined, option: string): boolean {
+  if (passwordOf(command)?.option === option) return true;
+  return nodes(findOption(path, option)?.args).some((arg) => SECRET_ARG.test(arg.name ?? ""));
+}
+
+function takesValue(path: Spec[], command: string | undefined, letter: string): boolean {
+  const option = findOption(path, `-${letter}`);
+  if (option) return nodes(option.args).length > 0;
+  const values = passwordOf(command)?.values;
+  return values === undefined || values.includes(letter);
+}
+
+function secretCheck(previous: string | undefined, path: Spec[], command: string | undefined): (token: string) => boolean {
+  const letters = new Map<string, "secret" | "value" | "flag">();
+  const letterOf = (letter: string) => {
+    let kind = letters.get(letter);
+    if (kind === undefined) {
+      kind = takesSecret(path, command, `-${letter}`) ? "secret" : takesValue(path, command, letter) ? "value" : "flag";
+      letters.set(letter, kind);
+    }
+    return kind;
+  };
+  const secretEnd = (word: string) => {
+    if (!/^-[^-]/.test(word)) return -1;
+    for (let i = 1; i < word.length; i++) {
+      const kind = letterOf(word[i]!);
+      if (kind === "secret") return i + 1;
+      if (kind === "value") return -1;
+    }
+    return -1;
+  };
+  let afterSecret: boolean | undefined;
+  return (token) => {
+    if (SECRET.test(token)) return true;
+    afterSecret ??=
+      previous !== undefined && (SECRET_FLAG.test(previous) || takesSecret(path, command, previous) || secretEnd(previous) === previous.length);
+    if (afterSecret) return true;
+    const end = secretEnd(token);
+    return end > 0 && end < token.length;
+  };
+}
+
+export function secretLike(token: string, previous?: string, path: Spec[] = [], command?: string): boolean {
+  return secretCheck(previous, path, command)(token);
 }
 const EMPTY: Result = { now: null, more: null };
 const FOLDS: Record<string, string> = {
@@ -159,9 +221,9 @@ async function complete(
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
 
   const parsed = scan(buffer.slice(0, cursor));
-  if (parsed.quoted) return EMPTY;
-  const words = commandWords(parsed.segments[parsed.segments.length - 1]!);
+  if (parsed.quoted || parsed.comment) return EMPTY;
   const prefix = parsed.prefix;
+  const words = commandWords([...parsed.segments[parsed.segments.length - 1]!, prefix]).slice(0, -1);
   const depth = words.length;
   if (depth === 0 && prefix === "") return EMPTY;
   if (UNSAFE.test(prefix)) return EMPTY;
@@ -187,6 +249,7 @@ async function complete(
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
+  const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);
 
   const files: Candidate[] = [];
   const slots: { found: Lookup; head: string; filtered: boolean }[] = [];
@@ -255,7 +318,7 @@ async function complete(
       if (claimed.has(token) || project.authoritative) continue;
       if (covered && stat.local === 0) continue;
       if (token.length > MAX_TOKEN || SHELL.test(token) || BARE.test(token)) continue;
-      if (secretLike(token, words[depth - 1])) continue;
+      if (secret(token)) continue;
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;
       if (pathLike(token) && stat.local === 0) continue;
       if (depth === 0 && (stat.count < 2 || RESERVED.has(token))) continue;
@@ -294,6 +357,7 @@ async function complete(
 
     let items: Candidate[] = [];
     let prefixed = false;
+    const dashes = prefix === "-" || prefix === "--";
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
       if (candidate === exact) continue;
@@ -304,6 +368,7 @@ async function complete(
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
       const item = { ...candidate, score: candidate.score * match };
       if (match >= 0.9) prefixed = true;
+      if (match < 0.9 || dashes) item.pick = item.likely = false;
       matches.set(item, match);
       items.push(item);
     }
