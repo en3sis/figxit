@@ -15,8 +15,8 @@ final class SocketServerTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: folder)
     }
 
-    private func start(_ handler: @escaping (Data) -> Data?) {
-        server = SocketServer(path: path, handler: handler)
+    private func start(_ handler: @escaping (Data) -> Data?, closed: @escaping (Int32) -> Void = { _ in }) {
+        server = SocketServer(path: path, handler: { line, _ in handler(line) }, closed: closed)
         XCTAssertTrue(server.start())
         Self.servers.append(server)
     }
@@ -163,6 +163,19 @@ final class SocketServerTests: XCTestCase {
         XCTAssertTrue(end.closed)
         XCTAssertLessThan(elapsed, 2)
         XCTAssertEqual(handled, 0)
+    }
+
+    func testAClientDroppedForALongLineIsReportedClosed() {
+        var dropped = 0
+        start({ _ in nil }, closed: { _ in dropped += 1 })
+        let done = background {
+            let fd = self.connectClient()
+            self.send(String(repeating: "a", count: 4 << 20), to: fd)
+            _ = self.readToEnd(fd)
+            close(fd)
+        }
+        wait(for: [done], timeout: 60)
+        XCTAssertEqual(dropped, 1)
     }
 
     func testLinesSplitAcrossWritesAndLongLinesUnderTheLimitGetTheirReplies() {

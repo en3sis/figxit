@@ -2,14 +2,15 @@ import XCTest
 @testable import figxit_helper
 
 final class MenuBarSettingsTests: XCTestCase {
-    func testIconDefaultsToVisibleAndRemembersBothChoices() {
-        let defaults = UserDefaults.standard
-        let previous = defaults.object(forKey: "showMenuBarIcon")
+    func testIconDefaultsToVisibleAndRemembersBothChoices() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let standard = Install.defaults
+        Install.defaults = try XCTUnwrap(UserDefaults(suiteName: dir.appendingPathComponent("defaults").path))
         defer {
-            if let previous = previous { defaults.set(previous, forKey: "showMenuBarIcon") }
-            else { defaults.removeObject(forKey: "showMenuBarIcon") }
+            Install.defaults = standard
+            try? FileManager.default.removeItem(at: dir)
         }
-        defaults.removeObject(forKey: "showMenuBarIcon")
         XCTAssertTrue(Install.showMenuBarIcon)
         Install.showMenuBarIcon = false
         XCTAssertFalse(Install.showMenuBarIcon)

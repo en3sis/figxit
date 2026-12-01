@@ -4,7 +4,8 @@ final class SocketServer {
     static let lineLimit = 1 << 20
     static let queueLimit = 1 << 16
     private let path: String
-    private let handler: (Data) -> Data?
+    private let handler: (Data, Int32) -> Data?
+    private let closed: (Int32) -> Void
     private var listenFd: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var clients: [Int32: Client] = [:]
@@ -17,9 +18,10 @@ final class SocketServer {
         var output = Data()
     }
 
-    init(path: String, handler: @escaping (Data) -> Data?) {
+    init(path: String, handler: @escaping (Data, Int32) -> Data?, closed: @escaping (Int32) -> Void = { _ in }) {
         self.path = path
         self.handler = handler
+        self.closed = closed
     }
 
     private func address() -> sockaddr_un? {
@@ -72,9 +74,7 @@ final class SocketServer {
     }
 
     func broadcast(_ message: Data) {
-        var line = message
-        line.append(0x0A)
-        for fd in clients.keys { send(line, to: fd) }
+        for fd in clients.keys { send(message, to: fd) }
     }
 
     private func acceptClient() {
@@ -97,6 +97,7 @@ final class SocketServer {
         client.writer?.cancel()
         client.reader.cancel()
         client.sources.notify(queue: .main) { close(fd) }
+        closed(fd)
     }
 
     private func readClient(_ fd: Int32) {
@@ -116,15 +117,15 @@ final class SocketServer {
         for line in lines.split(separator: 0x0A) {
             guard clients[fd] != nil else { return }
             guard line.count <= Self.lineLimit else { return drop(fd) }
-            guard var reply = handler(Data(line)) else { continue }
-            reply.append(0x0A)
+            guard let reply = handler(Data(line), fd) else { continue }
             send(reply, to: fd)
         }
     }
 
-    private func send(_ line: Data, to fd: Int32) {
+    func send(_ message: Data, to fd: Int32) {
         guard clients[fd] != nil else { return }
-        clients[fd]!.output.append(line)
+        clients[fd]!.output.append(message)
+        clients[fd]!.output.append(0x0A)
         flush(fd)
     }
 
