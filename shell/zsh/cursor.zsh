@@ -32,7 +32,7 @@ _figxit_ask() {
     return 0
   fi
   _figxit_ends=0
-  kill -INT $$
+  builtin kill -INT $$
 }
 
 _figxit_report() {
@@ -44,7 +44,7 @@ _figxit_report() {
   local -F stop=$(( EPOCHREALTIME + _figxit_wait )) at
   local -i n=0
   [[ -z $1$_figxit_asked ]] && (( ! _figxit_asked_at )) && stop=$(( EPOCHREALTIME + 0.05 ))
-  [[ $1 == ask ]] && trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); print -n -- "\e[5n" >/dev/tty' INT
+  [[ $1 == ask ]] && trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); builtin print -n -- "\e[5n" >/dev/tty' INT
   # Inside _figxit_recv, a read through zle runs every fd handler, and zle then runs the others,
   # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
   # instead, and take new queries from the engine by hand.
