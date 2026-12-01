@@ -343,6 +343,8 @@ describe("zsh cursor query", () => {
       "bindkey '^[[24~' _fx_line",
       "zle -N zle-line-init _figxit_line_init",
       "zle -N zle-line-pre-redraw _figxit_redraw",
+      "autoload -Uz add-zle-hook-widget",
+      ...(figxit.match(/^_figxit_hook isearch-.*$/gm) ?? []),
       "precmd_functions+=(_figxit_precmd)",
       `exec {fd}<>${fifo}`,
       "zle -F -w $fd _figxit_recv",
@@ -1291,6 +1293,160 @@ describe("zsh cursor query", () => {
         if (z.queries() > 1) z.type(reply(""));
         expect(await z.line()).toEqual(["LINE [wc one two] REPORTS 1"]);
         expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  async function search(z: Awaited<ReturnType<typeof start>>, keys: string, ran = [": wcfoob", ": wcfoo", ": wcfxx"]) {
+    for (const line of ran) {
+      z.type(`${line}\r`);
+      await z.until(line, () => z.lines().includes(`RAN ${line}`));
+    }
+    await z.line();
+    const from = z.screen().length;
+    z.type(keys);
+    await z.until("search", () => z.screen().slice(from).includes("i-search:"));
+  }
+
+  async function typeDuringQuery(z: Awaited<ReturnType<typeof start>>, seq: number, key: string, wait: number) {
+    const asked = z.queries();
+    z.engine(`Q\x1f${seq}`);
+    await z.until(`answer or query ${seq}`, () => z.sent().some((line) => line.startsWith(`SENT C|${seq}`)) || z.queries() > asked);
+    z.type(key);
+    if (z.queries() === asked) return;
+    await Bun.sleep(wait);
+    z.type(reply(z.screen().slice(z.screen().lastIndexOf(`${ESC}[c`))));
+  }
+
+  test(
+    "in a Ctrl-R search with a match, a query asks nothing, and letters typed then go into the search",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        await search(z, "\x12wcf");
+        await typeDuringQuery(z, 7, "o", 40);
+        await typeDuringQuery(z, 8, "o", 700);
+        z.type("b");
+        expect(await z.line()).toEqual(["LINE [: wcfoob] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in a Ctrl-R search for a missing string, a query asks nothing, letters typed then go into the search, and the next query after it gets a position",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        await search(z, "echo start\x12zq");
+        await typeDuringQuery(z, 7, "x", 40);
+        await typeDuringQuery(z, 8, "y", 700);
+        z.type("\x07");
+        expect(await z.line()).toEqual(["LINE [echo start] REPORTS 1"]);
+        await z.query(9);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({
+          queries: 2,
+          sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8", "SENT C|9|5|12|120|35|20|8|600|960"],
+        });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "after Ctrl-C ends a Ctrl-R search, the next query on the same line gets a position",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        await search(z, "echo kept\x12wcf");
+        z.engine("Q\x1f7");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        const from = z.screen().length;
+        z.type("\x03");
+        await z.until("line after Ctrl-C", () => z.screen().slice(from).includes("kept"));
+        await z.query(8);
+        expect(await z.line()).toEqual(["LINE [echo kept] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({
+          queries: 2,
+          sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8|5|12|120|35|20|8|600|960"],
+        });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in a Ctrl-R search after the engine stalled, two queries in a row ask nothing",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        z.type("_figxit_stalled=1\r");
+        await z.until("stalled", () => z.lines().includes("RAN _figxit_stalled=1"));
+        await search(z, "\x12wcf");
+        const asked = z.queries();
+        z.engine("Q\x1f7", "Q\x1f8");
+        await z.until("answer or query 8", () => z.sent().some((line) => line.startsWith("SENT C|8")) || z.queries() > asked);
+        z.type("oob");
+        expect(await z.line()).toEqual(["LINE [: wcfoob] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in a Ctrl-R search in a new shell, a query asks nothing, so no reply ends the search, and the next query after it gets a position",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await search(z, "\x12wcf");
+        await typeDuringQuery(z, 6, "o", 40);
+        z.type("ob");
+        expect(await z.line()).toEqual(["LINE [: wcfoob] REPORTS 1"]);
+        await z.query(7);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6", "SENT C|7|5|12|120|35|20|8|600|960"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in forward and pattern history searches, a query asks nothing, and letters typed then go into the search",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        z.type("bindkey '^Xs' history-incremental-search-forward; bindkey '^Xp' history-incremental-pattern-search-backward; bindkey '^Xq' history-incremental-pattern-search-forward\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN bindkey")));
+        await z.query(6);
+        await search(z, "echo start\x18swc");
+        await typeDuringQuery(z, 7, "f", 40);
+        z.type("\x07");
+        await search(z, "\x18pwc*x", []);
+        await typeDuringQuery(z, 8, "x", 40);
+        z.type("\x07");
+        await search(z, "\x18qwc", []);
+        await typeDuringQuery(z, 9, "f", 40);
+        z.type("\x07");
+        expect(await z.line()).toEqual(["LINE [echo start] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8", "SENT C|9"] });
       } finally {
         await z.close();
       }

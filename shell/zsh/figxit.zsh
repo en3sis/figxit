@@ -20,7 +20,7 @@ typeset -g _figxit_sep=$'\x1f'
 typeset -g _figxit_fd=
 typeset -g _figxit_last= _figxit_size= _figxit_cell= _figxit_asked= _figxit_next= _figxit_typed= _figxit_bound= _figxit_alias_state=
 typeset -gF _figxit_asked_at=0 _figxit_wait=0.5
-typeset -gi _figxit_visible=0 _figxit_retry=0 _figxit_depth=0 _figxit_reports=1 _figxit_timed=0 _figxit_seen=0 _figxit_ends=0 _figxit_held=0 _figxit_stalled=0
+typeset -gi _figxit_visible=0 _figxit_retry=0 _figxit_depth=0 _figxit_reports=1 _figxit_timed=0 _figxit_seen=0 _figxit_ends=0 _figxit_held=0 _figxit_stalled=0 _figxit_isearch=0
 typeset -gA _figxit_orig _figxit_base
 typeset -gA _figxit_keys=(
   '"^I"' figxit-tab
@@ -49,6 +49,7 @@ zle -N figxit-down
 zle -N figxit-esc
 zle -N figxit-esc-esc
 _figxit_hook line-init _figxit_line_init
+_figxit_hook isearch-update _figxit_isearch_update
 _figxit_hook line-pre-redraw _figxit_redraw
 add-zsh-hook preexec _figxit_preexec
 add-zsh-hook precmd _figxit_precmd
