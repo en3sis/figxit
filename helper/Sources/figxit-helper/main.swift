@@ -3,57 +3,99 @@ import ApplicationServices
 
 final class EngineSupervisor {
     private let url: URL
-    private var process: Process?
+    private var child: pid_t = 0
+    private var retry: DispatchWorkItem?
     private var failures = 0
+    private var duplicate = false
     private var stopping = false
     var paused: Bool { stopping }
-    var running: Bool { process != nil }
+    var running: Bool { child != 0 }
+    var gaveUp: Bool { failures >= 5 && !duplicate }
     var onChange: (() -> Void)?
+    var onStop: (() -> Void)?
 
-    init?() {
-        guard ProcessInfo.processInfo.environment["FIGXIT_NO_ENGINE"] == nil,
-              let directory = Bundle.main.executableURL?.deletingLastPathComponent()
+    init?(url: URL? = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("figxit-engine")) {
+        guard ProcessInfo.processInfo.environment["FIGXIT_NO_ENGINE"] == nil, let url = url,
+              FileManager.default.isExecutableFile(atPath: url.path)
         else { return nil }
-        let url = directory.appendingPathComponent("figxit-engine")
-        guard FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
         self.url = url
     }
 
     func start() {
-        let process = Process()
-        process.executableURL = url
-        process.arguments = ["daemon"]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        guard child == 0 else { return }
+        retry?.cancel()
         let started = Date()
-        process.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.exited(after: Date().timeIntervalSince(started)) }
+        guard let pid = spawn() else { return exited(after: 0) }
+        child = pid
+        onChange?()
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        source.setEventHandler { [weak self] in
+            source.cancel()
+            var status: Int32 = 0
+            waitpid(pid, &status, 0)
+            guard let self = self, self.child == pid else { return }
+            self.child = 0
+            self.exited(after: Date().timeIntervalSince(started), code: status >> 8)
         }
-        do {
-            try process.run()
-            self.process = process
-            onChange?()
-        } catch {
-            exited(after: 0)
-        }
+        source.resume()
     }
 
-    private func exited(after seconds: TimeInterval) {
-        process = nil
-        onChange?()
+    private func spawn() -> pid_t? {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        var all = sigset_t()
+        var none = sigset_t()
+        sigfillset(&all)
+        sigemptyset(&none)
+        posix_spawnattr_setsigdefault(&attributes, &all)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setpgroup(&attributes, 0)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP))
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        var environment = ProcessInfo.processInfo.environment
+        environment["FIGXIT_PARENT"] = String(getpid())
+        let arguments = [url.path, "daemon"].map { strdup($0) } + [nil]
+        let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { (arguments + variables).forEach { free($0) } }
+        var pid: pid_t = 0
+        return posix_spawn(&pid, url.path, &actions, &attributes, arguments, variables) == 0 ? pid : nil
+    }
+
+    private func exited(after seconds: TimeInterval, code: Int32 = 0) {
+        defer { onChange?() }
         guard !stopping else { return }
+        duplicate = code == 3
+        if !duplicate { onStop?() }
         failures = seconds < 5 ? failures + 1 : 0
         guard failures < 5 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(failures))) { [weak self] in
-            guard let self = self, !self.stopping else { return }
-            self.start()
-        }
+        let retry = DispatchWorkItem { [weak self] in self?.start() }
+        self.retry = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(failures)), execute: retry)
     }
 
     func stop() {
         stopping = true
-        process?.terminate()
+        retry?.cancel()
+        terminate()
+        onStop?()
+    }
+
+    func quit() {
+        let pid = child
+        stop()
+        guard pid != 0 else { return }
+        let deadline = Date() + 1
+        while Date() < deadline {
+            if waitpid(pid, nil, WNOHANG) != 0 { return }
+            usleep(10_000)
+        }
+        kill(pid, SIGKILL)
     }
 
     func resume() {
@@ -66,7 +108,16 @@ final class EngineSupervisor {
     func restart() {
         guard !stopping else { return }
         failures = 0
-        if let process = process { process.terminate() } else { start() }
+        if child != 0 { terminate() } else { start() }
+    }
+
+    private func terminate() {
+        let pid = child
+        guard pid != 0 else { return }
+        kill(pid, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            if self?.child == pid { kill(pid, SIGKILL) }
+        }
     }
 }
 
@@ -75,8 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private var status: StatusController?
     private let popup = PopupController()
-    private var shown: (pid: pid_t, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int)?
-    private let caret = CaretClient()
+    private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int, id: Int)?
+    private var seen: [Int: (window: Int?, floating: Bool)] = [:]
+    private var hosts: [pid_t: Terminal?] = [:]
+    private let caret: CaretClient
     private var watcher: Timer?
     private var observer: AXObserver?
     private var focused: AXUIElement?
@@ -84,22 +137,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
+    init(caret: CaretClient = CaretClient()) {
+        self.caret = caret
+    }
+
     static var socketPath: String {
         if let override = ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] { return override }
         return NSHomeDirectory() + "/.local/state/figxit/helper.sock"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let server = SocketServer(path: Self.socketPath) { [weak self] line in self?.handle(line) }
+        let server = SocketServer(path: Self.socketPath, handler: { [weak self] in self?.handle($0, from: $1) }, closed: { [weak self] in self?.caret.closed($0) })
         if server.alreadyRunning() { exit(0) }
         guard server.start() else {
             FileHandle.standardError.write("figxit-helper: cannot listen on \(Self.socketPath)\n".data(using: .utf8)!)
             exit(1)
         }
         self.server = server
+        caret.send = server.send
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
         if engine != nil { Install.markStopped(false) }
         Caret.refresh()
+        engine?.onStop = { [weak self] in
+            guard let self = self else { return }
+            if let id = self.shown?.id { return self.dismiss(id) }
+            self.forget()
+            self.popup.hide()
+        }
         engine?.start()
         if ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] == nil {
             status = StatusController(engine: engine)
@@ -128,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        engine?.stop()
+        engine?.quit()
         unlink(Self.socketPath)
     }
 
@@ -142,6 +206,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watcher?.invalidate()
         watcher = nil
         stopObserving()
+    }
+
+    private func report(_ event: String, _ id: Int) {
+        guard let data = try? encoder.encode(PopupEvent(event: event, id: id)) else { return }
+        server?.broadcast(data)
+    }
+
+    private func dismiss(_ id: Int) {
+        forget()
+        popup.hide()
+        report("hidden", id)
     }
 
     private func observe(pid: pid_t) {
@@ -178,60 +253,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func axChanged(_ name: String, _ element: AXUIElement) {
-        guard shown != nil else { return }
+        guard let shown = shown else { return }
         if name == kAXFocusedUIElementChangedNotification as String, let focused = focused, !CFEqual(focused, element) {
-            forget()
-            popup.hide()
-            server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-            return
+            return dismiss(shown.id)
         }
         checkWindow()
     }
 
     private func checkWindow() {
         guard let shown = shown else { return forget() }
-        guard let terminal = Geometry.frontTerminal(), terminal.pid == shown.pid else { return }
-        let current = Geometry.cgWindow(pid: shown.pid)
-        if current?.id != shown.window {
-            forget()
-            popup.hide()
-            server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-            return
+        let terminal = shown.terminal
+        if Geometry.frontTerminal()?.pid != terminal.pid {
+            guard shown.floating else { return }
+            guard Geometry.focusedApp() == terminal.pid else { return dismiss(shown.id) }
         }
-        guard current?.frame != shown.frame else { return }
+        let current = Geometry.cgWindow(pid: terminal.pid, floating: shown.floating)
+        let follow = Geometry.follow(current, window: shown.window, frame: shown.frame, grid: shown.grid, terminal: terminal)
         self.shown?.frame = current?.frame
-        if Caret.handles(terminal) { return placeAtCaret() }
-        if let placement = Geometry.locate(grid: shown.grid, terminal: terminal, window: current?.frame).placement {
-            popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        switch follow {
+        case .kept: break
+        case .hidden: dismiss(shown.id)
+        case .caret: placeAtCaret()
+        case .placed(let placement): popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        }
+    }
+
+    private func host(_ pid: pid_t) -> Terminal? {
+        if let known = hosts[pid] { return known }
+        let found = Geometry.host(of: pid)
+        hosts = hosts.filter { Geometry.isRunning(Int($0.key)) }
+        hosts[pid] = .some(found)
+        return found
+    }
+
+    private func offer(_ offer: Offer) {
+        switch offer {
+        case .pane: status?.splitWithoutAccess()
+        case .floating: status?.splitWithoutAccess(note: "The popup is hidden in this terminal window. Click Allow… on Panes and editors.")
+        case .tree: status?.editorWithoutTree()
         }
     }
 
     private func placeAtCaret() {
+        guard let id = shown?.id else { return }
         caret.ask { [weak self] rect in
-            guard let self = self, let shown = self.shown, let rect = rect,
-                  Geometry.frontTerminal()?.pid == shown.pid
-            else {
-                self?.forget()
-                self?.popup.hide()
-                self?.server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-                return
-            }
+            guard let self = self, let shown = self.shown, shown.id == id else { return }
+            guard let rect = rect, Geometry.frontTerminal()?.pid == shown.terminal.pid else { return self.dismiss(id) }
             self.popup.show(items: shown.items, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
+            self.report("shown", id)
         }
     }
 
     @objc private func appActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard let shown = shown, let app = app, app.processIdentifier == shown.pid,
+        guard let shown = shown, let app = app, app.processIdentifier == shown.terminal.pid,
               let terminal = Geometry.frontTerminal()
         else { return popup.hide() }
         if Caret.handles(terminal) { return placeAtCaret() }
-        guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return popup.hide() }
+        guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return dismiss(shown.id) }
         popup.show(items: shown.items, selected: shown.selected, placement: placement)
     }
 
-    private func handle(_ line: Data) -> Data? {
+    func handle(_ line: Data, from client: Int32) -> Data? {
         guard let request = try? decoder.decode(Request.self, from: line) else {
+            if let id = (try? decoder.decode(RequestID.self, from: line))?.id { dismiss(id) }
             return try? encoder.encode(StatusReply(ok: false, error: "bad request", placement: nil))
         }
         switch request.cmd {
@@ -239,26 +324,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let grid = request.grid, let items = request.items else {
                 return try? encoder.encode(StatusReply(ok: false, error: "show needs grid and items", placement: nil))
             }
-            let terminal = Geometry.frontTerminal()
-            let window = terminal.flatMap { Geometry.cgWindow(pid: $0.pid) }
-            if let terminal = terminal, Caret.handles(terminal) {
-                shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0)
-                watch()
+            let id = request.id ?? 0
+            let target: Target
+            var placement: Placement?
+            let outcome = Geometry.show(Geometry.target(pid: request.pid, client: request.client, seen: seen, host: host), grid: grid, offer: offer)
+            (seen, hosts) = Geometry.remember(outcome, pid: request.pid, seen: seen, hosts: hosts)
+            switch outcome {
+            case .refused(let refusal):
+                dismiss(id)
+                return try? encoder.encode(StatusReply(ok: false, error: refusal.rawValue, placement: nil))
+            case .caret(let found):
+                target = found
+            case .placed(let found, let placed):
+                target = found
+                placement = placed
+            }
+            shown = (target.terminal, target.floating, target.window?.id, target.window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0, id)
+            watch()
+            guard let placement = placement else {
                 placeAtCaret()
                 return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
             }
-            let located = terminal.map { Geometry.locate(grid: grid, terminal: $0, window: window?.frame) }
-            guard let terminal = terminal, let placement = located?.placement else {
-                if located?.split == true, !AXIsProcessTrusted() { status?.splitWithoutAccess() }
-                forget()
-                popup.hide()
-                server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-                return try? encoder.encode(StatusReply(ok: false, error: "no terminal window", placement: nil))
-            }
-            shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0)
-            watch()
-            observe(pid: terminal.pid)
+            observe(pid: target.terminal.pid)
             popup.show(items: items, selected: request.selected ?? 0, placement: placement)
+            report("shown", id)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: placement))
         case "select":
             guard let selected = request.selected, shown != nil else {
@@ -276,6 +365,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "open":
             status?.showIconAndSettings()
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
+        case "input":
+            caret.input = client
+            return nil
+        case "caret":
+            if let reply = try? decoder.decode(CaretReply.self, from: line) { caret.received(reply, from: client) }
+            return nil
         case "quit":
             Install.markStopped(true)
             popup.hide()
