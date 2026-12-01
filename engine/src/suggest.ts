@@ -61,23 +61,38 @@ function takesValue(path: Spec[], command: string | undefined, letter: string): 
   return values === undefined || values.includes(letter);
 }
 
-function secretEnd(word: string, path: Spec[], command: string | undefined): number {
-  if (!/^-[^-]/.test(word)) return -1;
-  for (let i = 1; i < word.length; i++) {
-    if (takesSecret(path, command, `-${word[i]}`)) return i + 1;
-    if (takesValue(path, command, word[i]!)) return -1;
-  }
-  return -1;
+function secretCheck(previous: string | undefined, path: Spec[], command: string | undefined): (token: string) => boolean {
+  const letters = new Map<string, "secret" | "value" | "flag">();
+  const letterOf = (letter: string) => {
+    let kind = letters.get(letter);
+    if (kind === undefined) {
+      kind = takesSecret(path, command, `-${letter}`) ? "secret" : takesValue(path, command, letter) ? "value" : "flag";
+      letters.set(letter, kind);
+    }
+    return kind;
+  };
+  const secretEnd = (word: string) => {
+    if (!/^-[^-]/.test(word)) return -1;
+    for (let i = 1; i < word.length; i++) {
+      const kind = letterOf(word[i]!);
+      if (kind === "secret") return i + 1;
+      if (kind === "value") return -1;
+    }
+    return -1;
+  };
+  let afterSecret: boolean | undefined;
+  return (token) => {
+    if (SECRET.test(token)) return true;
+    afterSecret ??=
+      previous !== undefined && (SECRET_FLAG.test(previous) || takesSecret(path, command, previous) || secretEnd(previous) === previous.length);
+    if (afterSecret) return true;
+    const end = secretEnd(token);
+    return end > 0 && end < token.length;
+  };
 }
 
 export function secretLike(token: string, previous?: string, path: Spec[] = [], command?: string): boolean {
-  if (SECRET.test(token)) return true;
-  if (previous !== undefined) {
-    if (SECRET_FLAG.test(previous) || takesSecret(path, command, previous)) return true;
-    if (secretEnd(previous, path, command) === previous.length) return true;
-  }
-  const end = secretEnd(token, path, command);
-  return end > 0 && end < token.length;
+  return secretCheck(previous, path, command)(token);
 }
 const EMPTY: Result = { now: null, more: null };
 const FOLDS: Record<string, string> = {
@@ -234,6 +249,7 @@ async function complete(
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
+  const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);
 
   const files: Candidate[] = [];
   const slots: { found: Lookup; head: string; filtered: boolean }[] = [];
@@ -302,7 +318,7 @@ async function complete(
       if (claimed.has(token) || project.authoritative) continue;
       if (covered && stat.local === 0) continue;
       if (token.length > MAX_TOKEN || SHELL.test(token) || BARE.test(token)) continue;
-      if (secretLike(token, words[depth - 1], position?.path ?? (spec ? [spec] : []), command)) continue;
+      if (secret(token)) continue;
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;
       if (pathLike(token) && stat.local === 0) continue;
       if (depth === 0 && (stat.count < 2 || RESERVED.has(token))) continue;

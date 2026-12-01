@@ -973,6 +973,37 @@ describe("safety", () => {
     expect(zip).toContain("-s100m");
   });
 
+  test("the password check reads a spec's options only for a history word it checks, and once per key", async () => {
+    registerSpec("pwt", { name: "pwt", subcommands: [{ name: "ok" }], get options() { throw new Error("broken spec"); } } as never);
+    expect(((await suggest("pwt ", 4, project({}), historyOf([]), NOW))?.items ?? []).map((i) => i.label)).toEqual(["ok"]);
+    let reads = 0;
+    const options = [{ name: ["-l", "--selector"], args: { name: "selector" } }, { name: ["-o", "--output"], args: { name: "format" } }, { name: "-w" }];
+    registerSpec("podctl", {
+      name: "podctl",
+      subcommands: [
+        {
+          name: "get",
+          get options() {
+            reads++;
+            return options;
+          },
+        },
+      ],
+    });
+    const cwd = project({});
+    const lookups = async (count: number) => {
+      const history = historyOf(Array.from({ length: count }, (_, i): [string, string] => [`podctl get -${"low"[i % 3]}x${i}`, cwd]));
+      reads = 0;
+      const labels = ((await suggest("podctl get -", 12, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+      return { reads, labels };
+    };
+    const few = await lookups(3);
+    expect(few.labels).toEqual(expect.arrayContaining(["-lx0", "-ox1", "-wx2"]));
+    const many = await lookups(300);
+    expect(many.labels.filter((label) => /^-[low]x\d+$/.test(label)).length).toBeGreaterThan(3);
+    expect(many.reads).toBe(few.reads);
+  });
+
   test("a password at the end of a group of short options is not suggested, a value of another option in the group is", async () => {
     registerSpec("ssh-keygen", {
       name: "ssh-keygen",
