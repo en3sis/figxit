@@ -1,10 +1,16 @@
-_figxit_bind_esc() {
-  local widget=$(bindkey -M main '\e')
-  widget=${widget##* }
-  [[ $widget == figxit-esc ]] && return 0
-  [[ -n $_figxit_base[figxit-esc] ]] || _figxit_base[figxit-esc]=$widget
-  _figxit_orig[figxit-esc]=$widget
-  bindkey -M main '\e' figxit-esc
+_figxit_wrap() {
+  [[ -n $widgets[$1] && $1 != .* && $1 != figxit-* && $1 != undefined-key ]] || return 0
+  local n=$_figxit_wrapped[$1]
+  local -a defs=(${(v)widgets})
+  (( $defs[(Ie)user:_figxit_${n}_$1] )) && return 0
+  if [[ $widgets[$1] == builtin || $widgets[$1] != "$widgets[.figxit-$n-$1]" ]]; then
+    (( n++ ))
+    while (( $+widgets[.figxit-$n-$1] )); do (( n++ )); done
+    zle -A $1 .figxit-$n-$1
+    functions[_figxit_${n}_$1]="_figxit_widget .figxit-$n-${(q)1} \"\$@\""
+  fi
+  zle -N $1 _figxit_${n}_$1
+  _figxit_wrapped[$1]=$n
 }
 
 _figxit_scan() {
@@ -29,23 +35,18 @@ _figxit_scan() {
 }
 
 _figxit_bind() {
-  local line key widget ours map esc
+  local line key esc=figxit-esc map
   local -a lines=(${(f)"$(bindkey -M main)"})
   _figxit_scan "${lines[@]}"
   for line in "${lines[@]}"; do
-    key=${line%% *}
-    ours=$_figxit_keys[$key]
-    [[ -n $ours ]] || continue
+    key=${(g:c:)${(Q)${line%% *}}}
+    [[ -n $_figxit_keys[$key] ]] || continue
+    [[ $key == $'\e' ]] && esc=${line##* }
     [[ ${line#* } == \"* ]] && continue
-    widget=${line##* }
-    [[ $widget == "$ours" ]] && continue
-    [[ -n $_figxit_base[$ours] ]] || _figxit_base[$ours]=$widget
-    _figxit_orig[$ours]=$widget
-    bindkey -M main ${(Q)key} $ours
+    _figxit_wrap ${line##* }
   done
-  _figxit_bind_esc
-  esc=${_figxit_orig[figxit-esc]:-undefined-key}
-  [[ -n $widgets[$esc] ]] || esc=undefined-key
+  [[ $esc == figxit-esc ]] && bindkey -M main '\e' figxit-esc
+  [[ $esc != figxit-esc && -n $widgets[$esc] ]] || esc=undefined-key
   if [[ $esc != "$_figxit_mirror" ]]; then
     for map in command isearch; do
       line=$(bindkey -M $map '\e')
