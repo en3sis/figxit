@@ -57,24 +57,31 @@ const HERDR_CONFIG = join(homedir(), ".config/herdr/config.toml");
 
 const FORMAT =
   "#{pane_left} #{pane_top} #{cursor_x} #{cursor_y} #{client_width} #{client_height} #{client_cell_width} #{client_cell_height} #{status} #{status-position} #{client_termname} #{pane_width} #{pane_height} #{client_pid}";
-const GHOSTTY = "/Applications/Ghostty.app/Contents/MacOS/ghostty";
+const GHOSTTY = process.env.FIGXIT_GHOSTTY ?? "/Applications/Ghostty.app/Contents/MacOS/ghostty";
 
 let ghosttyPadding: { x: number; y: number } | null = null;
 
+async function readGhosttyPad() {
+  if (!existsSync(GHOSTTY)) return;
+  try {
+    const proc = Bun.spawn([GHOSTTY, "+show-config"], { stdout: "pipe", stderr: "ignore" });
+    const timer = setTimeout(() => proc.kill(9), 1000);
+    const out = await new Response(proc.stdout).text();
+    clearTimeout(timer);
+    const pad = { x: 2, y: 2 };
+    for (const line of out.split("\n")) {
+      const match = /^window-padding-([xy]) = (\d+)/.exec(line);
+      if (match) pad[match[1] as "x" | "y"] = Number(match[2]);
+    }
+    ghosttyPadding = pad;
+  } catch {}
+}
+
 function ghosttyPad(): { x: number; y: number } {
   if (ghosttyPadding) return ghosttyPadding;
-  const pad = { x: 2, y: 2 };
-  if (existsSync(GHOSTTY)) {
-    try {
-      const out = Bun.spawnSync([GHOSTTY, "+show-config"], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
-      for (const line of out.split("\n")) {
-        const match = /^window-padding-([xy]) = (\d+)/.exec(line);
-        if (match) pad[match[1] as "x" | "y"] = Number(match[2]);
-      }
-    } catch {}
-  }
-  ghosttyPadding = pad;
-  return pad;
+  ghosttyPadding = { x: 2, y: 2 };
+  readGhosttyPad();
+  return ghosttyPadding;
 }
 
 export function parseTmux(line: string, padFor: (term: string) => { x: number; y: number }): Grid | null {

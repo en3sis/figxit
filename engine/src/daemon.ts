@@ -295,7 +295,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   const seq = ++s.seq;
   s.fresh = false;
   s.navigated = false;
-  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases));
+  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq);
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
@@ -394,7 +394,7 @@ function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = f
   hide(s);
 }
 
-function onLine(s: Session, line: string) {
+function onLine(s: Session, line: string, latest: boolean) {
   const f = line.split(SEP);
   if (INPUT.has(f[0]!) && line !== `N${SEP}blur`) {
     typist = s;
@@ -411,6 +411,7 @@ function onLine(s: Session, line: string) {
       }
       if (f[4]) process.env.PATH = f[4];
       s.term = f[5] ?? "";
+      termPad(s.term);
       s.herdr = s.term === "herdr" && f[6] && f[7] ? { pane: f[6], socket: f[7], bin: f[8] || "herdr" } : null;
       s.pid = f[1] ?? "";
       s.aliases = shellAliases(s.pid);
@@ -434,7 +435,8 @@ function onLine(s: Session, line: string) {
       s.line = (f[3] ?? "").replaceAll("\x1e", "\n");
       s.cwd = f[2] ?? "";
       s.point = utf16Index(s.line, Number(f[1]) || 0);
-      run(s);
+      if (latest) run(s);
+      else s.fresh = false;
       break;
     case "K":
       navigate(s, f[1] ?? "down");
@@ -491,7 +493,6 @@ export async function daemon() {
   mkdirSync(SHELL_ALIASES, { recursive: true, mode: 0o700 });
   chmodSync(SHELL_ALIASES, 0o700);
   sweepAliases();
-  history.refresh(0);
   process.on("SIGTERM", quit);
   if (!ignored(constants.signals.SIGINT)) process.on("SIGINT", quit);
   const parent = Number(process.env.FIGXIT_PARENT);
@@ -544,14 +545,14 @@ export async function daemon() {
       data(socket, chunk) {
         const s = socket.data;
         s.pending += s.decoder.decode(chunk, { stream: true });
-        let newline: number;
+        const lines = s.pending.split("\n");
+        s.pending = lines.pop() ?? "";
+        const latest = lines.findLastIndex((line) => line.startsWith(`E${SEP}`));
         let edits = 0;
-        while ((newline = s.pending.indexOf("\n")) >= 0) {
-          const line = s.pending.slice(0, newline);
-          s.pending = s.pending.slice(newline + 1);
+        lines.forEach((line, index) => {
           if (line.startsWith(`E${SEP}`) && ++edits === 2) s.anchorKey = null;
-          if (line) onLine(s, line);
-        }
+          if (line) onLine(s, line, index === latest);
+        });
       },
       close(socket) {
         const s = socket.data;
@@ -568,6 +569,7 @@ export async function daemon() {
     },
   });
   chmodSync(SOCK, 0o600);
+  history.refresh(0);
   setInterval(checkFocus, FOCUS_MS);
   updateExtras();
 }

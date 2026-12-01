@@ -147,12 +147,13 @@ export async function suggest(
   history: History,
   now = Date.now(),
   aliases?: Aliases,
+  stale = () => false,
 ): Promise<Result> {
-  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases), buffer, cursor, cwd, history, now, aliases);
+  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale), buffer, cursor, cwd, history, now, aliases, stale);
   const head = buffer.slice(0, cursor);
   if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || !(await loadSpec(head))) return base;
 
-  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases);
+  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale);
   const ahead = (list: Suggestion | null): Suggestion | null => {
     const rows = (list?.items ?? [])
       .filter((item) => item.pick && !item.run && !item.label.startsWith("-"))
@@ -179,6 +180,7 @@ async function inside(
   history: History,
   now: number,
   aliases?: Aliases,
+  stale = () => false,
 ): Promise<Result> {
   const named = (list: Suggestion | null): number => {
     if (!list) return -1;
@@ -190,7 +192,7 @@ async function inside(
   const merge = async (list: Suggestion | null, wait: boolean): Promise<Suggestion | null> => {
     const at = named(list);
     if (!list || at < 0) return list;
-    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases);
+    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale);
     const found = await next;
     const inner = (wait && found.more ? await found.more : null) ?? found.now;
     if (!inner) return list;
@@ -216,6 +218,7 @@ async function complete(
   history: History,
   now: number,
   aliases?: Aliases,
+  stale = () => false,
 ): Promise<Result> {
   const after = buffer[cursor];
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
@@ -234,7 +237,7 @@ async function complete(
   const effectiveWords = typedSpec ? words : expanded;
   const command = effectiveWords[0];
   const spec = expandedSpec ?? typedSpec;
-  const project = projectCandidates(effectiveWords, prefix, cwd, spec !== null);
+  const project = projectCandidates(effectiveWords, prefix, cwd);
   // `--opt=value`: complete the value as the option's argument, then put `--opt=` back in front.
   const equals = spec ? OPTION_VALUE.exec(prefix) : null;
   const optionHead = equals?.[0] ?? "";
@@ -245,8 +248,9 @@ async function complete(
   const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
-  const stats = history.nextTokens(words, cwd, repoRoot(cwd), now);
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
+  if (stale()) return EMPTY;
+  const stats = history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
   const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);

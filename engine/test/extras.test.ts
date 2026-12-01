@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pinnedEnv } from "./env";
@@ -41,7 +41,7 @@ beforeAll(async () => {
   writeFileSync(
     join(work, "run.ts"),
     `
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { addExtra, downloadable, extras } from "${root}/src/extras";
 import { History } from "${root}/src/history";
 import { suggest } from "${root}/src/suggest";
@@ -53,7 +53,13 @@ const labels = async (line: string) => {
 const offered = [downloadable("aws ", 4)?.name ?? null, downloadable("aws s", 5)?.name ?? null, downloadable("git ", 4)?.name ?? null];
 const before = await labels("aws s3 ");
 const mismatch = await addExtra("gcloud");
+const exited = Bun.spawn(["true"]);
+await exited.exited;
+mkdirSync("${installed}/.aws-x1y2z3/aws", { recursive: true });
+writeFileSync("${installed}/.aws-x1y2z3/aws/aws.js", "");
+writeFileSync("${installed}/.lock", \`\${exited.pid}\\n\`);
 const added = await addExtra("aws");
+const hidden = readdirSync("${installed}").filter((name) => name.startsWith("."));
 const after = await labels("aws s3 ");
 const offeredAfter = downloadable("aws ", 4)?.name ?? null;
 const azAdded = await addExtra("az");
@@ -63,6 +69,7 @@ console.log(JSON.stringify({
   mismatch,
   gcloudOnDisk: existsSync("${installed}/gcloud"),
   added,
+  hidden,
   after,
   offered,
   offeredAfter,
@@ -86,7 +93,7 @@ console.log(JSON.stringify({
   await run.exited;
   server.stop(true);
   result = JSON.parse(output);
-});
+}, 20000);
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
@@ -101,6 +108,72 @@ describe("extra completions", () => {
     expect(result.added).toBeNull();
     expect(result.after).toEqual(["from-download"]);
   });
+
+  test("an install removes the work folder and the lock that an interrupted install left", () => {
+    expect(result.added).toBeNull();
+    expect(result.hidden).toEqual([]);
+  });
+
+  test("four installs of one extra running at once all succeed", async () => {
+    const server = Bun.serve({ port: 0, fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
+    writeFileSync(
+      join(work, "race.ts"),
+      `
+import { addExtra } from "${root}/src/extras";
+const failures: (string | null)[] = [];
+for (let i = 0; i < 25; i++) failures.push(await addExtra("aws"));
+console.log(JSON.stringify(failures.filter(Boolean)));
+`,
+    );
+    const env = {
+      ...pinnedEnv(work),
+      FIGXIT_SPECS: "off",
+      FIGXIT_EXTRAS_DIR: join(work, "raced"),
+      FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"),
+      FIGXIT_EXTRAS_URL: `http://localhost:${server.port}/`,
+    };
+    const runs = Array.from({ length: 4 }, () => Bun.spawn(["bun", join(work, "race.ts")], { env, stdout: "pipe" }));
+    const outputs = await Promise.all(runs.map((run) => new Response(run.stdout).text()));
+    server.stop(true);
+    expect(outputs.flatMap((output) => JSON.parse(output))).toEqual([]);
+    expect(readdirSync(join(work, "raced"))).toEqual(["aws"]);
+  }, 60000);
+
+  test("an install that cannot move the installed extra aside succeeds only when it already has the same checksum", async () => {
+    const server = Bun.serve({ port: 0, fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
+    const dir = join(work, "stuck");
+    writeFileSync(
+      join(work, "stuck.ts"),
+      `
+import { chmodSync, readdirSync, writeFileSync } from "node:fs";
+import { addExtra } from "${root}/src/extras";
+const first = await addExtra("aws");
+chmodSync("${dir}/aws", 0o555);
+const same = await addExtra("aws");
+writeFileSync("${dir}/aws/sha256", "${"0".repeat(64)}\\n");
+const other = await addExtra("aws");
+console.log(JSON.stringify({ first, same, other, left: readdirSync("${dir}") }));
+`,
+    );
+    const run = Bun.spawn(["bun", join(work, "stuck.ts")], {
+      env: {
+        ...pinnedEnv(work),
+        FIGXIT_SPECS: "off",
+        FIGXIT_EXTRAS_DIR: dir,
+        FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"),
+        FIGXIT_EXTRAS_URL: `http://localhost:${server.port}/`,
+      },
+      stdout: "pipe",
+    });
+    const output = await new Response(run.stdout).text();
+    server.stop(true);
+    if (existsSync(join(dir, "aws"))) chmodSync(join(dir, "aws"), 0o755);
+    const found = JSON.parse(output);
+    expect(found.first).toBeNull();
+    expect(found.same).toBeNull();
+    expect(found.other).toContain("could not install aws");
+    expect(found.left).toEqual(["aws"]);
+  }, 20000);
 
   test("a downloaded versioned extra loads, like az", () => {
     expect(result.azAdded).toBeNull();
