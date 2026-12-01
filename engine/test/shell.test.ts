@@ -4329,6 +4329,8 @@ describe.skipIf(!fish)("fish cursor query", () => {
       cursor: () => readFileSync(join(home, "cursor"), "utf8").trim(),
       guarded: () => !existsSync(join(home, "unguarded")),
       reply: () => readFileSync(join(home, `shell-${proc.pid}`, "reply"), "utf8"),
+      folder: () => join(home, `shell-${proc.pid}`),
+      hangup: () => proc.terminal!.close(),
       async drain() {
         const mark = `${ESC}]2;drained ${screen.length}${ESC}\\`;
         appendFileSync(`/dev/${Bun.spawnSync(["ps", "-o", "tty=", "-p", String(proc.pid)]).stdout.toString().trim()}`, mark);
@@ -4676,6 +4678,22 @@ describe.skipIf(!fish)("fish cursor query", () => {
         await f.kill();
         f.type("s");
         expect(await f.line()).toEqual({ line: "ls", cursor: 2 });
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "closing the terminal removes the bridge's folder",
+    async () => {
+      const f = await start({ bridge: true });
+      try {
+        f.type("a");
+        expect(await f.line()).toEqual({ line: "a", cursor: 1 });
+        f.hangup();
+        await f.until("the folder removed", () => !existsSync(f.folder()));
       } finally {
         await f.close();
       }
