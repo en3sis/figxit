@@ -58,7 +58,8 @@ _figxit_bind() {
   done
 
   if [[ $map == emacs ]]; then
-    bind -m emacs -x "\"$(printf '\033')\": _figxit_esc"
+    bind -m emacs -x '"\C-x\C-_e": _figxit_esc'
+    bind -m emacs '"\e": "\C-x\C-_e"'
     if [[ -z ${command['\e\e']+x} || $BASH_VERSION != 5.0.* ]]; then
       bind -m emacs -x '"\e\e[O": _figxit_esc; _figxit_blur'
       bind -m emacs -x '"\e\e[I": _figxit_esc; _figxit_focus'
