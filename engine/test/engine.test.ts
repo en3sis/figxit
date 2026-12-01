@@ -2,6 +2,7 @@ process.env.FIGXIT_SPECS = "off";
 process.env.FIGXIT_USER_SPECS = "/nonexistent/figxit-user-specs";
 process.env.FIGXIT_USER_ALIASES = "/nonexistent/figxit-user-aliases";
 
+import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -1127,6 +1128,21 @@ describe("specs", () => {
 });
 
 describe("atuin history", () => {
+  const root = mkdtempSync(join(tmpdir(), "figxit-atuin-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  function atuinDatabase(path = join(mkdtempSync(join(root, "db-")), "history.db")) {
+    const db = new Database(path);
+    db.run("pragma journal_mode = wal");
+    db.run(
+      "create table history (id text primary key, timestamp integer not null, duration integer not null, exit integer not null, command text not null, cwd text not null, session text not null, hostname text not null, deleted_at integer, unique(timestamp, cwd, command))",
+    );
+    let rows = 0;
+    const add = (command: string, ms: number, exit = 0, duration = 1, cwd = "/p") =>
+      db.run("insert into history values (?, ?, ?, ?, ?, ?, 's', 'h:u', null)", [`row-${rows++}`, BigInt(ms) * 1_000_000n, duration, exit, command, cwd]);
+    return { path, db, add };
+  }
+
   test("the database is found where atuin keeps it", () => {
     const home = mkdtempSync(join(tmpdir(), "figxit-home-"));
     const make = (path: string, body = "") => {
@@ -1145,6 +1161,131 @@ describe("atuin history", () => {
       join(home, ".local/share/atuin/history.db"),
     );
     expect(atuinDb({ FIGXIT_ATUIN_DB: join(home, "missing.db") }, home)).toBeNull();
+  });
+
+  test("rows deleted in atuin leave the list at the next refresh", () => {
+    const { path, db, add } = atuinDatabase();
+    add("deployctl status", NOW - 3 * DAY);
+    add("deployctl rollout --force-all", NOW - 2 * DAY);
+    add("deployctl deploy", NOW - DAY);
+    const history = new History(path);
+    const words = () => [...history.nextTokens(["deployctl"], "/p", null, NOW).keys()].sort();
+    history.refresh(0, NOW);
+    expect(words()).toEqual(["deploy", "rollout", "status"]);
+    db.run("delete from history where command = 'deployctl rollout --force-all'");
+    history.refresh(0, NOW + 3000);
+    expect(words()).toEqual(["deploy", "status"]);
+    db.run("delete from history where command = 'deployctl deploy'");
+    add("deployctl upgrade", NOW);
+    history.refresh(0, NOW + 6000);
+    expect(words()).toEqual(["status", "upgrade"]);
+    db.run("update history set deleted_at = 1 where command = 'deployctl status'");
+    history.refresh(0, NOW + 9000);
+    expect(words()).toEqual(["upgrade"]);
+  });
+
+  test("the exit code atuin writes when a command ends sets the row's weight", () => {
+    const { path, db, add } = atuinDatabase();
+    add("tool alpha", NOW - 60_000);
+    add("tool beta", NOW - 50_000, -1, -1);
+    add("tool gamma", NOW - 40_000, -1, -1);
+    add("oldtool imported", NOW - 400 * DAY, -1, -1);
+    const history = new History(path);
+    history.refresh(0, NOW);
+    db.run("update history set exit = 1, duration = 5 where command = 'tool beta'");
+    db.run("update history set exit = 127, duration = 5 where command = 'tool gamma'");
+    history.refresh(0, NOW + 3000);
+    const stats = history.nextTokens(["tool"], "/p", null, NOW);
+    expect([...stats.keys()].sort()).toEqual(["alpha", "beta"]);
+    expect(stats.get("beta")!.score / stats.get("alpha")!.score).toBeCloseTo(0.6, 2);
+    expect([...history.nextTokens(["oldtool"], "/p", null, NOW).keys()]).toEqual(["imported"]);
+  });
+
+  test("rows that atuin adds with an older or the same timestamp are read", () => {
+    const { path, add } = atuinDatabase();
+    add("make build", NOW - DAY);
+    const history = new History(path);
+    history.refresh(0, NOW);
+    add("make imported", NOW - 400 * DAY, -1, 0);
+    add("make same-ms", NOW - DAY);
+    history.refresh(0, NOW + 3000);
+    expect([...history.nextTokens(["make"], "/p", null, NOW).keys()].sort()).toEqual(["build", "imported", "same-ms"]);
+  });
+
+  test("rows that atuin imports without a timestamp are read at once, a running command waits for its exit code", () => {
+    const { path, add } = atuinDatabase();
+    add("bashtool alpha", NOW, -1, -1, "unknown");
+    const history = new History(path);
+    history.refresh(0, NOW);
+    add("bashtool beta", NOW + 1000, -1, -1, "unknown");
+    add("bashtool gamma", NOW + 1000, -1, -1);
+    history.refresh(0, NOW + 3000);
+    expect([...history.nextTokens(["bashtool"], "/p", null, NOW).keys()].sort()).toEqual(["alpha", "beta"]);
+  });
+
+  test("a new database path or a replaced database file is read without a restart", () => {
+    const first = atuinDatabase();
+    const second = atuinDatabase();
+    first.add("kubectl get pods", NOW - DAY);
+    second.add("kubectl logs web", NOW - DAY);
+    const saved = process.env.FIGXIT_ATUIN_DB;
+    try {
+      process.env.FIGXIT_ATUIN_DB = first.path;
+      const history = new History();
+      const verbs = () => [...history.nextTokens(["kubectl"], "/p", null, NOW).keys()];
+      history.refresh(0, NOW);
+      expect(verbs()).toEqual(["get"]);
+      process.env.FIGXIT_ATUIN_DB = second.path;
+      history.refresh(0, NOW + 3000);
+      expect(verbs()).toEqual(["logs"]);
+      expect(history.source).toBe(second.path);
+      second.db.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(second.path + suffix, { force: true });
+      atuinDatabase(second.path).add("kubectl describe node", NOW - DAY);
+      history.refresh(0, NOW + 6000);
+      expect(verbs()).toEqual(["describe"]);
+    } finally {
+      if (saved === undefined) delete process.env.FIGXIT_ATUIN_DB;
+      else process.env.FIGXIT_ATUIN_DB = saved;
+    }
+  });
+
+  test("a database larger than the cap keeps the newest rows, at most 5,000 per command, and older rows read later push out none", () => {
+    const { path, db, add } = atuinDatabase();
+    const insert = db.prepare("insert into history values (?, ?, 1, 0, ?, '/p', 's', 'h:u', null)");
+    let id = 0;
+    const rows = (count: number, row: (i: number) => [string, number]) =>
+      db.transaction(() => {
+        for (let i = 0; i < count; i++) {
+          const [command, ms] = row(i);
+          insert.run(`bulk-${id++}`, BigInt(ms) * 1_000_000n, command);
+        }
+      })();
+    rows(56_000, (i) => [i < 50_000 ? `old${i % 25} a${i}` : `git c${i}`, NOW - (56_000 - i) * 1000]);
+    const history = new History(path);
+    const words = (command: string) => history.nextTokens([command], "/p", null, NOW);
+    history.refresh(0, NOW);
+    expect(history.entries.length).toBe(50_000);
+    expect(words("git").size).toBe(5_000);
+    expect(words("git").has("c51000")).toBe(true);
+    expect(words("git").has("c50999")).toBe(false);
+    expect(words("old0").has("a5000")).toBe(true);
+    expect(words("old0").has("a4975")).toBe(false);
+    rows(2_000, (i) => [`synced s${i}`, NOW - 1000 * DAY + i]);
+    add("git c56000", NOW);
+    history.refresh(0, NOW + 3000);
+    expect(history.entries.length).toBe(52_001);
+    expect(words("synced").size).toBe(2_000);
+    expect(words("git").size).toBe(5_001);
+    expect(words("git").has("c51000")).toBe(true);
+    rows(9_000, (i) => [`fresh f${i}`, NOW - 9_000 + i]);
+    history.refresh(0, NOW + 6000);
+    expect(history.entries.length).toBe(50_000);
+    expect(words("synced").size).toBe(0);
+    expect(words("fresh").size).toBe(5_000);
+    expect(words("git").size).toBe(5_000);
+    expect(words("git").has("c56000")).toBe(true);
+    expect(words("git").has("c51000")).toBe(false);
   });
 });
 
