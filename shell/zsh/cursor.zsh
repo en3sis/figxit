@@ -22,29 +22,35 @@ _figxit_ask() {
     ask=$'\e[c\e[14t\e[16t\e[6n\e[5n'
     [[ $TERM_PROGRAM == iTerm.app ]] && ask=$'\e[c\e[14t\e[16t\e]1337;ReportCellSize\a\e[6n\e[5n'
   fi
-  _figxit_asked=$1
-  _figxit_asked_at=$EPOCHREALTIME
-  print -n -- $ask >/dev/tty
-  (( _figxit_seen && _figxit_ends )) && [[ -n $_figxit_from ]] || return 0
+  if (( ! _figxit_seen || ! _figxit_ends )) || [[ -z $_figxit_from ]]; then
+    _figxit_asked=$1 _figxit_asked_at=$EPOCHREALTIME
+    print -n -- $ask >/dev/tty
+    return 0
+  fi
   local REPLY
-  if _figxit_report ask; then
+  if _figxit_report ask $1 $ask; then
     [[ -n $REPLY ]] && { LBUFFER+=$REPLY; (( $+widgets[zle-line-pre-redraw] )) && zle zle-line-pre-redraw; zle -R }
     return 0
   fi
   _figxit_ends=0
+  (( PENDING )) || _figxit_retype $'\e[0n'
   builtin kill -INT $$
 }
 
 _figxit_report() {
   emulate -L zsh
   setopt extendedglob
-  local got= tail= c row= col= seq= done= cpr= paste= part= int= tty=
+  local got= tail= c row= col= seq= done= cpr= paste= part= int= tty= out=
   local -a match mbegin mend
   local -A size
   local -F stop=$(( EPOCHREALTIME + _figxit_wait )) at
   local -i n=0
   [[ -z $1$_figxit_asked ]] && (( ! _figxit_asked_at )) && stop=$(( EPOCHREALTIME + 0.05 ))
-  [[ $1 == ask ]] && trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); builtin print -n -- "\e[5n" >/dev/tty' INT
+  if [[ $1 == ask ]]; then
+    trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); [[ -n $out ]] && builtin print -n -- "\e[5n" >/dev/tty' INT
+    print -n -- $3 >/dev/tty
+    out=1 _figxit_asked=$2 _figxit_asked_at=$EPOCHREALTIME
+  fi
   # Inside _figxit_recv, a read through zle runs every fd handler, and zle then runs the others,
   # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
   # instead, and take new queries from the engine by hand.
@@ -118,6 +124,7 @@ _figxit_report() {
     _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
     [[ -n $done && -n $_figxit_typed$int ]] && print -n -- $'\e[5n' >/dev/tty
   fi
+  [[ $1 == drain && -n $done && -n $REPLY ]] && _figxit_retype $REPLY
   [[ -z $int ]]
 }
 
@@ -139,6 +146,10 @@ _figxit_cut() {
 
 _figxit_inside() {
   [[ -n $paste$part ]]
+}
+
+_figxit_retype() {
+  print -rn -- "$1" | figxit retype &>/dev/null
 }
 
 _figxit_queued() {

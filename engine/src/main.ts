@@ -474,6 +474,8 @@ switch (command) {
   case "bridge":
     await (await import("./bridge")).bridge(process.argv.slice(3));
     break;
+  case "retype":
+    process.exit((await import("./bridge")).retype(readFileSync(0)) ? 0 : 1);
   case "init":
     process.exit(init(argument));
   case "start":
