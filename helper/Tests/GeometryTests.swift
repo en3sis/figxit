@@ -5,6 +5,27 @@ final class GeometryTests: XCTestCase {
     private let window = CGRect(x: 100, y: 80, width: 987, height: 777)
     private let textArea = CGRect(x: 0, y: -245, width: 580, height: 689)
     private let scrollArea = CGRect(x: 0, y: 91, width: 597, height: 353)
+    private static let electronApps = ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf"]
+    private static let otherApps = ["com.googlecode.iterm2", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "com.mitchellh.ghostty"]
+    private static let apps = FileManager.default.temporaryDirectory.appendingPathComponent("figxit-apps-\(UUID().uuidString)")
+
+    override class func setUp() {
+        super.setUp()
+        for app in electronApps + otherApps {
+            let frameworks = bundle(app).appendingPathComponent("Contents/Frameworks")
+            let folder = electronApps.contains(app) ? frameworks.appendingPathComponent("Electron Framework.framework") : frameworks
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+    }
+
+    override class func tearDown() {
+        try? FileManager.default.removeItem(at: apps)
+        super.tearDown()
+    }
+
+    private static func bundle(_ app: String) -> URL {
+        apps.appendingPathComponent("\(app).app")
+    }
 
     private func grid(_ json: String) -> Grid {
         try! JSONDecoder().decode(Grid.self, from: Data(json.utf8))
@@ -16,6 +37,22 @@ final class GeometryTests: XCTestCase {
 
     private func surface(_ frame: CGRect, in parent: CGRect?, role: String? = "AXScrollArea") -> CGRect? {
         Geometry.visibleSurface(frame, parentRole: role, parentFrame: parent)
+    }
+
+    private func place(_ json: String, in app: String, surface: CGRect? = nil, window: CGRect) -> (placement: Placement?, split: Bool) {
+        Geometry.place(grid: grid(json), terminal: Terminal(pid: 1, name: nil, bundleId: app), surface: surface, window: window, scale: 2,
+                       bundle: { _ in Self.bundle(app) })
+    }
+
+    private func requestTree(pid: pid_t, app: String, wanted: Bool, writes: inout [pid_t]) -> Bool {
+        Geometry.requestTree(Terminal(pid: pid, name: nil, bundleId: app), wanted: wanted, bundle: { _ in Self.bundle(app) },
+                             write: { writes.append($0) })
+    }
+
+    private func follow(_ current: (id: Int, frame: CGRect)?, caret: Bool = false, placement: Placement? = nil, locates: inout [CGRect?]) -> Follow {
+        Geometry.follow(current, window: 30, frame: window, grid: grid(#"{"cols":120,"rows":35,"col":6,"row":2}"#),
+                        terminal: Terminal(pid: 1, name: nil, bundleId: "com.apple.Terminal"), caret: { _ in caret },
+                        locate: { _, _, frame in locates.append(frame); return (placement, false) })
     }
 
     func testShellThatFillsTheWindowIsPlaced() {
@@ -111,5 +148,129 @@ final class GeometryTests: XCTestCase {
         XCTAssertNil(surface(textArea, in: CGRect(x: 0, y: 344, width: 597, height: 353)))
         XCTAssertEqual(surface(textArea, in: CGRect(x: 479, y: 91, width: 597, height: 353)), CGRect(x: 479, y: 91, width: 101, height: 353))
         XCTAssertEqual(surface(textArea, in: CGRect(x: 0, y: 343, width: 597, height: 353)), CGRect(x: 0, y: 343, width: 580, height: 101))
+    }
+
+    func testAppsNotBuiltOnElectronGetNoTreeRequest() {
+        var writes: [pid_t] = []
+        for (pid, app) in zip(70001..., Self.otherApps) {
+            XCTAssertFalse(requestTree(pid: pid_t(pid), app: app, wanted: true, writes: &writes))
+        }
+        XCTAssertEqual(writes, [])
+    }
+
+    func testOtherEditorBuiltOnElectronGetsOneTreeRequestWhileTheSettingIsOn() {
+        var writes: [pid_t] = []
+        XCTAssertFalse(requestTree(pid: 70301, app: "com.exafunction.windsurf", wanted: false, writes: &writes))
+        XCTAssertTrue(requestTree(pid: 70302, app: "com.exafunction.windsurf", wanted: true, writes: &writes))
+        XCTAssertFalse(requestTree(pid: 70302, app: "com.exafunction.windsurf", wanted: true, writes: &writes))
+        XCTAssertEqual(writes, [70302])
+    }
+
+    func testEditorsGetNoTreeRequestWhileTheSettingIsOff() {
+        var writes: [pid_t] = []
+        XCTAssertFalse(requestTree(pid: 70101, app: "com.microsoft.VSCode", wanted: false, writes: &writes))
+        XCTAssertFalse(requestTree(pid: 70102, app: "com.todesktop.230313mzl4w4u92", wanted: false, writes: &writes))
+        XCTAssertEqual(writes, [])
+    }
+
+    func testEachEditorProcessGetsOneTreeRequestWhileTheSettingIsOn() {
+        var writes: [pid_t] = []
+        XCTAssertTrue(requestTree(pid: 70201, app: "com.microsoft.VSCode", wanted: true, writes: &writes))
+        XCTAssertFalse(requestTree(pid: 70201, app: "com.microsoft.VSCode", wanted: true, writes: &writes))
+        XCTAssertTrue(requestTree(pid: 70202, app: "com.todesktop.230313mzl4w4u92", wanted: true, writes: &writes))
+        XCTAssertEqual(writes, [70201, 70202])
+    }
+
+    func testEditorTerminalWithoutItsSurfaceIsHiddenAsASplit() {
+        let window = CGRect(x: 0, y: 0, width: 1720, height: 1000)
+        for app in Self.electronApps {
+            let result = place(#"{"cols":229,"rows":53,"col":6,"row":40,"cellPxW":7,"cellPxH":17,"pane":true}"#, in: app, window: window)
+            XCTAssertNil(result.placement)
+            XCTAssertTrue(result.split)
+        }
+    }
+
+    func testEditorTerminalWithItsSurfaceIsPlacedInTheSurface() {
+        let screen = CGRect(x: 48, y: 70, width: 1653, height: 908)
+        let result = place(#"{"cols":229,"rows":53,"col":6,"row":40,"cellPxW":7,"cellPxH":17,"pane":true}"#, in: "com.microsoft.VSCode",
+                           surface: screen, window: CGRect(x: 0, y: 0, width: 1720, height: 1000))
+        XCTAssertEqual(result.placement?.source, "ax")
+        XCTAssertEqual(result.placement?.x, 48 + 6 * 7)
+        XCTAssertEqual(result.placement?.yTop, 70 + 40 * 17)
+    }
+
+    func testQuarterPaneWithoutCellSizeIsNotPlacedFromTheWindow() {
+        let result = fit(#"{"cols":106,"rows":29,"col":6,"row":5,"pane":true}"#, base: CGRect(x: 0, y: 0, width: 1720, height: 1000))
+        XCTAssertNil(result.placement)
+    }
+
+    func testKittyHalfWidthSplitWithAWindowWideSurfaceIsHidden() {
+        let result = place(#"{"cols":74,"rows":48,"col":5,"row":10,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "net.kovidgoyal.kitty",
+                           surface: CGRect(x: 0, y: 53, width: 1200, height: 800), window: CGRect(x: 0, y: 25, width: 1200, height: 828))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testKittyQuarterPaneWithAWindowWideSurfaceIsHidden() {
+        let result = place(#"{"cols":75,"rows":25,"col":5,"row":10,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "net.kovidgoyal.kitty",
+                           surface: CGRect(x: 0, y: 53, width: 1200, height: 800), window: CGRect(x: 0, y: 25, width: 1200, height: 828))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testKittyWithOnePaneIsPlacedInTheWindowWideSurface() {
+        let result = place(#"{"cols":150,"rows":50,"col":5,"row":10,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "net.kovidgoyal.kitty",
+                           surface: CGRect(x: 0, y: 53, width: 1200, height: 800), window: CGRect(x: 0, y: 25, width: 1200, height: 828))
+        XCTAssertEqual(result.placement?.source, "ax")
+        XCTAssertEqual(result.placement?.x, 5 * 8)
+        XCTAssertEqual(result.placement?.yTop, 53 + 10 * 16)
+    }
+
+    func testBottomPaneOfAnITermSplitStillUsesItsSurface() {
+        let result = place(#"{"cols":120,"rows":20,"col":5,"row":3,"cellPxW":8,"cellPxH":17,"pane":true}"#, in: "com.googlecode.iterm2",
+                           surface: CGRect(x: 0, y: 425, width: 960, height: 400), window: CGRect(x: 0, y: 25, width: 960, height: 800))
+        XCTAssertEqual(result.placement?.source, "ax")
+        XCTAssertEqual(result.placement?.x, 5 * 8)
+        XCTAssertEqual(result.placement?.yTop, 425 + 3 * 17)
+    }
+
+    func testWezTermQuarterPaneOnARetinaScreenIsHidden() {
+        let result = place(#"{"cols":59,"rows":20,"col":6,"row":2,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "com.github.wez.wezterm",
+                           window: CGRect(x: 100, y: 80, width: 979, height: 684))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testWezTermPaddingOfOneCellAtTheSidesAndHalfACellAtTheBottomIsCounted() {
+        let result = place(#"{"cols":120,"rows":40,"col":6,"row":2,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "com.github.wez.wezterm",
+                           window: CGRect(x: 100, y: 80, width: 979, height: 684))
+        XCTAssertEqual(result.placement?.x, 100 + 8 + 6 * 8)
+        XCTAssertEqual(result.placement?.yTop, 80 + 28 + 8 + 2 * 16)
+    }
+
+    func testMovedWindowWhereThePopupCannotBePlacedHidesIt() {
+        var locates: [CGRect?] = []
+        let moved = window.offsetBy(dx: 40, dy: 0)
+        guard case .hidden = follow((30, moved), locates: &locates) else { return XCTFail("the popup stayed") }
+        XCTAssertEqual(locates, [moved])
+    }
+
+    func testMovedWindowPlacesThePopupAgainstItsNewFrame() {
+        var locates: [CGRect?] = []
+        let moved = window.offsetBy(dx: 40, dy: 0)
+        let placement = Placement(source: "cg", surface: Rect(moved), cellW: 8, cellH: 21, x: 188, yTop: 164, yBelow: 185)
+        guard case .placed(let placed) = follow((30, moved), placement: placement, locates: &locates) else { return XCTFail("not placed") }
+        XCTAssertEqual(placed.x, 188)
+        XCTAssertEqual(locates, [moved])
+        guard case .caret = follow((30, moved), caret: true, placement: placement, locates: &locates) else { return XCTFail("not at the caret") }
+        XCTAssertEqual(locates, [moved])
+    }
+
+    func testUnchangedOrReplacedWindowIsDecidedWithoutLocatingThePopup() {
+        var locates: [CGRect?] = []
+        guard case .kept = follow((30, window), locates: &locates) else { return XCTFail("not kept") }
+        guard case .hidden = follow((31, window), locates: &locates) else { return XCTFail("not hidden") }
+        guard case .hidden = follow(nil, locates: &locates) else { return XCTFail("not hidden") }
+        XCTAssertEqual(locates, [])
     }
 }

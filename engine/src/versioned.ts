@@ -1,12 +1,12 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { execute } from "./generators";
+import { SPEC_NAME } from "./paths";
 
 type Spec = Record<string, any>;
 type Merge = (base: Spec, diff: Spec) => Spec;
 
 const VERSION_MS = 5000;
-const PATH = /^[\w@.+-]+(\/[\w@.+-]+)*$/;
 
 const detecting = new Map<string, Promise<string | undefined>>();
 const detected = new Map<string, string | undefined>();
@@ -106,7 +106,7 @@ export async function loadVersioned(name: string, dir: string, detectedLater: ()
   }
   const picked = await index.default(version);
   const path = picked?.versionedSpecPath;
-  if (typeof path !== "string" || !PATH.test(path) || !path.startsWith(`${name}/`)) return null;
+  if (typeof path !== "string" || !SPEC_NAME.test(path) || !path.startsWith(`${name}/`)) return null;
   const file = await import(join(dir, `${path}.js`));
   return file.default && typeof file.default === "object" ? applyVersions(file.default, file.versions, version) : null;
 }

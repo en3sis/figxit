@@ -1,20 +1,56 @@
-import { appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
+import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Socket } from "bun";
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { ENGINE_SOCK } from "./paths";
+import { writer, type Writer } from "./socket";
 
 const SEP = "\x1f";
 const RETRY_MS = 3000;
+const LAUNCH_MS = 300000;
 const SETTLE_MS = 2;
 const REPORT_MS = 1000;
 const WATCH_MS = 2000;
 const LOCATE_MS = 60;
+const REPLY_MS = 500;
+const HOLD_MS = 250;
+const PASTE_MS = 2000;
+const PASTE_LIMIT = 1 << 22;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
+const FIONREAD = 0x4004667f;
+const TIOCSTI = 0x80017472;
+const ICANON = 0x100n;
+const SIGTTIN = 21;
+const SIGTTOU = 22;
+const SIG_IGN = 1n;
+const MAX_INPUT = 1024;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
-export const QUERY = `\x1b[c${CELL}\x1b[6n`;
+export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
+const KEYS: Record<string, string> = {
+  "\r": "enter",
+  "\n": "enter",
+  "\t": "tab",
+  "\x7f": "backspace",
+  "\x17": "ctrl-w",
+  "\x15": "ctrl-u",
+  "\x1b[A": "up",
+  "\x1b[B": "down",
+  "\x1b[C": "right",
+  "\x1b[D": "left",
+  "\x1bOA": "up",
+  "\x1bOB": "down",
+  "\x1bOC": "right",
+  "\x1bOD": "left",
+  "\x1b[I": "focus-in",
+  "\x1b[O": "focus-out",
+};
+const EDITS = ["backspace", "ctrl-w", "ctrl-u", "left", "right", "paste"];
+const PASTE = String.raw`\x1b\[200~(.*?)(?:\x1b\[201~|$)`;
+const ALT = String.raw`\x1b(?=O|\[(?!200~|[IO]))`;
+const CSI = String.raw`\[[0-?]*[ -\/]*[@-~]?`;
+const CONTROL_STRING = String.raw`\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?`;
+const TYPED = new RegExp(String.raw`${PASTE}|\x1b(?:${ALT})?(?:${CSI}|${CONTROL_STRING}|O.|[^\x1b])?|[\x00-\x1f\x7f]|[^\x00-\x1f\x7f]+`, "gs");
 
 export interface Located {
   fields: string[] | null;
@@ -27,10 +63,12 @@ export interface Wires {
   shell: (line: string) => void;
   tty: (text: string) => boolean;
   delay: (run: () => void, ms: number) => () => void;
-  locate?: (cols: string, lines: string) => Located;
+  locate?: (cols: string, lines: string, hold: () => void) => Located;
+  resume?: () => void;
+  retype?: (keys: Buffer, until: number) => void;
 }
 
-export function parseReports(raw: string, cols: string, lines: string, cell: string): { fields: string[] | null; cell: string; typed: string } {
+export function parseReports(raw: string, cols: string, lines: string, cell: string, marked = false): { fields: string[] | null; cell: string; typed: string } {
   let rest = raw;
   let fields: string[] | null = null;
   const size: Record<string, string> = {};
@@ -44,10 +82,14 @@ export function parseReports(raw: string, cols: string, lines: string, cell: str
     return "";
   });
   if (size["4"] || size["6"]) cell = `${size["6"] ?? SEP}${SEP}${size["4"] ?? ""}`;
-  rest = rest.replace(/\x1b\[(\d+);(\d+)R/, (_all, row: string, col: string) => {
-    fields = [row, col, cols, lines, cell];
-    return "";
-  });
+  const status = rest.indexOf("\x1b[0n");
+  if (status >= 0) rest = rest.slice(0, status) + rest.slice(status + 4);
+  const from = status >= 0 ? status : marked ? -1 : 0;
+  const found = from < 0 ? null : /\x1b\[(\d+);(\d+)R/.exec(rest.slice(from));
+  if (found) {
+    fields = [found[1]!, found[2]!, cols, lines, cell];
+    rest = rest.slice(0, from + found.index) + rest.slice(from + found.index + found[0].length);
+  }
   return { fields, cell, typed: rest };
 }
 
@@ -64,11 +106,57 @@ export function advance(fields: string[], width: number): string[] {
   return [String(row), String(col), ...fields.slice(2)];
 }
 
-export function splitTyped(typed: string): { text: string; key: string } {
-  const keys: Record<string, string> = { "\r": "enter", "\n": "enter", "\t": "tab", "\x7f": "backspace" };
-  const stop = typed.search(/[\x00-\x1f\x7f]/);
-  if (stop < 0) return { text: typed, key: "" };
-  return { text: typed.slice(0, stop), key: keys[typed[stop]!] ?? "" };
+export function splitTyped(typed: string): string[] {
+  const split = [""];
+  for (const [part, paste] of typed.matchAll(TYPED)) {
+    const key = KEYS[part];
+    if (paste !== undefined) split.push("paste", paste.replace(/\n/g, "\r").replace(/(?![\t\r])[\x00-\x1f\x7f]/g, ""), "", "");
+    else if (key) split.push(key, "");
+    else if (!/[\x00-\x1f\x7f]/.test(part)) split[split.length - 1] += part;
+  }
+  if (split.length > 1 && split.at(-1) === "") split.pop();
+  else split.push("");
+  return split;
+}
+
+function pasting(text: string, open: boolean): boolean {
+  const start = text.lastIndexOf("\x1b[200~");
+  const end = text.lastIndexOf("\x1b[201~");
+  return start === end ? open : start > end;
+}
+
+export function current(lines: string[]): string[] {
+  return lines.filter((line, at) => {
+    const kind = line.split(SEP, 1)[0];
+    return kind !== "d" && ((kind !== "p" && kind !== "a") || at === lines.length - 1);
+  });
+}
+
+// Keys go back to the terminal only when nothing newer is waiting there.
+function handBack(ioctl: (fd: number, request: number, arg: Pointer) => number, fd: number, keys: Uint8Array): boolean {
+  const count = new Int32Array(1);
+  if (ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return false;
+  const byte = new Uint8Array(1);
+  for (const key of keys) {
+    byte[0] = key;
+    if (ioctl(fd, TIOCSTI, ptr(byte)) !== 0) return false;
+  }
+  return true;
+}
+
+export function retype(keys: Uint8Array): boolean {
+  try {
+    const { __ioctl, tcgetattr } = dlopen("libSystem.B.dylib", {
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+      tcgetattr: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    }).symbols;
+    const fd = openSync("/dev/tty", "r");
+    const mode = new BigUint64Array(9);
+    if (tcgetattr(fd, ptr(mode)) !== 0 || mode[3]! & ICANON) return false;
+    return handBack(__ioctl, fd, keys);
+  } catch {
+    return false;
+  }
 }
 
 export class Bridge {
@@ -76,6 +164,7 @@ export class Bridge {
   private plain = false;
   private typing = false;
   private reports = true;
+  private paused = false;
   private again = false;
   private asked: string | null = null;
   private next: string | null = null;
@@ -83,6 +172,7 @@ export class Bridge {
   private expire: (() => void) | null = null;
   private accepting: string | null = null;
   private located: string[] | null = null;
+  private expected: string | null = null;
   private position: string[] | null = null;
 
   constructor(private wires: Wires) {}
@@ -96,23 +186,30 @@ export class Bridge {
         break;
       case "E":
         this.typing = true;
-        this.position = this.located;
+        this.position = this.expected === null || f[1] === this.expected ? this.located : null;
         this.located = null;
         break;
-      case "a":
-        this.accepting = f[1] ?? "";
-        if (!this.wires.engine(f[2] === "R" ? (f[3] === "1" ? `R${SEP}1` : "R") : "A")) this.answer(`-1${SEP}`);
+      case "a": {
+        const id = f[1] ?? "";
+        this.accepting = id;
+        if (!this.wires.engine(f[2] === "R" ? `R${SEP}${f[3] === "1" ? 1 : ""}${SEP}${id}` : `A${SEP}${id}`)) this.answer(`${id}${SEP}-1${SEP}`);
         return;
+      }
       case "p": {
-        const found = this.plain && this.wires.locate ? this.wires.locate(f[2] ?? "", f[3] ?? "") : { fields: null, typed: "", busy: false };
+        let notes = 0;
+        const hold = () => this.wires.shell(`r${SEP}+${f[1] ?? ""}${SEP}${++notes}`);
+        const found = this.plain && this.wires.locate ? this.wires.locate(f[2] ?? "", f[3] ?? "", hold) : { fields: null, typed: "", busy: false };
         const typed = splitTyped(found.typed);
         const unpainted = found.busy ? Number(f[4]) || 0 : 0;
-        this.located = found.fields && advance(found.fields, unpainted + Bun.stringWidth(typed.text));
-        this.wires.shell(`r${SEP}${f[1] ?? ""}${SEP}${typed.text}${SEP}${typed.key}`);
+        this.located = found.fields && !EDITS.includes(typed[1]!) ? advance(found.fields, unpainted + Bun.stringWidth(typed[0]!)) : null;
+        this.expected = f[5] === undefined ? null : String(Number(f[5]) + [...typed[0]!].length);
+        this.wires.shell(`r${SEP}${f[1] ?? ""}${SEP}${typed.join(SEP)}`);
         return;
       }
       case "L":
         this.idle();
+        this.paused = false;
+        this.wires.resume?.();
         if (f[1]) this.wires.shell(`s${SEP}${f[1]}`);
         break;
       case "N":
@@ -126,6 +223,10 @@ export class Bridge {
       case "c":
         this.report(f.slice(1));
         return;
+      case "t":
+        this.wires.retype?.(Buffer.from(f[2] ?? "", "hex"), Number(f[1]) || 0);
+        this.wires.shell("t");
+        return;
     }
     this.wires.engine(line);
   }
@@ -138,13 +239,13 @@ export class Bridge {
 
   lost() {
     this.idle();
-    if (this.accepting !== null) this.answer(`-1${SEP}`);
+    if (this.accepting !== null) this.answer(`${this.accepting}${SEP}-1${SEP}`);
     this.wires.shell(`S${SEP}0`);
   }
 
   private answer(rest: string) {
-    this.wires.shell(`r${SEP}${this.accepting}${SEP}${rest}`);
-    this.accepting = null;
+    this.wires.shell(`r${SEP}${rest}`);
+    if (rest.startsWith(`${this.accepting}${SEP}`)) this.accepting = null;
   }
 
   private idle() {
@@ -164,7 +265,7 @@ export class Bridge {
       else this.empty(seq);
       return;
     }
-    if (!this.plain || !this.reports || !this.typing) return this.empty(seq);
+    if (!this.plain || !this.reports || this.paused || !this.typing) return this.empty(seq);
     this.next = seq;
     if (this.asked !== null) return;
     this.settle ??= this.wires.delay(() => {
@@ -172,10 +273,7 @@ export class Bridge {
       const wanted = this.next;
       this.next = null;
       if (wanted === null) return;
-      if (!this.wires.tty(QUERY)) {
-        this.reports = false;
-        return this.empty(wanted);
-      }
+      if (!this.wires.tty(QUERY)) return this.empty(wanted);
       this.asked = wanted;
       this.expire = this.wires.delay(() => this.report([]), REPORT_MS);
     }, SETTLE_MS);
@@ -191,35 +289,78 @@ export class Bridge {
     this.again = retry;
     if (retry) this.next ??= seq;
     else if (fields.length < 2) {
-      if (fields.length === 0) this.reports = false;
+      if (fields.length === 0) this.paused = true;
+      if (fields[0] === "end") this.reports = false;
       this.empty(seq);
     } else this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
     if (this.next !== null) this.ask(this.next);
   }
 }
 
-function launch() {
-  if (existsSync(join(dirname(ENGINE_SOCK), "stopped"))) return;
-  const quiet = { stdin: "ignore", stdout: "ignore", stderr: "ignore" } as const;
-  const home = process.env.FIGXIT_HOME;
-  if (process.env.FIGXIT_APP) Bun.spawn(["open", "-g", process.env.FIGXIT_APP], quiet);
-  else if (!process.env.FIGXIT_AUTOSTART) return;
-  else if (process.env.FIGXIT_ENGINE) Bun.spawn(["sh", "-c", `${process.env.FIGXIT_ENGINE} >/dev/null 2>&1 &`], quiet);
-  else if (home && existsSync(join(home, "dist/Figxit.app"))) Bun.spawn(["open", "-g", join(home, "dist/Figxit.app")], quiet);
+function stopped(dir: string): boolean {
+  try {
+    accessSync(join(dir, "stopped"));
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EACCES";
+  }
 }
 
-function terminal() {
+export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void) {
+  let at = 0;
+  let wait = RETRY_MS;
+  return {
+    launch(now = Date.now()) {
+      if (now < at || Buffer.byteLength(sock) > 103 || stopped(dirname(sock))) return;
+      at = now + wait;
+      wait = Math.min(wait * 2, LAUNCH_MS);
+      const home = env.FIGXIT_HOME;
+      if (env.FIGXIT_APP) spawn(["open", "-g", env.FIGXIT_APP]);
+      else if (!env.FIGXIT_AUTOSTART) return;
+      else if (env.FIGXIT_ENGINE) spawn(["sh", "-c", `${env.FIGXIT_ENGINE} >/dev/null 2>&1 &`]);
+      else if (home && existsSync(join(home, "dist/Figxit.app"))) spawn(["open", "-g", join(home, "dist/Figxit.app")]);
+    },
+    connected() {
+      at = 0;
+      wait = RETRY_MS;
+    },
+  };
+}
+
+function system() {
+  try {
+    return dlopen("libSystem.B.dylib", {
+      select: { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+      signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+      tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
+      getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    }).symbols;
+  } catch {
+    return null;
+  }
+}
+
+function terminal(owner: number, calls: ReturnType<typeof system>) {
   let out: number | null = null;
   let input: number | null = null;
   let reports = true;
+  let marked: boolean | null = null;
   let size = "";
   let cell = SEP;
-  let select: ((count: number, read: unknown, write: unknown, fail: unknown, wait: unknown) => number) | null | undefined;
+  const select = process.env.FIGXIT_NO_POLL ? null : calls?.select;
   const chunk = Buffer.alloc(4096);
+
+  function owned(fd: number): boolean {
+    if (!calls) return true;
+    const group = calls.tcgetpgrp(fd);
+    return group > 0 && group === calls.getpgid(owner);
+  }
 
   function write(text: string): boolean {
     try {
       out ??= openSync("/dev/tty", "w");
+      if (!owned(out)) return false;
       writeSync(out, text);
       return true;
     } catch {
@@ -234,56 +375,87 @@ function terminal() {
     return input;
   }
 
-  function read(): string {
+  function read(): string | null {
     try {
       const fd = source();
       if (fd === null) return "";
       const count = readSync(fd, chunk, 0, chunk.length, null);
-      return count > 0 ? chunk.toString("latin1", 0, count) : "";
+      return count > 0 ? chunk.toString("latin1", 0, count) : null;
     } catch {
       return "";
     }
   }
 
-  function waiting(): boolean {
-    if (select === undefined) {
-      try {
-        if (process.env.FIGXIT_NO_POLL) throw new Error("off");
-        const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
-        select = dlopen("libSystem.B.dylib", { select: kinds }).symbols.select;
-      } catch {
-        select = null;
-      }
-    }
+  function waiting(ms = 0): boolean {
     const fd = source();
     if (!select || fd === null || fd >= 1024) return false;
     const set = new Uint8Array(128);
     set[fd >> 3] = 1 << (fd & 7);
-    return select(fd + 1, ptr(set), null, null, ptr(new Uint8Array(16))) > 0;
+    return select(fd + 1, ptr(set), null, null, ptr(Int32Array.of(Math.floor(ms / 1000), 0, Math.ceil((ms % 1000) * 1000), 0))) > 0;
   }
 
-  function locate(cols: string, lines: string): Located {
+  function retype(keys: Buffer, until: number) {
+    if (!calls || keys.length > MAX_INPUT || Date.now() >= until) return;
+    const fd = source();
+    if (fd !== null) handBack(calls.__ioctl, fd, keys);
+  }
+
+  function locate(cols: string, lines: string, hold: () => void): Located {
     if (waiting()) return { fields: null, typed: "", busy: true };
     let raw = "";
     for (let more = read(); more; more = read()) raw += more;
     const busy = raw !== "";
     const typed = (text: string) => Buffer.from(text, "latin1").toString();
     const fresh = `${cols} ${lines}` !== size;
-    if (!reports || !write(`${fresh ? CELL : ""}\x1b[6n`)) {
+    if (!reports || !write(`\x1b[?2004h\x1b[5n${fresh ? CELL : ""}\x1b[6n`)) {
       reports = false;
       return { fields: null, typed: typed(raw), busy };
     }
-    const stop = performance.now() + LOCATE_MS;
-    while (performance.now() < stop && !/\x1b\[\d+;\d+R/.test(raw)) raw += read();
-    const parsed = parseReports(raw, cols, lines, fresh ? SEP : cell);
+    let reply = "";
+    let tail = raw.slice(-5);
+    let open = pasting(raw, false);
+    let answered = false;
+    let pasted = 0;
+    const parse = (strict: boolean) => parseReports(reply, cols, lines, fresh ? SEP : cell, strict);
+    let parsed = parse(marked !== false);
+    let since = performance.now();
+    let held = since;
+    for (let now = since; !parsed.fields || open; now = performance.now()) {
+      const late = answered || /\x1b(\[[\d;]*)?$/.test(reply.slice(-12));
+      const stop = open ? held + HOLD_MS : since + (late ? REPLY_MS : LOCATE_MS);
+      if (now >= stop) {
+        if (!open || now - since >= PASTE_MS) break;
+        hold();
+        held = now;
+      } else if (waiting(stop - now) || !select) {
+        const more = read();
+        if (more === null) break;
+        const was = open;
+        open = pasting(tail + more, open);
+        answered ||= (tail + more).includes("\x1b[0n");
+        tail = (tail + more).slice(-5);
+        if (more && (was || open)) {
+          pasted += more.length;
+          since = performance.now();
+        }
+        if (!open || pasted <= PASTE_LIMIT) reply += more;
+        if (!parsed.fields && !open) parsed = parse(marked !== false);
+      }
+    }
+    parsed = parse(marked !== false);
+    if (!parsed.fields && marked === null) {
+      parsed = parse(false);
+      if (parsed.fields) marked = false;
+    }
     if (parsed.fields) {
       size = `${cols} ${lines}`;
       cell = parsed.cell;
     } else reports = false;
-    return { fields: parsed.fields, typed: typed(parsed.typed), busy };
+    if (answered) marked = true;
+    return { fields: parsed.fields, typed: pasted > PASTE_LIMIT ? "" : typed(raw + parsed.typed), busy };
   }
 
-  return { write, locate };
+  return { write, locate, retype, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -302,23 +474,23 @@ function files(dir: string, receive: (line: string) => void) {
   }
 
   function pump() {
+    const lines: string[] = [];
     for (;;) {
       if (fstatSync(fd).size < offset) offset = 0;
       const count = readSync(fd, chunk, 0, chunk.length, offset);
       if (count <= 0) break;
       offset += count;
       pending += decoder.decode(chunk.subarray(0, count), { stream: true });
-      let newline: number;
-      while ((newline = pending.indexOf("\n")) >= 0) {
-        const line = pending.slice(0, newline);
-        pending = pending.slice(newline + 1);
-        if (line) receive(line);
-        if (line[0] === "L" && !pending && offset > ROTATE && fstatSync(fd).size === offset) {
-          ftruncateSync(fd, 0);
-          offset = 0;
-        }
-      }
+      const end = pending.lastIndexOf("\n");
+      lines.push(...pending.slice(0, end + 1).split("\n").filter(Boolean));
+      pending = pending.slice(end + 1);
     }
+    const last = lines.at(-1)?.split(SEP, 1)[0];
+    if ((last === "p" || last === "a") && !pending && offset > ROTATE && fstatSync(fd).size === offset) {
+      ftruncateSync(fd, 0);
+      offset = 0;
+    }
+    for (const line of current(lines)) receive(line);
   }
 
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -371,12 +543,15 @@ export async function bridge(args: string[]) {
   const flag = args.indexOf("--dir");
   const dir = flag >= 0 ? args[flag + 1] : undefined;
   const parent = dir ? Number(args[flag + 2]) || process.ppid : process.ppid;
-  let socket: Socket | null = null;
+  let socket: Writer | null = null;
   let connecting = false;
   let retryAt = 0;
   let held: string | null = null;
   let fromEngine = "";
-  const tty = terminal();
+  const calls = system();
+  for (const signal of [SIGTTIN, SIGTTOU]) calls?.signal(signal, SIG_IGN);
+  const tty = terminal(dir ? 0 : parent, calls);
+  const app = launcher(ENGINE_SOCK, process.env, (command) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
@@ -401,24 +576,28 @@ export async function bridge(args: string[]) {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
-    ...(dir ? { locate: tty.locate } : {}),
+    ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype }),
   });
 
   async function connect() {
     if (socket || connecting || Date.now() < retryAt) return;
     connecting = true;
+    const decoder = new TextDecoder();
     try {
-      socket = await Bun.connect({
+      const opened = await Bun.connect({
         unix: ENGINE_SOCK,
         socket: {
           data(_socket, chunk) {
-            fromEngine += chunk.toString();
+            fromEngine += decoder.decode(chunk, { stream: true });
             let newline: number;
             while ((newline = fromEngine.indexOf("\n")) >= 0) {
               const line = fromEngine.slice(0, newline);
               fromEngine = fromEngine.slice(newline + 1);
               if (line) core.fromEngine(line);
             }
+          },
+          drain() {
+            socket?.flush();
           },
           close() {
             socket = null;
@@ -428,17 +607,20 @@ export async function bridge(args: string[]) {
           error() {},
         },
       });
+      socket = writer(opened);
+      app.connected();
       if (core.hello) socket.write(core.hello + "\n");
       if (held) socket.write(held + "\n");
     } catch {
       retryAt = Date.now() + RETRY_MS;
-      launch();
+      app.launch();
     }
     held = null;
     connecting = false;
   }
 
   for (const signal of ["SIGINT", "SIGQUIT", "SIGTSTP"] as const) process.on(signal, () => {});
+  for (const signal of ["SIGHUP", "SIGTERM"] as const) process.on(signal, () => leave(true));
   process.stdout.on("error", () => leave(false));
   setInterval(() => {
     if (dir ? !alive(parent) : process.ppid !== parent) leave(true);

@@ -4,10 +4,11 @@ _figxit_accept() {
   _figxit_drain
   (( _figxit_visible )) || return 1
   [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] || return 1
-  _figxit_send "$1" || return 1
+  _figxit_id=$(( _figxit_id + 1 ))
+  _figxit_send "$1$_figxit_sep$_figxit_id" || return 1
   while IFS= read -r -t 0.3 -u "$_figxit_in" line; do
-    if [[ $line == A"$_figxit_sep"* ]]; then
-      line=${line#*"$_figxit_sep"}
+    if [[ $line == A"$_figxit_sep$_figxit_id$_figxit_sep"* ]]; then
+      line=${line#A"$_figxit_sep$_figxit_id$_figxit_sep"}
       count=${line%%"$_figxit_sep"*}
       text=${line#*"$_figxit_sep"}
       (( count < 0 )) && return 1
@@ -41,6 +42,9 @@ _figxit_tab() {
     _figxit_hook
   else
     _figxit_to "$1" pass
+    _figxit_visible=0
+    _figxit_send N
+    _figxit_unwrap "${_figxit_keymap[$1]}-complete"
   fi
 }
 
@@ -55,31 +59,54 @@ _figxit_enter() {
 }
 
 _figxit_done() {
-  local line=
+  local REPLY line=
   _figxit_visible=0
   _figxit_last=
   _figxit_send X || return 0
+  _figxit_ended=1
   while IFS= read -r -t 0.05 -u "$_figxit_in" line; do
     [[ $line == Z"$_figxit_sep"* ]] && break
     _figxit_apply "$line"
   done
-  [[ $line == "Z${_figxit_sep}1" ]] && _figxit_read
+  [[ $line == "Z${_figxit_sep}1" ]] && _figxit_read && [[ -n $REPLY ]] && _figxit_retype "$REPLY"
   _figxit_visible=0
+}
+
+_figxit_retype() {
+  local LC_ALL=C i byte line keys=
+  for (( i = 0; i < ${#1}; i++ )); do
+    printf -v byte '%d' "'${1:i:1}"
+    printf -v byte '%02x' $(( byte & 255 ))
+    keys+=$byte
+  done
+  _figxit_send "t${_figxit_sep}$(( ${EPOCHREALTIME//[!0-9]} / 1000 + 50 ))${_figxit_sep}${keys}" || return 0
+  while IFS= read -r -t 0.1 -u "$_figxit_in" line; do
+    [[ $line == t ]] && return 0
+    _figxit_apply "$line"
+  done
 }
 
 _figxit_move() {
   _figxit_unpush
   _figxit_drain
-  if (( _figxit_visible )) && _figxit_send "K${_figxit_sep}$2"; then
+  if (( _figxit_visible )) && [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] && _figxit_send "K${_figxit_sep}$2"; then
     _figxit_to "$1" eat
   else
     _figxit_to "$1" pass
-    _figxit_recall=1
+    _figxit_visible=0 _figxit_recall=1
   fi
 }
 
 _figxit_esc() {
+  _figxit_held=1
   _figxit_unpush
   _figxit_drain
   (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
+}
+
+_figxit_modal() {
+  _figxit_unpush
+  _figxit_drain
+  _figxit_visible=0 _figxit_last=
+  _figxit_send N
 }
