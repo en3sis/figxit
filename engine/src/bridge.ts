@@ -15,9 +15,12 @@ const FOLLOW_TURNS = 50;
 const FIONREAD = 0x4004667f;
 const TIOCSTI = 0x80017472;
 const ICANON = 0x100n;
+const SIGTTIN = 21;
+const SIGTTOU = 22;
+const SIG_IGN = 1n;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
-export const QUERY = `\x1b[c${CELL}\x1b[6n`;
+export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
 
 export interface Located {
   fields: string[] | null;
@@ -31,6 +34,7 @@ export interface Wires {
   tty: (text: string) => boolean;
   delay: (run: () => void, ms: number) => () => void;
   locate?: (cols: string, lines: string) => Located;
+  resume?: () => void;
 }
 
 export function parseReports(raw: string, cols: string, lines: string, cell: string): { fields: string[] | null; cell: string; typed: string } {
@@ -100,6 +104,7 @@ export class Bridge {
   private plain = false;
   private typing = false;
   private reports = true;
+  private paused = false;
   private again = false;
   private asked: string | null = null;
   private next: string | null = null;
@@ -139,6 +144,8 @@ export class Bridge {
       }
       case "L":
         this.idle();
+        this.paused = false;
+        this.wires.resume?.();
         if (f[1]) this.wires.shell(`s${SEP}${f[1]}`);
         break;
       case "N":
@@ -190,7 +197,7 @@ export class Bridge {
       else this.empty(seq);
       return;
     }
-    if (!this.plain || !this.reports || !this.typing) return this.empty(seq);
+    if (!this.plain || !this.reports || this.paused || !this.typing) return this.empty(seq);
     this.next = seq;
     if (this.asked !== null) return;
     this.settle ??= this.wires.delay(() => {
@@ -198,10 +205,7 @@ export class Bridge {
       const wanted = this.next;
       this.next = null;
       if (wanted === null) return;
-      if (!this.wires.tty(QUERY)) {
-        this.reports = false;
-        return this.empty(wanted);
-      }
+      if (!this.wires.tty(QUERY)) return this.empty(wanted);
       this.asked = wanted;
       this.expire = this.wires.delay(() => this.report([]), REPORT_MS);
     }, SETTLE_MS);
@@ -217,7 +221,8 @@ export class Bridge {
     this.again = retry;
     if (retry) this.next ??= seq;
     else if (fields.length < 2) {
-      if (fields.length === 0) this.reports = false;
+      if (fields.length === 0) this.paused = true;
+      if (fields[0] === "end") this.reports = false;
       this.empty(seq);
     } else this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
     if (this.next !== null) this.ask(this.next);
@@ -234,18 +239,38 @@ function launch() {
   else if (home && existsSync(join(home, "dist/Figxit.app"))) Bun.spawn(["open", "-g", join(home, "dist/Figxit.app")], quiet);
 }
 
-function terminal() {
+function system() {
+  try {
+    return dlopen("libSystem.B.dylib", {
+      select: { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+      signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+      tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
+      getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
+    }).symbols;
+  } catch {
+    return null;
+  }
+}
+
+function terminal(owner: number, calls: ReturnType<typeof system>) {
   let out: number | null = null;
   let input: number | null = null;
   let reports = true;
   let size = "";
   let cell = SEP;
-  let select: ((count: number, read: unknown, write: unknown, fail: unknown, wait: unknown) => number) | null | undefined;
+  const select = process.env.FIGXIT_NO_POLL ? null : calls?.select;
   const chunk = Buffer.alloc(4096);
+
+  function owned(fd: number): boolean {
+    if (!calls) return true;
+    const group = calls.tcgetpgrp(fd);
+    return group > 0 && group === calls.getpgid(owner);
+  }
 
   function write(text: string): boolean {
     try {
       out ??= openSync("/dev/tty", "w");
+      if (!owned(out)) return false;
       writeSync(out, text);
       return true;
     } catch {
@@ -272,15 +297,6 @@ function terminal() {
   }
 
   function waiting(): boolean {
-    if (select === undefined) {
-      try {
-        if (process.env.FIGXIT_NO_POLL) throw new Error("off");
-        const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
-        select = dlopen("libSystem.B.dylib", { select: kinds }).symbols.select;
-      } catch {
-        select = null;
-      }
-    }
     const fd = source();
     if (!select || fd === null || fd >= 1024) return false;
     const set = new Uint8Array(128);
@@ -295,10 +311,7 @@ function terminal() {
     const busy = raw !== "";
     const typed = (text: string) => Buffer.from(text, "latin1").toString();
     const fresh = `${cols} ${lines}` !== size;
-    if (!reports || !write(`${fresh ? CELL : ""}\x1b[6n`)) {
-      reports = false;
-      return { fields: null, typed: typed(raw), busy };
-    }
+    if (!reports || !write(`${fresh ? CELL : ""}\x1b[6n`)) return { fields: null, typed: typed(raw), busy };
     const stop = performance.now() + LOCATE_MS;
     while (performance.now() < stop && !/\x1b\[\d+;\d+R/.test(raw)) raw += read();
     const parsed = parseReports(raw, cols, lines, fresh ? SEP : cell);
@@ -309,7 +322,7 @@ function terminal() {
     return { fields: parsed.fields, typed: typed(parsed.typed), busy };
   }
 
-  return { write, locate };
+  return { write, locate, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -402,7 +415,9 @@ export async function bridge(args: string[]) {
   let retryAt = 0;
   let held: string | null = null;
   let fromEngine = "";
-  const tty = terminal();
+  const calls = system();
+  for (const signal of [SIGTTIN, SIGTTOU]) calls?.signal(signal, SIG_IGN);
+  const tty = terminal(dir ? 0 : parent, calls);
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
@@ -427,7 +442,7 @@ export async function bridge(args: string[]) {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
-    ...(dir ? { locate: tty.locate } : {}),
+    ...(dir ? { locate: tty.locate, resume: tty.resume } : {}),
   });
 
   async function connect() {

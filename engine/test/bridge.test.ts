@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { advance, Bridge, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
 
 const SEP = "\x1f";
@@ -9,6 +11,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
   const shell: string[] = [];
   const tty: string[] = [];
   const timers: { run: () => void; ms: number; live: boolean }[] = [];
+  let writable = options.tty !== false;
   const bridge = new Bridge({
     engine(text) {
       if (options.connected === false) return false;
@@ -17,7 +20,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
     },
     shell: (text) => void shell.push(text),
     tty(text) {
-      if (options.tty === false) return false;
+      if (!writable) return false;
       tty.push(text);
       return true;
     },
@@ -34,7 +37,66 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
       timer.run();
     }
   };
-  return { bridge, engine, shell, tty, tick };
+  return { bridge, engine, shell, tty, tick, writable: (on: boolean) => void (writable = on) };
+}
+
+async function until<T>(find: () => T | undefined, what: string, ms = 8000): Promise<T> {
+  for (const stop = Date.now() + ms; Date.now() < stop; await Bun.sleep(5)) {
+    const found = find();
+    if (found !== undefined) return found;
+  }
+  throw new Error(`no ${what}`);
+}
+
+function fishBridge(background = false) {
+  const work = mkdtempSync("/tmp/fx-");
+  const dir = join(work, "shell-1");
+  const env: Record<string, string | undefined> = { ...process.env, HOME: work };
+  for (const name of Object.keys(env)) if (name.startsWith("FIGXIT_") || name === "TERM_PROGRAM") delete env[name];
+  env.FIGXIT_SOCK = join(work, "e.sock");
+  writeFileSync(join(work, "stopped"), "");
+  let screen = "";
+  let answered = 0;
+  let silent = false;
+  const proc = Bun.spawn(["/bin/sh", "-c", `stty -icanon -echo min 1 time 0 && ${background ? 'set -m; "$@" $$ & wait' : 'exec "$@" $$'}`, "sh", process.execPath, join(import.meta.dir, "../src/main.ts"), "bridge", "--dir", dir], {
+    env,
+    terminal: {
+      cols: 80,
+      rows: 24,
+      data(terminal, data) {
+        screen += Buffer.from(data).toString("latin1");
+        for (let end: number; (end = screen.indexOf("\x1b[6n", answered)) >= 0; ) {
+          const asked = screen.slice(answered, end);
+          answered = end + 4;
+          if (!silent) terminal.write(`${asked.includes("\x1b[14t") ? "\x1b[4;480;800t\x1b[6;20;10t" : ""}\x1b[12;7R`);
+        }
+      },
+    },
+  });
+  const send = (...lines: string[]) => appendFileSync(join(dir, "in"), lines.map((text) => text + "\n").join(""));
+  const reply = (id: number) => {
+    const text = existsSync(join(dir, "reply")) ? readFileSync(join(dir, "reply"), "utf8") : "";
+    return text.startsWith(`${id}${SEP}`) ? text.slice(0, -1).split(SEP).slice(1) : undefined;
+  };
+  return {
+    send,
+    queries: () => screen.split("\x1b[6n").length - 1,
+    async start() {
+      await until(() => existsSync(join(dir, "state")) || undefined, "bridge");
+      send(line("H", 1, "", "", "/bin", ""));
+    },
+    press(id: number, answer = true) {
+      silent = !answer;
+      send(line("p", id, 80, 24, 0));
+      return until(() => reply(id), `reply ${id}`);
+    },
+    async stop() {
+      send("q");
+      await proc.exited;
+      proc.terminal!.close();
+      rmSync(work, { recursive: true, force: true });
+    },
+  };
 }
 
 describe("terminal reports", () => {
@@ -194,6 +256,70 @@ describe("bash bridge", () => {
     bridge.lost();
     expect(shell).toEqual([line("S", 0)]);
   });
+
+  test("after the shell gives up on a reply, asks again only at the next prompt", () => {
+    const { bridge, engine, tty, tick } = rig();
+    bridge.fromShell(line("H", 1, "", "", "/bin", ""));
+    bridge.fromShell(line("E", 1, "/p", "m"));
+    bridge.fromEngine(line("Q", 1));
+    tick(10);
+    bridge.fromShell("c");
+    bridge.fromEngine(line("Q", 2));
+    tick(10);
+    expect(tty.length).toBe(1);
+    expect(engine.slice(-2)).toEqual([line("C", 1), line("C", 2)]);
+    bridge.fromShell("L");
+    bridge.fromShell(line("E", 1, "/p", "g"));
+    bridge.fromEngine(line("Q", 3));
+    tick(10);
+    expect(tty).toEqual([QUERY, QUERY]);
+    bridge.fromShell(line("c", 2, 3, 80, 24, SEP));
+    expect(engine.at(-1)).toBe(line("C", 3, 2, 3, 80, 24, SEP));
+  });
+
+  test("after waiting 1 s for a reply, asks again at the next prompt", () => {
+    const { bridge, engine, tty, tick } = rig();
+    bridge.fromShell(line("H", 1, "", "", "/bin", ""));
+    bridge.fromShell(line("E", 1, "/p", "m"));
+    bridge.fromEngine(line("Q", 1));
+    tick(10);
+    tick(1000);
+    expect(engine.at(-1)).toBe(line("C", 1));
+    bridge.fromShell("L");
+    bridge.fromShell(line("E", 1, "/p", "g"));
+    bridge.fromEngine(line("Q", 2));
+    tick(10);
+    expect(tty).toEqual([QUERY, QUERY]);
+  });
+
+  test("stops asking for good when the terminal sends the end marker without a cursor position", () => {
+    const { bridge, engine, tty, tick } = rig();
+    bridge.fromShell(line("H", 1, "", "", "/bin", ""));
+    bridge.fromShell(line("E", 1, "/p", "m"));
+    bridge.fromEngine(line("Q", 1));
+    tick(10);
+    bridge.fromShell(line("c", "end"));
+    bridge.fromShell("L");
+    bridge.fromShell(line("E", 1, "/p", "g"));
+    bridge.fromEngine(line("Q", 2));
+    tick(10);
+    expect(tty.length).toBe(1);
+    expect(engine.filter((text) => text.startsWith("C"))).toEqual([line("C", 1), line("C", 2)]);
+  });
+
+  test("a terminal write that fails gives no position and does not stop the next question", () => {
+    const { bridge, engine, tty, tick, writable } = rig();
+    bridge.fromShell(line("H", 1, "", "", "/bin", ""));
+    bridge.fromShell(line("E", 1, "/p", "m"));
+    writable(false);
+    bridge.fromEngine(line("Q", 1));
+    tick(10);
+    expect(engine.at(-1)).toBe(line("C", 1));
+    writable(true);
+    bridge.fromEngine(line("Q", 2));
+    tick(10);
+    expect(tty).toEqual([QUERY]);
+  });
 });
 
 describe("fish bridge", () => {
@@ -281,4 +407,30 @@ describe("fish bridge", () => {
     bridge.fromEngine(line("A", 9, 2, "build ", 1));
     expect(shell.at(-1)).toBe(line("r", 9, 2, "build ", 1));
   });
+
+  test("after a cursor position that never came, asks the terminal again only at the next prompt", async () => {
+    const fish = fishBridge();
+    try {
+      await fish.start();
+      await fish.press(1, false);
+      await fish.press(2);
+      expect(fish.queries()).toBe(1);
+      fish.send(line("L", 1));
+      await fish.press(3);
+      expect(fish.queries()).toBe(2);
+    } finally {
+      await fish.stop();
+    }
+  }, 20000);
+
+  test("leaves the terminal alone while the bridge runs outside its foreground process group", async () => {
+    const fish = fishBridge(true);
+    try {
+      await fish.start();
+      expect(await fish.press(1)).toEqual(["", ""]);
+      expect(fish.queries()).toBe(0);
+    } finally {
+      await fish.stop();
+    }
+  }, 20000);
 });
