@@ -111,16 +111,12 @@ _figxit_report() {
   fi
   [[ -n $row$done ]] && _figxit_asked_at=0
   if [[ $1 == ask ]]; then
-    if [[ -n $row$done ]]; then
-      [[ -n $done && -n $REPLY$int ]] && print -n -- $'\e[5n' >/dev/tty
-      _figxit_typed+=$REPLY REPLY=
-    else
-      for c in ${(s::)REPLY}; do
-        [[ $c == [\ -~] && $_figxit_bound != *$c* && $widgets[self-insert] == builtin ]] || break
-        (( ++n ))
-      done
-      _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
-    fi
+    for c in ${(s::)REPLY}; do
+      [[ $c == [\ -~] && $_figxit_bound != *$c* && $widgets[self-insert] == builtin && $ZLE_STATE != *overwrite* ]] || break
+      (( ++n ))
+    done
+    _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
+    [[ -n $done && -n $_figxit_typed$int ]] && print -n -- $'\e[5n' >/dev/tty
   fi
   [[ -z $int ]]
 }
