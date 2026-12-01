@@ -45,6 +45,10 @@ _figxit_bind() {
         bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_b\\C-x\\C-_p\""
         insert+=${key: -1}
       fi
+    elif [[ $value == clear-screen || $value == clear-display ]]; then
+      printf -v name 'f%02d' $(( id++ ))
+      bind -m "$map" "\"\\C-x\\C-_$name\": $value"
+      bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_m\""
     elif [[ -n $wrap || $edit == *" $key "* ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"

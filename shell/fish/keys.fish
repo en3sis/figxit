@@ -54,6 +54,11 @@ function _figxit_recalled
     _figxit_send N
 end
 
+function _figxit_clear
+    set _figxit_last
+    _figxit_send N
+end
+
 function _figxit_move
     _figxit_state
     if _figxit_visible; and test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"
