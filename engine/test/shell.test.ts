@@ -1369,6 +1369,30 @@ describe("zsh cursor query", () => {
   );
 
   test(
+    "two Ctrl-C while the terminal does not answer end the line at once, and the next key is not lost",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        await z.line();
+        const prompts = z.prompts();
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        z.type("\x03");
+        await Bun.sleep(100);
+        z.type("\x03");
+        await z.until("new prompt", () => z.prompts() > prompts);
+        await z.typed("xy");
+        expect(await z.line()).toEqual(["LINE [xy] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
     "a query that comes during a paste asks nothing, and the paste reaches the line whole",
     async () => {
       const z = await start();

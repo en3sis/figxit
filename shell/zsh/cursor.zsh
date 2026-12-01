@@ -33,6 +33,7 @@ _figxit_ask() {
     return 0
   fi
   _figxit_ends=0
+  (( PENDING )) || _figxit_retype $'\e[0n'
   kill -INT $$
 }
 
