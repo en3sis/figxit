@@ -1,5 +1,5 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
@@ -39,13 +39,19 @@ async function accessibility(): Promise<boolean | null> {
         },
         data(socket, chunk) {
           reply += chunk.toString();
-          if (!reply.includes("\n")) return;
-          clearTimeout(timer);
-          socket.end();
-          try {
-            resolve(Boolean(JSON.parse(reply).axTrusted));
-          } catch {
-            resolve(null);
+          let newline: number;
+          while ((newline = reply.indexOf("\n")) >= 0) {
+            const line = reply.slice(0, newline);
+            reply = reply.slice(newline + 1);
+            let trusted: boolean | null = null;
+            try {
+              const message = JSON.parse(line);
+              if (message.event !== undefined) continue;
+              trusted = Boolean(message.axTrusted);
+            } catch {}
+            clearTimeout(timer);
+            socket.end();
+            return resolve(trusted);
           }
         },
       },
@@ -57,7 +63,7 @@ async function accessibility(): Promise<boolean | null> {
 }
 
 function accessDetail(allowed: boolean, splitSeen: boolean): string {
-  if (allowed) return "allowed, the popup works in split panes (Cmd+D) and editor terminals";
+  if (allowed) return "allowed, the popup works in split panes (Cmd+D), and in VS Code and Cursor once their setting is on in Figxit Settings";
   const hidden = "not allowed, the popup stays hidden in split panes (Cmd+D) and editor terminals";
   return splitSeen ? `${hidden}. One was used: open Figxit Setup and click Allow… on Panes and editors` : `${hidden}, optional`;
 }
@@ -66,19 +72,19 @@ const SHELLS: Record<string, { file: string; lines: string[]; setup: string; rel
   zsh: {
     file: "shell/zsh/figxit.zsh",
     lines: ['source "$FIGXIT_APP/Contents/Resources/shell/zsh/figxit.zsh"'],
-    setup: 'add to ~/.zshrc: eval "$(figxit init zsh)"',
+    setup: 'eval "$(figxit init zsh)"',
     reload: "exec zsh",
   },
   bash: {
     file: "shell/bash/figxit.bash",
     lines: ['source "$FIGXIT_APP/Contents/Resources/shell/bash/figxit.bash"'],
-    setup: 'add to ~/.bashrc: eval "$(figxit init bash)"',
+    setup: 'eval "$(figxit init bash)"',
     reload: "exec bash",
   },
   fish: {
     file: "shell/fish/figxit.fish",
     lines: ['source "$FIGXIT_APP/Contents/Resources/shell/fish/figxit.fish"'],
-    setup: "add to ~/.config/fish/conf.d/figxit.fish: figxit init fish | source",
+    setup: "figxit init fish | source",
     reload: "exec fish",
   },
 };
@@ -86,8 +92,78 @@ const SHELLS: Record<string, { file: string; lines: string[]; setup: string; rel
 const RC: Record<string, string[]> = {
   zsh: [".zshrc"],
   bash: [".bashrc", ".bash_profile", ".bash_login", ".profile"],
-  fish: [".config/fish/conf.d/figxit.fish", ".config/fish/config.fish"],
+  fish: ["conf.d/figxit.fish", "config.fish"],
 };
+
+let zdotdir: string | undefined;
+
+function rcDir(name: string): string {
+  if (name === "bash") return homedir();
+  if (name === "fish") return join(process.env.XDG_CONFIG_HOME?.startsWith("/") ? process.env.XDG_CONFIG_HOME : join(homedir(), ".config"), "fish");
+  if (zdotdir === undefined) {
+    let dir = "";
+    const work = mkdtempSync(join(tmpdir(), "figxit-zsh-"));
+    try {
+      const zsh = findShell("zsh")?.path;
+      const out = openSync(join(work, "out"), "w");
+      const result = zsh ? Bun.spawnSync([zsh, "-c", 'print -r -- "${ZDOTDIR:-$HOME}"'], { stdin: "ignore", stdout: out, stderr: "ignore", timeout: 2000, killSignal: "SIGKILL" }) : null;
+      closeSync(out);
+      if (result?.success) dir = readFileSync(join(work, "out"), "utf8").trim().split("\n").pop() ?? "";
+    } catch {}
+    rmSync(work, { recursive: true, force: true });
+    zdotdir = dir.startsWith("/") ? dir : homedir();
+  }
+  return zdotdir;
+}
+
+function setupFile(name: string): string {
+  if (name !== "bash") return join(rcDir(name), RC[name]![0]!);
+  const logins = [".bash_profile", ".bash_login", ".profile"].map((rc) => join(homedir(), rc));
+  const login = logins.find((file) => existsSync(file));
+  if (!login) return logins[0]!;
+  try {
+    if (readFileSync(login, "utf8").includes(".bashrc")) return join(homedir(), ".bashrc");
+  } catch {}
+  return login;
+}
+
+function setupHint(name: string): string {
+  return `add to ${setupFile(name).replace(homedir(), "~")}: ${SHELLS[name]!.setup}`;
+}
+
+function unquoted(command: string, shell: string): string {
+  if (command.startsWith('"')) return command.slice(1, -1);
+  if (!command.startsWith("'")) return command;
+  return shell === "fish" ? command.slice(1, -1).replace(/\\([\\'])/g, "$1") : command.slice(1, -1).replaceAll("'\\''", "'");
+}
+
+function setupCommand(text: string, shell: string): string | null {
+  const single = shell === "fish" ? String.raw`'(?:[^'\\]|\\.)*'` : String.raw`'(?:[^']|'\\'')*'`;
+  const pattern = new RegExp(String.raw`(${single}|"[^"]*"|[^\s'"()\`;|&]+)\s+init\s+${shell}\b`, "g");
+  for (const line of text.split("\n")) {
+    if (line.trimStart().startsWith("#")) continue;
+    for (const match of line.matchAll(pattern)) {
+      const command = unquoted(match[1]!, shell);
+      if (["figxit", "figxit-engine"].includes(command.split("/").pop()!)) return command;
+    }
+  }
+  return null;
+}
+
+function setupIn(name: string): { file: string; command: string } | null {
+  for (const rc of RC[name]!) {
+    const file = join(rcDir(name), rc);
+    try {
+      const command = setupCommand(readFileSync(file, "utf8"), name);
+      if (command !== null) return { file, command };
+    } catch {}
+  }
+  return null;
+}
+
+function quoted(value: string, shell?: string): string {
+  return shell === "fish" ? `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : `'${value.replaceAll("'", "'\\''")}'`;
+}
 
 const MINIMUM: Record<string, number> = { bash: 5, fish: 4 };
 
@@ -151,14 +227,13 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
       rows.push([loginShell() === name ? null : false, name, `${place}, too old, ${fix}`]);
       continue;
     }
-    const file = RC[name]!.find((rc) => {
-      try {
-        return readFileSync(join(homedir(), rc), "utf8").toLowerCase().includes("figxit");
-      } catch {
-        return false;
-      }
-    });
-    rows.push([file !== undefined, name, file ? `${place}, ${short ? "loaded from" : "set up in"} ~/${file}` : short ? place : `${place}, not set up, ${SHELLS[name]!.setup}`]);
+    const found = setupIn(name);
+    const file = found?.file.replace(homedir(), "~");
+    if (found && found.command.startsWith("/") && !executable(found.command)) {
+      rows.push([null, name, `${place}, ${file} points to a missing Figxit at ${found.command}`]);
+      continue;
+    }
+    rows.push([found !== null, name, found ? `${place}, ${short ? "loaded from" : "set up in"} ${file}` : short ? place : `${place}, not set up, ${setupHint(name)}`]);
   }
   return rows;
 }
@@ -174,7 +249,7 @@ function init(shell: string | undefined): number {
     console.error("figxit init: Figxit.app with its shell files was not found. Run make build first.");
     return 1;
   }
-  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${JSON.stringify(app)}` : `export FIGXIT_APP=${JSON.stringify(app)}`);
+  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${quoted(app, shell)}` : `export FIGXIT_APP=${quoted(app, shell)}`);
   for (const line of entry.lines) console.log(line);
   return 0;
 }
@@ -218,19 +293,60 @@ async function open(): Promise<number> {
   return Bun.spawnSync(["open", app, "--args", "--show-menu-bar"]).exitCode;
 }
 
-async function stop(): Promise<number> {
-  try {
-    const socket = await Bun.connect({ unix: HELPER_SOCK, socket: { data() {} } });
-    socket.write('{"cmd":"quit"}\n');
-    await Bun.sleep(100);
-    socket.end();
-  } catch {
-    console.log("figxit is not running");
-    return 0;
-  }
+async function quitHelper(): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 1000);
+    Bun.connect({
+      unix: HELPER_SOCK,
+      socket: {
+        open(socket) {
+          socket.write('{"cmd":"quit"}\n');
+        },
+        data(socket) {
+          clearTimeout(timer);
+          socket.end();
+          resolve(true);
+        },
+      },
+    }).catch(() => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+
+async function gone(path: string): Promise<boolean> {
   for (let attempt = 0; attempt < 30; attempt++) {
     await Bun.sleep(100);
-    if (!(await reachable(HELPER_SOCK)) && !(await reachable(ENGINE_SOCK))) break;
+    if (!(await reachable(path))) return true;
+  }
+  return false;
+}
+
+async function stop(): Promise<number> {
+  const helper = await quitHelper();
+  if (helper === false) {
+    console.error("figxit stop: the popup helper did not answer. Quit figxit-helper in Activity Monitor.");
+    return 1;
+  }
+  if (helper && !(await gone(HELPER_SOCK))) {
+    console.error("figxit stop: the popup helper is still running. Quit figxit-helper in Activity Monitor.");
+    return 1;
+  }
+  if (await reachable(ENGINE_SOCK)) {
+    try {
+      writeFileSync(join(dirname(HELPER_SOCK), "stopped"), "");
+      const engine = await Bun.connect({ unix: ENGINE_SOCK, socket: { data() {} } });
+      engine.write("T\n");
+      engine.end();
+    } catch {}
+    if (!(await gone(ENGINE_SOCK))) {
+      console.error("figxit stop: the engine is still running. Quit figxit-engine in Activity Monitor.");
+      return 1;
+    }
+  } else if (helper === null) {
+    console.log("figxit is not running");
+    return 0;
   }
   console.log("figxit stopped");
   return 0;
@@ -299,7 +415,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [
       Boolean(process.env.FIGXIT_APP),
       "shell integration",
-      process.env.FIGXIT_APP ? "loaded" : `not loaded, ${login.setup}`,
+      process.env.FIGXIT_APP ? "loaded" : `not loaded, ${setupHint(loginShell())}`,
     ],
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
@@ -308,13 +424,13 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
+  const optional = new Set(["atuin history", "tmux", ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   if (json) {
-    const optional = new Set(["atuin history", "tmux", ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;
   }
   for (const [ok, name, detail] of checks) console.log(`${ok ? "ok  " : "--  "} ${name.padEnd(18)} ${detail}`);
-  return checks.slice(0, 1).every(([ok]) => ok) ? 0 : 1;
+  return checks.every(([ok, name]) => ok || (ok !== null && optional.has(name))) ? 0 : 1;
 }
 
 function megabytes(bytes: number): string {
