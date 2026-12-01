@@ -70,10 +70,11 @@ figxit-esc() {
 }
 
 figxit-esc-esc() {
-  local c next=
-  read -s -k 1 -t 0 c && next=$c
-  [[ $next == '[' ]] && read -s -k 1 -t 0 c && next+=$c
-  [[ $next == '[0' ]] && read -s -k 1 -t 0 c && next+=$c
+  local c next= limit=0
+  [[ -n $_figxit_asked ]] && limit=0.05
+  read -s -k 1 -t $limit c && next=$c
+  [[ $next == '[' ]] && read -s -k 1 -t $limit c && next+=$c
+  [[ $next == '[0' ]] && read -s -k 1 -t $limit c && next+=$c
   if [[ $next == '[?' ]]; then
     _figxit_typed+=$'\e'
     zle figxit-report
