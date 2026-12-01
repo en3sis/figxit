@@ -2,7 +2,7 @@ import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, re
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
-import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
+import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
 
@@ -177,7 +177,7 @@ function loginPath(): string {
 
 function loginShell(): string {
   const name = loginPath().split("/").pop() ?? "";
-  return SHELLS[name] ? name : "zsh";
+  return Object.hasOwn(SHELLS, name) ? name : "zsh";
 }
 
 function executable(path: string): boolean {
@@ -239,7 +239,7 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
 }
 
 function init(shell: string | undefined): number {
-  const entry = shell ? SHELLS[shell] : undefined;
+  const entry = shell && Object.hasOwn(SHELLS, shell) ? SHELLS[shell] : undefined;
   if (!entry) {
     console.error("figxit init: give one of zsh, bash, fish. For example: figxit init zsh");
     return 1;
@@ -375,6 +375,15 @@ function userFileRows(): [boolean, string, string][] {
   return rows;
 }
 
+function engineErrorRows(): [boolean, string, string][] {
+  try {
+    const reason = readFileSync(ENGINE_ERROR, "utf8").split("\n")[0]!.trim();
+    return [[false, "engine error", `${reason || "stopped"}, details in ${ENGINE_ERROR.replace(homedir(), "~")}`]];
+  } catch {
+    return [];
+  }
+}
+
 async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const app = appPath();
   const specs = specsDir();
@@ -395,6 +404,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [app !== null, "app bundle", app ?? "not found"],
     [await reachable(HELPER_SOCK), "popup helper", HELPER_SOCK],
     [await reachable(ENGINE_SOCK), "engine", ENGINE_SOCK],
+    ...engineErrorRows(),
     [specCount > 0, "completion specs", specs ? `${specCount} in ${specs}` : "not found"],
     ...userFileRows(),
     [atuin !== null, "atuin history", atuin ?? `not found in ${looked}, ranking is off`],

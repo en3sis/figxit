@@ -3,7 +3,7 @@ import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
-import { commandIcon, emit, list, loadSpec, locate, toCandidate, type Emitted, type Spec } from "./specs";
+import { commandIcon, emit, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";
 
@@ -180,7 +180,7 @@ async function complete(
   const valueWords = equals ? [...effectiveWords, equals[1]!] : effectiveWords;
   let position = spec ? await locate(spec, valueWords, cwd) : null;
   if (equals) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
-  const generated = list<Spec>(position?.arg?.generators).some((generator) => !generator.template);
+  const generated = nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const stats = history.nextTokens(words, cwd, repoRoot(cwd), now);
