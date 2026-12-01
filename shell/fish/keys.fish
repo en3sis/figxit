@@ -9,7 +9,9 @@ function _figxit_accept
     set -l text $_figxit_reply[3]
     test "$count" -ge 0 2>/dev/null; or return 1
     set -l keep (math $_figxit_cursor - $count)
-    commandline -r -- (string sub -l $keep -- $_figxit_buffer)$text(string sub -s (math $_figxit_cursor + 1) -- $_figxit_buffer)
+    set -l head (string sub -l $keep -- $_figxit_buffer)
+    set -l tail (string sub -s (math $_figxit_cursor + 1) -- $_figxit_buffer)
+    commandline -r -- $head[1..-2] "$head[-1]$text$tail[1]" $tail[2..-1]
     commandline -C (math $keep + (string length -- "$text"))
     return 0
 end
@@ -52,8 +54,14 @@ function _figxit_recalled
     _figxit_send N
 end
 
+function _figxit_clear
+    set _figxit_last
+    _figxit_send N
+end
+
 function _figxit_move
-    if _figxit_visible
+    _figxit_state
+    if _figxit_visible; and test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"
         _figxit_send "K$_figxit_sep$argv[2]"
     else
         _figxit_pass $argv[1]
