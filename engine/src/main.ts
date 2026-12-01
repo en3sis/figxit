@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
@@ -218,19 +218,60 @@ async function open(): Promise<number> {
   return Bun.spawnSync(["open", app, "--args", "--show-menu-bar"]).exitCode;
 }
 
-async function stop(): Promise<number> {
-  try {
-    const socket = await Bun.connect({ unix: HELPER_SOCK, socket: { data() {} } });
-    socket.write('{"cmd":"quit"}\n');
-    await Bun.sleep(100);
-    socket.end();
-  } catch {
-    console.log("figxit is not running");
-    return 0;
-  }
+async function quitHelper(): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 1000);
+    Bun.connect({
+      unix: HELPER_SOCK,
+      socket: {
+        open(socket) {
+          socket.write('{"cmd":"quit"}\n');
+        },
+        data(socket) {
+          clearTimeout(timer);
+          socket.end();
+          resolve(true);
+        },
+      },
+    }).catch(() => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+
+async function gone(path: string): Promise<boolean> {
   for (let attempt = 0; attempt < 30; attempt++) {
     await Bun.sleep(100);
-    if (!(await reachable(HELPER_SOCK)) && !(await reachable(ENGINE_SOCK))) break;
+    if (!(await reachable(path))) return true;
+  }
+  return false;
+}
+
+async function stop(): Promise<number> {
+  const helper = await quitHelper();
+  if (helper === false) {
+    console.error("figxit stop: the popup helper did not answer. Quit figxit-helper in Activity Monitor.");
+    return 1;
+  }
+  if (helper && !(await gone(HELPER_SOCK))) {
+    console.error("figxit stop: the popup helper is still running. Quit figxit-helper in Activity Monitor.");
+    return 1;
+  }
+  if (await reachable(ENGINE_SOCK)) {
+    try {
+      writeFileSync(join(dirname(HELPER_SOCK), "stopped"), "");
+      const engine = await Bun.connect({ unix: ENGINE_SOCK, socket: { data() {} } });
+      engine.write("T\n");
+      engine.end();
+    } catch {}
+    if (!(await gone(ENGINE_SOCK))) {
+      console.error("figxit stop: the engine is still running. Quit figxit-engine in Activity Monitor.");
+      return 1;
+    }
+  } else if (helper === null) {
+    console.log("figxit is not running");
+    return 0;
   }
   console.log("figxit stopped");
   return 0;
@@ -298,13 +339,13 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
+  const optional = new Set(["atuin history", "tmux", ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   if (json) {
-    const optional = new Set(["atuin history", "tmux", ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;
   }
   for (const [ok, name, detail] of checks) console.log(`${ok ? "ok  " : "--  "} ${name.padEnd(18)} ${detail}`);
-  return checks.slice(0, 1).every(([ok]) => ok) ? 0 : 1;
+  return checks.every(([ok, name]) => ok || (ok !== null && optional.has(name))) ? 0 : 1;
 }
 
 function megabytes(bytes: number): string {

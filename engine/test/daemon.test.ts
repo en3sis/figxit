@@ -196,6 +196,7 @@ describe("daemon", () => {
   for (const [name, stop] of [
     ["SIGTERM", (engine, _socket) => engine.kill("SIGTERM")],
     ["SIGINT", (engine, _socket) => engine.kill("SIGINT")],
+    ["a T line from a shell", (_engine, socket) => socket?.write("T\n")],
   ] as [string, (engine: ReturnType<typeof Bun.spawn>, socket: Socket | undefined) => void][]) {
     test(`${name} while the popup shows: the engine hides it, then exits`, async () => {
       const { engine, socket, after, close } = await spare();

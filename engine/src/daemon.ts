@@ -407,6 +407,9 @@ function onLine(s: Session, line: string) {
     case "N":
       hide(s);
       break;
+    case "T":
+      quit();
+      break;
   }
 }
 
