@@ -39,19 +39,26 @@ describe("zsh reply reader", () => {
     script,
     [
       "zmodload zsh/datetime",
+      "stty -echo -icanon",
       "typeset -g _figxit_sep=$'\\x1f' _figxit_asked=${FX_ASKED-7} _figxit_cell= _figxit_typed=",
       "typeset -gi _figxit_reports=${FX_REPORTS:-1} _figxit_seen=${FX_SEEN:-0} _figxit_ends=${FX_ENDS:-1}",
       "typeset -gF _figxit_wait=${FX_WAIT:-1} _figxit_asked_at",
       "COLUMNS=120 LINES=35",
       '_figxit_send() { print -r -- "SENT ${1//$_figxit_sep/|}" }',
-      body("shell/zsh/cursor.zsh", "_figxit_report"),
-      body("shell/zsh/cursor.zsh", "_figxit_cut"),
-      body("shell/zsh/cursor.zsh", "_figxit_inside"),
+      `source ${root}/shell/zsh/cursor.zsh`,
       "print -r -- READY",
+      "local tail= c",
+      "local -F began=$EPOCHREALTIME",
+      "if [[ -n $FX_PLAIN ]]; then",
+      "  while read -s -k 1 -t 1 c; do tail=${tail[-15,-1]}$c; [[ $tail == *$'\\e[201~' ]] && break; done",
+      '  print -r -- "PLAIN $(( EPOCHREALTIME - began ))"',
+      "fi",
       "repeat ${FX_RUNS:-1}; do",
       "  [[ -n $_figxit_asked ]] && _figxit_asked_at=$EPOCHREALTIME",
+      "  began=$EPOCHREALTIME",
       "  _figxit_report $FX_MODE",
       '  print -r -- "LEFT [$REPLY] REPORTS $_figxit_reports STATUS $?"',
+      '  print -r -- "TOOK $(( EPOCHREALTIME - began ))"',
       "  _figxit_asked=${_figxit_asked:-8}",
       "done",
       "local rest= c",
@@ -93,6 +100,8 @@ describe("zsh reply reader", () => {
       typed: /TYPED \[([^\]]*)\]/.exec(out)?.[1],
       ends: /ENDS (\d)/.exec(out)?.[1],
       seen: /SEEN (\d)/.exec(out)?.[1],
+      plain: Number(/PLAIN ([\d.]+)/.exec(out)?.[1]),
+      took: Number(/TOOK ([\d.]+)/.exec(out)?.[1]),
       status: [...out.matchAll(/STATUS (\d+)/g)].map((m) => Number(m[1])),
       marked: out.includes(`${ESC}[5n`),
       answered,
@@ -233,6 +242,13 @@ describe("zsh reply reader", () => {
     const { sent, left, rest, typed, seen } = await read([150, `${ESC}[?62c`, 250, `${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
     expect({ sent, left, rest, typed, seen }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: END, typed: "", seen: "0" });
   });
+
+  test("right after asking, a 20 KB paste that runs past the time limit is read in less than four times what a plain read loop takes, plus 1 s", async () => {
+    const paste = `${ESC}[200~${"echo one\n".repeat(2250)}${ESC}[201~`;
+    const { typed, plain, took } = await read([paste + paste], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1", FX_PLAIN: "1" });
+    expect(typed?.replaceAll("\r", "")).toBe(paste);
+    expect(took).toBeLessThan(plain * 4 + 1);
+  }, 300000);
 
   test("right after asking, two Ctrl-C end the wait for a paste that does not end", async () => {
     const { status, answered } = await read([`${ESC}[200~one`, 300, "\x03", 100, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
