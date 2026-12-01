@@ -55,8 +55,10 @@ _figxit_connect() {
     return 1
   fi
   _figxit_fd=$REPLY _figxit_relaunch=0 _figxit_delay=3
-  zle -F -w $_figxit_fd _figxit_recv
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${TERM_PROGRAM}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
+  zle -F $_figxit_fd _figxit_recv
+  local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
+  term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
 }
 
 _figxit_apply() {
@@ -77,14 +79,16 @@ _figxit_drop() {
 
 _figxit_recv() {
   local line _figxit_from=$1
+  local -a last=(-f nolast)
+  [[ $ZSH_VERSION == 5.[0-8] || $ZSH_VERSION == 5.[0-8].* ]] && last=()
   if [[ -n $2 ]] || ! IFS= read -r -u $1 line; then
     _figxit_drop $1
     return
   fi
+  (( _figxit_stalled )) && zle _figxit_redraw "${last[@]}"
   if [[ $line == Q$_figxit_sep* ]]; then
-    _figxit_ask ${line#*$_figxit_sep}
+    zle _figxit_ask "${last[@]}" -- ${line#*$_figxit_sep}
   else
     _figxit_apply $line
   fi
-  (( _figxit_stalled )) && _figxit_redraw
 }

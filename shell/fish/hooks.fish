@@ -1,34 +1,84 @@
 function _figxit_state
-    set -g _figxit_buffer "$(commandline)"
+    set -l lines (commandline)
+    set -g _figxit_buffer $lines[1]
+    for line in $lines[2..-1]
+        set _figxit_buffer "$_figxit_buffer"\n"$line"
+    end
     set -g _figxit_cursor (commandline -C)
+end
+
+function _figxit_edit
+    _figxit_state
+    test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"; and return 0
+    set _figxit_last "$_figxit_cursor$_figxit_sep$_figxit_buffer"
+    set _figxit_painted $_figxit_cursor
+    _figxit_send "E$_figxit_sep$_figxit_cursor$_figxit_sep$PWD$_figxit_sep"(string replace -a \n \x1e -- $_figxit_buffer)"$_figxit_sep$COLUMNS $LINES"
 end
 
 function _figxit_hook
     test -n "$_figxit_pid" -a $_figxit_lost -eq 0; or return 0
     _figxit_state
     test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"; and return 0
-    set -l key
     if test $_figxit_plain -eq 1
         set _figxit_id (math $_figxit_id + 1)
-        _figxit_send "p$_figxit_sep$_figxit_id$_figxit_sep$COLUMNS$_figxit_sep$LINES$_figxit_sep"(math $_figxit_cursor - $_figxit_painted)
-        _figxit_wait 1500; or return 0
-        set key $_figxit_reply[3]
-        if test -n "$_figxit_reply[2]"
-            commandline -i -- $_figxit_reply[2]
-            _figxit_state
+        set _figxit_interrupted 0
+        function _figxit_interrupt --on-signal SIGINT
+            set _figxit_interrupted 1
+        end
+        _figxit_send "p$_figxit_sep$_figxit_id$_figxit_sep$COLUMNS$_figxit_sep$LINES$_figxit_sep"(math $_figxit_cursor - $_figxit_painted)"$_figxit_sep$_figxit_cursor"; and _figxit_wait 1500
+        set -l waited $status
+        functions -e _figxit_interrupt
+        test $waited -eq 0 -a $_figxit_interrupted -eq 0; or return 0
+        set -l typed $_figxit_reply[2..]
+        set -l accepted 0
+        while set -q typed[2]
+            for part in (string match -ra -- '[^ ;|&<>)]+|.' $typed[1])
+                commandline -i -- $part
+                contains -- $part ' ' ';' '|' '&' '<' '>' ')'; and commandline -f expand-abbr
+            end
+            switch "$typed[2]"
+                case paste
+                    __fish_paste $typed[3]
+                    set typed $typed[3..]
+                case backspace
+                    commandline -f backward-delete-char
+                case ctrl-w
+                    commandline -f backward-kill-path-component
+                case ctrl-u
+                    commandline -f backward-kill-line
+                case left
+                    commandline -f backward-char
+                case right
+                    commandline -f forward-char
+                case up down
+                    _figxit_edit
+                    _figxit_move $typed[2] $typed[2]
+                case tab
+                    _figxit_edit
+                    if _figxit_accept A
+                        set accepted 1
+                    else
+                        _figxit_pass tab
+                    end
+                case enter
+                    _figxit_edit
+                    _figxit_enter enter
+                    return 0
+                case focus-in
+                    _figxit_edit
+                    emit fish_focus_in
+                case focus-out
+                    _figxit_edit
+                    emit fish_focus_out
+            end
+            set typed $typed[3..]
+        end
+        if test $accepted -eq 1
+            _figxit_hook
+            return 0
         end
     end
-    set _figxit_last "$_figxit_cursor$_figxit_sep$_figxit_buffer"
-    set _figxit_painted $_figxit_cursor
-    _figxit_send "E$_figxit_sep$_figxit_cursor$_figxit_sep$PWD$_figxit_sep"(string replace -a \n \x1e -- $_figxit_buffer)"$_figxit_sep$COLUMNS $LINES"
-    switch "$key"
-        case enter
-            _figxit_enter enter
-        case tab
-            _figxit_tab tab
-        case backspace
-            commandline -f backward-delete-char
-    end
+    _figxit_edit
 end
 
 function _figxit_prompt --on-event fish_prompt
@@ -44,9 +94,14 @@ function _figxit_prompt --on-event fish_prompt
     test $_figxit_bound -eq 1; or return 0
     set -l seen
     if test -n "$_figxit_pid"
-        read seen <$_figxit_dir/seen 2>/dev/null
-        if test $_figxit_lost -eq 1 -o "$seen" != "$_figxit_turn"; and not command kill -0 $_figxit_pid 2>/dev/null
-            set _figxit_pid
+        test -r $_figxit_dir/seen; and read seen <$_figxit_dir/seen
+        if test $_figxit_lost -eq 1 -o "$seen" != "$_figxit_turn"
+            if string match -q -- "T* --dir $_figxit_dir $fish_pid" (command ps -o stat=,args= -p $_figxit_pid)
+                command kill -KILL $_figxit_pid
+                set _figxit_pid
+            else if not command kill -0 $_figxit_pid 2>/dev/null
+                set _figxit_pid
+            end
         end
     end
     set _figxit_lost 0
