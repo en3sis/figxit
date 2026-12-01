@@ -39,13 +39,19 @@ async function accessibility(): Promise<boolean | null> {
         },
         data(socket, chunk) {
           reply += chunk.toString();
-          if (!reply.includes("\n")) return;
-          clearTimeout(timer);
-          socket.end();
-          try {
-            resolve(Boolean(JSON.parse(reply).axTrusted));
-          } catch {
-            resolve(null);
+          let newline: number;
+          while ((newline = reply.indexOf("\n")) >= 0) {
+            const line = reply.slice(0, newline);
+            reply = reply.slice(newline + 1);
+            let trusted: boolean | null = null;
+            try {
+              const message = JSON.parse(line);
+              if (message.event !== undefined) continue;
+              trusted = Boolean(message.axTrusted);
+            } catch {}
+            clearTimeout(timer);
+            socket.end();
+            return resolve(trusted);
           }
         },
       },

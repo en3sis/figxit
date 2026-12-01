@@ -10,7 +10,9 @@ export class Helper {
   private connecting: Promise<boolean> | null = null;
   private launchedAt = 0;
   private pending = "";
-  onHidden: (() => void) | null = null;
+  onShown: ((id: number) => void) | null = null;
+  onHidden: ((id: number) => void) | null = null;
+  onClose: (() => void) | null = null;
 
   private receive(chunk: Buffer) {
     this.pending += chunk.toString();
@@ -18,7 +20,15 @@ export class Helper {
     while ((newline = this.pending.indexOf("\n")) >= 0) {
       const line = this.pending.slice(0, newline);
       this.pending = this.pending.slice(newline + 1);
-      if (line.includes('"event":"hidden"')) this.onHidden?.();
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (typeof message?.id !== "number") continue;
+      if (message.event === "shown") this.onShown?.(message.id);
+      if (message.event === "hidden") this.onHidden?.(message.id);
     }
   }
 
@@ -30,6 +40,7 @@ export class Helper {
           data: (_socket, chunk) => this.receive(chunk),
           close: () => {
             this.socket = null;
+            this.onClose?.();
           },
           error: () => {
             this.socket = null;
