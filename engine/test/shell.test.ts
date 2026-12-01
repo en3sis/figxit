@@ -42,19 +42,26 @@ describe("zsh reply reader", () => {
     script,
     [
       "zmodload zsh/datetime",
+      "stty -echo -icanon",
       "typeset -g _figxit_sep=$'\\x1f' _figxit_asked=${FX_ASKED-7} _figxit_cell= _figxit_typed=",
       "typeset -gi _figxit_reports=${FX_REPORTS:-1} _figxit_seen=${FX_SEEN:-0} _figxit_ends=${FX_ENDS:-1}",
       "typeset -gF _figxit_wait=${FX_WAIT:-1} _figxit_asked_at",
       "COLUMNS=120 LINES=35",
       '_figxit_send() { print -r -- "SENT ${1//$_figxit_sep/|}" }',
-      body("shell/zsh/cursor.zsh", "_figxit_report"),
-      body("shell/zsh/cursor.zsh", "_figxit_cut"),
-      body("shell/zsh/cursor.zsh", "_figxit_inside"),
+      `source ${root}/shell/zsh/cursor.zsh`,
       "print -r -- READY",
+      "local tail= c",
+      "local -F began=$EPOCHREALTIME",
+      "if [[ -n $FX_PLAIN ]]; then",
+      "  while read -s -k 1 -t 1 c; do tail=${tail[-15,-1]}$c; [[ $tail == *$'\\e[201~' ]] && break; done",
+      '  print -r -- "PLAIN $(( EPOCHREALTIME - began ))"',
+      "fi",
       "repeat ${FX_RUNS:-1}; do",
       "  [[ -n $_figxit_asked ]] && _figxit_asked_at=$EPOCHREALTIME",
+      "  began=$EPOCHREALTIME",
       "  _figxit_report $FX_MODE",
       '  print -r -- "LEFT [$REPLY] REPORTS $_figxit_reports STATUS $?"',
+      '  print -r -- "TOOK $(( EPOCHREALTIME - began ))"',
       "  _figxit_asked=${_figxit_asked:-8}",
       "done",
       "local rest= c",
@@ -96,6 +103,8 @@ describe("zsh reply reader", () => {
       typed: /TYPED \[([^\]]*)\]/.exec(out)?.[1],
       ends: /ENDS (\d)/.exec(out)?.[1],
       seen: /SEEN (\d)/.exec(out)?.[1],
+      plain: Number(/PLAIN ([\d.]+)/.exec(out)?.[1]),
+      took: Number(/TOOK ([\d.]+)/.exec(out)?.[1]),
       status: [...out.matchAll(/STATUS (\d+)/g)].map((m) => Number(m[1])),
       marked: out.includes(`${ESC}[5n`),
       answered,
@@ -185,9 +194,9 @@ describe("zsh reply reader", () => {
     expect({ sent, left, rest }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: "x" });
   });
 
-  test("right after asking, keeps the keys typed before and inside the reply until the end marker comes", async () => {
-    const { sent, left, rest, typed } = await read([`cd${ESC}[?62c${PLAIN}e${ESC}[5;12R${END}`], { FX_MODE: "ask" });
-    expect({ sent, left, rest, typed }).toEqual({ sent: ["C|7|5|12|120|35|20|8|600|960"], left: [" on"], rest: END, typed: "cde" });
+  test("right after asking, gives back the letters typed before and inside the reply, and keeps the keys from the first control key until the end marker comes", async () => {
+    const { sent, left, rest, typed } = await read([`c${ESC}[?62c${PLAIN}d\te${ESC}[5;12R${END}`], { FX_MODE: "ask" });
+    expect({ sent, left, rest, typed }).toEqual({ sent: ["C|7|5|12|120|35|20|8|600|960"], left: ["cd on"], rest: END, typed: "\te" });
   });
 
   test("right after asking, keeps a lone Esc typed before or inside the reply", async () => {
@@ -201,8 +210,8 @@ describe("zsh reply reader", () => {
   });
 
   test("right after asking, holds keys typed just before the end marker and asks for a new marker", async () => {
-    const { left, rest, typed, marked } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x", 50, `${END}`], { FX_MODE: "ask" });
-    expect({ left, rest, typed, marked }).toEqual({ left: [" on"], rest: "", typed: "x", marked: true });
+    const { left, rest, typed, marked } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x\t", 50, `${END}`], { FX_MODE: "ask" });
+    expect({ left, rest, typed, marked }).toEqual({ left: ["x on"], rest: "", typed: "\t", marked: true });
   });
 
   test("right after asking, stops at the time limit when keys were typed, and gives the keys back to type into the line", async () => {
@@ -237,6 +246,13 @@ describe("zsh reply reader", () => {
     expect({ sent, left, rest, typed, seen }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: END, typed: "", seen: "0" });
   });
 
+  test("right after asking, a 20 KB paste that runs past the time limit is read in less than four times what a plain read loop takes, plus 1 s", async () => {
+    const paste = `${ESC}[200~${"echo one\n".repeat(2250)}${ESC}[201~`;
+    const { typed, plain, took } = await read([paste + paste], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1", FX_PLAIN: "1" });
+    expect(typed?.replaceAll("\r", "")).toBe(paste);
+    expect(took).toBeLessThan(plain * 4 + 1);
+  }, 300000);
+
   test("right after asking, two Ctrl-C end the wait for a paste that does not end", async () => {
     const { status, answered } = await read([`${ESC}[200~one`, 300, "\x03", 100, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
     expect(status).toEqual([1]);
@@ -249,13 +265,13 @@ describe("zsh reply reader", () => {
   });
 
   test("right after asking, stops waiting for the end marker at the time limit and holds the keys typed after the cursor position", async () => {
-    const { left, rest, typed, marked, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x", 350, END], { FX_MODE: "ask", FX_WAIT: "0.2" });
-    expect({ left, rest, typed, marked, ends }).toEqual({ left: [" on"], rest: END, typed: "x", marked: false, ends: "0" });
+    const { left, rest, typed, marked, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x\t", 350, END], { FX_MODE: "ask", FX_WAIT: "0.2" });
+    expect({ left, rest, typed, marked, ends }).toEqual({ left: ["x on"], rest: END, typed: "\t", marked: false, ends: "0" });
   });
 
   test("right after asking, holds keys and asks for a new end marker when the reply has no position", async () => {
-    const { sent, left, typed, marked } = await read([`xy${ESC}[?62c${END}`], { FX_MODE: "ask" });
-    expect({ sent, left, typed, marked }).toEqual({ sent: ["C|7"], left: [" paused"], typed: "xy", marked: true });
+    const { sent, left, typed, marked } = await read([`x\ty${ESC}[?62c${END}`], { FX_MODE: "ask" });
+    expect({ sent, left, typed, marked }).toEqual({ sent: ["C|7"], left: ["x paused"], typed: "\ty", marked: true });
   });
 
   test("right after asking, Ctrl-C still reads a late reply and reports the interrupt", async () => {
@@ -528,9 +544,9 @@ describe("zsh cursor query", () => {
         await z.typed("wc ");
         await z.query(7);
         expect(await z.line()).toEqual(["LINE [wc ] REPORTS 1"]);
-        await z.query(8, ["ab", 50, `${ESC}[?62;22c${ESC}[5;12R`, 100, END]);
+        await z.query(8, ["a\x01", 50, `${ESC}[?62;22c${ESC}[5;12R`, 100, END]);
         await Bun.sleep(100);
-        expect({ line: await z.line(), ran: z.lines().filter((line) => line.startsWith("RAN wc")) }).toEqual({ line: ["LINE [wc ab] REPORTS 1"], ran: [] });
+        expect({ line: await z.line(), ran: z.lines().filter((line) => line.startsWith("RAN wc")) }).toEqual({ line: ["LINE [wc a] REPORTS 1"], ran: [] });
       } finally {
         await z.close();
       }
@@ -547,12 +563,12 @@ describe("zsh cursor query", () => {
         await z.query(7);
         const marks = () => z.screen().split(`${ESC}[5n`).length;
         const before = marks();
-        await z.query(8, [`${ESC}[?62;22c${ESC}[5;12R`, 50, "a", 50, END]);
+        await z.query(8, [`${ESC}[?62;22c${ESC}[5;12R`, 50, "\x01", 50, END]);
         await z.until("new end marker query", () => marks() > before + 1);
         z.type(END);
         await Bun.sleep(100);
         z.type("b");
-        expect(await z.line()).toEqual(["LINE [wc ab] REPORTS 1"]);
+        expect(await z.line()).toEqual(["LINE [bwc ] REPORTS 1"]);
       } finally {
         await z.close();
       }
@@ -567,13 +583,13 @@ describe("zsh cursor query", () => {
       try {
         await z.typed("wc ");
         await z.query(7);
-        await z.query(8, ["a", 50, `${ESC}[?62;22c${ESC}[5;12R`]);
+        await z.query(8, ["\x01", 50, `${ESC}[?62;22c${ESC}[5;12R`]);
         z.engine("Q\x1f9");
         await z.until("answer to 9", () => z.lines().includes("SENT C|9"));
         z.type(END);
         await Bun.sleep(100);
         z.type("b");
-        expect({ queries: z.queries(), line: await z.line() }).toEqual({ queries: 2, line: ["LINE [wc ab] REPORTS 1"] });
+        expect({ queries: z.queries(), line: await z.line() }).toEqual({ queries: 2, line: ["LINE [bwc ] REPORTS 1"] });
       } finally {
         await z.close();
       }
@@ -788,6 +804,82 @@ describe("zsh cursor query", () => {
   );
 
   test(
+    "letters typed before, inside and after a reply that comes in parts reach the line in order",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        await z.query(7, ["a", 40, `${ESC}[?62;22c`, 40, "b", 40, `${ESC}[5;12R`, 40, "c", 40, END, 40, "d"]);
+        expect(await z.line()).toEqual(["LINE [wc abcd] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "letters typed between the cursor position and the end marker reach the engine with the line, before the next key",
+    async () => {
+      const z = await start();
+      try {
+        z.type('_figxit_send() { print -r -- "SENT ${1//$_figxit_sep/|}" >> $FX_OUT }\r');
+        await z.until("send", () => z.lines().some((line) => line.startsWith("RAN _figxit_send")));
+        await z.typed("wc x");
+        await z.query(6);
+        await z.line();
+        await z.query(7, [`${ESC}[?62;22c${ESC}[5;12R`, 30, "ab", 30, END]);
+        z.other("after");
+        await z.until("other handler", () => z.lines().includes("OTHER [after]"));
+        expect(z.sent().filter((line) => line.startsWith("SENT E|")).at(-1)?.split("|")[3]).toBe("wc xab");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "letters typed during a reply still go through a widget that wraps self-insert, such as url-quote-magic",
+    async () => {
+      const z = await start();
+      try {
+        z.type("autoload -Uz url-quote-magic; zle -N self-insert url-quote-magic\r");
+        await z.until("self-insert", () => z.lines().some((line) => line.startsWith("RAN autoload")));
+        await z.typed("curl http://x/");
+        await z.query(6);
+        await z.query(7, ["a?b", 40, reply("")]);
+        expect(await z.line()).toEqual(["LINE [curl http://x/a\\?b] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "letters typed during a reply in overwrite mode replace the letters under the cursor",
+    async () => {
+      const z = await start();
+      try {
+        z.type("bindkey '^[[26~' overwrite-mode\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN bindkey")));
+        await z.typed("wc abc");
+        z.type(`\x02\x02\x02${ESC}[26~`);
+        expect(await z.line()).toEqual(["LINE [wc abc] REPORTS 1"]);
+        await z.query(6);
+        await z.query(7, ["X", 40, reply("")]);
+        z.type("Y");
+        expect(await z.line()).toEqual(["LINE [wc XYc] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
     "a printable key with its own binding, typed while the terminal does not answer, still runs its binding",
     async () => {
       const z = await start({ FX_KEYS: "1", FX_WAIT: "0.5" });
@@ -850,6 +942,30 @@ describe("zsh cursor query", () => {
         await z.until("other handler", () => z.lines().includes("OTHER [after]"));
         expect(z.sent().filter((line) => line.startsWith("SENT E|")).at(-1)?.split("|")[3]).toBe("wc ab");
         expect(z.lines().filter((line) => line.startsWith("HOOK ")).at(-1)).toBe("HOOK [wc ab]");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "letters typed while the terminal does not answer, in overwrite mode, replace the letters under the cursor",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        z.type("bindkey '^[[26~' overwrite-mode\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN bindkey")));
+        await z.typed("wc abc");
+        z.type(`\x02\x02\x02${ESC}[26~`);
+        expect(await z.line()).toEqual(["LINE [wc abc] REPORTS 1"]);
+        await z.query(6);
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        z.type("XY");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        z.type(reply(""));
+        expect(await z.line()).toEqual(["LINE [wc XYc] REPORTS 0"]);
       } finally {
         await z.close();
       }
@@ -1175,6 +1291,50 @@ describe("zsh cursor query", () => {
         expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960"]);
         expect(z.screen().slice(from)).not.toContain("secret");
         expect(z.screen().slice(from)).not.toContain("62;22c");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a query that comes during a paste asks nothing, and the paste reaches the line whole",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("wc ");
+        z.type(`${ESC}[200~one`);
+        await Bun.sleep(200);
+        z.engine("Q\x1f6");
+        await z.until("answer or query", () => z.sent().includes("SENT C|6") || z.queries() > 0);
+        if (z.queries() > 0) z.type(reply(z.screen()));
+        z.type(` two${ESC}[201~`);
+        expect(await z.line()).toEqual(["LINE [wc one two] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 0, sent: ["SENT C|6"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a query that comes during a paste while zsh reads replies in place takes no bytes from the paste",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        z.type(`${ESC}[200~one`);
+        await Bun.sleep(200);
+        z.engine("Q\x1f7");
+        await z.until("answer or query", () => z.sent().some((line) => line.startsWith("SENT C|7")) || z.queries() > 1);
+        z.type(` two${ESC}[201~`);
+        await Bun.sleep(100);
+        if (z.queries() > 1) z.type(reply(""));
+        expect(await z.line()).toEqual(["LINE [wc one two] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"] });
       } finally {
         await z.close();
       }

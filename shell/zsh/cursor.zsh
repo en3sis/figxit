@@ -11,7 +11,7 @@ _figxit_ask() {
     _figxit_asked= _figxit_reports=0
   fi
   _figxit_next=
-  if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed ]]; then
+  if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed || -n ${_figxit_from:+$KEYS} ]]; then
     _figxit_send "C${_figxit_sep}$1"
     return
   fi
@@ -38,7 +38,7 @@ _figxit_ask() {
 _figxit_report() {
   emulate -L zsh
   setopt extendedglob
-  local got= c row= col= seq= done= int= tty=
+  local got= tail= c row= col= seq= done= cpr= paste= part= int= tty=
   local -a match mbegin mend
   local -A size
   local -F stop=$(( EPOCHREALTIME + _figxit_wait )) at
@@ -49,18 +49,13 @@ _figxit_report() {
   # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
   # instead, and take new queries from the engine by hand.
   [[ $1 == ask && -n $_figxit_from && -r $TTY ]] && exec {tty}<$TTY
-  while (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask ]] && _figxit_cut $got }; do
+  while (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask ]] && _figxit_cut }; do
     [[ -n $tty ]] && _figxit_queued
-    if ! read -s -k 1 -t 0.02 ${tty:+-u} $tty c; then
-      (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask && -z $int ]] && _figxit_inside $got } || break
+    if ! _figxit_take; then
+      (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask && -z $int ]] && _figxit_inside } || break
       continue
     fi
-    got+=$c
-    if [[ $got == *$'\e[0n' ]]; then
-      done=1
-      break
-    fi
-    [[ $1 != drain && $got == *$'\e['<->';'<->R ]] && break
+    [[ -n $done || $1 != drain && -n $cpr ]] && break
   done
   at=$EPOCHREALTIME
   got=${got%$'\e[0n'}
@@ -81,20 +76,17 @@ _figxit_report() {
   (( $#size )) && _figxit_cell="${size[6]:-$_figxit_sep}${_figxit_sep}${size[4]}"
   REPLY=$got
   if [[ $1 == ask && -n $row && -z $REPLY$int ]]; then
-    while (( $#int < 2 )) && { (( EPOCHREALTIME < stop )) || _figxit_cut $REPLY }; do
+    got= tail= paste= part=
+    while (( $#int < 2 )) && { (( EPOCHREALTIME < stop )) || _figxit_cut }; do
       [[ -n $tty ]] && _figxit_queued
-      if read -s -k 1 -t 0.02 ${tty:+-u} $tty c; then
-        REPLY+=$c
-        [[ $REPLY == *$'\e[0n' ]] && break
-      elif (( EPOCHREALTIME >= stop )) && ! _figxit_inside $REPLY; then
+      if _figxit_take; then
+        [[ -n $done ]] && break
+      elif (( EPOCHREALTIME >= stop )) && ! _figxit_inside; then
         break
       fi
     done
-    if [[ $REPLY == *$'\e[0n' ]]; then
-      done=1 REPLY=${REPLY%$'\e[0n'}
-    else
-      _figxit_ends=0
-    fi
+    REPLY=${got%$'\e[0n'}
+    [[ -n $done ]] || _figxit_ends=0
   fi
   [[ -n $tty ]] && exec {tty}<&-
   seq=$_figxit_asked
@@ -119,26 +111,34 @@ _figxit_report() {
   fi
   [[ -n $row$done ]] && _figxit_asked_at=0
   if [[ $1 == ask ]]; then
-    if [[ -n $row$done ]]; then
-      [[ -n $done && -n $REPLY$int ]] && print -n -- $'\e[5n' >/dev/tty
-      _figxit_typed+=$REPLY REPLY=
-    else
-      for c in ${(s::)REPLY}; do
-        [[ $c == [\ -~] && $_figxit_bound != *$c* && $widgets[self-insert] == builtin ]] || break
-        (( ++n ))
-      done
-      _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
-    fi
+    for c in ${(s::)REPLY}; do
+      [[ $c == [\ -~] && $_figxit_bound != *$c* && $widgets[self-insert] == builtin && $ZLE_STATE != *overwrite* ]] || break
+      (( ++n ))
+    done
+    _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
+    [[ -n $done && -n $_figxit_typed$int ]] && print -n -- $'\e[5n' >/dev/tty
   fi
   [[ -z $int ]]
 }
 
+_figxit_take() {
+  read -s -k 1 -t 0.02 ${tty:+-u} $tty c || return 1
+  got+=$c tail=${tail[-15,-1]}$c
+  case $tail in
+    (*$'\e[0n') done=1 ;;
+    (*$'\e['<->';'<->R) cpr=1 part= ;;
+    (*$'\e[200~') paste=1 ;;
+    (*$'\e[201~') paste= ;;
+    (*$'\e[?') part=1 ;;
+  esac
+}
+
 _figxit_cut() {
-  [[ $1 == *$'\e'(|\[[0-9\;\?]#) ]] || _figxit_inside $1
+  [[ $tail == *$'\e'(|\[[0-9\;\?]#) ]] || _figxit_inside
 }
 
 _figxit_inside() {
-  [[ ${1##*$'\e[201~'} == *$'\e[200~'* || $1 == *$'\e[?'* && $1 != *$'\e['<->';'<->R* ]]
+  [[ -n $paste$part ]]
 }
 
 _figxit_queued() {
