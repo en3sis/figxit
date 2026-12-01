@@ -9,13 +9,12 @@ final class EngineSupervisor {
     var paused: Bool { stopping }
     var running: Bool { process != nil }
     var onChange: (() -> Void)?
+    var onStop: (() -> Void)?
 
-    init?() {
-        guard ProcessInfo.processInfo.environment["FIGXIT_NO_ENGINE"] == nil,
-              let directory = Bundle.main.executableURL?.deletingLastPathComponent()
+    init?(url: URL? = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("figxit-engine")) {
+        guard ProcessInfo.processInfo.environment["FIGXIT_NO_ENGINE"] == nil, let url = url,
+              FileManager.default.isExecutableFile(atPath: url.path)
         else { return nil }
-        let url = directory.appendingPathComponent("figxit-engine")
-        guard FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
         self.url = url
     }
 
@@ -43,6 +42,7 @@ final class EngineSupervisor {
         process = nil
         onChange?()
         guard !stopping else { return }
+        onStop?()
         failures = seconds < 5 ? failures + 1 : 0
         guard failures < 5 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(failures))) { [weak self] in
@@ -54,6 +54,7 @@ final class EngineSupervisor {
     func stop() {
         stopping = true
         process?.terminate()
+        onStop?()
     }
 
     func resume() {
@@ -100,6 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
         if engine != nil { Install.markStopped(false) }
         Caret.refresh()
+        engine?.onStop = { [weak self] in
+            self?.forget()
+            self?.popup.hide()
+            self?.server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
+        }
         engine?.start()
         if ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] == nil {
             status = StatusController(engine: engine)
