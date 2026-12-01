@@ -5,8 +5,6 @@ import figxit_caret
 enum Caret {
     static let sourceID = "dev.figxit.inputmethod.caret"
     static let inputBundleID = "dev.figxit.inputmethod.caret"
-    static let request = Notification.Name("dev.figxit.caret.request")
-    static let reply = Notification.Name("dev.figxit.caret.reply")
     static let apps = caretApps
 
     static var bundled: URL {
@@ -121,6 +119,15 @@ enum Caret {
         }
     }
 
+    static func rect(_ reply: CaretReply, screens: [CGRect]) -> CGRect? {
+        let rect = CGRect(x: reply.x, y: reply.y, width: max(reply.w, 1), height: reply.h)
+        guard [reply.x, reply.y, reply.w, reply.h].allSatisfy({ $0.isFinite }), reply.w >= 0, (1...500).contains(reply.h),
+              screens.contains(where: { $0.intersects(rect) }),
+              let primary = screens.first
+        else { return nil }
+        return CGRect(x: rect.minX, y: primary.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
     static func placement(grid: Grid, caret: Int, rect: CGRect) -> Placement {
         let scale = Geometry.screen(containing: rect)?.backingScaleFactor ?? 2
         let cellW = Geometry.cellPoints(px: grid.cellPxW, scale: scale, estimate: rect.height * 0.45)
@@ -138,13 +145,16 @@ enum Caret {
 }
 
 final class CaretClient {
+    var input: Int32? {
+        didSet { if let waiting = waiting { request(waiting.id) } }
+    }
+    var send: (Data, Int32) -> Void = { _, _ in }
     private var next = 0
     private var waiting: (id: Int, sent: TimeInterval, apps: Set<String>, done: [(CGRect?) -> Void], timer: Timer)?
-    private let post: (Int) -> Void
+    private let screens: () -> [CGRect]
 
-    init(post: @escaping (Int) -> Void = { DistributedNotificationCenter.default().postNotificationName(Caret.request, object: nil, userInfo: ["id": $0], deliverImmediately: true) }) {
-        self.post = post
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(received(_:)), name: Caret.reply, object: nil)
+    init(screens: @escaping () -> [CGRect] = { NSScreen.screens.map(\.frame) }) {
+        self.screens = screens
     }
 
     func ask(_ done: @escaping (CGRect?) -> Void) {
@@ -157,18 +167,23 @@ final class CaretClient {
         next += 1
         let id = next
         let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in self?.finish(id, nil) }
-        waiting = (id, now, Caret.apps, [done], timer)
-        post(id)
+        waiting = (id, now, Caret.apps, (waiting?.done ?? []) + [done], timer)
+        request(id)
     }
 
-    @objc func received(_ note: Notification) {
-        guard let info = note.userInfo, let id = info["id"] as? Int, let waiting = waiting, waiting.id == id,
-              let bundle = info["bundle"] as? String, waiting.apps.contains(bundle),
-              let x = info["x"] as? Double, let y = info["y"] as? Double,
-              let w = info["w"] as? Double, let h = info["h"] as? Double, h > 0
+    private func request(_ id: Int) {
+        if let input = input { send(Data(#"{"cmd":"caret","id":\#(id)}"#.utf8), input) }
+    }
+
+    func closed(_ fd: Int32) {
+        if input == fd { input = nil }
+    }
+
+    func received(_ reply: CaretReply, from fd: Int32) {
+        guard fd == input, let waiting = waiting, waiting.id == reply.id, waiting.apps.contains(reply.bundle),
+              let rect = Caret.rect(reply, screens: screens())
         else { return }
-        let top = Geometry.primaryHeight() - CGFloat(y) - CGFloat(h)
-        finish(id, CGRect(x: x, y: top, width: max(w, 1), height: h))
+        finish(reply.id, rect)
     }
 
     private func finish(_ id: Int, _ rect: CGRect?) {

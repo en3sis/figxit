@@ -40,6 +40,15 @@ struct PopupEvent: Encodable {
     let id: Int
 }
 
+struct CaretReply: Decodable {
+    let id: Int
+    let bundle: String
+    let x: Double
+    let y: Double
+    let w: Double
+    let h: Double
+}
+
 struct Rect: Encodable {
     let x: Double
     let y: Double
