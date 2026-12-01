@@ -14,8 +14,8 @@ _figxit_redraw() {
     _figxit_bind
     _figxit_watch 1
   fi
-  if (( $funcstack[(I)figxit-tab] )) || [[ $LASTWIDGET == (*complete*|menu-select|list-choices) ]] ||
-    { (( _figxit_held )) && [[ $BUFFER == "$_figxit_last" || $LASTWIDGET == (figxit-*|_figxit_*) ]] }; then
+  if (( $funcstack[(I)figxit-tab] )) || [[ $LASTWIDGET == (*complete*|menu-select|list-choices) && -z $_figxit_wrapped[$LASTWIDGET] ]] ||
+    { (( _figxit_held )) && [[ $BUFFER == "$_figxit_last" || $LASTWIDGET == (figxit-*|_figxit_*) || -n $_figxit_wrapped[$LASTWIDGET] ]] }; then
     _figxit_hold
     return 0
   fi
