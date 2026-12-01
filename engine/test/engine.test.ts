@@ -494,6 +494,7 @@ describe("commands", () => {
 
 describe("values from commands", () => {
   const left = (marker: string) => Bun.spawnSync(["pgrep", "-f", marker]).stdout.toString().trim();
+  const names = (value: unknown[] | undefined) => value?.map((item) => (item as { name: string }).name);
   const rows = (count: number) => async () => Array.from({ length: count }, (_, index) => ({ name: `row${index}` }));
   const context = (cwd: string): GenContext => ({ tokens: ["fill", ""], cwd, prefix: "", plain: true });
 
@@ -575,6 +576,33 @@ console.log(JSON.stringify([${code}, Date.now()]));
     expect([...new Set(stdout.split("\n"))]).toEqual(["0123456789abcdef"]);
   }, 10000);
 
+  test("a list older than its cache time comes back only when the spec allows stale rows", async () => {
+    let runs = 0;
+    const counted = async () => [{ name: `run-${++runs}` }];
+    const plain = { custom: counted };
+    const maxAge = { cache: { strategy: "max-age", ttl: 10 }, custom: counted };
+    const stale = { cache: { strategy: "stale-while-revalidate", ttl: 10 }, custom: counted };
+    const ttlOnly = { cache: { ttl: 10 }, custom: counted };
+    const ctx = context("/stale");
+    const at = NOW + 20 * DAY;
+    for (const generator of [plain, maxAge, stale, ttlOnly]) await lookup(generator, ctx, at).refresh;
+    const later = [lookup(plain, ctx, at + 3500), lookup(maxAge, ctx, at + 500), lookup(stale, ctx, at + 500), lookup(ttlOnly, ctx, at + 500)];
+    expect(later.map((found) => names(found.value))).toEqual([undefined, undefined, ["run-3"], ["run-4"]]);
+    expect(later.every((found) => found.refresh)).toBe(true);
+    await Promise.all(later.map((found) => found.refresh));
+  });
+
+  test("a list stays fresh for its cache time counted from when its command finished", async () => {
+    const slow = { cache: { ttl: 1000 }, custom: async () => (await Bun.sleep(300), [{ name: "done" }]) };
+    const ctx = context("/slow");
+    const at = NOW + 25 * DAY;
+    await lookup(slow, ctx, at).refresh;
+    const later = lookup(slow, ctx, at + 1200);
+    expect(names(later.value)).toEqual(["done"]);
+    expect(later.refresh).toBeUndefined();
+    await later.refresh;
+  });
+
   test("the cache keeps 20,000 rows of a list and 50,000 rows in all, and the oldest list leaves first", async () => {
     const big = { cache: { ttl: DAY }, custom: rows(100_000) };
     const kept = { cache: { ttl: DAY }, custom: rows(20_000) };
@@ -593,6 +621,19 @@ console.log(JSON.stringify([${code}, Date.now()]));
     const labels = async (line: string) => (await suggest(line, line.length, "/", historyOf([]), NOW))?.items.map((item) => item.label);
     expect(await labels("longfill zs")).toEqual(["zsh"]);
     expect(await labels("longfill zsh")).toEqual(["zsh"]);
+  });
+
+  test("an expired list leaves the cache before lists still in their cache time", async () => {
+    const kept = { cache: { ttl: DAY }, custom: rows(5000) };
+    const brief = { cache: { strategy: "max-age", ttl: 10 }, custom: rows(5000) };
+    const at = NOW + 35 * DAY;
+    await lookup(kept, context("/first"), at).refresh;
+    await lookup(brief, context("/brief"), at).refresh;
+    for (let i = 0; i < 9; i++) await lookup(kept, context(`/more${i}`), at + 100).refresh;
+    expect(lookup(kept, context("/first"), at + 200).value?.length).toBe(5000);
+    const gone = lookup(brief, context("/brief"), at + 200);
+    expect(gone.value).toBeUndefined();
+    await gone.refresh;
   });
 
 });

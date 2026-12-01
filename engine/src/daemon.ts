@@ -282,7 +282,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
     return;
   }
   const held = s.navigated ? s.items[s.selected]?.label : undefined;
-  if (held !== undefined && !full.items.some((item) => item.label === held)) return;
+  if (held !== undefined && !full.items.some((item) => item.label === held)) s.navigated = false;
   present(s, full, result.now !== null, buffer, cursor);
   if (!(await anchor(s, seq, full, cwd, buffer))) return;
   render(s);

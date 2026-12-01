@@ -44,7 +44,7 @@ const INTERPRETERS = new Set([
 ]);
 const ESCAPE = /([ \\'"`$&|;()<>*?!#\[\]{}])/g;
 
-const cache = new Map<string, { at: number; value: unknown[] }>();
+const cache = new Map<string, { at: number; ttl: number; stale: boolean; value: unknown[] }>();
 const running = new Map<string, Promise<unknown[]>>();
 const aliasCache = new Map<string, { at: number; value: Promise<string[] | null> }>();
 const ids = new WeakMap<object, number>();
@@ -206,15 +206,20 @@ export function lookup(generator: Spec, ctx: GenContext, now = Date.now()): Look
   const key = keyOf(generator, ctx);
   const hit = cache.get(key);
   const ttl = typeof generator.cache?.ttl === "number" ? generator.cache.ttl : DEFAULT_TTL;
+  const stale = typeof generator.cache === "object" && generator.cache !== null && generator.cache.strategy !== "max-age";
   if (hit && now - hit.at < ttl) return { value: hit.value };
+  if (hit && !stale) forget(key);
 
   let refresh = running.get(key);
   if (!refresh) {
+    const started = Date.now();
     refresh = run(generator, ctx).then((items) => {
+      const at = now + Date.now() - started;
       const value = items.slice(0, MAX_ITEMS);
       running.delete(key);
       forget(key);
-      cache.set(key, { at: now, value });
+      for (const [old, entry] of cache) if (!entry.stale && at - entry.at >= entry.ttl) forget(old);
+      cache.set(key, { at, ttl, stale, value });
       cached += value.length;
       for (const old of cache.keys()) {
         if (cache.size <= MAX_ENTRIES && cached <= MAX_CACHED) break;
@@ -224,7 +229,7 @@ export function lookup(generator: Spec, ctx: GenContext, now = Date.now()): Look
     });
     running.set(key, refresh);
   }
-  return { value: hit?.value, refresh };
+  return { value: stale ? hit?.value : undefined, refresh };
 }
 
 function aliasWords(text: unknown): string[] | null {
