@@ -684,6 +684,46 @@ describe("daemon", () => {
     }
   }, 20000);
 
+  test("a shell that pauses reading gets every S and A line whole when it reads again", async () => {
+    const got: string[] = [];
+    const receive = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") paused.write(line("C", f[1]!, 5, COL, 120, 30, "") + "\n");
+      else got.push(reply);
+    });
+    const paused = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => receive(chunk) } });
+    const shownAt = shown.length;
+    paused.write(`${line("E", 18, cwd, "echo 🎉 && make dep", "120 30")}\n`);
+    expect((await show(shownAt))?.items.length).toBe(1);
+    expect(await until(() => (got.includes(line("S", 1)) ? true : undefined))).toBe(true);
+    const twoAt = shown.length;
+    paused.write(`${line("E", 17, cwd, "echo 🎉 && make de", "120 30")}\n`);
+    expect((await show(twoAt))?.items.length).toBe(2);
+    const from = got.length;
+    const sentinel = shown.length;
+    paused.pause();
+    paused.write("A\n".repeat(3000));
+    expect(await until(() => shown.slice(sentinel).find((message) => message.cmd === "hide"))).toBeDefined();
+    paused.resume();
+    const all = await until(() => (got.length >= from + 3001 ? got.slice(from) : undefined));
+    paused.end();
+    expect(all?.length).toBe(3001);
+    expect(all).toEqual([line("A", 2, "deploy "), line("S", 0), ...Array<string>(2999).fill(line("A", -1, ""))]);
+  }, 20000);
+
+  test("a helper that pauses reading gets every message whole when it reads again", async () => {
+    expect((await show(type("echo 🎉 && make de")))?.items.length).toBe(2);
+    const from = shown.length;
+    toEngine?.pause();
+    shell?.write(`${line("K", "down")}\n`.repeat(400));
+    const reply = await accept();
+    toEngine?.resume();
+    expect(reply).toBe(line("A", 2, "deploy "));
+    const got = await until(() => (shown.length >= from + 401 ? shown.slice(from) : undefined));
+    expect(got?.length).toBe(401);
+    expect(got?.map((message) => message.cmd)).toEqual([...Array<string>(400).fill("select"), "hide"]);
+  }, 20000);
+
   test("the shell's alias file completes an alias like its command", async () => {
     const file = join(work, "aliases", String(process.pid));
     writeFileSync(file, "m=make\nll=ls -l\n");

@@ -1,8 +1,8 @@
 import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Socket } from "bun";
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { ENGINE_SOCK } from "./paths";
+import { writer, type Writer } from "./socket";
 
 const SEP = "\x1f";
 const RETRY_MS = 3000;
@@ -543,7 +543,7 @@ export async function bridge(args: string[]) {
   const flag = args.indexOf("--dir");
   const dir = flag >= 0 ? args[flag + 1] : undefined;
   const parent = dir ? Number(args[flag + 2]) || process.ppid : process.ppid;
-  let socket: Socket | null = null;
+  let socket: Writer | null = null;
   let connecting = false;
   let retryAt = 0;
   let held: string | null = null;
@@ -582,18 +582,22 @@ export async function bridge(args: string[]) {
   async function connect() {
     if (socket || connecting || Date.now() < retryAt) return;
     connecting = true;
+    const decoder = new TextDecoder();
     try {
-      socket = await Bun.connect({
+      const opened = await Bun.connect({
         unix: ENGINE_SOCK,
         socket: {
           data(_socket, chunk) {
-            fromEngine += chunk.toString();
+            fromEngine += decoder.decode(chunk, { stream: true });
             let newline: number;
             while ((newline = fromEngine.indexOf("\n")) >= 0) {
               const line = fromEngine.slice(0, newline);
               fromEngine = fromEngine.slice(newline + 1);
               if (line) core.fromEngine(line);
             }
+          },
+          drain() {
+            socket?.flush();
           },
           close() {
             socket = null;
@@ -603,6 +607,7 @@ export async function bridge(args: string[]) {
           error() {},
         },
       });
+      socket = writer(opened);
       app.connected();
       if (core.hello) socket.write(core.hello + "\n");
       if (held) socket.write(held + "\n");

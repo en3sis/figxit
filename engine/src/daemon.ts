@@ -1,7 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
-import type { Socket } from "bun";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxGrid, tmuxOrigin, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
 import { Helper } from "./helper";
@@ -9,6 +8,7 @@ import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, shellAliases, sweepAliases } from "./aliases";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
+import { writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
 import { CAUTION } from "./verbs";
@@ -31,7 +31,7 @@ const DOWNLOAD = { icon: "sf:arrow.down.circle.fill", tint: "0A84FF" };
 const INPUT = new Set(["E", "K", "A", "R", "N", "X"]);
 
 interface Session {
-  socket: Socket<Session>;
+  socket: Writer;
   decoder: TextDecoder;
   pending: string;
   tmux: TmuxTarget | null;
@@ -509,7 +509,7 @@ export async function daemon() {
     socket: {
       open(socket) {
         socket.data = {
-          socket,
+          socket: writer(socket),
           decoder: new TextDecoder(),
           pending: "",
           tmux: null,
@@ -553,6 +553,9 @@ export async function daemon() {
           if (line.startsWith(`E${SEP}`) && ++edits === 2) s.anchorKey = null;
           if (line) onLine(s, line, index === latest);
         });
+      },
+      drain(socket) {
+        socket.data.socket.flush();
       },
       close(socket) {
         const s = socket.data;
