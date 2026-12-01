@@ -139,9 +139,11 @@ enum Shell: String, CaseIterable {
 }
 
 enum Install {
+    static var defaults = UserDefaults.standard
+
     static var showMenuBarIcon: Bool {
-        get { UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "showMenuBarIcon") }
+        get { defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showMenuBarIcon") }
     }
 
     static var version: String {
