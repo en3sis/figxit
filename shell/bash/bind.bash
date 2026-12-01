@@ -21,8 +21,9 @@ _figxit_bind() {
 
   bind -m "$map" -x "\"\\C-x\\C-_h\": _figxit_hook '' \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_m\": _figxit_modal \"\$_\""
-  bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal \"\$_\"; _figxit_unwrap $map \"\$_\""
-  bind -m "$map" -x "\"\\C-x\\C-_c\": _figxit_modal \"\$_\"; _figxit_unwrap $map-complete \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_q\": _figxit_modal \"\$_\"; _figxit_watch 0 \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal \"\$_\"; _figxit_watch 0 \"\$_\"; _figxit_unwrap $map \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_c\": _figxit_modal \"\$_\"; _figxit_watch 0 \"\$_\"; _figxit_unwrap $map-complete \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_d\": _figxit_done \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_b\": _figxit_hook $map \"\$_\""
   bind -m "$map" '"\C-x\C-_p": ""'
@@ -31,7 +32,8 @@ _figxit_bind() {
     value=${function[$key]}
     case $value in
       reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
-      beginning-of-history | end-of-history | possible-*completions | quoted-insert | bracketed-paste-begin) wrap='\C-x\C-_m' ;;
+      beginning-of-history | end-of-history) wrap='\C-x\C-_m' ;;
+      possible-*completions | quoted-insert | bracketed-paste-begin) wrap='\C-x\C-_q' ;;
       *edit-and-execute-command) wrap='\C-x\C-_d' ;;
       *kill* | *rubout | unix-line-discard | *yank* | copy-*) continue ;;
       *) wrap= ;;
@@ -139,6 +141,8 @@ _figxit_bind() {
     if [[ -z ${command['\e\e']+x} || $BASH_VERSION != 5.0.* ]]; then
       bind -m emacs '"\e\e[?": "\C-x\C-_e\C-x\C-_r\C-x\C-_p"'
       bind -m emacs '"\e\e[0n": "\C-x\C-_e"'
+      bind -m emacs -x '"\e\e[O": _figxit_esc "$_"; _figxit_blur "$_"'
+      bind -m emacs -x '"\e\e[I": _figxit_esc "$_"; _figxit_focus "$_"'
     fi
   else
     bind -m "$map" -x "\"\\C-x\\C-_e\": _figxit_esc \"\$_\""
@@ -148,6 +152,8 @@ _figxit_bind() {
 
   bind -m "$map" -x "\"\\C-x\\C-_r\": _figxit_report $map \"\$_\""
   bind -m "$map" '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+  bind -m "$map" -x '"\e[O": _figxit_blur "$_"'
+  bind -m "$map" -x '"\e[I": _figxit_focus "$_"'
   bind -m "$map" '"\e[0n": ""'
 }
 
@@ -168,6 +174,8 @@ _figxit_bind_command() {
   bind -m vi-command '"\C-x\C-_p": ""'
   bind -m vi-command '"\C-x\C-_n": ""'
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+  bind -m vi-command -x '"\e[O": _figxit_blur "$_"'
+  bind -m vi-command -x '"\e[I": _figxit_focus "$_"'
   bind -m vi-command '"\e[0n": ""'
 }
 

@@ -188,13 +188,15 @@ These need Accessibility, and the list stays hidden without it:
 
 To allow it, click **Allow…** in Figxit Setup or in Settings, then turn on Figxit in System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27). Figxit opens Setup the first time it finds one of these terminals without the permission, and `figxit doctor` shows the state.
 
-Figxit uses Accessibility to read which app has focus and the position and size of the focused text area, nothing else. It does not read the text, and it does not click or type.
+Figxit uses Accessibility to read which app has focus and the position and size of the focused text area, and to notice when another one gets focus, nothing else. It does not read the text, and it does not click or type.
 
 Electron apps, like VS Code, Cursor and other editors built on VS Code, keep their accessibility tree off until an app asks for it, and without it Figxit cannot find their terminal. When **Settings > Permissions > Terminals in Electron apps** is on, Figxit asks for the tree the first time you type in the terminal of such an app, so the first list after the app starts can be missing. The app then behaves as if a screen reader were running, until you quit it: in VS Code and editors built on it, windows you open or reload start in Screen Reader Optimized mode and can play its sounds. The setting is off by default, and it covers every Electron app. Setup offers it the first time one of these terminals asks for the list. Turning it off does not change an app that already has the tree until you quit that app.
 
 Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet, and neither is Ghostty's quick terminal. In kitty and WezTerm the list stays hidden in split panes, also with Accessibility, because neither tells Accessibility where the pane is.
 
 In bash, Figxit runs a short shell command on most keys. The bash shell integration of VS Code reads the first of these on each line as the start of your command, so the editor can record the wrong command text, such as the previous line. Other bash `DEBUG` traps also run on most keys, unless they skip these commands as bash-preexec does.
+
+The list closes when you switch to another tab, split, or app, and comes back when you return, unless you closed it with Esc. To see these switches, Figxit asks the terminal for focus reports while you edit a line. Inside tmux, this needs `set -g focus-events on` in your tmux config.
 
 ### Zed and Herdr.app (experimental)
 
@@ -233,6 +235,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - bash: while you type a numeric argument, such as M-3, the prompt does not change to `(arg: 3)`. The key after it still gets the argument.
 - Outside tmux, the terminal must report its cursor position.
 - Warp: no list in Warp's own input editor, which replaces the shell's.
+- Without focus reports (GNU screen, or tmux without `focus-events`), the list does not come back after you switch apps, and can stay over another tab until you type there.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 
 ## Privacy

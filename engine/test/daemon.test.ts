@@ -340,6 +340,14 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
+  test("the hide a focus-out sends closes the popup, and Tab changes nothing", async () => {
+    expect((await show(type("make ")))?.items[0]?.label).toBe("build");
+    const from = shown.length;
+    shell?.write(`${line("N", "blur")}\n`);
+    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await accept()).toBe(line("A", -1, ""));
+  }, 20000);
+
   test("a late list from a shell you left: the popup stays with the shell you type in", async () => {
     const a = await session(3);
     const b = await session(13);

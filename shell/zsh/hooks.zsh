@@ -1,8 +1,9 @@
 _figxit_line_init() {
-  _figxit_last= _figxit_typed=
-  _figxit_visible=0 _figxit_held=0
+  _figxit_last= _figxit_typed= _figxit_cleared=
+  _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
   _figxit_connect || return 0
   _figxit_bind
+  _figxit_watch 1
   _figxit_send L && _figxit_stalled=0
 }
 
@@ -12,6 +13,7 @@ _figxit_redraw() {
   if [[ -z $_figxit_fd ]]; then
     _figxit_connect || return 0
     _figxit_bind
+    _figxit_watch 1
   fi
   if (( _figxit_stalled )); then
     _figxit_send L || return 0
@@ -23,19 +25,22 @@ _figxit_redraw() {
     return 0
   fi
   _figxit_held=0
+  [[ $widgets[$LASTWIDGET] == user:edit-command-line ]] && _figxit_watching=0
+  (( _figxit_watching )) || _figxit_watch 1
   (( PENDING )) && return 0
+  [[ $LASTWIDGET == figxit-focus && $_figxit_cleared == "$CURSOR$_figxit_sep$BUFFER" ]] && return 0
   if [[ $LASTWIDGET == clear-screen ]]; then
     _figxit_send N
-    _figxit_last=
+    _figxit_last= _figxit_shown=0 _figxit_cleared="$CURSOR$_figxit_sep$BUFFER"
     return 0
   fi
   if [[ $KEYMAP == vicmd ]]; then
-    (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
+    (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc" && _figxit_shown=0
     return 0
   fi
   local state="$CURSOR$_figxit_sep$BUFFER"
   [[ $state == "$_figxit_last" ]] && return 0
-  _figxit_last=$state
+  _figxit_last=$state _figxit_restore=0 _figxit_cleared=
   local line="E${_figxit_sep}${CURSOR}${_figxit_sep}${PWD}${_figxit_sep}${BUFFER//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
   (( $#line * 4 < 2048 )) || () { setopt localoptions nomultibyte; (( $#1 < 2048 )) } "$line" || line=N
   _figxit_send "$line" || _figxit_last=
@@ -44,6 +49,27 @@ _figxit_redraw() {
 _figxit_hold() {
   (( _figxit_held )) || _figxit_send N
   _figxit_held=1 _figxit_last=$BUFFER
+  _figxit_watch 0
+}
+
+_figxit_watch() {
+  emulate -L zsh
+  [[ $TERM == dumb || -n $STY ]] && return 0
+  (( $1 == _figxit_watching )) && return 0
+  _figxit_watching=$1
+  if (( $1 )); then
+    # zle prints the second string when it stops reading a line, also on Ctrl-C, which skips
+    # zle-line-finish, and edit-command-line prints it before it starts the editor.
+    [[ ${zle_bracketed_paste[2]-} == *$'\e[?1004l' ]] ||
+      zle_bracketed_paste=("${zle_bracketed_paste[1]-}" "${zle_bracketed_paste[2]-}"$'\e[?1004l')
+    print -n -- $'\e[?1004h' >/dev/tty
+  else
+    print -n -- $'\e[?1004l' >/dev/tty
+  fi
+}
+
+_figxit_line_finish() {
+  _figxit_watch 0
 }
 
 _figxit_isearch_update() {
