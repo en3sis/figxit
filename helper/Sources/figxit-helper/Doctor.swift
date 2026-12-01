@@ -12,6 +12,7 @@ final class DoctorWindow: NSObject {
         "app bundle": ("sf:app.fill", "5E5CE6"),
         "popup helper": ("sf:macwindow", "3A3A3C"),
         "engine": ("sf:bolt.fill", "3A3A3C"),
+        "engine error": ("sf:bolt.slash.fill", "3A3A3C"),
         "completion specs": ("sf:list.bullet", "64748B"),
         "user specs": ("sf:curlybraces", "64748B"),
         "user aliases": ("sf:doc.plaintext", "64748B"),

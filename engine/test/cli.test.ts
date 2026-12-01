@@ -365,3 +365,85 @@ test("doctor says which user spec it skips and why", () => {
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("doctor says why the engine last stopped", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    writeFileSync(join(work, "engine-error"), "TypeError: runner.includes is not a function\n    at projectCandidates (sources.ts:215:14)\n");
+    const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
+      env: { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdout: "pipe", stderr: "pipe",
+    });
+    const rows = JSON.parse(result.stdout.toString()).filter((row: { name: string }) => row.name.startsWith("engine"));
+    expect(rows).toEqual([
+      { level: "bad", name: "engine", detail: join(work, "e.sock") },
+      { level: "bad", name: "engine error", detail: "TypeError: runner.includes is not a function, details in ~/engine-error" },
+    ]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+async function runCli(env: Record<string, string | undefined>, ...args: string[]) {
+  const child = Bun.spawn([process.execPath, cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
+  return { args, code: await child.exited, stderr: (await new Response(child.stderr).text()).replace(/\x1b\[[0-9;]*m/g, "") };
+}
+
+test("extras add refuses a name that only Object.prototype has, and downloads nothing", async () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-extra-names-"));
+  const requests: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      requests.push(new URL(request.url).pathname);
+      return new Response("", { status: 404 });
+    },
+  });
+  try {
+    writeFileSync(join(work, "extras.json"), JSON.stringify({ aws: { file: "aws.tar.gz", sha256: "0".repeat(64), bytes: 1, size: 1 } }));
+    const env = { ...pinnedEnv(work), FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"), FIGXIT_EXTRAS_URL: server.url.href };
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect(await runCli(env, "extras", "add", name)).toEqual({ args: ["extras", "add", name], code: 1, stderr: `figxit: ${name} is not an extra\n` });
+    }
+    expect(requests).toEqual([]);
+  } finally {
+    server.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("init refuses a shell name that only Object.prototype has", async () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
+  try {
+    const env = { ...pinnedEnv(work), FIGXIT_APP: work };
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 1, stderr: "figxit init: give one of zsh, bash, fish. For example: figxit init zsh\n" });
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("doctor reads a login shell named like an Object.prototype member as zsh", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    const preload = join(work, "login-shell.js");
+    writeFileSync(
+      preload,
+      'import { mock } from "bun:test";\nimport * as os from "node:os";\nconst real = { ...os };\nmock.module("node:os", () => ({ ...real, userInfo: (options) => ({ ...real.userInfo(options), shell: process.env.LOGIN_SHELL }) }));\n',
+    );
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      const env = { ...pinnedEnv(work), LOGIN_SHELL: `/bin/${name}`, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+      const child = Bun.spawn([process.execPath, "--preload", preload, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" });
+      const rows: { name: string; detail: string }[] = JSON.parse(await new Response(child.stdout).text());
+      const detail = (row: string) => rows.find((found) => found.name === row)?.detail;
+      expect({ name, shells: detail("shells connected"), integration: detail("shell integration") }).toEqual({
+        name,
+        shells: "none, run exec zsh in each open terminal",
+        integration: 'not loaded, add to ~/.zshrc: eval "$(figxit init zsh)"',
+      });
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
