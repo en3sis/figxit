@@ -920,11 +920,11 @@ final class StatusController: NSObject, NSMenuDelegate {
         setup.show()
     }
 
-    func splitWithoutAccess() {
+    func splitWithoutAccess(note: String = "The popup is hidden in this pane. Click Allow… on Panes and editors.") {
         guard !Install.splitSeen else { return }
         FileManager.default.createFile(atPath: Install.splitFlag, contents: nil)
         refresh()
-        setup.show(note: "The popup is hidden in this pane. Click Allow… on Panes and editors.")
+        setup.show(note: note)
     }
 
     func editorWithoutTree() {

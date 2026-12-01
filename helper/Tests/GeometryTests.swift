@@ -49,6 +49,12 @@ final class GeometryTests: XCTestCase {
                              write: { writes.append($0) })
     }
 
+    private func follow(_ current: (id: Int, frame: CGRect)?, caret: Bool = false, placement: Placement? = nil, locates: inout [CGRect?]) -> Follow {
+        Geometry.follow(current, window: 30, frame: window, grid: grid(#"{"cols":120,"rows":35,"col":6,"row":2}"#),
+                        terminal: Terminal(pid: 1, name: nil, bundleId: "com.apple.Terminal"), caret: { _ in caret },
+                        locate: { _, _, frame in locates.append(frame); return (placement, false) })
+    }
+
     func testShellThatFillsTheWindowIsPlaced() {
         let result = fit(#"{"cols":120,"rows":35,"col":6,"row":2,"cellPxW":8,"cellPxH":21,"pane":true}"#)
         XCTAssertFalse(result.split)
@@ -240,5 +246,31 @@ final class GeometryTests: XCTestCase {
                            window: CGRect(x: 100, y: 80, width: 979, height: 684))
         XCTAssertEqual(result.placement?.x, 100 + 8 + 6 * 8)
         XCTAssertEqual(result.placement?.yTop, 80 + 28 + 8 + 2 * 16)
+    }
+
+    func testMovedWindowWhereThePopupCannotBePlacedHidesIt() {
+        var locates: [CGRect?] = []
+        let moved = window.offsetBy(dx: 40, dy: 0)
+        guard case .hidden = follow((30, moved), locates: &locates) else { return XCTFail("the popup stayed") }
+        XCTAssertEqual(locates, [moved])
+    }
+
+    func testMovedWindowPlacesThePopupAgainstItsNewFrame() {
+        var locates: [CGRect?] = []
+        let moved = window.offsetBy(dx: 40, dy: 0)
+        let placement = Placement(source: "cg", surface: Rect(moved), cellW: 8, cellH: 21, x: 188, yTop: 164, yBelow: 185)
+        guard case .placed(let placed) = follow((30, moved), placement: placement, locates: &locates) else { return XCTFail("not placed") }
+        XCTAssertEqual(placed.x, 188)
+        XCTAssertEqual(locates, [moved])
+        guard case .caret = follow((30, moved), caret: true, placement: placement, locates: &locates) else { return XCTFail("not at the caret") }
+        XCTAssertEqual(locates, [moved])
+    }
+
+    func testUnchangedOrReplacedWindowIsDecidedWithoutLocatingThePopup() {
+        var locates: [CGRect?] = []
+        guard case .kept = follow((30, window), locates: &locates) else { return XCTFail("not kept") }
+        guard case .hidden = follow((31, window), locates: &locates) else { return XCTFail("not hidden") }
+        guard case .hidden = follow(nil, locates: &locates) else { return XCTFail("not hidden") }
+        XCTAssertEqual(locates, [])
     }
 }

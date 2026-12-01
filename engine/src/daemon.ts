@@ -76,6 +76,11 @@ export function utf16Index(text: string, chars: number): number {
   return [...text].slice(0, Math.max(0, chars)).join("").length;
 }
 
+function pidOf(text: string): number | undefined {
+  const pid = Number(text);
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
+
 function prompts(): Record<string, number> {
   try {
     return JSON.parse(readFileSync(PROMPTS, "utf8"));
@@ -182,7 +187,7 @@ function render(s: Session) {
   s.showId = ++shows;
   s.showSeq = s.seq;
   s.fresh = false;
-  helper.send({ cmd: "show", id: s.showId, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
+  helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
 }
 
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
