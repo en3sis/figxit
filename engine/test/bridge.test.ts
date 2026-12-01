@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
-import { advance, Bridge, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
+import { advance, Bridge, current, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
 
 const SEP = "\x1f";
 const line = (...fields: (string | number)[]) => fields.join(SEP);
@@ -41,7 +41,7 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
   let answered = 0;
   let queries = 0;
   const late: Promise<void>[] = [];
-  let typed: { before: string; delay: number; after: string; later: string; paste: string } | null = null;
+  let typed: { before: string; delay: number; rest: number; after: string; later: string; paste: string } | null = null;
   const answers: Record<string, string> = { "\x1b[5n": "\x1b[0n", "\x1b[14t": "\x1b[4;480;800t", "\x1b[16t": "\x1b[6;20;10t", "\x1b[6n": "\x1b[12;7R" };
   if (options.status === false) delete answers["\x1b[5n"];
   const proc = Bun.spawn(["/bin/sh", "-c", `stty -icanon -echo -iexten -icrnl -inlcr min 1 time 0 && if [ -n "$FX_TAKE" ]; then perl -e '${TAKE}' & fi; exec "$@"`, "sh", process.execPath, join(import.meta.dir, "../src/main.ts"), "bridge", "--dir", dir, String(process.pid)], {
@@ -55,13 +55,16 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
           const asked = screen.slice(answered, end + 4);
           answered = end + 4;
           queries++;
-          const keys = typed ?? { before: "", delay: 0, after: "", later: "", paste: "" };
+          const keys = typed ?? { before: "", delay: 0, rest: 0, after: "", later: "", paste: "" };
           typed = null;
           const reply = [...asked.matchAll(/\x1b\[(?:5n|14t|16t|6n)/g)].map(([query]) => answers[query]).join("") + keys.after;
           if (keys.paste) keys.before += bracketed(end) ? `\x1b[200~${keys.paste}\x1b[201~` : keys.paste;
           if (keys.before) proc.terminal!.write(keys.before);
           if (keys.delay) late.push(Bun.sleep(keys.delay).then(() => void proc.terminal!.write(reply)));
-          else proc.terminal!.write(reply);
+          else if (keys.rest) {
+            proc.terminal!.write(reply.slice(0, 4));
+            late.push(Bun.sleep(keys.rest).then(() => void proc.terminal!.write(reply.slice(4))));
+          } else proc.terminal!.write(reply);
           if (keys.later) late.push(Bun.sleep(keys.delay + 20).then(() => void proc.terminal!.write(keys.later)));
         }
       },
@@ -74,8 +77,8 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
     const text = read("reply");
     return text.startsWith(`${id}${SEP}`) ? text.slice(0, -1).split(SEP).slice(1) : undefined;
   };
-  const ask = (id: number, keys: { before?: string; delay?: number; after?: string; later?: string; paste?: string } = {}) => {
-    typed = { before: keys.before ?? "", delay: keys.delay ?? 0, after: keys.after ?? "", later: keys.later ?? "", paste: keys.paste ?? "" };
+  const ask = (id: number, keys: { before?: string; delay?: number; rest?: number; after?: string; later?: string; paste?: string } = {}) => {
+    typed = { before: keys.before ?? "", delay: keys.delay ?? 0, rest: keys.rest ?? 0, after: keys.after ?? "", later: keys.later ?? "", paste: keys.paste ?? "" };
     send(line("p", id, 80, 24, 0));
   };
   return {
@@ -87,6 +90,8 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
     send,
     reply,
     take: () => writeFileSync(join(work, "take"), ""),
+    note: () => read("reply").trim(),
+    signal: (name: NodeJS.Signals) => proc.kill(name),
     async start(hello = line("H", process.pid, "", "", "/bin", "")) {
       await until(() => existsSync(join(dir, "state")) || undefined, "bridge");
       send(hello);
@@ -276,7 +281,7 @@ describe("fish bridge on a terminal", () => {
   );
 
   test(
-    "a paste that keeps coming is read to its end, also when it pauses",
+    "a paste that keeps coming is read to its end, also when it pauses, and fish is told to keep waiting",
     async () => {
       const bridge = fishBridge();
       try {
@@ -285,13 +290,16 @@ describe("fish bridge on a terminal", () => {
         const answer = bridge.press(2, { after: "\x1b[200~x" });
         await until(() => (bridge.queries() === 2 ? true : undefined), "query");
         let sent = 1;
+        const notes = new Set<string>();
         for (const stop = performance.now() + 700; performance.now() < stop; await Bun.sleep(10)) {
           bridge.type("x");
           sent++;
+          if (bridge.note().startsWith("+")) notes.add(bridge.note());
         }
         await Bun.sleep(150);
         bridge.type("x\x1b[201~");
         expect(await answer).toEqual(["", "paste", "x".repeat(sent + 1), ""]);
+        expect([...notes].slice(0, 2)).toEqual([line("+2", 1), line("+2", 2)]);
         expect(await bridge.press(3)).toEqual(["", ""]);
         expect(bridge.queries()).toBe(3);
       } finally {
@@ -302,15 +310,18 @@ describe("fish bridge on a terminal", () => {
   );
 
   test(
-    "a paste that stops coming ends the lookup after 2 seconds with the part that came",
+    "a paste that stops coming ends the lookup after 2 seconds with the part that came, and fish is told to keep waiting until then",
     async () => {
       const bridge = fishBridge();
       try {
         await bridge.start();
         expect(await bridge.press(1)).toEqual(["", ""]);
         const asked = performance.now();
-        expect(await bridge.press(2, { after: "\x1b[200~x" })).toEqual(["", "paste", "x", ""]);
+        const notes = new Set<string>();
+        const watch = setInterval(() => bridge.note().startsWith("+") && notes.add(bridge.note()), 10);
+        expect(await bridge.press(2, { after: "\x1b[200~x" }).finally(() => clearInterval(watch))).toEqual(["", "paste", "x", ""]);
         expect(performance.now() - asked).toBeGreaterThan(2000);
+        expect(notes.size).toBeGreaterThan(4);
         expect(await bridge.press(3)).toEqual(["", ""]);
         expect(bridge.queries()).toBe(3);
       } finally {
@@ -328,8 +339,7 @@ describe("fish bridge on a terminal", () => {
         await bridge.start();
         expect(await bridge.press(1)).toEqual(["", ""]);
         bridge.ask(2, { after: "\x1b[200~x" });
-        await until(() => (bridge.queries() === 2 ? true : undefined), "query");
-        await Bun.sleep(100);
+        await until(() => (bridge.note().startsWith("+2") ? true : undefined), "note");
         bridge.take();
         await Bun.sleep(200);
         bridge.type("y");
@@ -446,6 +456,24 @@ describe("fish bridge on a terminal", () => {
   );
 
   test(
+    "reads the reply to its end once the terminal has begun to answer",
+    async () => {
+      const bridge = fishBridge({ engine: true });
+      try {
+        await bridge.start();
+        expect(await bridge.press(1)).toEqual(["", ""]);
+        expect(await bridge.press(2, { rest: 100 })).toEqual(["", ""]);
+        expect(await position(bridge, 5)).toBe(line("C", 5, 12, 7, 80, 24, line(20, 10, 480, 800)));
+        expect(await bridge.press(3)).toEqual(["", ""]);
+        expect(bridge.queries()).toBe(3);
+      } finally {
+        await bridge.stop();
+      }
+    },
+    20000,
+  );
+
+  test(
     "a key that looks like a cursor report is not taken as the position when the reply comes late",
     async () => {
       const bridge = fishBridge({ engine: true });
@@ -479,6 +507,42 @@ describe("fish bridge on a terminal", () => {
     20000,
   );
 
+  test(
+    "a request that fish stopped waiting for does not read the terminal",
+    async () => {
+      const bridge = fishBridge();
+      try {
+        await bridge.start();
+        bridge.send(line("p", 1, 80, 24, 0), line("d", 1));
+        bridge.send(line("p", 2, 80, 24, 0), line("E", 0, "/p", "ab", "80 24"), line("p", 3, 80, 24, 0));
+        expect(await until(() => bridge.reply(3), "reply 3")).toEqual(["", ""]);
+        expect(await bridge.press(4)).toEqual(["", ""]);
+        expect(bridge.queries()).toBe(2);
+      } finally {
+        await bridge.stop();
+      }
+    },
+    20000,
+  );
+
+  test(
+    "ignores SIGINT during the lookup",
+    async () => {
+      const bridge = fishBridge({ engine: true });
+      try {
+        await bridge.start();
+        const answer = bridge.press(1, { rest: 100 });
+        await until(() => (bridge.queries() === 1 ? true : undefined), "query");
+        bridge.signal("SIGINT");
+        expect(await answer).toEqual(["", ""]);
+        expect(await position(bridge, 5)).toBe(line("C", 5, 12, 7, 80, 24, line(20, 10, 480, 800)));
+      } finally {
+        await bridge.stop();
+      }
+    },
+    20000,
+  );
+
   test.skipIf(process.platform !== "darwin")(
     "waits for a slow reply without spinning",
     async () => {
@@ -497,6 +561,17 @@ describe("fish bridge on a terminal", () => {
     },
     20000,
   );
+});
+
+describe("fish request file", () => {
+  test("skips a request that fish stopped waiting for", () => {
+    const p = (id: number) => line("p", id, 80, 24, 0);
+    expect(current([p(1), line("d", 1)])).toEqual([]);
+    expect(current([p(1), line("E", 2, "/p", "ab", "80 24"), p(2)])).toEqual([line("E", 2, "/p", "ab", "80 24"), p(2)]);
+    expect(current([line("a", 3, "A"), line("L", 4)])).toEqual([line("L", 4)]);
+    expect(current([line("d", 4)])).toEqual([]);
+    expect(current([line("E", 1, "/p", "a", "80 24"), p(5)])).toEqual([line("E", 1, "/p", "a", "80 24"), p(5)]);
+  });
 });
 
 describe("bash bridge", () => {

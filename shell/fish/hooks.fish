@@ -17,8 +17,14 @@ function _figxit_hook
     test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"; and return 0
     if test $_figxit_plain -eq 1
         set _figxit_id (math $_figxit_id + 1)
-        _figxit_send "p$_figxit_sep$_figxit_id$_figxit_sep$COLUMNS$_figxit_sep$LINES$_figxit_sep"(math $_figxit_cursor - $_figxit_painted)"$_figxit_sep$_figxit_cursor"
-        _figxit_wait 1500; or return 0
+        set _figxit_interrupted 0
+        function _figxit_interrupt --on-signal SIGINT
+            set _figxit_interrupted 1
+        end
+        _figxit_send "p$_figxit_sep$_figxit_id$_figxit_sep$COLUMNS$_figxit_sep$LINES$_figxit_sep"(math $_figxit_cursor - $_figxit_painted)"$_figxit_sep$_figxit_cursor"; and _figxit_wait 1500
+        set -l waited $status
+        functions -e _figxit_interrupt
+        test $waited -eq 0 -a $_figxit_interrupted -eq 0; or return 0
         set -l typed $_figxit_reply[2..]
         set -l accepted 0
         while set -q typed[2]
@@ -84,7 +90,7 @@ function _figxit_prompt --on-event fish_prompt
     test $_figxit_bound -eq 1; or return 0
     set -l seen
     if test -n "$_figxit_pid"
-        read seen <$_figxit_dir/seen 2>/dev/null
+        test -r $_figxit_dir/seen; and read seen <$_figxit_dir/seen
         if test $_figxit_lost -eq 1 -o "$seen" != "$_figxit_turn"; and not command kill -0 $_figxit_pid 2>/dev/null
             set _figxit_pid
         end

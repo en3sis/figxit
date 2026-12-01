@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "bun";
@@ -1175,13 +1175,18 @@ describe.skipIf(!fish)("fish cursor query", () => {
       "set -g _figxit_pid $fish_pid",
       "set -g _figxit_dir $FX_DIR",
       "function _figxit_send",
+      "    test -e $FX_DIR/gone; and return 1",
       "    set -l f (string split -- $_figxit_sep $argv[1])",
       "    switch $f[1]",
       "        case E",
       '            echo "E $f[2] $f[4]" >>$FX_OUT',
+      "        case d",
+      "            echo $f[1] >>$FX_OUT",
       "        case p",
       "            echo p >>$FX_OUT",
       "            echo $f[6] >$FX_DIR/cursor",
+      "            functions -q _figxit_interrupt; or echo p >>$FX_DIR/unguarded",
+      "            test -e $FX_DIR/mute; and return 0",
       "            set -l next (command cat $FX_DIR/next)",
       "            printf '%s\\n' $next[2..] >$FX_DIR/next",
       '            echo "$f[2]$_figxit_sep$next[1]" >$_figxit_dir/reply',
@@ -1202,6 +1207,8 @@ describe.skipIf(!fish)("fish cursor query", () => {
       "bind space self-insert expand-abbr _figxit_hook",
       "bind \\; self-insert expand-abbr _figxit_hook",
       "abbr -a gco git checkout",
+      "function _fx_spin; echo SPIN >>$FX_OUT; while true; end; end",
+      "bind f11 _fx_spin",
       "bind f12 _fx_line",
       "echo READY >>$FX_OUT",
       "",
@@ -1226,6 +1233,10 @@ describe.skipIf(!fish)("fish cursor query", () => {
     let asked = 0;
     let paste = "";
     let interrupt = false;
+    let play: ((write: (text: string) => void, bracketed: () => boolean) => Promise<void>) | null = null;
+    let playing = Promise.resolve();
+    let hold = false;
+    let held = -1;
     const bracketed = (end: number) => screen.lastIndexOf(`${ESC}[?2004h`, end) > screen.lastIndexOf(`${ESC}[?2004l`, end);
     const proc = Bun.spawn([fish!, "--no-config", "-i", "-C", `source ${rc}`], {
       cwd: files,
@@ -1242,6 +1253,20 @@ describe.skipIf(!fish)("fish cursor query", () => {
           }
           for (let found: RegExpExecArray | null; (found = /\x1b\[(0?c|5n|14t|16t|6n)/.exec(screen.slice(asked))); ) {
             asked += found.index + found[0].length;
+            if (play && found[1] === "5n") continue;
+            if (play && found[1] === "6n") {
+              playing = play((text) => void terminal.write(text), () => bracketed(screen.length));
+              play = null;
+              continue;
+            }
+            if (hold && /c$/.test(found[1]!)) {
+              hold = false;
+              setTimeout(() => {
+                held = screen.length;
+                terminal.write(`${ESC}[?62c`);
+              }, 300);
+              continue;
+            }
             if (found[1] === "6n" && paste) {
               terminal.write(bracketed(asked) ? `${ESC}[200~${paste}${ESC}[201~` : paste);
               paste = "";
@@ -1266,15 +1291,30 @@ describe.skipIf(!fish)("fish cursor query", () => {
       until,
       type: (keys: string) => proc.terminal!.write(keys),
       replies: (...replies: string[][]) => writeFileSync(join(home, "next"), replies.map((reply) => `${reply.join(SEP)}\n`).join("")),
+      mute: () => writeFileSync(join(home, "mute"), ""),
+      gone: (gone: boolean) => (gone ? writeFileSync(join(home, "gone"), "") : rmSync(join(home, "gone"))),
       paste: (text: string) => void (paste = text),
       pasteNow: (text: string) => void proc.terminal!.write(bracketed(screen.length) ? `${ESC}[200~${text}${ESC}[201~` : text),
       interrupt: () => void (interrupt = true),
+      play: (run: typeof play) => void (play = run),
+      async played() {
+        await until("the lookup", () => play === null);
+        await playing;
+      },
+      hold: () => void (hold = true),
+      held: () => held,
       cursor: () => readFileSync(join(home, "cursor"), "utf8").trim(),
+      guarded: () => !existsSync(join(home, "unguarded")),
       reply: () => readFileSync(join(home, `shell-${proc.pid}`, "reply"), "utf8"),
       async drain() {
         const mark = `${ESC}]2;drained ${screen.length}${ESC}\\`;
         appendFileSync(`/dev/${Bun.spawnSync(["ps", "-o", "tty=", "-p", String(proc.pid)]).stdout.toString().trim()}`, mark);
         await until("drain", () => screen.includes(mark));
+      },
+      async kill() {
+        const pids = Bun.spawnSync(["pgrep", "-f", `bridge --dir ${home}/shell-`]).stdout.toString().split("\n").filter(Boolean);
+        for (const pid of pids) process.kill(Number(pid), "SIGKILL");
+        await until("bridge exit", () => pids.every((pid) => /^(Z|$)/.test(Bun.spawnSync(["ps", "-o", "stat=", "-p", pid]).stdout.toString().trim())));
       },
       modes: (from = 0) => [...screen.slice(from).matchAll(/\x1b\[\?2004([hl])/g)].map(([, mode]) => mode),
       show(answer: string) {
@@ -1502,6 +1542,271 @@ describe.skipIf(!fish)("fish cursor query", () => {
     },
     30000,
   );
+
+  test(
+    "Ctrl-C during the lookup makes fish wait for the bridge, so a reply that comes after it and a paste after that go in whole, and Ctrl-C still stops fish script later",
+    async () => {
+      const f = await start({ bridge: true });
+      try {
+        f.type("a");
+        expect(await f.line()).toEqual({ line: "a", cursor: 1 });
+        f.play(async (write, bracketed) => {
+          write("\x03");
+          await Bun.sleep(30);
+          for (const char of `${ESC}[0n${ESC}[3;5R`) {
+            write(char);
+            await Bun.sleep(2);
+          }
+          await Bun.sleep(15);
+          write(bracketed() ? `${ESC}[200~echo one\recho two\r${ESC}[201~` : "echo one\recho two\r");
+        });
+        f.type("b");
+        await f.played();
+        expect(await f.line()).toEqual({ line: "abecho one\necho two\n", cursor: 20 });
+        expect(f.sent()).toEqual([]);
+        f.type(`${ESC}[23~`);
+        await f.until("the loop", () => f.sent().includes("SPIN"));
+        f.type("\x03");
+        expect(await f.line()).toEqual({ line: "abecho one\necho two\n", cursor: 20 });
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a paste during the lookup that lasts longer than fish would wait goes in as one paste and runs nothing",
+    async () => {
+      const f = await start({ bridge: true });
+      try {
+        const lines = Array.from({ length: 30 }, (_, at) => `echo ${at}`);
+        f.play(async (write) => {
+          write(`${ESC}[0n${ESC}[200~`);
+          for (const text of lines) {
+            write(`${text}\r`);
+            await Bun.sleep(100);
+          }
+          write(`${ESC}[201~${ESC}[3;5R`);
+        });
+        const reply = f.reply();
+        f.type("x");
+        await f.played();
+        await f.until("the end of the lookup", () => /^\d/.test(f.reply()) && f.reply() !== reply);
+        const text = `x${lines.join("\n")}\n`;
+        expect(await f.line()).toEqual({ line: text, cursor: text.length });
+        expect(f.sent()).toEqual([]);
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a key typed while fish waits for the answers to its own prompt queries starts the lookup only after fish has them",
+    async () => {
+      const f = await start({ bridge: true });
+      try {
+        f.hold();
+        const from = f.screen().length;
+        f.type("\rx");
+        expect(await f.line()).toEqual({ line: "x", cursor: 1 });
+        expect(f.held()).toBeGreaterThan(from);
+        expect(f.screen().slice(from, f.held()).split(`${ESC}[6n`).length).toBe(2);
+        expect(f.screen().slice(f.held())).toContain(`${ESC}[6n`);
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "gives up on a lookup without a reply after a second or more on the clock, not after a count of loop turns",
+    async () => {
+      const f = await start();
+      try {
+        f.mute();
+        f.type("x");
+        await f.until("query", () => f.sent().includes("p"));
+        const asked = performance.now();
+        await f.until("give-up", () => f.sent().includes("d"), 20000);
+        expect(performance.now() - asked).toBeGreaterThan(1000);
+        f.type("y");
+        expect(await f.line()).toEqual({ line: "xy", cursor: 2 });
+        expect(f.sent()).toEqual(["p", "d"]);
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a key after the bridge died still goes into the line",
+    async () => {
+      const f = await start({ bridge: true });
+      try {
+        f.type("l");
+        expect(await f.line()).toEqual({ line: "l", cursor: 1 });
+        await f.kill();
+        f.type("s");
+        expect(await f.line()).toEqual({ line: "ls", cursor: 2 });
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "fish catches Ctrl-C from before it asks for the cursor until the key is done, also when it cannot reach the bridge",
+    async () => {
+      const f = await start();
+      try {
+        f.type("x");
+        expect(await f.line()).toEqual({ line: "x", cursor: 1 });
+        expect(f.guarded()).toBe(true);
+        f.gone(true);
+        f.type("y");
+        expect(await f.line()).toEqual({ line: "xy", cursor: 2 });
+        f.type(`${ESC}[23~`);
+        await f.until("the loop", () => f.sent().includes("SPIN"));
+        f.type("\x03");
+        expect(await f.line()).toEqual({ line: "xy", cursor: 2 });
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a key does not wait for the bridge when fish cannot reach its folder",
+    async () => {
+      const f = await start();
+      try {
+        f.gone(true);
+        f.type("x");
+        expect(await f.line()).toEqual({ line: "x", cursor: 1 });
+        f.gone(false);
+        f.type("y");
+        expect(await f.line()).toEqual({ line: "xy", cursor: 2 });
+        expect(f.sent()).toEqual(["p", "E 2 xy"]);
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a prompt prints no warning when the bridge's seen file is missing",
+    async () => {
+      const f = await start();
+      try {
+        f.type("echo one\r");
+        await f.until("command", () => f.sent().some((line) => line.startsWith("RAN ")));
+        await f.line();
+        expect(f.screen()).not.toContain("warning");
+      } finally {
+        await f.close();
+      }
+    },
+    30000,
+  );
+
+  test("tells the bridge which request it stopped waiting for, and reads no clock for an answered one", () => {
+    const home = mkdtempSync(join(dir, "w-"));
+    writeFileSync(join(home, "reply"), `6${SEP}late\n`);
+    const run = Bun.spawnSync([
+      fish!,
+      "--no-config",
+      "-c",
+      [
+        `set -g _figxit_sep \\x1f; set -g _figxit_dir ${home}; set -g _figxit_lost 0; set -g _figxit_reply`,
+        "function _figxit_send; string replace -a -- $_figxit_sep '|' $argv[1]; end",
+        readFileSync(join(root, "shell/fish/connect.fish"), "utf8").match(/^function _figxit_wait\n[\s\S]*?\nend$/m)![0],
+        "set -g clock 0; function date; set clock (math $clock + 1); command date $argv; end",
+        "set -g _figxit_id 6; _figxit_wait 1; echo $status $_figxit_lost $clock",
+        "set -g _figxit_id 7; _figxit_wait 1; echo $status $_figxit_lost",
+      ].join("\n"),
+    ]);
+    expect(run.stdout.toString().split("\n").filter(Boolean)).toEqual(["0 0 0", "d|7", "1 1"]);
+  }, 30000);
+
+  test(
+    "stops waiting as soon as the bridge is gone, before its time is up",
+    () => {
+      const run = Bun.spawnSync(
+        [
+          fish!,
+          "--no-config",
+          "-c",
+          [
+            `set -g _figxit_sep \\x1f; set -g _figxit_dir ${mkdtempSync(join(dir, "g-"))}; set -g _figxit_pid ${Bun.spawnSync(["true"]).pid}; set -g _figxit_lost 0; set -g _figxit_id 7; set -g _figxit_reply`,
+            "function _figxit_send; end",
+            readFileSync(join(root, "shell/fish/connect.fish"), "utf8").match(/^function _figxit_wait\n[\s\S]*?\nend$/m)![0],
+            "function date; echo 1; end",
+            "_figxit_wait 1500; echo $status $_figxit_lost",
+          ].join("\n"),
+        ],
+        { timeout: 20000 },
+      );
+      expect(run.stdout.toString().trim()).toBe("1 1");
+    },
+    30000,
+  );
+
+  test(
+    "keeps waiting while the bridge sends new notes, but not for a note that stays the same",
+    () => {
+      const home = mkdtempSync(join(dir, "n-"));
+      const wait = (notes: number) =>
+        Bun.spawnSync([
+          fish!,
+          "--no-config",
+          "-c",
+          [
+            `set -g _figxit_sep \\x1f; set -g _figxit_dir ${home}; set -g _figxit_pid ${process.pid}; set -g _figxit_lost 0; set -g _figxit_id 7; set -g _figxit_reply`,
+            "function _figxit_send; end",
+            readFileSync(join(root, "shell/fish/connect.fish"), "utf8").match(/^function _figxit_wait\n[\s\S]*?\nend$/m)![0],
+            'echo "+7$_figxit_sep"0 >$_figxit_dir/reply',
+            "set -g clock 0",
+            "function date",
+            "    set clock (math $clock + 1)",
+            `    test $clock -le ${notes}; and echo "+7$_figxit_sep$clock" >$_figxit_dir/reply`,
+            '    test $clock -eq 4; and echo "7$_figxit_sep"done >$_figxit_dir/reply',
+            "    echo $clock",
+            "end",
+            "_figxit_wait 1500; echo $status $_figxit_reply[2]",
+          ].join("\n"),
+        ])
+          .stdout.toString()
+          .trim();
+      expect(wait(3)).toBe("0 done");
+      expect(wait(0)).toBe("1");
+    },
+    60000,
+  );
+
+  test("prints no warning on a key when the bridge's folder is gone", () => {
+    const run = Bun.spawnSync([
+      fish!,
+      "--no-config",
+      "-c",
+      [
+        `set -g _figxit_sep \\x1f; set -g _figxit_dir ${join(dir, "gone")}; set -g _figxit_pid 1; set -g _figxit_lost 0; set -g _figxit_id 7; set -g _figxit_reply`,
+        readFileSync(join(root, "shell/fish/connect.fish"), "utf8"),
+        "_figxit_send x; echo send $status",
+        "_figxit_visible; echo visible $status",
+        "_figxit_wait 1; echo wait $status $_figxit_lost",
+      ].join("\n"),
+    ]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().split("\n").filter(Boolean)).toEqual(["send 1", "visible 1", "wait 1 1"]);
+  }, 30000);
 });
 
 const ALIASES = new Map([
