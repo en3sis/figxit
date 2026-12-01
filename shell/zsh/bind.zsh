@@ -7,9 +7,32 @@ _figxit_bind_esc() {
   bindkey -M main '\e' figxit-esc
 }
 
+_figxit_scan() {
+  emulate -L zsh
+  setopt extendedglob
+  local line first rest widget last c
+  local -a match mbegin mend
+  _figxit_bound=
+  for line; do
+    [[ $line == (#b)\"(\\[\\\"^]|[^\\^])(*)\"\ (*) ]] || continue
+    first=${match[1]#\\} rest=$match[2] widget=$match[3]
+    [[ $widget == self-insert && $rest == (|\"-\"*) ]] && continue
+    if [[ $rest == (#b)\"-\"(\\[\\\"^]|[^\\^]) ]]; then
+      last=${match[1]#\\}
+      for (( c = #first; c <= #last; c++ )); do
+        _figxit_bound+=${(#)c}
+      done
+    else
+      _figxit_bound+=$first
+    fi
+  done
+}
+
 _figxit_bind() {
   local line key widget ours
-  for line in ${(f)"$(bindkey -M main)"}; do
+  local -a lines=(${(f)"$(bindkey -M main)"})
+  _figxit_scan "${lines[@]}"
+  for line in "${lines[@]}"; do
     key=${line%% *}
     ours=$_figxit_keys[$key]
     [[ -n $ours ]] || continue

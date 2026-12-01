@@ -41,10 +41,15 @@ _figxit_hold() {
 }
 
 _figxit_preexec() {
-  local REPLY
+  local REPLY tty
   _figxit_visible=0
   _figxit_send X
-  [[ -n $_figxit_asked ]] && _figxit_report drain
+  if (( _figxit_asked_at )); then
+    tty=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null
+    _figxit_report drain
+    [[ -n $tty ]] && stty $tty 2>/dev/null
+    _figxit_asked_at=0
+  fi
   return 0
 }
 

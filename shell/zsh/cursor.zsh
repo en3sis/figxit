@@ -9,7 +9,7 @@ _figxit_ask() {
       return
     fi
     _figxit_asked=
-    (( _figxit_seen )) || _figxit_reports=-1
+    (( _figxit_seen )) || _figxit_reports=0
   fi
   if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed ]]; then
     _figxit_send "C${_figxit_sep}$1"
@@ -27,7 +27,10 @@ _figxit_ask() {
   print -n -- $ask >/dev/tty
   (( _figxit_seen && _figxit_ends )) || return 0
   local REPLY
-  _figxit_report ask && return 0
+  if _figxit_report ask; then
+    [[ -n $REPLY ]] && { LBUFFER+=$REPLY; (( $+widgets[zle-line-pre-redraw] )) && zle zle-line-pre-redraw; zle -R }
+    return 0
+  fi
   _figxit_ends=0
   kill -INT $$
 }
@@ -38,15 +41,20 @@ _figxit_report() {
   local got= c row= col= seq= done= int= tty=
   local -a match mbegin mend
   local -A size
-  local -F stop=$(( EPOCHREALTIME + _figxit_wait ))
+  local -F stop=$(( EPOCHREALTIME + _figxit_wait )) at
+  local -i n=0
+  [[ -z $1$_figxit_asked ]] && (( ! _figxit_asked_at )) && stop=$(( EPOCHREALTIME + 0.05 ))
   [[ $1 == ask ]] && trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); print -n -- "\e[5n" >/dev/tty' INT
   # Inside _figxit_recv, a read through zle runs every fd handler, and zle then runs the others,
   # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
   # instead, and take new queries from the engine by hand.
   [[ $1 == ask && -n $_figxit_from && -r $TTY ]] && exec {tty}<$TTY
-  while (( EPOCHREALTIME < stop )) || [[ $1 == ask && -n $got$int && $#int -lt 2 ]]; do
+  while (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask ]] && _figxit_cut $got }; do
     [[ -n $tty ]] && _figxit_queued
-    read -s -k 1 -t 0.02 ${tty:+-u} $tty c || continue
+    if ! read -s -k 1 -t 0.02 ${tty:+-u} $tty c; then
+      (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask && -z $int ]] && _figxit_inside $got } || break
+      continue
+    fi
     got+=$c
     if [[ $got == *$'\e[0n' ]]; then
       done=1
@@ -54,13 +62,10 @@ _figxit_report() {
     fi
     [[ $1 != drain && $got == *$'\e['<->';'<->R ]] && break
   done
-  local -i heard=${#got}
+  at=$EPOCHREALTIME
   got=${got%$'\e[0n'}
-  if [[ $1 == ask ]]; then
-    got=${got/$'\e[?'[0-9\;]#c}
-  else
-    got=${got#($'\e[?'|)[0-9\;]#c}
-  fi
+  [[ -z $1 ]] && got=${got#[0-9:;<=>?]##[ -/]#[@-~]}
+  got=${got//$'\e[?'[0-9\;]#c}
   [[ -n $done ]] || got=${got%%$'\e['[0-9\;\?]#}
   if [[ $got == (#b)(*)$'\e['(<->)';'(<->)R(*) ]]; then
     row=$match[2] col=$match[3] got=$match[1]$match[4]
@@ -75,37 +80,63 @@ _figxit_report() {
   fi
   (( $#size )) && _figxit_cell="${size[6]:-$_figxit_sep}${_figxit_sep}${size[4]}"
   REPLY=$got
-  if [[ $1 == ask ]]; then
-    if [[ -n $row && -z $REPLY$int ]]; then
-      while { (( EPOCHREALTIME < stop )) || [[ -n $REPLY ]] } && (( $#int < 2 )); do
-        [[ -n $tty ]] && _figxit_queued
-        read -s -k 1 -t 0.02 ${tty:+-u} $tty c && REPLY+=$c
+  if [[ $1 == ask && -n $row && -z $REPLY$int ]]; then
+    while (( $#int < 2 )) && { (( EPOCHREALTIME < stop )) || _figxit_cut $REPLY }; do
+      [[ -n $tty ]] && _figxit_queued
+      if read -s -k 1 -t 0.02 ${tty:+-u} $tty c; then
+        REPLY+=$c
         [[ $REPLY == *$'\e[0n' ]] && break
-      done
-      if [[ $REPLY == *$'\e[0n' ]]; then
-        done=1 REPLY=${REPLY%$'\e[0n'}
-      else
-        _figxit_ends=0
+      elif (( EPOCHREALTIME >= stop )) && ! _figxit_inside $REPLY; then
+        break
       fi
+    done
+    if [[ $REPLY == *$'\e[0n' ]]; then
+      done=1 REPLY=${REPLY%$'\e[0n'}
+    else
+      _figxit_ends=0
     fi
-    [[ -n $REPLY$int ]] && [[ -n $done || -z $row ]] && print -n -- $'\e[5n' >/dev/tty
-    _figxit_typed+=$REPLY REPLY=
   fi
   [[ -n $tty ]] && exec {tty}<&-
   seq=$_figxit_asked
   _figxit_asked=
-  if [[ -z $row ]]; then
-    if [[ -n $done && -z $int ]] || (( ! heard && ! _figxit_seen )); then
-      _figxit_reports=-1
-    elif (( ! _figxit_seen )); then
-      _figxit_reports=0
+  if [[ -n $row ]]; then
+    if (( at - _figxit_asked_at < _figxit_wait )); then
+      [[ -n $seq ]] && _figxit_reports=1 _figxit_seen=1
+    elif [[ -n $seq && -z $int ]]; then
+      _figxit_seen=0
     fi
-    [[ -n $seq ]] && _figxit_send "C${_figxit_sep}${seq}"
-  else
-    _figxit_reports=1 _figxit_seen=1
     [[ -n $seq ]] && _figxit_send "C${_figxit_sep}${seq}${_figxit_sep}${row}${_figxit_sep}${col}${_figxit_sep}${COLUMNS}${_figxit_sep}${LINES}${_figxit_sep}${_figxit_cell}"
+  elif [[ -n $seq ]]; then
+    if [[ -n $done && -z $REPLY$int ]]; then
+      _figxit_reports=-1
+    elif [[ -z $int ]]; then
+      _figxit_reports=0
+      [[ -n $done ]] || _figxit_seen=0
+    fi
+    _figxit_send "C${_figxit_sep}${seq}"
+  fi
+  [[ -n $row$done ]] && _figxit_asked_at=0
+  if [[ $1 == ask ]]; then
+    if [[ -n $row$done ]]; then
+      [[ -n $done && -n $REPLY$int ]] && print -n -- $'\e[5n' >/dev/tty
+      _figxit_typed+=$REPLY REPLY=
+    else
+      for c in ${(s::)REPLY}; do
+        [[ $c == [\ -~] && $_figxit_bound != *$c* && $widgets[self-insert] == builtin ]] || break
+        (( ++n ))
+      done
+      _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
+    fi
   fi
   [[ -z $int ]]
+}
+
+_figxit_cut() {
+  [[ $1 == *$'\e'(|\[[0-9\;\?]#) ]] || _figxit_inside $1
+}
+
+_figxit_inside() {
+  [[ ${1##*$'\e[201~'} == *$'\e[200~'* || $1 == *$'\e[?'* && $1 != *$'\e['<->';'<->R* ]]
 }
 
 _figxit_queued() {
