@@ -190,12 +190,16 @@ function setVisible(s: Session, visible: boolean) {
   s.socket.write(`S${SEP}${visible ? 1 : 0}\n`);
 }
 
-function hide(s: Session) {
-  s.seq++;
+function close(s: Session) {
   s.items = [];
   s.anchorKey = null;
   if (s.visible || active === s) helper.send({ cmd: "hide" });
   setVisible(s, false);
+}
+
+function hide(s: Session) {
+  s.seq++;
+  close(s);
 }
 
 function chosen(s: Session, item: Candidate | undefined): boolean {
@@ -302,16 +306,18 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   if (row) result.now = withRow(result.now, row, cursor);
   if (!result.now && !result.more) return hide(s);
 
+  let loaded = false;
   if (result.now) {
     present(s, result.now, false, buffer, cursor);
     if (!(await anchor(s, seq, result.now, cwd, buffer))) return;
     render(s);
   } else if (active === s) {
-    setTimeout(() => seq === s.seq && s.showSeq !== seq && hide(s), LOADING_MS);
+    setTimeout(() => seq === s.seq && !loaded && close(s), LOADING_MS);
   }
 
   if (!result.more) return;
   const full = withRow(await result.more, row, cursor);
+  loaded = true;
   if (seq !== s.seq) return;
   if (!full) {
     if (!result.now) hide(s);
