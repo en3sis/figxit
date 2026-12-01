@@ -890,6 +890,221 @@ describe("zsh cursor query", () => {
   );
 });
 
+describe("aliases defined before Figxit", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "al");
+  const GLOBAL = "alias -g A='| awk' L='| less' N='| cat' S='| sort' U='| uniq' X='| xargs'";
+  const KILL = "alias kill='kill -9'";
+  const COMMANDS = "alias kill='kill -9' bun='bun --bun' read='read -e'";
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8" };
+  const bridge = join(dir, "bridge");
+  const old = ["/bin/bash"].find((path) => {
+    try {
+      return Bun.spawnSync([path, "-c", "echo ${BASH_VERSINFO[0]}"]).stdout.toString().trim() === "3";
+    } catch {
+      return false;
+    }
+  });
+  mkdirSync(join(dir, "aliases"), { recursive: true });
+  writeFileSync(bridge, '#!/bin/sh\nexec cat >>"$FX_LOG"\n', { mode: 0o755 });
+  let runs = 0;
+
+  async function until(what: string, ok: () => boolean, context: () => string) {
+    for (const stop = performance.now() + 10000; !ok(); await Bun.sleep(10)) {
+      if (performance.now() > stop) throw new Error(`no ${what}: ${context()}`);
+    }
+  }
+
+  function load(command: string[], aliases: string, source: string, dump: string, check: string) {
+    const script = [aliases, source, source, dump, "echo --", check, ""].join("\n");
+    const run = Bun.spawnSync([...command, script], { cwd: dir, env: { ...env, FIGXIT_SOCK: join(dir, "none.sock") } });
+    const [functions, after] = run.stdout.toString().split("--\n");
+    return { functions, after, errors: run.stderr.toString().replace(/^bash: (cannot set terminal process group|no job control in this shell).*\n/gm, "") };
+  }
+
+  const loadZsh = (aliases: string) =>
+    load(
+      ["zsh", "-f", "-i", "-c"],
+      `setopt warn_create_global\n${aliases}`,
+      `() { source ${root}/shell/zsh/figxit.zsh }`,
+      "functions -m 'figxit*' '_figxit*'",
+      "[[ -o aliases ]] && echo on; alias L kill bun",
+    );
+  const loadBash = (shell: string, aliases: string) =>
+    load(
+      [shell, "--norc", "--noprofile", "-i", "-c"],
+      aliases,
+      `source ${root}/shell/bash/figxit.bash`,
+      "declare -f",
+      "shopt -q expand_aliases && echo on; alias -p",
+    );
+
+  function terminal(command: string[], extra: Record<string, string>) {
+    let screen = "";
+    const proc = Bun.spawn(command, {
+      cwd: dir,
+      env: { ...env, ...extra },
+      terminal: { cols: 120, rows: 35, data: (_terminal, data) => (screen += Buffer.from(data).toString("latin1")) },
+    });
+    return {
+      screen: () => screen,
+      type: (keys: string) => proc.terminal!.write(keys),
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+  }
+
+  async function zsh(aliases: string) {
+    const run = ++runs;
+    const sock = join(dir, `e${run}.sock`);
+    const zdot = join(dir, `z${run}`);
+    mkdirSync(zdot);
+    writeFileSync(join(zdot, ".zshrc"), `PS1='> '\n${aliases}\nsource ${root}/shell/zsh/figxit.zsh\n`);
+    let client: Socket | undefined;
+    let received = "";
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        open(socket) {
+          client = socket;
+        },
+        data(_socket, chunk) {
+          received += Buffer.from(chunk).toString("latin1");
+        },
+      },
+    });
+    const term = terminal(["zsh", "-d", "-i"], { ZDOTDIR: zdot, FIGXIT_SOCK: sock });
+    const z = {
+      ...term,
+      sent: () => received.split("\n").slice(0, -1).map((line) => line.split(SEP)),
+      kinds: () => z.sent().map((f) => (f[0] === "E" ? `E ${f[3]}` : f[0]!)),
+      engine: (line: string) => client!.write(`${line}\n`),
+      count: (text: string) => term.screen().split(text).length - 1,
+      until: (what: string, ok: () => boolean) => until(what, ok, () => `${JSON.stringify(z.kinds())} ${JSON.stringify(term.screen().slice(-300))}`),
+      async close() {
+        await term.close();
+        server.stop(true);
+      },
+    };
+    return z;
+  }
+
+  test("zsh: loaded from a function, Figxit prints nothing, its functions are the same as without the aliases, and the aliases stay on", () => {
+    const clean = loadZsh("");
+    const aliased = loadZsh(`${GLOBAL}\n${COMMANDS}`);
+    expect(aliased.errors).toBe("");
+    expect(aliased.functions).toBe(clean.functions!);
+    expect(aliased.after).toBe("on\nL='| less'\nkill='kill -9'\nbun='bun --bun'\n");
+  });
+
+  test(
+    "zsh: with global aliases L, A, S, X, N and U, the engine gets every message, and Enter and Up work",
+    async () => {
+      const z = await zsh(`${GLOBAL}\n${KILL}`);
+      try {
+        await z.until("line start", () => z.kinds().includes("L"));
+        z.engine(`S${SEP}0`);
+        z.type("echo alive-$((6*7))");
+        await z.until("line", () => z.kinds().at(-1) === "E echo alive-$((6*7))");
+        z.type("\r");
+        await z.until("command", () => z.count("alive-42") === 1 && z.kinds().at(-1) === "L");
+        z.type(`${ESC}[A`);
+        await z.until("recall", () => z.kinds().at(-1) === "N");
+        z.type("\r");
+        await z.until("second command", () => z.count("alive-42") === 2 && z.kinds().at(-1) === "L");
+        expect(z.kinds().filter((kind) => !kind.startsWith("E "))).toEqual(["H", "U", "L", "X", "L", "N", "X", "L"]);
+        expect(z.screen()).not.toMatch(/parse error|no such shell function|command not found/i);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  const ctrlCWhileZshWaits = async (rc: string) => {
+    const z = await zsh(rc);
+    try {
+      await z.until("line start", () => z.kinds().includes("L"));
+      z.engine(`Q${SEP}1`);
+      await z.until("query 1", () => z.count(`${ESC}[6n`) === 1);
+      z.type(`${ESC}[?62;22c${PLAIN}${ESC}[5;12R${END}`);
+      await z.until("answer to 1", () => z.kinds().includes("C"));
+      z.engine(`Q${SEP}2`);
+      await z.until("query 2", () => z.count(`${ESC}[6n`) === 2);
+      const prompts = z.count("> ");
+      let marks = z.count(`${ESC}[5n`);
+      z.type("\x03");
+      await z.until("new prompt", () => {
+        for (; marks < z.count(`${ESC}[5n`); marks++) z.type(END);
+        return z.count("> ") > prompts && z.kinds().at(-1) === "L";
+      });
+      z.type("echo alive-$((6*7))\r");
+      await z.until("command", () => z.count("alive-42") === 1);
+      expect(z.screen()).not.toContain("illegal pid");
+    } finally {
+      await z.close();
+    }
+  };
+
+  for (const [name, kill] of [
+    ["an alias", KILL],
+    ["a function", 'kill() { builtin kill -9 "$@"; }'],
+  ]) {
+    test(
+      `zsh: with kill -9 as ${name}, Ctrl-C while zsh waits for a reply ends the line and the shell keeps running`,
+      () => ctrlCWhileZshWaits(kill!),
+      30000,
+    );
+
+    test.skipIf(!bash)(
+      `bash: with kill -9 as ${name}, the shell starts and the engine gets the hello and the line`,
+      async () => {
+        const run = ++runs;
+        const rc = join(dir, `rc${run}.bash`);
+        const log = join(dir, `bridge${run}.log`);
+        writeFileSync(rc, `PS1='> '\n${kill}\nsource ${root}/shell/bash/figxit.bash\n`);
+        writeFileSync(log, "");
+        const b = terminal([bash!, "--noprofile", "--rcfile", rc, "-i"], { FIGXIT_SOCK: join(dir, "b", "e.sock"), FIGXIT_BRIDGE: bridge, FX_LOG: log });
+        const kinds = () => readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => line.split(SEP)[0]);
+        try {
+          await until("line start", () => kinds().includes("L"), () => `${JSON.stringify(kinds())} ${JSON.stringify(b.screen().slice(-300))}`);
+          b.type("echo alive-$((6*7))\r");
+          await until("command", () => b.screen().includes("alive-42"), () => JSON.stringify(b.screen().slice(-300)));
+          expect(kinds().slice(0, 2)).toEqual(["H", "L"]);
+        } finally {
+          await b.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "zsh: with print -r as an alias, Ctrl-C while zsh waits for a reply ends the line and the shell keeps running",
+    () => ctrlCWhileZshWaits("alias print='print -r'"),
+    30000,
+  );
+
+  test.skipIf(!bash)("bash: Figxit's functions are the same as without the aliases, and a second load keeps the aliases on", () => {
+    const clean = loadBash(bash!, "");
+    const aliased = loadBash(bash!, COMMANDS);
+    expect(aliased.errors).toBe("");
+    expect(aliased.functions).toBe(clean.functions!);
+    expect(aliased.after).toBe("on\nalias bun='bun --bun'\nalias kill='kill -9'\nalias read='read -e'\n");
+  });
+
+  test.skipIf(!old)("bash 3.2: the file still loads with its version notice, figxit is the same as without the aliases, and the aliases stay on", () => {
+    const clean = loadBash(old!, "");
+    const aliased = loadBash(old!, COMMANDS);
+    expect(aliased.errors).toMatch(/^(figxit: bash 5 or later is needed, this shell is bash 3\.[^\n]*\n){2}$/);
+    expect(aliased.functions).toBe(clean.functions!);
+    expect(aliased.after).toBe("on\nalias bun='bun --bun'\nalias kill='kill -9'\nalias read='read -e'\n");
+  });
+});
+
 describe("zsh with an engine that stops reading", () => {
   const SEP = "\x1f";
   const zdot = join(work, "zdot");
