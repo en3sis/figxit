@@ -136,16 +136,15 @@ _figxit_bind() {
   done
 
   if [[ $map == emacs ]]; then
-    bind -m emacs -x "\"$(printf '\033')\": _figxit_esc \"\$_\""
-    bind -m emacs -x '"\C-x\C-_e": _figxit_esc "$_"'
+    bind -m emacs -x '"\C-x\C-_e": _figxit_esc meta "$_"'
+    bind -m emacs -x '"\C-x\C-_k": _figxit_esc "" "$_"'
+    bind -m emacs '"\e": "\C-x\C-_e\C-x\C-_p"'
     if [[ -z ${command['\e\e']+x} || $BASH_VERSION != 5.0.* ]]; then
-      bind -m emacs '"\e\e[?": "\C-x\C-_e\C-x\C-_r\C-x\C-_p"'
-      bind -m emacs '"\e\e[0n": "\C-x\C-_e"'
-      bind -m emacs -x '"\e\e[O": _figxit_esc "$_"; _figxit_blur "$_"'
-      bind -m emacs -x '"\e\e[I": _figxit_esc "$_"; _figxit_focus "$_"'
+      bind -m emacs '"\e\e[": "\C-x\C-_k\e["'
+      bind -m emacs '"\e\eO": "\C-x\C-_k\eO"'
     fi
   else
-    bind -m "$map" -x "\"\\C-x\\C-_e\": _figxit_esc \"\$_\""
+    bind -m "$map" -x "\"\\C-x\\C-_e\": _figxit_esc '' \"\$_\""
     bind -m "$map" "\"\\C-x\\C-_v\": ${function['\e']:-vi-movement-mode}"
     bind -m "$map" '"\e": "\C-x\C-_e\C-x\C-_v"'
   fi

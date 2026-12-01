@@ -5,6 +5,7 @@ _figxit_editing() {
 _figxit_line_init() {
   _figxit_last= _figxit_typed= _figxit_cleared=
   _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
+  _figxit_lone 0
   _figxit_editing || return 0
   _figxit_connect || return 0
   _figxit_bind
@@ -84,6 +85,7 @@ _figxit_line_finish() {
     _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
   fi
   _figxit_last= _figxit_visible=0
+  _figxit_lone 0
   _figxit_watch 0
 }
 

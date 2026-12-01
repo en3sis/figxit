@@ -4,13 +4,14 @@ _figxit_close() {
   exec {_figxit_fd}>&-
   _figxit_fd=
   _figxit_visible=0
+  _figxit_lone 0
 }
 
 _figxit_send() {
   [[ -n $_figxit_fd ]] || return 1
   [[ -e /dev/fd/$_figxit_fd ]] || { _figxit_close; return 1 }
   local -a ready
-  zselect -t 0 -a ready -w $_figxit_fd || { _figxit_stalled=1 _figxit_visible=0; return 1 }
+  zselect -t 0 -a ready -w $_figxit_fd || { _figxit_stalled=1 _figxit_visible=0; _figxit_lone 0; return 1 }
   print -r -u $_figxit_fd -- $1 2>/dev/null || { _figxit_close; return 1 }
 }
 
@@ -64,7 +65,7 @@ _figxit_connect() {
 _figxit_apply() {
   local -a f
   f=("${(@ps:$_figxit_sep:)1}")
-  [[ $f[1] == S ]] && _figxit_visible=$f[2]
+  [[ $f[1] == S ]] && _figxit_visible=$f[2] && _figxit_lone $_figxit_visible
   [[ $1 == S${_figxit_sep}1 ]] && _figxit_shown=1
 }
 

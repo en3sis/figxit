@@ -5,6 +5,7 @@ _figxit_hook() {
 }
 
 _figxit_update() {
+  _figxit_meta=
   _figxit_rewrap
   if (( _figxit_recall )); then
     _figxit_recall=0 _figxit_shown=0
@@ -77,7 +78,7 @@ _figxit_unwatch() {
 _figxit_prompt() {
   _figxit_watch 0
   _figxit_last=
-  _figxit_visible=0 _figxit_shown=0
+  _figxit_visible=0 _figxit_shown=0 _figxit_meta=
   [[ -n $_figxit_bound ]] || _figxit_keytimeout
   local mode=emacs
   shopt -q -o vi && mode=vi
