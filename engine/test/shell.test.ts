@@ -217,6 +217,47 @@ describe("zsh reply reader", () => {
   });
 });
 
+describe("the popup flag", () => {
+  test("zsh: S lines set it, also while a cursor report reads them, and a new line and a command clear it", () => {
+    const script = [
+      "typeset -g _figxit_sep=$'\\x1f' _figxit_asked= _figxit_from=",
+      "typeset -gi _figxit_visible=0",
+      body("shell/zsh/connect.zsh", "_figxit_apply"),
+      body("shell/zsh/cursor.zsh", "_figxit_queued"),
+      body("shell/zsh/hooks.zsh", "_figxit_line_init"),
+      body("shell/zsh/hooks.zsh", "_figxit_preexec"),
+      "_figxit_connect() { return 1 }",
+      "_figxit_send() { return 0 }",
+      '_figxit_apply "S${_figxit_sep}1"; print -r -- "S1 $_figxit_visible"',
+      '_figxit_apply "S${_figxit_sep}0"; print -r -- "S0 $_figxit_visible"',
+      'exec {_figxit_from}<<<"S${_figxit_sep}1"$\'\\n\'"Q${_figxit_sep}9"',
+      '_figxit_queued; print -r -- "queued $_figxit_visible $_figxit_asked"',
+      'exec {_figxit_from}<<<"S${_figxit_sep}0"',
+      '_figxit_queued; print -r -- "queued $_figxit_visible"',
+      '_figxit_asked= _figxit_visible=1; _figxit_line_init; print -r -- "line $_figxit_visible"',
+      '_figxit_visible=1; _figxit_preexec; print -r -- "command $_figxit_visible"',
+      "",
+    ].join("\n");
+    const out = Bun.spawnSync(["zsh", "-f", "-c", script]).stdout.toString().trim().split("\n");
+    expect(out).toEqual(["S1 1", "S0 0", "queued 1 9", "queued 0", "line 0", "command 0"]);
+  });
+
+  test.skipIf(!bash)("bash: S lines set it, and the prompt clears it", () => {
+    const script = [
+      "_figxit_sep=$'\\x1f' _figxit_bound=' emacs' _figxit_visible=0",
+      body("shell/bash/connect.bash", "_figxit_apply"),
+      body("shell/bash/hooks.bash", "_figxit_prompt"),
+      "_figxit_open() { return 1; }",
+      '_figxit_apply "S${_figxit_sep}1"; echo "S1 $_figxit_visible"',
+      '_figxit_apply "S${_figxit_sep}0"; echo "S0 $_figxit_visible"',
+      '_figxit_visible=1; _figxit_prompt; echo "prompt $_figxit_visible"',
+      "",
+    ].join("\n");
+    const out = Bun.spawnSync([bash!, "--norc", "--noprofile", "-c", script]).stdout.toString().trim().split("\n");
+    expect(out).toEqual(["S1 1", "S0 0", "prompt 0"]);
+  });
+});
+
 describe("zsh cursor query", () => {
   const dir = join(work, "query");
   const fifo = join(dir, "engine");
@@ -1157,6 +1198,193 @@ describe.skipIf(!bash)("bash reply reader", () => {
   test("sends no position without a cursor reply", () => {
     expect(read(`${ESC}[?62cxy`)).toEqual({ sent: "c", left: "xy" });
   });
+});
+
+describe("Tab and Enter", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "keys");
+  const zdot = join(dir, "zdot");
+  const stub = join(dir, "bridge.bash");
+  mkdirSync(zdot, { recursive: true });
+  writeFileSync(join(dir, "bun-file"), "");
+  writeFileSync(
+    join(zdot, ".zshrc"),
+    [
+      "PS1='> '",
+      'mk() { print -r -- "RAN mk $*" >> $FX_OUT }',
+      `source ${root}/shell/zsh/figxit.zsh`,
+      "functions[_fx_apply]=$functions[_figxit_apply]",
+      '_figxit_apply() { _fx_apply "$@"; print -r -- "FLAG $_figxit_visible" >> $FX_OUT }',
+      '_fx_line() { print -r -- "LINE [$BUFFER]" >> $FX_OUT }',
+      "zle -N _fx_line",
+      "bindkey '^[[24~' _fx_line",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(dir, "rc.bash"),
+    [
+      "PS1='> '",
+      "unset HISTFILE",
+      'mk() { echo "RAN mk $*" >> "$FX_OUT"; }',
+      `source ${root}/shell/bash/figxit.bash`,
+      '_fx_line() { echo "LINE [$READLINE_LINE]" >> "$FX_OUT"; }',
+      "bind -x '\"\\e[24~\": _fx_line'",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(dir, "rc.fish"),
+    [
+      "set -g fish_greeting",
+      "set -g fish_autosuggestion_enabled 0",
+      "function fish_prompt; echo -n '> '; end",
+      'function mk; echo "RAN mk $argv" >> $FX_OUT; end',
+      `source ${root}/shell/fish/figxit.fish`,
+      'function _fx_line; echo "LINE ["(commandline)"]" >> $FX_OUT; end',
+      "bind f12 _fx_line",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    stub,
+    [
+      "while IFS= read -r line; do",
+      "  case $line in",
+      "    E$'\\x1f'*) [[ -n $FX_HIDDEN ]] || printf 'S\\x1f1\\n' ;;",
+      "    A | R$'\\x1f'*) printf '%s\\n' \"$line\" >> \"$FX_LOG\"; printf '%s\\n' \"$FX_REPLY\"; continue ;;",
+      "    X) printf 'Z\\x1f0\\n' ;;",
+      "  esac",
+      '  printf \'%s\\n\' "$line" >> "$FX_LOG"',
+      "done",
+      "",
+    ].join("\n"),
+  );
+  let runs = 0;
+
+  async function press(shell: "zsh" | "bash" | "fish", keys: string, reply: string, visible: boolean) {
+    const out = join(dir, `out-${++runs}`);
+    const log = join(dir, `log-${runs}`);
+    const sock = join(dir, `${runs}.sock`);
+    writeFileSync(out, "");
+    writeFileSync(log, "");
+    let received = "";
+    let edited = "";
+    let flags = 0;
+    const server =
+      shell === "bash"
+        ? null
+        : Bun.listen({
+            unix: sock,
+            socket: {
+              data(socket, chunk) {
+                const from = received.split("\n").length - 1;
+                received += Buffer.from(chunk).toString("latin1");
+                for (const line of received.split("\n").slice(from, -1)) {
+                  if (line.startsWith(`E${SEP}`)) edited = line.split(SEP)[3] ?? "";
+                  if (line.startsWith(`E${SEP}`) && visible) {
+                    socket.write(`S${SEP}1\n`);
+                    flags++;
+                  }
+                  if (line === "A" || line.startsWith(`R${SEP}`)) socket.write(`${edited === "mk bu" ? reply : `A${SEP}-1${SEP}`}\n`);
+                }
+              },
+            },
+          });
+    let screen = "";
+    const terminal: Bun.TerminalOptions = {
+      cols: 120,
+      rows: 35,
+      data: (term, data) => {
+        const text = Buffer.from(data).toString("latin1");
+        screen += text;
+        if (text.includes(`${ESC}[0c`)) term.write(`${ESC}[?62;22c`);
+      },
+    };
+    const env = { HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8", FIGXIT_SOCK: sock, FX_OUT: out };
+    const proc =
+      shell === "zsh"
+        ? Bun.spawn(["zsh", "-d", "-i"], { cwd: dir, env: { ...env, PATH: process.env.PATH, ZDOTDIR: zdot }, terminal })
+        : shell === "fish"
+          ? Bun.spawn([fish!, "--no-config", "-C", `source ${join(dir, "rc.fish")}`, "-i"], {
+              cwd: dir,
+              env: { ...env, PATH: "/usr/bin:/bin", TMUX: "/tmp/none,1,0", TMUX_PANE: "%1", FIGXIT_BRIDGE: `${process.execPath} run ${root}/engine/src/main.ts bridge` },
+              terminal,
+            })
+          : Bun.spawn([bash!, "--noprofile", "--rcfile", join(dir, "rc.bash"), "-i"], {
+              cwd: dir,
+              env: { ...env, PATH: "/usr/bin:/bin", INPUTRC: "/dev/null", FIGXIT_BRIDGE: `${bash} ${stub}`, FX_LOG: log, FX_REPLY: reply, FX_HIDDEN: visible ? "" : "1" },
+              terminal,
+            });
+    const sent = () => (server ? received : readFileSync(log, "utf8")).split("\n").slice(0, -1);
+    const logged = () => readFileSync(out, "utf8").split("\n").filter(Boolean);
+    const state = () => {
+      try {
+        return readFileSync(join(dir, `shell-${proc.pid}`, "state"), "utf8");
+      } catch {
+        return "";
+      }
+    };
+    const until = async (what: string, ok: () => boolean) => {
+      for (const stop = performance.now() + 10000 * SCALE; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(sent())} ${JSON.stringify(logged())} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    try {
+      await until("prompt", () => sent().some((line) => line === "L" || line.startsWith(`L${SEP}`)));
+      proc.terminal!.write("mk bu");
+      await until("E for mk bu", () => sent().some((line) => line.split(SEP)[3] === "mk bu"));
+      if (shell === "fish") await until("popup state", () => flags === 0 || state() === "1\n");
+      else await until("S lines read", () => logged().filter((line) => line.startsWith("FLAG ")).length >= flags);
+      const mark = sent().length;
+      proc.terminal!.write(`${keys}${ESC}[24~`);
+      await until("line", () => logged().some((line) => line.startsWith("LINE ")));
+      return {
+        requests: sent()
+          .slice(mark)
+          .filter((line) => line === "A" || line.startsWith(`R${SEP}`))
+          .map((line) => line.replaceAll(SEP, "|")),
+        line: logged().find((line) => line.startsWith("LINE "))!.slice(6, -1),
+        ran: logged().filter((line) => line.startsWith("RAN ")).map((line) => line.slice(4)),
+      };
+    } finally {
+      proc.kill(9);
+      await proc.exited;
+      proc.terminal!.close();
+      server?.stop(true);
+    }
+  }
+
+  type Case = [string, string, string, boolean, { requests: string[]; line: string; ran: string[] }];
+  const cases: Case[] = [
+    ["Tab inserts the row the engine sends", "\t", `A${SEP}2${SEP}build `, true, { requests: ["A"], line: "mk build ", ran: [] }],
+    ["Enter inserts the row and runs the line when the engine sends the run flag", "\r", `A${SEP}2${SEP}build ${SEP}1`, true, { requests: ["R|1"], line: "", ran: ["mk build"] }],
+    ["Enter inserts the row and keeps the line without the run flag", "\r", `A${SEP}2${SEP}build `, true, { requests: ["R|1"], line: "mk build ", ran: [] }],
+    ["Tab falls back to the shell's completion when the engine refuses", "\t", `A${SEP}-1${SEP}`, true, { requests: ["A"], line: "mk bun-file ", ran: [] }],
+    ["Enter runs the line as typed when the engine refuses", "\r", `A${SEP}-1${SEP}`, true, { requests: ["R|1"], line: "", ran: ["mk bu"] }],
+    ["Tab falls back to the shell's completion without asking while the popup is hidden", "\t", `A${SEP}2${SEP}build `, false, { requests: [], line: "mk bun-file ", ran: [] }],
+  ];
+  const typedAhead: Case = ["a key typed right before Tab makes Tab fall back without asking", "x\t", `A${SEP}2${SEP}build `, true, { requests: [], line: "mk bux", ran: [] }];
+
+  for (const [name, keys, reply, visible, outcome] of [...cases, typedAhead]) {
+    test(`zsh: ${name}`, async () => {
+      expect(await press("zsh", keys, reply, visible)).toEqual(outcome);
+    }, 30000);
+
+    test.skipIf(!bash)(`bash: ${name}`, async () => {
+      expect(await press("bash", keys, reply, visible)).toEqual(outcome);
+    }, 30000);
+  }
+
+  for (const [name, keys, reply, visible, outcome] of cases) {
+    test.skipIf(!fish)(`fish: ${name}`, async () => {
+      expect(await press("fish", keys, reply, visible)).toEqual(outcome);
+    }, 30000);
+  }
+
+  test.skipIf(!fish)("fish: a key typed right before Tab reaches the engine before Tab, and the engine refuses that Tab", async () => {
+    expect(await press("fish", "x\t", `A${SEP}2${SEP}build `, true)).toEqual({ requests: ["A"], line: "mk bux", ran: [] });
+  }, 30000);
 });
 
 const ALIASES = new Map([

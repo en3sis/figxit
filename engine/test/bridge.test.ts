@@ -253,4 +253,12 @@ describe("fish bridge", () => {
     expect(shell.at(-1)).toBe(line("s", 12));
     expect(engine.at(-1)).toBe(line("L", 12));
   });
+
+  test("passes the run flag of Enter to the engine, and the run flag of the reply back to the shell", () => {
+    const { bridge, engine, shell } = rig({ locate: found(null) });
+    bridge.fromShell(line("a", 9, "R", 1));
+    expect(engine.at(-1)).toBe(line("R", 1));
+    bridge.fromEngine(line("A", 2, "build ", 1));
+    expect(shell.at(-1)).toBe(line("r", 9, 2, "build ", 1));
+  });
 });
