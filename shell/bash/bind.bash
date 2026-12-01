@@ -38,6 +38,10 @@ _figxit_bind() {
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' || $key =~ ^\\[23][0-7][0-7]$ ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
+    elif [[ $value == clear-screen || $value == clear-display ]]; then
+      printf -v name 'f%02d' $(( id++ ))
+      bind -m "$map" "\"\\C-x\\C-_$name\": $value"
+      bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_m\""
     elif [[ -n $wrap || $edit == *" $key "* ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
