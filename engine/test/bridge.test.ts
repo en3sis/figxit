@@ -48,7 +48,7 @@ async function until<T>(find: () => T | undefined, what: string, ms = 8000): Pro
   throw new Error(`no ${what}`);
 }
 
-function fishBridge() {
+function fishBridge(background = false) {
   const work = mkdtempSync("/tmp/fx-");
   const dir = join(work, "shell-1");
   const env: Record<string, string | undefined> = { ...process.env, HOME: work };
@@ -58,7 +58,7 @@ function fishBridge() {
   let screen = "";
   let answered = 0;
   let silent = false;
-  const proc = Bun.spawn(["/bin/sh", "-c", 'stty -icanon -echo min 1 time 0 && exec "$@" $$', "sh", process.execPath, join(import.meta.dir, "../src/main.ts"), "bridge", "--dir", dir], {
+  const proc = Bun.spawn(["/bin/sh", "-c", `stty -icanon -echo min 1 time 0 && ${background ? 'set -m; "$@" $$ & wait' : 'exec "$@" $$'}`, "sh", process.execPath, join(import.meta.dir, "../src/main.ts"), "bridge", "--dir", dir], {
     env,
     terminal: {
       cols: 80,
@@ -390,6 +390,17 @@ describe("fish bridge", () => {
       fish.send(line("L", 1));
       await fish.press(3);
       expect(fish.queries()).toBe(2);
+    } finally {
+      await fish.stop();
+    }
+  }, 20000);
+
+  test("leaves the terminal alone while the bridge runs outside its foreground process group", async () => {
+    const fish = fishBridge(true);
+    try {
+      await fish.start();
+      expect(await fish.press(1)).toEqual(["", ""]);
+      expect(fish.queries()).toBe(0);
     } finally {
       await fish.stop();
     }
