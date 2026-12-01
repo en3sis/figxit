@@ -207,7 +207,7 @@ test("doctor reads Accessibility from the probe reply, not from a popup event th
     expect(rows.find((row: { name: string }) => row.name === "accessibility")).toEqual({
       level: "ok",
       name: "accessibility",
-      detail: "allowed, the popup works in split panes (Cmd+D) and editor terminals",
+      detail: "allowed, the popup works in split panes (Cmd+D), and in VS Code and Cursor once their setting is on in Figxit Settings",
     });
   } finally {
     server.stop(true);

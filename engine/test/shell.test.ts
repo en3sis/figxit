@@ -2538,3 +2538,60 @@ describe.skipIf(!fish)("fish keys", () => {
     }
   }, 30000);
 });
+
+describe("terminal name in H", () => {
+  const NAMES = [
+    { TERM_PROGRAM: "", KITTY_WINDOW_ID: "1", ALACRITTY_WINDOW_ID: "" },
+    { TERM_PROGRAM: "", KITTY_WINDOW_ID: "", ALACRITTY_WINDOW_ID: "1" },
+    { TERM_PROGRAM: "herdr", KITTY_WINDOW_ID: "1", ALACRITTY_WINDOW_ID: "" },
+  ];
+
+  const hello = (command: string[], script: string[]) =>
+    NAMES.map((names) => {
+      const run = Bun.spawnSync([...command, script.join("\n")], { env: { PATH: process.env.PATH ?? "", HOME: work, LANG: "en_US.UTF-8", ...names } });
+      return run.stdout.toString().split("\x1f")[5] ?? "";
+    });
+
+  test("zsh sends kitty or alacritty when TERM_PROGRAM is empty, and TERM_PROGRAM when it is set", () => {
+    const got = hello(
+      ["zsh", "-f", "-c"],
+      [
+        "_figxit_sep=$'\\x1f' _figxit_fd= _figxit_retry=0 _figxit_sock=/nonexistent",
+        "zsocket() { REPLY=9 }",
+        "zle() { : }",
+        '_figxit_send() { print -r -- "$1" }',
+        body("shell/zsh/connect.zsh", "_figxit_connect"),
+        "_figxit_connect",
+      ],
+    );
+    expect(got).toEqual(["kitty", "alacritty", "herdr"]);
+  });
+
+  test.skipIf(!bash)("bash sends kitty or alacritty when TERM_PROGRAM is empty, and TERM_PROGRAM when it is set", () => {
+    const got = hello(
+      [bash!, "--norc", "-c"],
+      [
+        "_figxit_sep=$'\\x1f' _figxit_out= _figxit_retry=0 _figxit_run=(cat)",
+        "_figxit_send() { printf '%s\\n' \"$1\"; }",
+        body("shell/bash/connect.bash", "_figxit_open"),
+        "_figxit_open",
+      ],
+    );
+    expect(got).toEqual(["kitty", "alacritty", "herdr"]);
+  });
+
+  test.skipIf(!fish)("fish sends kitty or alacritty when TERM_PROGRAM is empty, and TERM_PROGRAM when it is set", () => {
+    const dir = mkdtempSync(join(work, "hello-"));
+    const got = hello(
+      [fish!, "--no-config", "-c"],
+      [
+        `set -g _figxit_sep \\x1f; set -g _figxit_pid; set -g _figxit_retry 0; set -g _figxit_turn 0; set -g _figxit_lost 0; set -g _figxit_dir ${dir}; set -g _figxit_home ${dir}`,
+        "function _figxit_command; echo true; end",
+        "function _figxit_send; printf '%s\\n' $argv[1]; end",
+        readFileSync(join(root, "shell/fish/connect.fish"), "utf8").match(/^function _figxit_open\n[\s\S]*?\nend$/m)![0],
+        "_figxit_open",
+      ],
+    );
+    expect(got).toEqual(["kitty", "alacritty", "herdr"]);
+  });
+});
