@@ -146,7 +146,7 @@ enum Geometry {
 
     static func show(_ decided: Result<Target, Refusal>, grid: Grid, trusted: Bool = AXIsProcessTrusted(), caret: (Terminal) -> Bool = Caret.handles,
                      locate: (Grid, Terminal, CGRect?) -> (placement: Placement?, split: Bool) = Geometry.locate(grid:terminal:window:),
-                     offer: (Offer) -> Void) -> Shown {
+                     electron: (Terminal) -> Bool = { Geometry.electron($0) }, offer: (Offer) -> Void) -> Shown {
         let target: Target
         switch decided {
         case .failure(let refusal):

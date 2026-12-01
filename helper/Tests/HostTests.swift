@@ -39,14 +39,15 @@ final class HostTests: XCTestCase {
     }
 
     private func show(_ decided: Result<Target, Refusal>, trusted: Bool = true, caret: Bool = false,
-                      located: (placement: Placement?, split: Bool) = (nil, false))
+                      located: (placement: Placement?, split: Bool) = (nil, false), electron: Bool = false)
         -> (shown: Shown, located: [pid_t], offers: [Offer], carets: Int) {
         var locates: [pid_t] = []
         var offers: [Offer] = []
         var carets = 0
         let grid = try! JSONDecoder().decode(Grid.self, from: Data(#"{"cols":120,"rows":30,"col":4,"row":2}"#.utf8))
         let shown = Geometry.show(decided, grid: grid, trusted: trusted, caret: { _ in carets += 1; return caret },
-                                  locate: { _, terminal, _ in locates.append(terminal.pid); return located }, offer: { offers.append($0) })
+                                  locate: { _, terminal, _ in locates.append(terminal.pid); return located }, electron: { _ in electron },
+                                  offer: { offers.append($0) })
         return (shown, locates, offers, carets)
     }
 
@@ -247,6 +248,15 @@ final class HostTests: XCTestCase {
         guard case .refused(.unplaced) = result.shown else { return XCTFail("not refused") }
         XCTAssertEqual(result.located, [300])
         XCTAssertEqual(result.offers, [.pane])
+    }
+
+    func testSplitPaneInAnElectronAppWithAccessibilityIsRefusedWithTheTreeStep() throws {
+        try XCTSkipIf(Geometry.editorTree, "the editor tree setting is on in this test domain")
+        let target = Target(terminal: terminal, floating: false, window: nil)
+        let electron = show(.success(target), located: (nil, true), electron: true)
+        guard case .refused(.unplaced) = electron.shown else { return XCTFail("not refused") }
+        XCTAssertEqual(electron.offers, [.tree])
+        XCTAssertEqual(show(.success(target), located: (nil, true)).offers, [])
     }
 
     func testShowInFrontIsPlacedOnItsTerminal() {

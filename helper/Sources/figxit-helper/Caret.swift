@@ -1,12 +1,13 @@
 import AppKit
 import Carbon
+import figxit_caret
 
 enum Caret {
     static let sourceID = "dev.figxit.inputmethod.caret"
     static let inputBundleID = "dev.figxit.inputmethod.caret"
     static let request = Notification.Name("dev.figxit.caret.request")
     static let reply = Notification.Name("dev.figxit.caret.reply")
-    static let apps: Set<String> = ["dev.zed.Zed", "dev.zed.Zed-Preview", "dev.herdr.app"]
+    static let apps = caretApps
 
     static var bundled: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Library/Input Methods/FigxitInput.app")
@@ -84,12 +85,28 @@ enum Caret {
     }
 
     static func refresh() {
-        guard wanted, FileManager.default.fileExists(atPath: bundled.path),
-              (try? FileManager.default.destinationOfSymbolicLink(atPath: installed.path)) != bundled.path
-        else { return }
-        try? FileManager.default.removeItem(at: installed)
-        guard (try? FileManager.default.createSymbolicLink(at: installed, withDestinationURL: bundled)) != nil else { return }
-        TISRegisterInputSource(installed as CFURL)
+        guard wanted, FileManager.default.fileExists(atPath: bundled.path) else { return }
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: installed.path)) != bundled.path {
+            try? FileManager.default.removeItem(at: installed)
+            guard (try? FileManager.default.createSymbolicLink(at: installed, withDestinationURL: bundled)) != nil else { return }
+            TISRegisterInputSource(installed as CFURL)
+        }
+        let executable = bundled.appendingPathComponent("Contents/MacOS/figxit-input").path
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: inputBundleID) where stale(pid: app.processIdentifier, executable: executable) {
+            app.terminate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if !app.isTerminated { app.forceTerminate() }
+            }
+        }
+    }
+
+    static func stale(pid: pid_t, executable: String) -> Bool {
+        var info = proc_bsdinfo()
+        var file = stat()
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0, stat(executable, &file) == 0 else { return false }
+        let started = Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000
+        let written = Double(file.st_ctimespec.tv_sec) + Double(file.st_ctimespec.tv_nsec) / 1_000_000_000
+        return started < written
     }
 
     static func turnOff() {
@@ -122,22 +139,29 @@ enum Caret {
 
 final class CaretClient {
     private var next = 0
-    private var waiting: (id: Int, apps: Set<String>, done: (CGRect?) -> Void, timer: Timer)?
+    private var waiting: (id: Int, sent: TimeInterval, apps: Set<String>, done: [(CGRect?) -> Void], timer: Timer)?
+    private let post: (Int) -> Void
 
-    init() {
+    init(post: @escaping (Int) -> Void = { DistributedNotificationCenter.default().postNotificationName(Caret.request, object: nil, userInfo: ["id": $0], deliverImmediately: true) }) {
+        self.post = post
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(received(_:)), name: Caret.reply, object: nil)
     }
 
     func ask(_ done: @escaping (CGRect?) -> Void) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let waiting = waiting, now - waiting.sent < 0.05 {
+            self.waiting?.done.append(done)
+            return
+        }
         waiting?.timer.invalidate()
         next += 1
         let id = next
         let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in self?.finish(id, nil) }
-        waiting = (id, Caret.apps, done, timer)
-        DistributedNotificationCenter.default().postNotificationName(Caret.request, object: nil, userInfo: ["id": id], deliverImmediately: true)
+        waiting = (id, now, Caret.apps, [done], timer)
+        post(id)
     }
 
-    @objc private func received(_ note: Notification) {
+    @objc func received(_ note: Notification) {
         guard let info = note.userInfo, let id = info["id"] as? Int, let waiting = waiting, waiting.id == id,
               let bundle = info["bundle"] as? String, waiting.apps.contains(bundle),
               let x = info["x"] as? Double, let y = info["y"] as? Double,
@@ -151,6 +175,6 @@ final class CaretClient {
         guard let waiting = waiting, waiting.id == id else { return }
         waiting.timer.invalidate()
         self.waiting = nil
-        waiting.done(rect)
+        for done in waiting.done { done(rect) }
     }
 }
