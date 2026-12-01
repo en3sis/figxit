@@ -11,7 +11,9 @@ export class Helper {
   private launchedAt = 0;
   private pending = "";
   private decoder = new TextDecoder();
-  onHidden: (() => void) | null = null;
+  onShown: ((id: number) => void) | null = null;
+  onHidden: ((id: number) => void) | null = null;
+  onClose: (() => void) | null = null;
 
   private receive(chunk: Buffer) {
     this.pending += this.decoder.decode(chunk, { stream: true });
@@ -19,7 +21,15 @@ export class Helper {
     while ((newline = this.pending.indexOf("\n")) >= 0) {
       const line = this.pending.slice(0, newline);
       this.pending = this.pending.slice(newline + 1);
-      if (line.includes('"event":"hidden"')) this.onHidden?.();
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (typeof message?.id !== "number") continue;
+      if (message.event === "shown") this.onShown?.(message.id);
+      if (message.event === "hidden") this.onHidden?.(message.id);
     }
   }
 
@@ -34,6 +44,7 @@ export class Helper {
             this.socket = null;
             this.pending = "";
             this.decoder = new TextDecoder();
+            this.onClose?.();
           },
           error: () => {
             this.socket = null;
