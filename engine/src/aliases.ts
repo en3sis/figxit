@@ -118,7 +118,10 @@ export function sweepAliases(): void {
     return;
   }
   for (const name of names) {
-    if (PID.test(name) && !running(Number(name))) rmSync(join(SHELL_ALIASES, name), { force: true });
+    if (!PID.test(name) || running(Number(name))) continue;
+    try {
+      rmSync(join(SHELL_ALIASES, name), { force: true });
+    } catch {}
   }
 }
 

@@ -2,7 +2,7 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathS
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
-import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
+import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
 
@@ -259,6 +259,15 @@ function userFileRows(): [boolean, string, string][] {
   return rows;
 }
 
+function engineErrorRows(): [boolean, string, string][] {
+  try {
+    const reason = readFileSync(ENGINE_ERROR, "utf8").split("\n")[0]!.trim();
+    return [[false, "engine error", `${reason || "stopped"}, details in ${ENGINE_ERROR.replace(homedir(), "~")}`]];
+  } catch {
+    return [];
+  }
+}
+
 async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const app = appPath();
   const specs = specsDir();
@@ -279,6 +288,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [app !== null, "app bundle", app ?? "not found"],
     [await reachable(HELPER_SOCK), "popup helper", HELPER_SOCK],
     [await reachable(ENGINE_SOCK), "engine", ENGINE_SOCK],
+    ...engineErrorRows(),
     [specCount > 0, "completion specs", specs ? `${specCount} in ${specs}` : "not found"],
     ...userFileRows(),
     [atuin !== null, "atuin history", atuin ?? `not found in ${looked}, ranking is off`],
