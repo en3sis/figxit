@@ -7,6 +7,34 @@ struct Terminal {
     let bundleId: String?
 }
 
+enum Follow {
+    case kept, hidden, caret
+    case placed(Placement)
+}
+
+struct Target {
+    let terminal: Terminal
+    let floating: Bool
+    let window: (id: Int, frame: CGRect)?
+}
+
+enum Refusal: String, Error {
+    case behind = "terminal not in front"
+    case floatingWithoutAccess = "terminal window floats, and Accessibility is off"
+    case moved = "terminal window changed"
+    case unplaced = "no terminal window"
+}
+
+enum Offer {
+    case pane, floating, tree
+}
+
+enum Shown {
+    case refused(Refusal)
+    case caret(Target)
+    case placed(Target, Placement)
+}
+
 enum Geometry {
     static let assumedTitlebar: CGFloat = 28
     static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
@@ -27,12 +55,129 @@ enum Geometry {
         return Terminal(pid: app.processIdentifier, name: app.localizedName, bundleId: app.bundleIdentifier)
     }
 
-    static func cgWindow(pid: pid_t) -> (id: Int, frame: CGRect)? {
+    static func focusedApp() -> pid_t? {
+        guard AXIsProcessTrusted(), let app = axElement(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute) else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(app, &pid) == .success ? pid : nil
+    }
+
+    static func parentPid(_ pid: pid_t) -> pid_t? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_eproc.e_ppid
+    }
+
+    static func runningApp(_ pid: pid_t) -> (terminal: Terminal, policy: NSApplication.ActivationPolicy)? {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+        return (Terminal(pid: pid, name: app.localizedName, bundleId: app.bundleIdentifier), app.activationPolicy)
+    }
+
+    static func host(of pid: pid_t, parent: (pid_t) -> pid_t? = parentPid,
+                     app: (pid_t) -> (terminal: Terminal, policy: NSApplication.ActivationPolicy)? = runningApp) -> Terminal? {
+        var next: pid_t? = pid
+        var accessory: Terminal?
+        for _ in 0..<64 {
+            guard let current = next, current > 1 else { break }
+            if let found = app(current) {
+                if found.policy == .regular { return found.terminal }
+                if found.policy == .accessory { accessory = accessory ?? found.terminal }
+            }
+            next = parent(current)
+        }
+        return accessory
+    }
+
+    static func target(pid: Int?, client: Int?, seen: [Int: (window: Int?, floating: Bool)], host: (pid_t) -> Terminal?,
+                       trusted: Bool = AXIsProcessTrusted(), frontmost: () -> Terminal? = frontTerminal, focused: () -> pid_t? = focusedApp,
+                       windows: () -> [[String: Any]] = windowList) -> Result<Target, Refusal> {
+        let front = frontmost()
+        let terminal: Terminal
+        var floating = false
+        if let found = (client ?? pid).flatMap({ pid_t(exactly: $0) }).flatMap(host) {
+            terminal = found
+            if front?.pid != found.pid {
+                guard focused() == found.pid else {
+                    let floats = !trusted && window(in: windows(), pid: found.pid, layers: 1...Int.max) != nil
+                    return .failure(floats ? .floatingWithoutAccess : .behind)
+                }
+                floating = true
+            }
+        } else if let front = front {
+            terminal = front
+        } else {
+            return .failure(.behind)
+        }
+        let window = window(in: windows(), pid: terminal.pid, layers: floating ? 0...Int.max : 0...0)
+        if let last = pid.flatMap({ seen[$0] }), last.floating == floating, last.window != window?.id {
+            return .failure(.moved)
+        }
+        return .success(Target(terminal: terminal, floating: floating, window: window))
+    }
+
+    static func isRunning(_ pid: Int) -> Bool {
+        guard let pid = pid_t(exactly: pid), pid > 0 else { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    static func remember(_ shell: Int, window: Int?, floating: Bool, in seen: [Int: (window: Int?, floating: Bool)], cap: Int = 32,
+                         running: (Int) -> Bool = isRunning) -> [Int: (window: Int?, floating: Bool)] {
+        var kept = seen.filter { $0.key != shell && running($0.key) }
+        while kept.count >= cap, let key = kept.keys.first { kept[key] = nil }
+        kept[shell] = (window, floating)
+        return kept
+    }
+
+    static func remember(_ shown: Shown, pid: Int?, seen: [Int: (window: Int?, floating: Bool)], hosts: [pid_t: Terminal?],
+                         running: (Int) -> Bool = isRunning) -> (seen: [Int: (window: Int?, floating: Bool)], hosts: [pid_t: Terminal?]) {
+        switch shown {
+        case .refused(.behind):
+            return (seen, [:])
+        case .refused(.moved):
+            return (seen.filter { $0.key != pid }, hosts)
+        case .refused:
+            return (seen, hosts)
+        case .caret(let target), .placed(let target, _):
+            guard let pid = pid else { return (seen, hosts) }
+            return (remember(pid, window: target.window?.id, floating: target.floating, in: seen, running: running), hosts)
+        }
+    }
+
+    static func show(_ decided: Result<Target, Refusal>, grid: Grid, trusted: Bool = AXIsProcessTrusted(), caret: (Terminal) -> Bool = Caret.handles,
+                     locate: (Grid, Terminal, CGRect?) -> (placement: Placement?, split: Bool) = Geometry.locate(grid:terminal:window:),
+                     electron: (Terminal) -> Bool = { Geometry.electron($0) }, offer: (Offer) -> Void) -> Shown {
+        let target: Target
+        switch decided {
+        case .failure(let refusal):
+            if refusal == .floatingWithoutAccess { offer(.floating) }
+            return .refused(refusal)
+        case .success(let found):
+            target = found
+        }
+        if caret(target.terminal) { return .caret(target) }
+        let located = locate(grid, target.terminal, target.window?.frame)
+        guard let placement = located.placement else {
+            if located.split, !trusted { offer(.pane) }
+            if located.split, trusted, !editorTree, electron(target.terminal) { offer(.tree) }
+            return .refused(.unplaced)
+        }
+        return .placed(target, placement)
+    }
+
+    static func windowList() -> [[String: Any]] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+
+    static func cgWindow(pid: pid_t, floating: Bool = false) -> (id: Int, frame: CGRect)? {
+        window(in: windowList(), pid: pid, layers: floating ? 0...Int.max : 0...0)
+    }
+
+    static func window(in list: [[String: Any]], pid: pid_t, layers: ClosedRange<Int>) -> (id: Int, frame: CGRect)? {
         for info in list {
             guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owner == pid,
-                  let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let layer = info[kCGWindowLayer as String] as? Int, layers.contains(layer),
                   let id = info[kCGWindowNumber as String] as? Int,
                   let bounds = info[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
@@ -41,6 +186,16 @@ enum Geometry {
             return (id, rect)
         }
         return nil
+    }
+
+    static func follow(_ current: (id: Int, frame: CGRect)?, window: Int?, frame: CGRect?, grid: Grid, terminal: Terminal,
+                       caret: (Terminal) -> Bool = Caret.handles,
+                       locate: (Grid, Terminal, CGRect?) -> (placement: Placement?, split: Bool) = Geometry.locate(grid:terminal:window:)) -> Follow {
+        if current?.id != window { return .hidden }
+        guard current?.frame != frame else { return .kept }
+        if caret(terminal) { return .caret }
+        guard let placement = locate(grid, terminal, current?.frame).placement else { return .hidden }
+        return .placed(placement)
     }
 
     static func cgWindowFrame(pid: pid_t) -> CGRect? {
