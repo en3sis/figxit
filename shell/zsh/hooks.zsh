@@ -7,6 +7,7 @@ _figxit_line_init() {
 }
 
 _figxit_redraw() {
+  (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
   if [[ -z $_figxit_fd ]]; then
     _figxit_connect || return 0
@@ -43,6 +44,10 @@ _figxit_redraw() {
 _figxit_hold() {
   (( _figxit_held )) || _figxit_send N
   _figxit_held=1 _figxit_last=$BUFFER
+}
+
+_figxit_isearch_update() {
+  _figxit_isearch=2
 }
 
 _figxit_preexec() {
