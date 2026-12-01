@@ -35,6 +35,7 @@ final class SettingsWindow: NSObject {
     private let updates = NSSwitch()
     private let menuBar = NSSwitch()
     private let zed = NSSwitch()
+    private let editors = NSSwitch()
     private let experimental = NSStackView()
 
     func show() {
@@ -69,6 +70,7 @@ final class SettingsWindow: NSObject {
     private func reload() {
         menuBar.state = Install.showMenuBarIcon ? .on : .off
         zed.state = Caret.wanted ? .on : .off
+        editors.state = Geometry.editorTree ? .on : .off
         enter.state = FileManager.default.fileExists(atPath: Install.enterInsertsFlag) ? .off : .on
         compact.state = ListMetrics.compactEnabled ? .on : .off
         theme.selectedSegment = PopupTheme.allCases.firstIndex(of: PopupTheme.current) ?? 0
@@ -89,8 +91,16 @@ final class SettingsWindow: NSObject {
                 tint: "0A84FF",
                 title: "Accessibility",
                 tag: nil,
-                detail: trusted ? "On. The popup works in split panes and editor terminals." : Access.detail,
+                detail: trusted ? "On. The popup works in split panes." : Access.detail,
                 trailing: trailing
+            ),
+            Panel.row(
+                icon: "sf:chevron.left.forwardslash.chevron.right",
+                tint: "0A84FF",
+                title: "Terminals in Electron apps",
+                tag: nil,
+                detail: Access.editorDetail,
+                trailing: [editors]
             ),
         ])
     }
@@ -109,7 +119,7 @@ final class SettingsWindow: NSObject {
         window.title = "Figxit Settings"
         window.isReleasedWhenClosed = false
 
-        for (toggle, action) in [(enter, #selector(toggleEnter)), (compact, #selector(toggleCompact)), (login, #selector(toggleLogin)), (updates, #selector(toggleUpdates)), (menuBar, #selector(toggleMenuBar)), (zed, #selector(toggleZed))] {
+        for (toggle, action) in [(enter, #selector(toggleEnter)), (compact, #selector(toggleCompact)), (login, #selector(toggleLogin)), (updates, #selector(toggleUpdates)), (menuBar, #selector(toggleMenuBar)), (zed, #selector(toggleZed)), (editors, #selector(toggleEditors))] {
             toggle.target = self
             toggle.action = action
         }
@@ -329,6 +339,11 @@ final class SettingsWindow: NSObject {
             }
             self?.reload()
         }
+    }
+
+    @objc private func toggleEditors() {
+        Geometry.editorTree = editors.state == .on
+        reload()
     }
 
     @objc private func toggleMenuBar() {

@@ -74,7 +74,7 @@ final class DoctorWindow: NSObject {
             let access = AXIsProcessTrusted()
             let seen = Install.splitSeen
             found.append(DoctorRow(level: access ? "ok" : seen ? "bad" : "off", name: "accessibility",
-                                   detail: access ? "Allowed. The popup works in split panes and editor terminals."
+                                   detail: access ? "Allowed. The popup works in split panes, and in VS Code and Cursor once their setting is on."
                                        : seen ? "Not allowed. The popup stays hidden in split panes and editors. Allow it in Setup."
                                        : Access.detail))
         }

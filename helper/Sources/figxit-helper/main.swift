@@ -251,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let located = terminal.map { Geometry.locate(grid: grid, terminal: $0, window: window?.frame) }
             guard let terminal = terminal, let placement = located?.placement else {
                 if located?.split == true, !AXIsProcessTrusted() { status?.splitWithoutAccess() }
+                if located?.split == true, AXIsProcessTrusted(), !Geometry.editorTree, terminal.map({ Geometry.electron($0) }) == true { status?.editorWithoutTree() }
                 dismiss(id)
                 return try? encoder.encode(StatusReply(ok: false, error: "no terminal window", placement: nil))
             }
