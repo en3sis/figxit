@@ -4,6 +4,7 @@ final class SocketServer {
     private let path: String
     private let handler: (Data) -> Data?
     private var listenFd: Int32 = -1
+    private var lockFd: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var clients: [Int32: (source: DispatchSourceRead, buffer: Data)] = [:]
 
@@ -40,25 +41,42 @@ final class SocketServer {
         return withAddress { connect(fd, $0, $1) } == 0
     }
 
-    func start() -> Bool {
+    enum Start: Equatable {
+        case listening
+        case running
+        case tooLong(Int)
+        case failed(String)
+    }
+
+    func start() -> Start {
         signal(SIGPIPE, SIG_IGN)
-        try? FileManager.default.createDirectory(
-            atPath: (path as NSString).deletingLastPathComponent,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        chmod((path as NSString).deletingLastPathComponent, 0o700)
+        let folder = (path as NSString).deletingLastPathComponent
+        do {
+            try FileManager.default.createDirectory(
+                atPath: folder,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        } catch {
+            return .failed("Figxit could not create \(folder). \(error.localizedDescription)")
+        }
+        chmod(folder, 0o700)
+        lockFd = open((path as NSString).deletingPathExtension + ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard lockFd >= 0 else { return .failed("Figxit could not write to \(folder): \(String(cString: strerror(errno))).") }
+        if flock(lockFd, LOCK_EX | LOCK_NB) != 0, errno == EWOULDBLOCK { return .running }
+        if alreadyRunning() { return .running }
+        guard address() != nil else { return .tooLong(path.utf8.count) }
         unlink(path)
         listenFd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard listenFd >= 0, withAddress({ bind(listenFd, $0, $1) }) == 0, listen(listenFd, 8) == 0 else {
-            return false
+            return .failed("Figxit could not listen on \(path): \(String(cString: strerror(errno))).")
         }
         chmod(path, 0o600)
         let source = DispatchSource.makeReadSource(fileDescriptor: listenFd, queue: .main)
         source.setEventHandler { [weak self] in self?.acceptClient() }
         source.resume()
         acceptSource = source
-        return true
+        return .listening
     }
 
     func broadcast(_ message: Data) {

@@ -91,10 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let server = SocketServer(path: Self.socketPath) { [weak self] line in self?.handle(line) }
-        if server.alreadyRunning() { exit(0) }
-        guard server.start() else {
-            FileHandle.standardError.write("figxit-helper: cannot listen on \(Self.socketPath)\n".data(using: .utf8)!)
-            exit(1)
+        switch server.start() {
+        case .listening:
+            break
+        case .running:
+            exit(0)
+        case .tooLong(let length):
+            fail("Its socket path, \(Self.socketPath), is \(length) bytes long, and macOS allows at most 103. Figxit does not work with a home folder path this long.")
+        case .failed(let reason):
+            fail("\(reason)\n\nMake sure your user owns that folder and can write to it, then open Figxit again.")
         }
         self.server = server
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
@@ -130,6 +135,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         engine?.stop()
         unlink(Self.socketPath)
+    }
+
+    private func fail(_ message: String) -> Never {
+        FileHandle.standardError.write("figxit-helper: \(message)\n".data(using: .utf8)!)
+        if ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] == nil {
+            let alert = NSAlert()
+            alert.messageText = "Figxit could not start"
+            alert.informativeText = message
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+        exit(1)
     }
 
     private func watch() {
