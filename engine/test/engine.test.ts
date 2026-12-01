@@ -388,6 +388,16 @@ describe("files in a folder", () => {
     const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht neu.md"]);
     expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md"]);
   });
+
+  test("a row that matches only by scattered letters is neither picked nor likely", async () => {
+    const cwd = folder(["api.1.gz"]);
+    const history = historyOf([["view api.1.gz", cwd], ["view api.1.gz", cwd]]);
+    const flags = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, cwd, history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
+    expect(await flags("view agz")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view pi.1")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view AP")).toEqual([["api.1.gz", true, true]]);
+  });
 });
 
 describe("redirections and wrapper options", () => {
@@ -1356,6 +1366,18 @@ describe("specs", () => {
   test("a dash lists the options of the subcommand and persistent ones", async () => {
     expect((await labels("tool run -")).sort()).toEqual(["--tag", "--verbose", "--watch", "-e", "-v"]);
     expect((await labels("tool run --e"))[0]).toBe("--env");
+  });
+
+  test("a lone - or -- leaves every option neither picked nor likely, one more letter picks it", async () => {
+    const history = historyOf([["tool run --watch", "/here"], ["tool run --watch", "/here"]]);
+    const flags = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, "/here", history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
+    for (const buffer of ["tool run -", "tool run --"]) {
+      const rows = await flags(buffer);
+      expect(rows.map((row) => row[0])).toContain("--watch");
+      expect({ buffer, rows: rows.filter((row) => row[1] || row[2]) }).toEqual({ buffer, rows: [] });
+    }
+    expect(await flags("tool run --w")).toEqual([["--watch", true, true]]);
   });
 
   test("used options are hidden unless they repeat", async () => {
