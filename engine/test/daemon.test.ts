@@ -75,6 +75,8 @@ describe("daemon", () => {
     mkdirSync(cwd);
     for (const name of ["日本", "🎉x", "👨‍👩‍👧x", "🇪🇸x", "e\u0301t"]) mkdirSync(join(cwd, name));
     writeFileSync(join(cwd, "Makefile"), "build:\ndeploy:\ndev:\n");
+    mkdirSync(join(cwd, "logs"));
+    writeFileSync(join(cwd, "logs", "api.1.gz"), "");
     writeFileSync(join(work, "stopped"), "");
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, "bin", "zoxide"), "#!/bin/sh\nsleep 0.1\necho /tmp/alpha\necho /tmp/alps\n", { mode: 0o755 });
@@ -132,6 +134,12 @@ describe("daemon", () => {
   function accept(): Promise<string | undefined> {
     const from = replies.length;
     shell?.write("A\n");
+    return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
+  }
+
+  function enter(): Promise<string | undefined> {
+    const from = replies.length;
+    shell?.write(`${line("R", 1)}\n`);
     return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
 
@@ -215,6 +223,52 @@ describe("daemon", () => {
     const message = await show(type("cd 🎉", 99));
     expect(message?.items[0]?.label).toBe("🎉x/");
     expect(await accept()).toBe(line("A", 1, "🎉x/"));
+  }, 20000);
+
+  test("a name that matches only by scattered letters is listed unselected, and Enter runs the line as typed", async () => {
+    const message = await show(type("rm logs/agz"));
+    expect(message?.items.map((item: any) => item.label)).toEqual(["logs/api.1.gz"]);
+    expect(message?.selected).toBe(-1);
+    expect(await enter()).toBe(line("A", -1, ""));
+  }, 20000);
+
+  test("Tab, or Down and Enter, still take a name that matches only by scattered letters", async () => {
+    await show(type("rm logs/agz"));
+    expect(await accept()).toBe(line("A", 8, "logs/api.1.gz "));
+    await show(type("rm logs/agz"));
+    const from = shown.length;
+    shell?.write(`${line("K", "down")}\n`);
+    expect((await until(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
+    expect(await enter()).toBe(line("A", 8, "logs/api.1.gz ", 1));
+  }, 20000);
+
+  test("a name that starts with the typed letters, in any case, is selected, and Enter takes it", async () => {
+    for (const word of ["logs/ap", "logs/AP"]) {
+      const message = await show(type(`rm ${word}`));
+      expect(message?.selected).toBe(0);
+      expect(await enter()).toBe(line("A", word.length, "logs/api.1.gz ", 1));
+    }
+  }, 20000);
+
+  test("a lone - or -- lists the options unselected, and Enter runs the line as typed", async () => {
+    for (const text of ["ls -", "ls --", "git -", "git --", "rm -"]) {
+      const message = await show(type(text));
+      expect({ text, first: message?.items[0]?.label.startsWith("-"), selected: message?.selected }).toEqual({ text, first: true, selected: -1 });
+      expect({ text, reply: await enter() }).toEqual({ text, reply: line("A", -1, "") });
+    }
+  }, 20000);
+
+  test("after a lone dash, Tab, or Down and Enter, take the first option, and a letter after the dashes selects it", async () => {
+    await show(type("git -"));
+    expect(await accept()).toBe(line("A", 1, "--bare "));
+    await show(type("rm -"));
+    const from = shown.length;
+    shell?.write(`${line("K", "down")}\n`);
+    expect((await until(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
+    expect(await enter()).toBe(line("A", 1, "-d ", 1));
+    const message = await show(type("git --b"));
+    expect(message?.selected).toBe(0);
+    expect(await enter()).toBe(line("A", 3, "--bare ", 1));
   }, 20000);
 
   test("removes the error file of an earlier run when it starts", () => {
