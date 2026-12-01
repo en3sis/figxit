@@ -83,3 +83,8 @@ _figxit_esc() {
   _figxit_drain
   (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
 }
+
+_figxit_digit() {
+  _figxit_count=$2
+  bind -m "$1" "\"\\C-x\\C-_y\": \"\\C-x\\C-_u$2\""
+}

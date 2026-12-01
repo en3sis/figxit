@@ -20,12 +20,24 @@ _figxit_bind() {
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
+      bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_y\\C-x\\C-_s$key\\C-x\\C-_h\""
     elif [[ $edit == *" $key "* ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_h\""
+      bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_y\\C-x\\C-_$name\\C-x\\C-_h\""
+    elif [[ $value == digit-argument && $key == *[0-9-] ]]; then
+      bind -m "$map" -x "\"\\C-x\\C-_t${key: -1}\": _figxit_digit $map ${key: -1}"
+      bind -m "$map" "\"$key\": \"\\C-x\\C-_t${key: -1}\\C-x\\C-_w\""
     fi
   done
+  for key in 0 1 2 3 4 5 6 7 8 9; do
+    bind -m "$map" -x "\"\\C-x\\C-_g$key\": _figxit_digit $map \"\$_figxit_count\"$key"
+    bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_g$key\\C-x\\C-_w\""
+    bind -m "$map" "\"\\C-x\\C-_w\\e$key\": \"\\C-x\\C-_g$key\\C-x\\C-_w\""
+  done
+  bind -m "$map" '"\C-x\C-_w": "\C-x\C-_y"'
+  bind -m "$map" '"\C-x\C-_u": universal-argument'
 
   id=0
   for key in "${!nav[@]}"; do
@@ -47,9 +59,12 @@ _figxit_bind() {
     bind -m "$map" -x "\"\\C-x\\C-_1$name\": _figxit_$1 $name $2"
     if [[ $1 == move ]]; then
       bind -m "$map" "\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\\C-x\\C-_h\""
+      value="\\C-x\\C-_1$name\\C-x\\C-_y\\C-x\\C-_2$name\\C-x\\C-_h"
     else
       bind -m "$map" "\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\""
+      value="\\C-x\\C-_1$name\\C-x\\C-_y\\C-x\\C-_2$name"
     fi
+    [[ -n ${command[$key]+x} && $BASH_VERSION == 5.[01].* ]] || bind -m "$map" "\"\\C-x\\C-_w$key\": \"$value\""
   done
 
   if [[ $map == emacs ]]; then

@@ -217,6 +217,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - Without Accessibility, the list stays hidden in split panes of the terminal app and in editor terminals.
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
+- bash: while you type a numeric argument, such as M-3, the prompt does not change to `(arg: 3)`. The key after it still gets the argument.
 - Outside tmux, the terminal must report its cursor position.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 
