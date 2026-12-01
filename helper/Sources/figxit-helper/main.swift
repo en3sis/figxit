@@ -3,11 +3,14 @@ import ApplicationServices
 
 final class EngineSupervisor {
     private let url: URL
-    private var process: Process?
+    private var child: pid_t = 0
+    private var retry: DispatchWorkItem?
     private var failures = 0
+    private var duplicate = false
     private var stopping = false
     var paused: Bool { stopping }
-    var running: Bool { process != nil }
+    var running: Bool { child != 0 }
+    var gaveUp: Bool { failures >= 5 && !duplicate }
     var onChange: (() -> Void)?
     var onStop: (() -> Void)?
 
@@ -19,42 +22,80 @@ final class EngineSupervisor {
     }
 
     func start() {
-        let process = Process()
-        process.executableURL = url
-        process.arguments = ["daemon"]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        guard child == 0 else { return }
+        retry?.cancel()
         let started = Date()
-        process.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.exited(after: Date().timeIntervalSince(started)) }
+        guard let pid = spawn() else { return exited(after: 0) }
+        child = pid
+        onChange?()
+        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        source.setEventHandler { [weak self] in
+            source.cancel()
+            var status: Int32 = 0
+            waitpid(pid, &status, 0)
+            guard let self = self, self.child == pid else { return }
+            self.child = 0
+            self.exited(after: Date().timeIntervalSince(started), code: status >> 8)
         }
-        do {
-            try process.run()
-            self.process = process
-            onChange?()
-        } catch {
-            exited(after: 0)
-        }
+        source.resume()
     }
 
-    private func exited(after seconds: TimeInterval) {
-        process = nil
-        onChange?()
+    private func spawn() -> pid_t? {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        var all = sigset_t()
+        var none = sigset_t()
+        sigfillset(&all)
+        sigemptyset(&none)
+        posix_spawnattr_setsigdefault(&attributes, &all)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setpgroup(&attributes, 0)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP))
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        var environment = ProcessInfo.processInfo.environment
+        environment["FIGXIT_PARENT"] = String(getpid())
+        let arguments = [url.path, "daemon"].map { strdup($0) } + [nil]
+        let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { (arguments + variables).forEach { free($0) } }
+        var pid: pid_t = 0
+        return posix_spawn(&pid, url.path, &actions, &attributes, arguments, variables) == 0 ? pid : nil
+    }
+
+    private func exited(after seconds: TimeInterval, code: Int32 = 0) {
+        defer { onChange?() }
         guard !stopping else { return }
-        onStop?()
+        duplicate = code == 3
+        if !duplicate { onStop?() }
         failures = seconds < 5 ? failures + 1 : 0
         guard failures < 5 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(failures))) { [weak self] in
-            guard let self = self, !self.stopping else { return }
-            self.start()
-        }
+        let retry = DispatchWorkItem { [weak self] in self?.start() }
+        self.retry = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(failures)), execute: retry)
     }
 
     func stop() {
         stopping = true
-        process?.terminate()
+        retry?.cancel()
+        terminate()
         onStop?()
+    }
+
+    func quit() {
+        let pid = child
+        stop()
+        guard pid != 0 else { return }
+        let deadline = Date() + 1
+        while Date() < deadline {
+            if waitpid(pid, nil, WNOHANG) != 0 { return }
+            usleep(10_000)
+        }
+        kill(pid, SIGKILL)
     }
 
     func resume() {
@@ -67,7 +108,16 @@ final class EngineSupervisor {
     func restart() {
         guard !stopping else { return }
         failures = 0
-        if let process = process { process.terminate() } else { start() }
+        if child != 0 { terminate() } else { start() }
+    }
+
+    private func terminate() {
+        let pid = child
+        guard pid != 0 else { return }
+        kill(pid, SIGTERM)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            if self?.child == pid { kill(pid, SIGKILL) }
+        }
     }
 }
 
@@ -134,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        engine?.stop()
+        engine?.quit()
         unlink(Self.socketPath)
     }
 
