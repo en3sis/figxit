@@ -111,16 +111,16 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
    brew install --cask en3sis/tap/figxit
    ```
 
-2. Open Figxit. The setup window shows one line for your shell. Click **Add**, or add it yourself:
+2. Open Figxit. The setup window shows one line for your shell. Click **Set Up**, or add it yourself:
 
    ```bash
-   # zsh, in ~/.zshrc
+   # zsh, in ~/.zshrc ($ZDOTDIR/.zshrc if you set ZDOTDIR)
    eval "$('/Applications/Figxit.app/Contents/MacOS/figxit-engine' init zsh)"
 
-   # bash, in ~/.bashrc
+   # bash, in the first of ~/.bash_profile, ~/.bash_login and ~/.profile that you have (~/.bashrc if that file sources it), or in a new ~/.bash_profile
    eval "$('/Applications/Figxit.app/Contents/MacOS/figxit-engine' init bash)"
 
-   # fish, in ~/.config/fish/conf.d/figxit.fish
+   # fish, in ~/.config/fish/conf.d/figxit.fish ($XDG_CONFIG_HOME/fish/conf.d/figxit.fish if you set it)
    status is-interactive; and '/Applications/Figxit.app/Contents/MacOS/figxit-engine' init fish | source
    ```
 
@@ -151,11 +151,11 @@ After Esc, the shell waits to tell it apart from arrow keys: 400 ms in zsh, 500 
 |---|---|
 | Shells | zsh, bash 5 or later, fish 4 or later |
 | Terminals | Ghostty, iTerm2, Terminal. Herdr.app, experimental, with the same setting as Zed |
-| Editors | VS Code and Cursor, with Accessibility. Zed, experimental, with a setting |
+| Editors | VS Code and Cursor, with Accessibility and a setting. Zed, experimental, with a setting |
 | Multiplexers | tmux and herdr, in any terminal app |
 | Not tested yet | WezTerm, Alacritty, and kitty without tmux, other editors built on VS Code, JetBrains IDEs |
 
-Split panes and the terminal in VS Code or Cursor need Accessibility. Zed and Herdr.app need a setting. See below.
+Split panes need Accessibility. The terminal in VS Code or Cursor needs Accessibility and a setting, and Zed and Herdr.app need a setting. See below.
 
 ## Extra completions
 
@@ -184,12 +184,15 @@ These need Accessibility, and the list stays hidden without it:
 - a split of the terminal app, like Cmd+D in iTerm2 or Ghostty, with or without tmux
 - one tmux session attached in two splits (the list shows in the focused one)
 - the terminal in VS Code or Cursor, with or without tmux
+- Ghostty's quick terminal, because Ghostty does not become the front app while it is open
 
 To allow it, click **Allow…** in Figxit Setup or in Settings, then turn on Figxit in System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27). Figxit opens Setup the first time it finds one of these terminals without the permission, and `figxit doctor` shows the state.
 
-Figxit uses Accessibility to read the position and size of the focused text area, nothing else. It does not read the text, and it does not click or type. In editors built on Electron, like VS Code, it also turns on the accessibility tree the first time you type in the terminal, so the first list after the editor starts can be missing.
+Figxit uses Accessibility to read which app has focus and the position and size of the focused text area, nothing else. It does not read the text, and it does not click or type.
 
-Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet.
+Electron apps, like VS Code, Cursor and other editors built on VS Code, keep their accessibility tree off until an app asks for it, and without it Figxit cannot find their terminal. When **Settings > Permissions > Terminals in Electron apps** is on, Figxit asks for the tree the first time you type in the terminal of such an app, so the first list after the app starts can be missing. The app then behaves as if a screen reader were running, until you quit it: in VS Code and editors built on it, windows you open or reload start in Screen Reader Optimized mode and can play its sounds. The setting is off by default, and it covers every Electron app. Setup offers it the first time one of these terminals asks for the list. Turning it off does not change an app that already has the tree until you quit that app.
+
+Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet, and neither is Ghostty's quick terminal. In kitty and WezTerm the list stays hidden in split panes, also with Accessibility, because neither tells Accessibility where the pane is.
 
 In bash, Figxit runs a short shell command on most keys. The bash shell integration of VS Code reads the first of these on each line as the start of your command, so the editor can record the wrong command text, such as the previous line. Other bash `DEBUG` traps also run on most keys, unless they skip these commands as bash-preexec does.
 
@@ -199,7 +202,7 @@ Zed and Herdr.app report only their window to Accessibility, not their terminal 
 
 The setting adds a hidden input method, the macOS component that also places the window of Chinese and Japanese input next to the text cursor. Figxit uses it only to ask the app where its text cursor is. It does not read or change what you type, and your keyboard layout stays as it is. Fig and Amazon Q used the same method.
 
-Turning the setting off removes the input method. Accessibility is not needed for these apps. Tested in Zed 1.27 on macOS 27. Herdr.app is not tested yet.
+Turning the setting off removes the input method. Turn it off before you delete Figxit, or the input method keeps running until you log out. Accessibility is not needed for these apps. Tested in Zed 1.27 on macOS 27. Herdr.app is not tested yet.
 
 ## How it works
 
@@ -221,21 +224,40 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 ## Limits
 
 - macOS only.
-- Without Accessibility, the list stays hidden in split panes of the terminal app and in editor terminals.
+- Without Accessibility, the list stays hidden in split panes of the terminal app, in editor terminals and in Ghostty's quick terminal.
+- kitty and WezTerm: the list stays hidden in split panes.
+- VS Code, Cursor and other Electron apps need the Terminals in Electron apps setting.
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
 - bash: after a key that kills or yanks text, such as Ctrl-W, Ctrl-U, Ctrl-K or Ctrl-Y, the list keeps the rows for the line before until your next key. If the line changed, Tab, Enter, Up and Down in that moment work as they do without Figxit.
 - Outside tmux, the terminal must report its cursor position.
+- Warp: no list in Warp's own input editor, which replaces the shell's.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 
 ## Privacy
 
 Figxit runs on your Mac. It reads your shell history and the files in the current folder, and sends neither anywhere.
 
-Figxit makes two kinds of network requests, both to figxit.com:
+Figxit makes two kinds of network requests of its own, both to figxit.com:
 
 - The daily update check, which reads one file. I count those checks and the app downloads by version and date, with no IP address and no identifier. You can turn the check off in Settings.
 - Extra completions, only the ones you download. When an app update changes one you have, the engine downloads the new version.
+
+To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings. A few specs look things up online on their own while you type:
+
+| Completion | Host | Sends the word you type |
+|---|---|---|
+| `yarn create`, `bun create` | api.npms.io | Yes |
+| `mgnl search`, `@magnolia/cli search` | api.npms.io, or registry.npmjs.org when the word ends in `@` | Yes |
+| `degit` | api.github.com | Yes |
+| `rustup toolchain install` | api.github.com, through `gh` when it is installed | No |
+| `black --required-version` | api.github.com, through `gh` | No |
+| `nativescript create --template` (also `ns` and `tns`), `stepzen import` | api.github.com | No |
+| `deno upgrade --version`, `deployctl upgrade` | cdn.deno.land | No |
+| `shadcn-ui add`, `shadcn-ui diff` | raw.githubusercontent.com | No |
+| `dapr init --runtime-version` | hub.docker.com | No |
+
+Package, crate, gem and image names, such as after `npm install`, `cargo add` or `docker pull`, are not looked up.
 
 Words from your history that look like secrets, such as a `--token` value or `API_KEY=...`, are not shown.
 

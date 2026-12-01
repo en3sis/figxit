@@ -7,6 +7,7 @@ _figxit_line_init() {
 }
 
 _figxit_redraw() {
+  (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
   if [[ -z $_figxit_fd ]]; then
     _figxit_connect || return 0
@@ -45,11 +46,20 @@ _figxit_hold() {
   _figxit_held=1 _figxit_last=$BUFFER
 }
 
+_figxit_isearch_update() {
+  _figxit_isearch=2
+}
+
 _figxit_preexec() {
-  local REPLY
+  local REPLY tty
   _figxit_visible=0
   _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
-  [[ -n $_figxit_asked ]] && _figxit_report drain
+  if (( _figxit_asked_at )); then
+    tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
+    _figxit_report drain
+    [[ -n $tty ]] && stty $tty 2>/dev/null
+    _figxit_asked_at=0
+  fi
   return 0
 }
 

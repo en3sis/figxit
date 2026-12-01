@@ -1,6 +1,6 @@
 _figxit_bind() {
-  local map=$1 tag=${1:0:1} line key value id=0 name wrap
-  local -A function macro command colon
+  local map=$1 tag=${1:0:1} line key value id=0 name wrap insert=
+  local -A function macro command colon raw
   local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
   local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert bracketed-paste-begin ' plain="bind -m $map" wrapped="bind -m $map"
@@ -9,7 +9,7 @@ _figxit_bind() {
     if [[ $line =~ ^\"(.+)\":\ (.+)$ ]]; then
       function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
     elif [[ $line == \"?\":\ * ]]; then
-      function[${line:1:1}]=${line#*\": }
+      function[${line:1:1}]=${line#*\": } raw[${line:1:1}]=1
     fi
   done < <(bind -m "$map" -p)
   while IFS= read -r line; do
@@ -19,12 +19,14 @@ _figxit_bind() {
     [[ $line =~ ^\"(.+)\"(:?)\ \"(.*)\"$ ]] && command[${BASH_REMATCH[1]}]=${BASH_REMATCH[3]} colon[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m "$map" -X)
 
-  bind -m "$map" -x "\"\\C-x\\C-_h\": _figxit_hook \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_h\": _figxit_hook '' \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_m\": _figxit_modal \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal \"\$_\"; _figxit_unwrap $map \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_c\": _figxit_modal \"\$_\"; _figxit_unwrap $map-complete \"\$_\""
   bind -m "$map" -x "\"\\C-x\\C-_d\": _figxit_done \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_b\": _figxit_hook $map \"\$_\""
   bind -m "$map" '"\C-x\C-_p": ""'
+  bind -m "$map" '"\C-x\C-_n": ""'
   for key in "${!function[@]}"; do
     value=${function[$key]}
     case $value in
@@ -37,7 +39,12 @@ _figxit_bind() {
     [[ -z $wrap && $value == *complete* && $edit == *" $key "* ]] && wrap='\C-x\C-_c'
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' || $key =~ ^\\[23][0-7][0-7]$ ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
-      bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
+      if [[ $key == \\[23][0-7][0-7] || -n ${raw[$key]+x} ]]; then
+        bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
+      else
+        bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_b\\C-x\\C-_p\""
+        insert+=${key: -1}
+      fi
     elif [[ $value == clear-screen || $value == clear-display ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
@@ -63,6 +70,12 @@ _figxit_bind() {
   done
   _figxit_plain["$map"]=$plain
   _figxit_wrapped["$map"]=$wrapped
+  [[ -n ${macro[*]+x} ]] && insert=
+  [[ $map == emacs && $BASH_VERSION == 5.0.* ]] && insert=
+  for key in "${!function[@]}" "${!command[@]}"; do
+    [[ $key == [!\\]?* || $key == \\[\\\"]?* ]] && insert=
+  done
+  _figxit_insert["$map"]=$insert
 
   id=0
   for key in "${!nav[@]}"; do
@@ -105,6 +118,11 @@ _figxit_bind() {
 
   if [[ $map == emacs ]]; then
     bind -m emacs -x "\"$(printf '\033')\": _figxit_esc \"\$_\""
+    bind -m emacs -x '"\C-x\C-_e": _figxit_esc "$_"'
+    if [[ -z ${command['\e\e']+x} || $BASH_VERSION != 5.0.* ]]; then
+      bind -m emacs '"\e\e[?": "\C-x\C-_e\C-x\C-_r\C-x\C-_p"'
+      bind -m emacs '"\e\e[0n": "\C-x\C-_e"'
+    fi
   else
     bind -m "$map" -x "\"\\C-x\\C-_e\": _figxit_esc \"\$_\""
     bind -m "$map" "\"\\C-x\\C-_v\": ${function['\e']:-vi-movement-mode}"
@@ -113,6 +131,7 @@ _figxit_bind() {
 
   bind -m "$map" -x "\"\\C-x\\C-_r\": _figxit_report $map \"\$_\""
   bind -m "$map" '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+  bind -m "$map" '"\e[0n": ""'
 }
 
 _figxit_bind_command() {
@@ -121,6 +140,7 @@ _figxit_bind_command() {
   while IFS= read -r line; do
     [[ $line =~ ^\"(.+)\":\ (.+)$ ]] && function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m vi-command -p)
+  [[ -z $(bind -m vi-command -s) ]] || _figxit_insert["vi-insert"]=
   bind -m vi-command -x "\"\\C-x\\C-_d\": _figxit_done \"\$_\""
   for key in "${!function[@]}"; do
     [[ $key == '\C-m' || $key == '\C-j' || ${function[$key]} == *edit-and-execute-command ]] || continue
@@ -129,7 +149,9 @@ _figxit_bind_command() {
   done
   bind -m vi-command -x "\"\\C-x\\C-_r\": _figxit_report vi-command \"\$_\""
   bind -m vi-command '"\C-x\C-_p": ""'
+  bind -m vi-command '"\C-x\C-_n": ""'
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
+  bind -m vi-command '"\e[0n": ""'
 }
 
 _figxit_unwrap() {
