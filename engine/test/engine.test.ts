@@ -2,8 +2,8 @@ process.env.FIGXIT_SPECS = "off";
 process.env.FIGXIT_USER_SPECS = "/nonexistent/figxit-user-specs";
 process.env.FIGXIT_USER_ALIASES = "/nonexistent/figxit-user-aliases";
 
-import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane } from "../src/geometry";
@@ -12,11 +12,12 @@ import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
 import { makeTargets, parseMakefile, parseScripts } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync } from "../src/suggest";
-import { expandAlias } from "../src/generators";
+import { expandAlias, fileCandidates } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
 import { verbOf } from "../src/verbs";
+import { pinnedEnv } from "./env";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -67,6 +68,183 @@ describe("reading the line", () => {
     expect(commandWords(["FOO=1", "sudo", "make", "dev"])).toEqual(["make", "dev"]);
   });
 
+  test("a redirection and its target are not words of the command", () => {
+    expect(scan("git >out checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git 2>/dev/null checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git > out checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git checkout 2>> log <<< x >| y ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan('echo ">" a ').segments).toEqual([["echo", ">", "a"]]);
+  });
+
+  test("a redirection target being typed stays after its operator", () => {
+    const result = scan("git log > ou");
+    expect(result.segments).toEqual([["git", "log", ">"]]);
+    expect(result.prefix).toBe("ou");
+  });
+
+  test("& in 2>&1, >&2 and &> does not end the command", () => {
+    const result = scan("make 2>&1 de");
+    expect(result.segments).toEqual([["make"]]);
+    expect(result.prefix).toBe("de");
+    expect(scan("make >&2 &>log &>> log de").segments).toEqual([["make"]]);
+    expect(scan("make & de").segments).toEqual([["make"], []]);
+  });
+
+  test("a backtick starts a command, as $( does", () => {
+    expect(scan("echo `git checkout ma").segments.at(-1)).toEqual(["git", "checkout"]);
+  });
+
+  test("a closing backtick goes back to the command around it", () => {
+    const result = scan("kill `pgrep x` gi");
+    expect(result.segments).toEqual([["pgrep", "x"], ["kill", "`pgrep x`"]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("echo a`date`b c").segments.at(-1)).toEqual(["echo", "a`date`b"]);
+    expect(scan("git > `date` checkout ma").segments).toEqual([["date"], ["git", "checkout"]]);
+  });
+
+  test("a closed $( ) or <( ) goes back to the command around it, where it is one word", () => {
+    const result = scan("echo $(date) gi");
+    expect(result.segments).toEqual([["date"], ["echo", "$(date)"]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("echo $(git checkout ma").segments).toEqual([["echo"], ["git", "checkout"]]);
+    expect(scan("echo a$(b $(c) d)e f").segments.at(-1)).toEqual(["echo", "a$(b $(c) d)e"]);
+    expect(scan("echo $(cat `ls` x) `a $(b) c` f").segments.at(-1)).toEqual(["echo", "$(cat `ls` x)", "`a $(b) c`"]);
+    expect(scan("echo $((1 + 2)) $( (cd a; pwd) ) f").segments.at(-1)).toEqual(["echo", "$((1 + 2))", "$( (cd a; pwd) )"]);
+    expect(scan("diff <(sort a) 2>(tee b) f").segments.at(-1)).toEqual(["diff", "<(sort a)", "2>(tee b)"]);
+    expect(scan("git > $(date) checkout >$(date) ma").segments.at(-1)).toEqual(["git", "checkout"]);
+  });
+
+  test("a subshell's parentheses still start and end a command", () => {
+    expect(scan("(cd sub; gi").segments).toEqual([["cd", "sub"], []]);
+    expect(scan("(cd sub) && gi").segments).toEqual([["cd", "sub"], []]);
+    expect(scan("echo $(cd a; (pwd); gi").segments.at(-1)).toEqual([]);
+    expect(scan("echo ((a)) b ").segments).toEqual([["echo"], ["a"], ["b"]]);
+  });
+
+  test("arithmetic in $(( )) stays in its word and starts no command", () => {
+    expect(scan("echo $((1+2)) f").segments).toEqual([["echo", "$((1+2))"]]);
+    expect(scan("x=$(( (a + b) * 2 | c & d )) f").segments).toEqual([["x=$(( (a + b) * 2 | c & d ))"]]);
+    expect(scan("echo $(( 1<(2) > 3 )) f").segments).toEqual([["echo", "$(( 1<(2) > 3 ))"]]);
+    expect(scan("echo $(( $(wc -l < f) + `date` )) f").segments).toEqual([["wc", "-l"], ["date"], ["echo", "$(( $(wc -l < f) + `date` ))"]]);
+    expect(scan("echo $(( cou").quoted).toBe(true);
+  });
+
+  test("history records no command for arithmetic in $(( )), but does for a subshell in $( )", () => {
+    const history = historyOf([["echo $((count + 1))", "/"], ["n=$(( $(wc -l < f) + 1 ))", "/"], ["echo $((1+", "/"], ["echo $( (cd a; pwd) )", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["echo", "$((count + 1))"], ["wc", "-l"], ["cd", "a"], ["pwd"], ["echo", "$( (cd a; pwd) )"]]);
+  });
+
+  test("zsh's >! forms and a heredoc operator on its own are redirections", () => {
+    expect(scan("git >! out checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git >>! out >&| both &>! all <> rw checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("cat << EOF -").segments).toEqual([["cat"]]);
+    expect(scan("cat <<- EOF <<'END' -").segments).toEqual([["cat"]]);
+  });
+
+  test("options of sudo, time and command are skipped with their values", () => {
+    expect(commandWords(["sudo", "-u", "root", "git", "checkout"])).toEqual(["git", "checkout"]);
+    expect(commandWords(["sudo", "-E", "-H", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-r", "sysadm_r", "-t", "sysadm_t", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-Eu", "root", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-uroot", "FOO=1", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--", "git"])).toEqual(["git"]);
+    expect(commandWords(["time", "-p", "git"])).toEqual(["git"]);
+    expect(commandWords(["command", "-p", "git"])).toEqual(["git"]);
+  });
+
+  test("with no command after a wrapper's options, the words start at the wrapper", () => {
+    expect(commandWords(["sudo", "-u"])).toEqual(["sudo", "-u"]);
+    expect(commandWords(["sudo", "--edit", "notes.txt"])).toEqual(["sudo", "--edit", "notes.txt"]);
+    expect(commandWords(["sudo", "--user"])).toEqual(["sudo", "--user"]);
+    expect(commandWords(["sudo", "-e", "notes.txt"])).toEqual(["sudo", "-e", "notes.txt"]);
+    expect(commandWords(["command", "-v", "git"])).toEqual(["command", "-v", "git"]);
+    expect(commandWords(["env", "-S", "git status"])).toEqual(["env", "-S", "git status"]);
+    expect(commandWords(["nice", "-n"])).toEqual(["nice", "-n"]);
+    expect(commandWords(["FOO=1", "sudo", "-E", "env", "-i"])).toEqual(["env", "-i"]);
+    expect(commandWords(["time"])).toEqual(["time"]);
+    const history = historyOf([["sudo -i", "/"], ["env -u HOME", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["sudo", "-i"], ["env", "-u", "HOME"]]);
+  });
+
+  test("long sudo options are skipped with their values", () => {
+    expect(commandWords(["sudo", "--user=root", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--group", "staff", "--login", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--preserve-env", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--preserve-env=PATH,HOME", "--", "git"])).toEqual(["git"]);
+  });
+
+  test("env with its options and NAME=value words, nohup, nice and exec before a command are skipped", () => {
+    expect(commandWords(["env", "FOO=1", "BAR=2", "git", "checkout"])).toEqual(["git", "checkout"]);
+    expect(commandWords(["env", "-i", "-u", "HOME", "PATH=/bin", "git"])).toEqual(["git"]);
+    expect(commandWords(["env", "-iu", "HOME", "--unset=LANG", "--chdir", "/tmp", "git"])).toEqual(["git"]);
+    expect(commandWords(["nohup", "git", "push"])).toEqual(["git", "push"]);
+    expect(commandWords(["nohup", "--", "git"])).toEqual(["git"]);
+    expect(commandWords(["nice", "-n", "10", "git"])).toEqual(["git"]);
+    expect(commandWords(["nice", "-n10", "nohup", "git"])).toEqual(["git"]);
+    expect(commandWords(["exec", "-a", "name", "-cl", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "env", "FOO=1", "nice", "git"])).toEqual(["git"]);
+  });
+
+  test("an arithmetic command and a for (( )) loop start no command", () => {
+    const result = scan("(( i++ )); gi");
+    expect(result.segments).toEqual([[]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("for (( i = 0; i < 3; i++ )); do echo $i; done ").segments).toEqual([["for"], ["do", "echo", "$i"], ["done"]]);
+    expect(scan("while (( (n + 1) * 2 > 0 )) && gi").segments).toEqual([["while"], []]);
+    expect(scan("if (( $(wc -l < f) > 1 )); then gi").segments).toEqual([["wc", "-l"], ["if"], ["then"]]);
+    expect(scan("(( i +").quoted).toBe(true);
+  });
+
+  test("history records no command for an arithmetic command or a for (( )) loop", () => {
+    const history = historyOf([["(( i++ ))", "/"], ["for (( i = 0; i < 3; i++ )); do echo $i; done", "/"], ["if (( n > 1 )); then make; fi", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["for"], ["echo", "$i"], ["done"], ["make"], ["fi"]]);
+  });
+
+  test("an unquoted # at the start of a word starts a comment until the end of the line", () => {
+    expect(scan("git push # deploy now").segments).toEqual([["git", "push"]]);
+    const open = scan("ls # no");
+    expect([open.prefix, open.tokenStart, open.comment]).toEqual(["", 7, true]);
+    expect(scan("echo a#b '#c' \\#d $# x ").segments).toEqual([["echo", "a#b", "#c", "#d", "$#", "x"]]);
+    const next = scan("echo hi # it's\ngit sw");
+    expect([next.segments, next.prefix, next.comment, next.quoted]).toEqual([[["echo", "hi"], ["git"]], "sw", false, false]);
+    expect(scan("echo hi;# c").segments).toEqual([["echo", "hi"], []]);
+  });
+
+  test("history leaves out a comment", () => {
+    const history = historyOf([["git push # deploy now", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["git", "push"]]);
+  });
+
+  test("a # right after a parenthesis or inside arithmetic starts no comment, as in zsh's (#i) glob flag", () => {
+    for (const line of ["ls (#i)*.jpg | git sw", "print -l *(#qN.) && git sw", "ls (ab)#.c | git sw", "echo $(( ##a )) && git sw"]) {
+      const result = scan(line);
+      expect({ line, comment: result.comment, last: result.segments[result.segments.length - 1], prefix: result.prefix }).toEqual({ line, comment: false, last: ["git"], prefix: "sw" });
+    }
+    expect(scan("( # c").comment).toBe(true);
+  });
+
+  test("zsh's =( ) goes back to the command around it, as <( ) does", () => {
+    const result = scan("diff =(sort a) gi");
+    expect(result.segments).toEqual([["sort", "a"], ["diff", "=(sort a)"]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("diff =(git checkout ma").segments).toEqual([["diff"], ["git", "checkout"]]);
+    expect(scan("echo a=(b) c ").segments).toEqual([["echo", "a=(b)", "c"]]);
+  });
+
+  test("an array assignment NAME=( ) or NAME+=( ) is one word that starts no command", () => {
+    expect(scan("arr=(a b c) ").segments).toEqual([["arr=(a b c)"]]);
+    const result = scan("local -a opts=(-v \"x y\" $(pwd)) arr+=(d) && gi");
+    expect(result.segments).toEqual([["pwd"], ["local", "-a", "opts=(-v \"x y\" $(pwd))", "arr+=(d)"], []]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("arr=(a b").quoted).toBe(true);
+    expect(commandWords(["arr+=(d)", "x+=1", "git", "checkout"])).toEqual(["git", "checkout"]);
+  });
+
+  test("history records no command from an array assignment, but does from a $( ) inside it", () => {
+    const history = historyOf([["arr=(a b c)", "/"], ["arr+=(d)", "/"], ["files=($(ls -1)); make", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["ls", "-1"], ["make"]]);
+  });
+
 });
 
 describe("ranking", () => {
@@ -81,6 +259,284 @@ describe("ranking", () => {
     // coverage only reorders within a level: a long substring match still beats a tight fuzzy one
     expect(matchScore("redeploy-everything-now", "de")).toBeGreaterThan(matchScore("d-s-d", "dsd"));
     expect(matchScore("d-s-d", "dsd")).toBeGreaterThan(matchScore("dev-seed", "dsd"));
+  });
+
+  test("a name stored with decomposed accents matches the same letters typed composed", () => {
+    expect(matchScore("Re\u0301sume\u0301.md", "R\u00e9s")).toBe(1);
+    expect(matchScore("R\u00e9sum\u00e9.md", "Re\u0301s")).toBe(1);
+    expect(matchScore("U\u0308bersicht.md", "\u00fcber")).toBe(0.9);
+  });
+
+  test("a name matches letters typed in another case under Unicode case folding, as macOS volumes compare names", () => {
+    expect(matchScore("\u039b\u039f\u0393\u039f\u03a3.txt", "\u03bb\u03bf\u03b3\u03bf\u03c2")).toBe(0.9);
+    expect(matchScore("\u03bb\u03cc\u03b3\u03bf\u03c2.txt", "\u039b\u038c\u0393\u039f\u03a3.")).toBe(0.9);
+    expect(matchScore("\u03d0\u03d1\u03d5\u03d6\u03f0\u03f1\u03f5.txt", "\u03b2\u03b8\u03c6\u03c0\u03ba\u03c1\u03b5")).toBe(0.9);
+    expect(matchScore("\u017ftatus-\u00b5s.log", "status-\u03bcs")).toBe(0.9);
+    expect(matchScore("Stra\u00dfe.md", "strasse")).toBe(0.9);
+    expect(matchScore("\ufb01nal.txt", "final")).toBe(0.9);
+    expect(matchScore("\u1fb3.txt", "\u03b1\u03b9")).toBe(0.9);
+    expect(matchScore("Stra\u00dfe.md", "Stra\u00df")).toBe(1);
+  });
+
+  test("a history command typed in another case under Unicode case folding is not listed next to the typed word", async () => {
+    const history = historyOf([["Stra\u00dfe", "/"], ["Stra\u00dfe", "/"], ["strassen-tool", "/"], ["strassen-tool", "/"]]);
+    expect(((await suggest("strasse", 7, "/", history, NOW))?.items ?? []).map((i) => i.label)).toEqual(["strassen-tool"]);
+  });
+});
+
+describe("files in a folder", () => {
+  registerSpec("view", { name: "view", args: { name: "file", template: "filepaths" } });
+  const work = mkdtempSync(join(tmpdir(), "figxit-files-"));
+  afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+  const folder = (names: string[], folders: string[] = []) => {
+    const dir = mkdtempSync(join(work, "f"));
+    for (const name of names) writeFileSync(join(dir, name), "");
+    for (const name of folders) mkdirSync(join(dir, name));
+    return dir;
+  };
+  const rows = async (buffer: string, cwd: string) =>
+    ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => (i.run ? `run ${i.label}` : i.label));
+  const caseless = existsSync(join(folder(["README.md"]), "readme.md"));
+
+  test("a folder with more than 300 matching entries lists every name that starts with the typed letters", async () => {
+    const targets = Array.from({ length: 30 }, (_, i) => `zeta-${String(i).padStart(2, "0")}.txt`);
+    const scattered = Array.from({ length: 1000 }, (_, i) => `${String(i).padStart(4, "0")}-z-e-t.txt`);
+    const cwd = folder([...scattered.slice(0, 500), ...targets, ...scattered.slice(500), "zebra.txt"]);
+    expect((await rows("view zet", cwd)).sort()).toEqual(targets);
+    expect(await rows("view zeb", cwd)).toEqual(["zebra.txt"]);
+  });
+
+  test("on a slow machine, matching stops at the time limit, but not before 5,000 entries", () => {
+    const cwd = folder(Array.from({ length: 5050 }, (_, i) => `n${i}`));
+    const order = readdirSync(cwd);
+    const listed = (name: string) => fileCandidates(name, cwd, false, matchScore).some((c) => c.label === name);
+    let now = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => (now += 1000));
+    try {
+      expect([listed(order[0]!), listed(order[4999]!), listed(order[5000]!)]).toEqual([true, true, false]);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(listed(order[5000]!)).toBe(true);
+  }, 30000);
+
+  test("with a folder typed before the name, the cap keeps names that hold the typed letters before scattered matches", () => {
+    const cwd = folder([]);
+    mkdirSync(join(cwd, "sub"));
+    const inside = Array.from({ length: 20 }, (_, i) => `archive-of-zeta-${String(i).padStart(2, "0")}.txt`);
+    for (const name of [...inside, ...Array.from({ length: 1000 }, (_, i) => `z-e-t-${i}`)]) writeFileSync(join(cwd, "sub", name), "");
+    const labels = fileCandidates("sub/zet", cwd, false, matchScore).map((c) => c.label);
+    expect(inside.map((name) => `sub/${name}`).filter((label) => !labels.includes(label))).toEqual([]);
+  });
+
+  test("a fully typed name in a folder with more than 300 entries has Run first, above longer names", async () => {
+    const logs = Array.from({ length: 100 }, (_, i) => [`svc${i}.log`, `svc${i}.log.1`]).flat();
+    const cwd = folder([...logs, ...Array.from({ length: 800 }, (_, i) => `a${i}`)]);
+    const wrong: string[] = [];
+    for (let i = 0; i < 100; i++) {
+      const first = (await rows(`view svc${i}.log`, cwd))[0];
+      if (first !== `run svc${i}.log`) wrong.push(`svc${i}.log: ${first}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("an existing folder typed without the slash has Run first when a longer name starts the same", async () => {
+    const cwd = folder([], ["docs", "docs-old"]);
+    expect(await rows("view docs", cwd)).toEqual(["run docs", "docs-old/", "docs/"]);
+  });
+
+  test.skipIf(!caseless)("a name typed in another case than on disk has Run first when a longer name starts the same", async () => {
+    const cwd = folder(["README.md", "readme.md.orig"], ["Documents", "documents-old"]);
+    expect((await rows("view readme.md", cwd))[0]).toBe("run readme.md");
+    expect((await rows("view documents", cwd))[0]).toBe("run documents");
+  });
+
+  test("a name typed in another case than on disk, with no other name like it: its row is picked and inserts the name on disk", async () => {
+    const cwd = folder(["README.md", "Übersicht.md"], ["Desktop"]);
+    const items = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => [i.label, i.insert, i.run === true, i.pick === true]);
+    expect(await items("view desktop")).toEqual([["Desktop/", "Desktop/", false, true]]);
+    expect(await items("view readme.md")).toEqual([["README.md", "README.md ", false, true]]);
+    expect(await items("view übersicht.md")).toEqual([["Übersicht.md", "Übersicht.md ", false, true]]);
+  });
+
+  const folding = existsSync(join(folder(["ΛΟΓΟΣ.txt"]), "λογος.txt"));
+
+  test.skipIf(!folding)("a name typed with Unicode case folding: its row is picked, and Run comes first when a longer name starts the same", async () => {
+    const alone = folder(["ΛΟΓΟΣ.txt", "Straße.md", "ﬁnal.txt"]);
+    const items = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, alone, historyOf([]), NOW))?.items ?? []).map((i) => [i.label, i.insert, i.run === true, i.pick === true]);
+    expect(await items("view λογος.txt")).toEqual([["ΛΟΓΟΣ.txt", "ΛΟΓΟΣ.txt ", false, true]]);
+    expect(await items("view strasse.md")).toEqual([["Straße.md", "Straße.md ", false, true]]);
+    expect(await items("view final.txt")).toEqual([["ﬁnal.txt", "ﬁnal.txt ", false, true]]);
+    const siblings = folder(["ΛΟΓΟΣ.txt", "ΛΟΓΟΣ.txt.bak", "Straße.md", "Strasse.md.orig"]);
+    expect(await rows("view λογος.txt", siblings)).toEqual(["run λογος.txt", "ΛΟΓΟΣ.txt", "ΛΟΓΟΣ.txt.bak"]);
+    const [first, ...rest] = await rows("view strasse.md", siblings);
+    expect([first, rest.sort()]).toEqual(["run strasse.md", ["Strasse.md.orig", "Straße.md"]]);
+  });
+
+  test("a name stored with decomposed accents is listed for letters typed composed", async () => {
+    const cwd = folder(["Re\u0301sume\u0301.md", "R\u00e9ponse.md"]);
+    const result = (await suggest("view R\u00e9s", 8, cwd, historyOf([]), NOW))!;
+    expect(result.items.map((i) => i.label)).toEqual(["Re\u0301sume\u0301.md"]);
+    expect(result.items[0]!.insert).toBe("Re\u0301sume\u0301.md ");
+    expect((await rows("view R\u00e9", cwd)).map((label) => label.normalize("NFC")).sort()).toEqual(["R\u00e9ponse.md", "R\u00e9sum\u00e9.md"]);
+  });
+
+  test("a name typed composed has Run first when it is stored decomposed", async () => {
+    const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht neu.md"]);
+    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md"]);
+  });
+
+  test("a row that matches only by scattered letters is neither picked nor likely", async () => {
+    const cwd = folder(["api.1.gz"]);
+    const history = historyOf([["view api.1.gz", cwd], ["view api.1.gz", cwd]]);
+    const flags = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, cwd, history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
+    expect(await flags("view agz")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view pi.1")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view AP")).toEqual([["api.1.gz", true, true]]);
+  });
+});
+
+describe("redirections and wrapper options", () => {
+  registerSpec("scm", {
+    name: "scm",
+    subcommands: [{ name: "checkout", args: { name: "branch", suggestions: ["main", "maint", "dev"] } }],
+  });
+  const rows = async (buffer: string, cwd: string) =>
+    ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => i.label);
+
+  test("a redirection before or after the subcommand keeps the list", async () => {
+    for (const line of ["scm checkout ma", "scm >out checkout ma", "scm 2>/dev/null checkout ma", "scm > out checkout ma", "scm checkout 2>&1 ma"]) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+    const cwd = project({ Makefile: "build:\ndeploy:\ndev:\n" });
+    expect(await rows("make 2>&1 de", cwd)).toEqual(["deploy", "dev"]);
+  });
+
+  test("the target of a redirection is not offered the command's values", async () => {
+    expect(await rows("scm checkout > ma", "/")).toEqual([]);
+  });
+
+  test("a command after sudo, time or command options and after a backtick keeps the list", async () => {
+    for (const line of ["sudo -u root scm checkout ma", "sudo -E scm checkout ma", "time -p scm checkout ma", "command -p scm checkout ma", "echo `scm checkout ma"]) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+    expect((await rows("sudo -u root scm checkout ", "/")).sort()).toEqual(["dev", "main", "maint"]);
+    expect(await rows("sudo -u ro", "/")).toEqual([]);
+  });
+
+  test("a word after a closed backtick is not offered commands", async () => {
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("kill `pgrep x`; gi")).toContain("git");
+    expect(await labels("kill `pgrep x` gi")).toEqual([]);
+  });
+
+  test("a word after a closed $( ) or <( ) is not offered commands", async () => {
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("echo $(date); gi")).toContain("git");
+    expect(await labels("(cd /tmp) && gi")).toContain("git");
+    expect(await labels("echo $(date) gi")).toEqual([]);
+    expect(await labels("diff <(sort a) gi")).toEqual([]);
+    expect((await rows("echo $(scm checkout ma", "/")).sort()).toEqual(["main", "maint"]);
+  });
+
+  test("a word inside $(( )) and arithmetic from history are not offered as commands", async () => {
+    const history = historyOf([["echo $((count + 1))", "/"], ["echo $((count + 1))", "/"], ["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("cou")).toEqual([]);
+    expect(await labels("echo $(( gi")).toEqual([]);
+    expect(await labels("echo $((1+2)) gi")).toEqual([]);
+    expect(await labels("echo $(( $(gi")).toContain("git");
+  });
+
+  test("zsh's >! and a heredoc keep the list", async () => {
+    for (const line of ["scm >! out checkout ma", "scm << EOF checkout ma", "scm <<- EOF checkout ma"]) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+  });
+
+  test("a command after env, nohup, nice, exec or a long sudo option keeps the list", async () => {
+    const lines = [
+      "env FOO=1 scm checkout ma",
+      "env -i PATH=/bin scm checkout ma",
+      "nohup scm checkout ma",
+      "nice -n 5 scm checkout ma",
+      "exec -a x scm checkout ma",
+      "sudo --user=root scm checkout ma",
+      "sudo --group staff --preserve-env scm checkout ma",
+      "sudo -l scm checkout ma",
+      "sudo --list scm checkout ma",
+    ];
+    for (const line of lines) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+    expect(await rows("sudo --user ro", "/")).toEqual([]);
+  });
+
+  test("an arithmetic command is not offered commands, and history records none from it", async () => {
+    const history = historyOf([
+      ["(( i++ ))", "/"],
+      ["(( i++ ))", "/"],
+      ["for (( i = 0; i < 3; i++ )); do echo; done", "/"],
+      ["git status", "/"],
+      ["git status", "/"],
+      ["git status", "/"],
+    ]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("i")).toEqual([]);
+    expect(await labels("(( gi")).toEqual([]);
+    expect(await labels("(( i++ )) && gi")).toContain("git");
+  });
+
+  test("no rows inside a comment", async () => {
+    registerSpec("each", { name: "each", args: { name: "file", template: "filepaths", isVariadic: true } });
+    const cwd = project({ "notes.txt": "" });
+    expect(await rows("each no", cwd)).toEqual(["notes.txt"]);
+    expect(await rows("each # no", cwd)).toEqual([]);
+    expect(await rows("each a.txt # ", cwd)).toEqual([]);
+  });
+
+  test("a word after a closed =( ) is not offered commands", async () => {
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("diff =(sort a) gi")).toEqual([]);
+    expect(await labels("diff =(sort a); gi")).toContain("git");
+  });
+
+  test("a word inside an array assignment is not offered commands, and history records none from it", async () => {
+    const history = historyOf([["arr=(alpha b)", "/"], ["arr=(alpha b)", "/"], ["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("al")).toEqual([]);
+    expect(await labels("arr=(gi")).toEqual([]);
+    expect(await labels("arr=(a b); gi")).toContain("git");
+    expect(await labels("files=($(gi")).toContain("git");
+  });
+
+  test("a zsh glob flag such as (#i) keeps the list after it", async () => {
+    expect((await rows("ls (#i)*.jpg | scm checkout ma", "/")).sort()).toEqual(["main", "maint"]);
+    expect((await rows("print -l *(#qN) && scm checkout ma", "/")).sort()).toEqual(["main", "maint"]);
+  });
+
+  test("a wrapper's own spec answers while its options and their values are typed", async () => {
+    registerSpec("env", {
+      name: "env",
+      options: [{ name: ["-i", "-"] }, { name: "-u", args: { name: "name", suggestions: ["HOME", "PATH"] } }, { name: "-P", args: { name: "altpath", template: "folders" } }],
+    });
+    const cwd = project({ "notes.txt": "" });
+    mkdirSync(join(cwd, "bin"));
+    expect(await rows("env -", cwd)).toEqual(expect.arrayContaining(["-u", "-P"]));
+    expect(await rows("env -i -u ", cwd)).toEqual(["HOME", "PATH"]);
+    expect(await rows("env -u P", cwd)).toEqual(["PATH"]);
+    expect(await rows("env -P ", cwd)).toEqual(["bin/"]);
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("env -i gi")).toContain("git");
+    expect(await labels("sudo -u root gi")).toContain("git");
   });
 });
 
@@ -391,7 +847,7 @@ describe("aliases", () => {
 
   test("the alias directive runs its command in the current directory", async () => {
     const repo = mkdtempSync(join(tmpdir(), "figxit-git-"));
-    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, stdout: "ignore", stderr: "ignore" });
+    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: pinnedEnv(repo), stdout: "ignore", stderr: "ignore" });
     git("init", "-q");
     git("config", "alias.figxit-test-sw", "checkout");
     registerSpec("gitish", {
@@ -636,6 +1092,14 @@ describe("shell command aliases", () => {
     expect(expand("both")).toEqual(["both"]);
     expect(expand("none", "x")).toEqual(["x"]);
     expect(expand("nope", "foo")).toEqual(["nope", "foo"]);
+  });
+
+  test("an alias to a wrapper with no command keeps the name typed", () => {
+    const aliases = new Map([["_", "sudo "], ["se", "sudo -E"]]);
+    const expand = (...words: string[]) => expandCommandWords(words, aliases);
+    expect(expand("_")).toEqual(["_"]);
+    expect(expand("se")).toEqual(["se"]);
+    expect(expand("se", "git")).toEqual(["git"]);
   });
 
   test("an alias completes like the command it stands for", async () => {
@@ -904,6 +1368,18 @@ describe("specs", () => {
     expect((await labels("tool run --e"))[0]).toBe("--env");
   });
 
+  test("a lone - or -- leaves every option neither picked nor likely, one more letter picks it", async () => {
+    const history = historyOf([["tool run --watch", "/here"], ["tool run --watch", "/here"]]);
+    const flags = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, "/here", history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
+    for (const buffer of ["tool run -", "tool run --"]) {
+      const rows = await flags(buffer);
+      expect(rows.map((row) => row[0])).toContain("--watch");
+      expect({ buffer, rows: rows.filter((row) => row[1] || row[2]) }).toEqual({ buffer, rows: [] });
+    }
+    expect(await flags("tool run --w")).toEqual([["--watch", true, true]]);
+  });
+
   test("used options are hidden unless they repeat", async () => {
     const after = await labels("tool run --watch -v -");
     expect(after).not.toContain("--watch");
@@ -1053,6 +1529,11 @@ describe("tmux pane kept between words", () => {
   test("a pane of another size needs a new origin", () => {
     const cursor = parseShell(["4", "9", "80", "50"], { x: 0, y: 0 })!;
     expect(placeInPane(origin, cursor)).toBeNull();
+  });
+
+  test("keeps the pid of the client tmux names, and none for a detached session", () => {
+    expect(parseOrigin("100 1 7 20 200 52 17 37 on top xterm-ghostty 100 50 4321\n", pad)?.client).toBe(4321);
+    expect(parseOrigin("0 0 8 0     on bottom  80 24 \n", pad)?.client).toBeUndefined();
   });
 });
 
