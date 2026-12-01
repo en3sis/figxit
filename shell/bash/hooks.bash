@@ -1,5 +1,6 @@
 _figxit_hook() {
   _figxit_unpush
+  _figxit_rewrap
   if (( _figxit_recall )); then
     _figxit_recall=0
     _figxit_last="$READLINE_POINT$_figxit_sep$READLINE_LINE"
@@ -10,7 +11,7 @@ _figxit_hook() {
   read -t 0 && return 0
   local state="$READLINE_POINT$_figxit_sep$READLINE_LINE"
   [[ $state == "$_figxit_last" ]] && return 0
-  _figxit_last=$state
+  _figxit_last=$state _figxit_ended=
   _figxit_send "E${_figxit_sep}${READLINE_POINT}${_figxit_sep}${PWD}${_figxit_sep}${READLINE_LINE//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
 }
 
@@ -29,6 +30,13 @@ _figxit_prompt() {
     else
       _figxit_bind emacs
     fi
+  fi
+  _figxit_rewrap
+  local ps0="\$([[ -n \$_figxit_ended ]] || _figxit_send X >/dev/null)"
+  if shopt -q promptvars; then
+    [[ ${PS0-} == *"$ps0"* ]] || PS0+=$ps0
+  elif [[ ${PS0-} == *"$ps0"* ]]; then
+    PS0=${PS0//"$ps0"}
   fi
   _figxit_open || return 0
   _figxit_drain
