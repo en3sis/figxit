@@ -19,6 +19,11 @@ end
 set -g _figxit_sep \x1f
 set -g _figxit_sock $FIGXIT_SOCK
 test -n "$_figxit_sock"; or set _figxit_sock $HOME/.local/state/figxit/engine.sock
+set -l bytes (string escape --style=url -- $_figxit_sock | string replace -ra '%..' x | string length)
+if test $bytes -gt 103
+    echo "figxit: the socket path $_figxit_sock is $bytes bytes, macOS allows 103, so Figxit can't start" >&2
+    return 0
+end
 set -g _figxit_dir (path dirname -- $_figxit_sock)/shell-$fish_pid
 set -g _figxit_home $FIGXIT_HOME
 test -n "$_figxit_home"; or set _figxit_home (path resolve -- (status dirname)/../..)

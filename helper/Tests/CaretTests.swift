@@ -225,7 +225,7 @@ final class CaretTests: XCTestCase {
         let delegate = AppDelegate(caret: client)
         let calls = distributedCalls {
             let server = SocketServer(path: path, handler: { delegate.handle($0, from: $1) }, closed: { client.closed($0) })
-            XCTAssertTrue(server.start())
+            XCTAssertEqual(server.start(), .listening)
             client.send = server.send
             let engine = connect(path)
             let input = connect(path)
