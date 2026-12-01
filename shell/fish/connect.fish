@@ -32,7 +32,10 @@ function _figxit_open
     set _figxit_pid $last_pid
     disown $_figxit_pid 2>/dev/null
     set _figxit_lost 0
-    _figxit_send "H$_figxit_sep$fish_pid$_figxit_sep"(string split -m1 , -- "$TMUX")[1]"$_figxit_sep$TMUX_PANE$_figxit_sep"(string join : -- $PATH)"$_figxit_sep$TERM_PROGRAM$_figxit_sep$HERDR_PANE_ID$_figxit_sep$HERDR_SOCKET_PATH$_figxit_sep$HERDR_BIN_PATH"
+    set -l term $TERM_PROGRAM
+    test -z "$term" -a -n "$KITTY_WINDOW_ID"; and set term kitty
+    test -z "$term" -a -n "$ALACRITTY_WINDOW_ID"; and set term alacritty
+    _figxit_send "H$_figxit_sep$fish_pid$_figxit_sep"(string split -m1 , -- "$TMUX")[1]"$_figxit_sep$TMUX_PANE$_figxit_sep"(string join : -- $PATH)"$_figxit_sep$term$_figxit_sep$HERDR_PANE_ID$_figxit_sep$HERDR_SOCKET_PATH$_figxit_sep$HERDR_BIN_PATH"
 end
 
 function _figxit_aliases
