@@ -60,6 +60,7 @@ _figxit_open() {
 
 _figxit_apply() {
   [[ $1 == S"$_figxit_sep"* ]] && _figxit_visible=${1#*"$_figxit_sep"}
+  [[ $1 == S"$_figxit_sep"1 ]] && _figxit_shown=1
 }
 
 _figxit_drain() {

@@ -44,6 +44,7 @@ _figxit_tab() {
     _figxit_to "$1" pass
     _figxit_visible=0
     _figxit_send N
+    _figxit_watch 0
     _figxit_unwrap "${_figxit_keymap[$1]}-complete"
   fi
 }
@@ -60,6 +61,7 @@ _figxit_enter() {
 
 _figxit_done() {
   local REPLY line=
+  _figxit_watch 0
   _figxit_visible=0
   _figxit_last=
   _figxit_send X || return 0
@@ -101,17 +103,31 @@ _figxit_esc() {
   _figxit_held=1
   _figxit_unpush
   _figxit_drain
+  _figxit_shown=0
   (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
 }
 
 _figxit_modal() {
   _figxit_unpush
   _figxit_drain
-  _figxit_visible=0 _figxit_last=
+  _figxit_visible=0 _figxit_shown=0 _figxit_last=
   _figxit_send N
 }
 
 _figxit_digit() {
   _figxit_count=$2
   bind -m "$1" "\"\\C-x\\C-_y\": \"\\C-x\\C-_u$2\""
+}
+
+_figxit_blur() {
+  _figxit_unpush
+  _figxit_drain
+  (( _figxit_shown )) && _figxit_restore=1
+  _figxit_send "N${_figxit_sep}blur"
+}
+
+_figxit_focus() {
+  (( _figxit_restore && _figxit_shown )) || return 0
+  _figxit_restore=0 _figxit_last=
+  _figxit_hook
 }

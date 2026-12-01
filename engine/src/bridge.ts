@@ -514,6 +514,7 @@ function files(dir: string, receive: (line: string) => void) {
   return {
     pump: wake,
     shell(line: string) {
+      if (line === `S${SEP}1`) put("shown", "1");
       if (line.startsWith(`S${SEP}`)) put("state", line.slice(2));
       else if (line.startsWith(`r${SEP}`)) put("reply", line.slice(2));
       else if (line.startsWith(`s${SEP}`)) put("seen", line.slice(2));

@@ -7,7 +7,7 @@ _figxit_hook() {
 _figxit_update() {
   _figxit_rewrap
   if (( _figxit_recall )); then
-    _figxit_recall=0
+    _figxit_recall=0 _figxit_shown=0
     _figxit_last="$READLINE_POINT$_figxit_sep$READLINE_LINE"
     _figxit_send N
     return 0
@@ -25,7 +25,8 @@ _figxit_update() {
     return 0
   fi
   [[ $state == "$_figxit_last" ]] && return 0
-  _figxit_last=$state _figxit_ended=
+  _figxit_last=$state _figxit_restore=0 _figxit_ended=
+  _figxit_watch 1
   _figxit_send "E${_figxit_sep}${READLINE_POINT}${_figxit_sep}${PWD}${_figxit_sep}${READLINE_LINE//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
 }
 
@@ -53,9 +54,30 @@ _figxit_burst() {
   READLINE_LINE+=$text
 }
 
+_figxit_watch() {
+  [[ ${TERM-} == dumb || -n ${STY-} ]] && return 0
+  (( $1 == _figxit_watching )) && return 0
+  if (( $1 )); then
+    [[ ${PS0-} == *$'\e[?1004l' && -S $_figxit_sock ]] || return 0
+    _figxit_watching=1
+    { printf '\e[?1004h' >/dev/tty; } 2>/dev/null
+  else
+    _figxit_watching=0
+    { printf '\e[?1004l' >/dev/tty; } 2>/dev/null
+  fi
+}
+
+# First in PROMPT_COMMAND: after Ctrl-C, reports are still on while the user's prompt commands run.
+_figxit_unwatch() {
+  local status=$?
+  _figxit_watch 0
+  return "$status"
+}
+
 _figxit_prompt() {
+  _figxit_watch 0
   _figxit_last=
-  _figxit_visible=0
+  _figxit_visible=0 _figxit_shown=0
   [[ -n $_figxit_bound ]] || _figxit_keytimeout
   local mode=emacs
   shopt -q -o vi && mode=vi
@@ -78,6 +100,7 @@ _figxit_prompt() {
     PS0=${PS0//"$ps0"}
   fi
   _figxit_open || return 0
+  [[ ${TERM-} == dumb || -n ${STY-} || ${PS0-} == *$'\e[?1004l' ]] || PS0+=$'\e[?1004l'
   _figxit_drain
   _figxit_aliases
   _figxit_send L

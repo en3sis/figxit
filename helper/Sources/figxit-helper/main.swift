@@ -323,12 +323,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func appActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard let shown = shown, let app = app, app.processIdentifier == shown.terminal.pid,
-              let terminal = Geometry.frontTerminal()
-        else { return popup.hide() }
-        if Caret.handles(terminal) { return placeAtCaret() }
-        guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return dismiss(shown.id) }
-        popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        guard let shown = shown, Self.hidesPopup(shown: shown.terminal.pid, activated: app?.processIdentifier) else { return }
+        dismiss(shown.id)
+    }
+
+    /// Another app coming forward hides the popup. Its own terminal coming back draws nothing:
+    /// the popup returns only through its shell's focus in, so it never shows over another tab.
+    static func hidesPopup(shown: pid_t?, activated: pid_t?) -> Bool {
+        guard let shown = shown else { return false }
+        return activated != shown
     }
 
     func handle(_ line: Data, from client: Int32) -> Data? {

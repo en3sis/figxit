@@ -29,7 +29,7 @@ _figxit_scan() {
 }
 
 _figxit_bind() {
-  local line key widget ours map
+  local line key widget ours map esc
   local -a lines=(${(f)"$(bindkey -M main)"})
   _figxit_scan "${lines[@]}"
   for line in "${lines[@]}"; do
@@ -44,9 +44,25 @@ _figxit_bind() {
     bindkey -M main ${(Q)key} $ours
   done
   _figxit_bind_esc
+  esc=${_figxit_orig[figxit-esc]:-undefined-key}
+  [[ -n $widgets[$esc] ]] || esc=undefined-key
+  if [[ $esc != "$_figxit_mirror" ]]; then
+    for map in command isearch; do
+      line=$(bindkey -M $map '\e')
+      [[ ${line##* } == undefined-key || ${line##* } == "$_figxit_mirror" ]] && bindkey -M $map '\e' $esc
+    done
+    _figxit_mirror=$esc
+  fi
   for map in main vicmd visual viopp; do
     bindkey -M $map '^[[?' figxit-report
     bindkey -M $map '^[[0n' figxit-report-end
+  done
+  for map in $keymaps; do
+    [[ $map == .safe ]] || bindkey -M $map '^[[I' redisplay '^[[O' redisplay
+  done
+  bindkey -M viopp '^[[I' figxit-focus-pending '^[[O' figxit-focus-pending
+  for map in main emacs viins vicmd; do
+    bindkey -M $map '^[[I' figxit-focus '^[[O' figxit-focus
   done
 }
 
