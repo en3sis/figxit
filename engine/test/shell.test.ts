@@ -44,12 +44,15 @@ describe("zsh reply reader", () => {
       "zmodload zsh/datetime",
       "typeset -g _figxit_sep=$'\\x1f' _figxit_asked=${FX_ASKED-7} _figxit_cell= _figxit_typed=",
       "typeset -gi _figxit_reports=${FX_REPORTS:-1} _figxit_seen=${FX_SEEN:-0} _figxit_ends=${FX_ENDS:-1}",
-      "typeset -gF _figxit_wait=${FX_WAIT:-1}",
+      "typeset -gF _figxit_wait=${FX_WAIT:-1} _figxit_asked_at",
       "COLUMNS=120 LINES=35",
       '_figxit_send() { print -r -- "SENT ${1//$_figxit_sep/|}" }',
       body("shell/zsh/cursor.zsh", "_figxit_report"),
+      body("shell/zsh/cursor.zsh", "_figxit_cut"),
+      body("shell/zsh/cursor.zsh", "_figxit_inside"),
       "print -r -- READY",
       "repeat ${FX_RUNS:-1}; do",
+      "  [[ -n $_figxit_asked ]] && _figxit_asked_at=$EPOCHREALTIME",
       "  _figxit_report $FX_MODE",
       '  print -r -- "LEFT [$REPLY] REPORTS $_figxit_reports STATUS $?"',
       "  _figxit_asked=${_figxit_asked:-8}",
@@ -57,7 +60,7 @@ describe("zsh reply reader", () => {
       "local rest= c",
       "while read -s -k 1 -t 0.3 c; do rest+=$c; done",
       'print -r -- "REST [$rest]"',
-      'print -r -- "TYPED [$_figxit_typed] ENDS $_figxit_ends"',
+      'print -r -- "TYPED [$_figxit_typed] ENDS $_figxit_ends SEEN $_figxit_seen"',
       "",
     ].join("\n"),
   );
@@ -92,6 +95,7 @@ describe("zsh reply reader", () => {
       rest: /REST \[([^\]]*)\]/.exec(out)?.[1],
       typed: /TYPED \[([^\]]*)\]/.exec(out)?.[1],
       ends: /ENDS (\d)/.exec(out)?.[1],
+      seen: /SEEN (\d)/.exec(out)?.[1],
       status: [...out.matchAll(/STATUS (\d+)/g)].map((m) => Number(m[1])),
       marked: out.includes(`${ESC}[5n`),
       answered,
@@ -129,9 +133,9 @@ describe("zsh reply reader", () => {
     expect({ sent, left }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"] });
   });
 
-  test("keeps reports on after a reply that comes too late", async () => {
+  test("pauses reports after a reply that comes too late, and a reply in time turns them back on", async () => {
     const { sent, left } = await read(["62c", 250, `62c${ESC}[5;12R${END}`], { FX_WAIT: "0.2", FX_RUNS: "2", FX_SEEN: "1" });
-    expect({ sent, left }).toEqual({ sent: ["C|7", "C|8|5|12|120|35|"], left: [" on", " on"] });
+    expect({ sent, left }).toEqual({ sent: ["C|7", "C|8|5|12|120|35|"], left: [" paused", " on"] });
   });
 
   test("pauses reports until the next prompt when the first reply of a new shell comes too late", async () => {
@@ -145,19 +149,35 @@ describe("zsh reply reader", () => {
     expect([esc.left, cut.left]).toEqual([[`x${ESC} paused`], ["x paused"]]);
   });
 
-  test("turns reports off when the terminal answers without a cursor position", async () => {
+  test("turns reports off when the terminal answers the end marker without a cursor position", async () => {
+    const { sent, left } = await read([`62c${END}`]);
+    expect({ sent, left }).toEqual({ sent: ["C|7"], left: [" off"] });
+  });
+
+  test("pauses reports when keys come with a reply that has no cursor position", async () => {
     const { sent, left } = await read([`62cxy${END}`]);
-    expect({ sent, left }).toEqual({ sent: ["C|7"], left: ["xy off"] });
+    expect({ sent, left }).toEqual({ sent: ["C|7"], left: ["xy paused"] });
   });
 
-  test("turns reports off when the terminal does not answer at all", async () => {
+  test("pauses reports when the terminal does not answer at all", async () => {
     const { left } = await read([], { FX_WAIT: "0.2", FX_MODE: "drain" });
-    expect(left).toEqual([" off"]);
+    expect(left).toEqual([" paused"]);
   });
 
-  test("turns reports back on when a reply comes after the shell stopped asking", async () => {
-    const { sent, left } = await read([`62c${ESC}[5;12R${END}`], { FX_REPORTS: "-1", FX_ASKED: "" });
-    expect({ sent, left }).toEqual({ sent: [], left: [" on"] });
+  test("leaves reports alone when a reply comes after the shell stopped asking", async () => {
+    const { sent, left, rest } = await read([`62c${ESC}[5;12R${END}`], { FX_REPORTS: "-1", FX_ASKED: "" });
+    expect({ sent, left, rest }).toEqual({ sent: [], left: [" off"], rest: END });
+  });
+
+  test("drops a stray reply that comes with no query open within 50 ms, and leaves reports alone", async () => {
+    const { sent, left, rest, answered } = await read(["62;22c", 200, "x"], { FX_ASKED: "" });
+    expect({ sent, left, rest }).toEqual({ sent: [], left: [" on"], rest: "x" });
+    expect(answered).toBeLessThan(500);
+  });
+
+  test("drops a stray mode report that comes with no query open, and leaves reports alone", async () => {
+    const { left } = await read(["2026;2$y"], { FX_ASKED: "" });
+    expect(left).toEqual([" on"]);
   });
 
   test("right after asking, reads the end marker that follows the cursor position", async () => {
@@ -175,29 +195,67 @@ describe("zsh reply reader", () => {
     expect({ sent, rest, typed }).toEqual({ sent: ["C|7|5|12|120|35|"], rest: END, typed: `${ESC}${ESC}` });
   });
 
+  test("right after asking, a key typed inside the cursor position pauses reports instead of turning them off", async () => {
+    const { sent, left, typed } = await read([`${ESC}[?62c${ESC}[5;1x2R${END}`], { FX_MODE: "ask" });
+    expect({ sent, left, typed }).toEqual({ sent: ["C|7"], left: [" paused"], typed: `${ESC}[5;1x2R` });
+  });
+
   test("right after asking, holds keys typed just before the end marker and asks for a new marker", async () => {
     const { left, rest, typed, marked } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x", 50, `${END}`], { FX_MODE: "ask" });
     expect({ left, rest, typed, marked }).toEqual({ left: [" on"], rest: "", typed: "x", marked: true });
   });
 
-  test("right after asking, waits past the time limit for a reply that comes after typed keys", async () => {
-    const { sent, left, rest, typed } = await read(["ab", 400, `${ESC}[?62c${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
-    expect({ sent, left, rest, typed }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: END, typed: "ab" });
+  test("right after asking, stops at the time limit when keys were typed, and gives the keys back to type into the line", async () => {
+    const { sent, left, rest, typed, answered } = await read(["ab", 400, `${ESC}[?62c${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect({ sent, left, rest, typed }).toEqual({ sent: ["C|7"], left: ["ab paused"], rest: `${ESC}[?62c${ESC}[5;12R${END}`, typed: "" });
+    expect(answered).toBeLessThan(550);
+  });
+
+  test("right after asking, gives back the keys typed before the time limit up to the first control key, and holds the rest", async () => {
+    const { left, typed } = await read([`ab\tc${ESC}[Dd`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect({ left, typed }).toEqual({ left: ["ab paused"], typed: `\tc${ESC}[Dd` });
+  });
+
+  test("right after asking, holds a paste that is still coming in at the time limit whole", async () => {
+    const paste = `${ESC}[200~${"echo one; ".repeat(89)}${ESC}[201~`;
+    const { left, rest, typed } = await read([`ab${paste.slice(0, 456)}`, 400, paste.slice(456)], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect({ left, rest, typed }).toEqual({ left: ["ab paused"], rest: "", typed: paste });
+  });
+
+  test("right after asking, reads a paste that pauses across the time limit to its end", async () => {
+    const { left, rest, typed } = await read(["ab", 100, `${ESC}[200~one`, 250, ` two${ESC}[201~`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect({ left, rest, typed }).toEqual({ left: ["ab paused"], rest: "", typed: `${ESC}[200~one two${ESC}[201~` });
+  });
+
+  test("right after asking, reads a paste typed after the cursor position that pauses across the time limit to its end", async () => {
+    const { left, rest, typed, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, `${ESC}[200~one`, 300, ` two${ESC}[201~`, 50, END], { FX_MODE: "ask", FX_WAIT: "0.2" });
+    expect({ left, rest, typed, ends }).toEqual({ left: [" on"], rest: END, typed: `${ESC}[200~one two${ESC}[201~`, ends: "0" });
+  });
+
+  test("right after asking, reads a reply that pauses across the time limit to its end, and stops waiting in place", async () => {
+    const { sent, left, rest, typed, seen } = await read([150, `${ESC}[?62c`, 250, `${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect({ sent, left, rest, typed, seen }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: END, typed: "", seen: "0" });
+  });
+
+  test("right after asking, two Ctrl-C end the wait for a paste that does not end", async () => {
+    const { status, answered } = await read([`${ESC}[200~one`, 300, "\x03", 100, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect(status).toEqual([1]);
+    expect(answered).toBeLessThan(2000);
   });
 
   test("right after asking, stops at the time limit when nothing comes", async () => {
     const { sent, left, rest, typed } = await read([400, `${ESC}[?62c${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
-    expect({ sent, left, rest, typed }).toEqual({ sent: ["C|7"], left: [" on"], rest: `${ESC}[?62c${ESC}[5;12R${END}`, typed: "" });
+    expect({ sent, left, rest, typed }).toEqual({ sent: ["C|7"], left: [" paused"], rest: `${ESC}[?62c${ESC}[5;12R${END}`, typed: "" });
   });
 
-  test("right after asking, waits past the time limit for an end marker that comes after typed keys", async () => {
-    const { left, rest, typed, marked } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x", 350, END], { FX_MODE: "ask", FX_WAIT: "0.2" });
-    expect({ left, rest, typed, marked }).toEqual({ left: [" on"], rest: "", typed: "x", marked: true });
+  test("right after asking, stops waiting for the end marker at the time limit and holds the keys typed after the cursor position", async () => {
+    const { left, rest, typed, marked, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, 50, "x", 350, END], { FX_MODE: "ask", FX_WAIT: "0.2" });
+    expect({ left, rest, typed, marked, ends }).toEqual({ left: [" on"], rest: END, typed: "x", marked: false, ends: "0" });
   });
 
   test("right after asking, holds keys and asks for a new end marker when the reply has no position", async () => {
     const { sent, left, typed, marked } = await read([`xy${ESC}[?62c${END}`], { FX_MODE: "ask" });
-    expect({ sent, left, typed, marked }).toEqual({ sent: ["C|7"], left: [" off"], typed: "xy", marked: true });
+    expect({ sent, left, typed, marked }).toEqual({ sent: ["C|7"], left: [" paused"], typed: "xy", marked: true });
   });
 
   test("right after asking, Ctrl-C still reads a late reply and reports the interrupt", async () => {
@@ -206,8 +264,8 @@ describe("zsh reply reader", () => {
   });
 
   test("right after asking, a second Ctrl-C ends the wait after the time limit", async () => {
-    const { sent, typed, status, answered } = await read(["ab", 300, "\x03", 100, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
-    expect({ sent, typed, status }).toEqual({ sent: ["C|7"], typed: "ab", status: [1] });
+    const { sent, left, status, answered } = await read([50, "\x03", 300, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    expect({ sent, left, status }).toEqual({ sent: ["C|7"], left: [" on"], status: [1] });
     expect(answered).toBeGreaterThan(550);
     expect(answered).toBeLessThan(2000);
   });
@@ -221,7 +279,7 @@ describe("zsh reply reader", () => {
 describe("the popup flag", () => {
   test("zsh: S lines set it, also while a cursor report reads them, and a new line and a command clear it", () => {
     const script = [
-      "typeset -g _figxit_sep=$'\\x1f' _figxit_asked= _figxit_from=",
+      "typeset -g _figxit_sep=$'\\x1f' _figxit_asked= _figxit_next= _figxit_from=",
       "typeset -gi _figxit_visible=0",
       body("shell/zsh/connect.zsh", "_figxit_apply"),
       body("shell/zsh/cursor.zsh", "_figxit_queued"),
@@ -232,7 +290,7 @@ describe("the popup flag", () => {
       '_figxit_apply "S${_figxit_sep}1"; print -r -- "S1 $_figxit_visible"',
       '_figxit_apply "S${_figxit_sep}0"; print -r -- "S0 $_figxit_visible"',
       'exec {_figxit_from}<<<"S${_figxit_sep}1"$\'\\n\'"Q${_figxit_sep}9"',
-      '_figxit_queued; print -r -- "queued $_figxit_visible $_figxit_asked"',
+      '_figxit_queued; print -r -- "queued $_figxit_visible $_figxit_next"',
       'exec {_figxit_from}<<<"S${_figxit_sep}0"',
       '_figxit_queued; print -r -- "queued $_figxit_visible"',
       '_figxit_asked= _figxit_visible=1; _figxit_line_init; print -r -- "line $_figxit_visible"',
@@ -279,7 +337,7 @@ describe("zsh cursor query", () => {
       "bindkey -e",
       "typeset -g _figxit_sep=$'\\x1f' _figxit_asked= _figxit_size= _figxit_cell= _figxit_typed=",
       "typeset -gF _figxit_asked_at=0 _figxit_wait=${FX_WAIT:-5}",
-      "typeset -gi _figxit_reports=1 _figxit_seen=0 _figxit_ends=0 _figxit_visible=0 _figxit_held=0 _figxit_depth=0",
+      "typeset -gi _figxit_reports=1 _figxit_seen=0 _figxit_ends=0 _figxit_visible=0 _figxit_held=0 _figxit_depth=0 _figxit_timed=1",
       "typeset -gA _figxit_orig _figxit_base",
       "typeset -g _figxit_last= _figxit_fd= _figxit_sock=$PWD/none.sock",
       `source ${root}/shell/zsh/connect.zsh`,
@@ -313,6 +371,7 @@ describe("zsh cursor query", () => {
       "bindkey '^[[24~' _fx_line",
       "zle -N zle-line-init _figxit_line_init",
       "zle -N zle-line-pre-redraw _figxit_redraw",
+      "precmd_functions+=(_figxit_precmd)",
       `exec {fd}<>${fifo}`,
       "zle -F -w $fd _figxit_recv",
       `exec {other}<>${other}`,
@@ -394,7 +453,12 @@ describe("zsh cursor query", () => {
       },
     };
     z.type(`source ${rc}\r`);
-    await until("prompt", () => lines().includes("READY"), 10000 * SCALE);
+    try {
+      await until("prompt", () => lines().includes("READY"), 10000 * SCALE);
+    } catch (error) {
+      await z.close();
+      throw error;
+    }
     return z;
   }
 
@@ -563,7 +627,7 @@ describe("zsh cursor query", () => {
   );
 
   test(
-    "keys typed while zsh waits past the time limit for the reply come back in order",
+    "keys typed while zsh waits for a reply that comes after the time limit come back in order",
     async () => {
       const z = await start({ FX_WAIT: "0.3" });
       try {
@@ -571,8 +635,8 @@ describe("zsh cursor query", () => {
         await z.query(6);
         await z.query(7, [50, "x", 400, `${ESC}[D`, 100, reply("")]);
         z.type("y");
-        expect(await z.line()).toEqual(["LINE [echo oneyx] REPORTS 1"]);
-        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7|5|12|120|35|20|8|600|960"]);
+        expect(await z.line()).toEqual(["LINE [echo oneyx] REPORTS 0"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"]);
       } finally {
         await z.close();
       }
@@ -692,28 +756,186 @@ describe("zsh cursor query", () => {
   );
 
   test(
-    "when the terminal stops answering, two Ctrl-C end the wait, and the next query is answered",
+    "when the terminal stops answering, the wait ends at the time limit with the typed keys in the line, and the next prompt asks again",
     async () => {
-      const z = await start({ FX_WAIT: "0.3" });
+      const z = await start({ FX_WAIT: "0.5" });
       try {
         await z.typed("wc ");
         await z.query(6);
         await z.line();
-        const prompts = z.prompts();
         z.engine("Q\x1f7");
         await z.until("query 7", () => z.queries() > 1);
+        const from = z.screen().length;
+        const asked = performance.now();
         z.type("ab");
-        await Bun.sleep(800);
+        await z.until("echo of ab", () => z.screen().slice(from).includes("ab"), 3000);
+        expect(performance.now() - asked).toBeLessThan(1500);
+        z.type("c");
+        expect(await z.line()).toEqual(["LINE [wc abc] REPORTS 0"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"]);
+        const prompts = z.prompts();
         z.type("\x03");
-        await Bun.sleep(200);
-        z.type("\x03");
-        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
-        z.type(END);
         await z.until("new prompt", () => z.prompts() > prompts);
         await z.typed("x");
         await z.query(8);
         expect(await z.line()).toEqual(["LINE [x] REPORTS 1"]);
         expect(z.sent().at(-1)).toBe("SENT C|8|5|12|120|35|20|8|600|960");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a printable key with its own binding, typed while the terminal does not answer, still runs its binding",
+    async () => {
+      const z = await start({ FX_KEYS: "1", FX_WAIT: "0.5" });
+      try {
+        z.type("_fx_q() { print -r -- Q >> $FX_OUT }; zle -N _fx_q; bindkey q _fx_q\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN _fx_q")));
+        await z.typed("wc ");
+        await z.query(6);
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        z.type("xq");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        await z.typed("z");
+        await z.until("binding", () => z.lines().includes("Q"));
+        expect(await z.line()).toEqual(["LINE [wc xz] REPORTS 0"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "letters typed while the terminal does not answer still go through a widget that wraps self-insert, such as url-quote-magic",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        z.type("autoload -Uz url-quote-magic; zle -N self-insert url-quote-magic\r");
+        await z.until("self-insert", () => z.lines().some((line) => line.startsWith("RAN autoload")));
+        await z.typed("curl http://x/");
+        await z.query(6);
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        z.type("a?b");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        z.type(reply(""));
+        expect(await z.line()).toEqual(["LINE [curl http://x/a\\?b] REPORTS 0"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "letters typed while the terminal does not answer reach the engine and the line-pre-redraw hooks with the line when zsh stops waiting, before the next key",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        z.type('_figxit_send() { print -r -- "SENT ${1//$_figxit_sep/|}" >> $FX_OUT }; _fx_hook() { print -r -- "HOOK [$BUFFER]" >> $FX_OUT; _figxit_redraw }; zle -N zle-line-pre-redraw _fx_hook\r');
+        await z.until("send", () => z.lines().some((line) => line.startsWith("RAN _figxit_send")));
+        await z.typed("wc ");
+        await z.query(6);
+        await z.line();
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        z.type("ab");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        z.other("after");
+        await z.until("other handler", () => z.lines().includes("OTHER [after]"));
+        expect(z.sent().filter((line) => line.startsWith("SENT E|")).at(-1)?.split("|")[3]).toBe("wc ab");
+        expect(z.lines().filter((line) => line.startsWith("HOOK ")).at(-1)).toBe("HOOK [wc ab]");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply that comes after Enter to a query zsh stopped waiting for in place stays out of the command, and is not echoed",
+    async () => {
+      const z = await start({ FX_WAIT: "1" });
+      try {
+        z.type("preexec_functions+=(_figxit_preexec)\r");
+        await z.until("hook", () => z.lines().some((line) => line.startsWith("RAN preexec_functions")));
+        await z.typed('read -r line; print -r -- "GOT [$line]" >> $FX_OUT');
+        await z.query(6);
+        await z.line();
+        z.engine("Q\x1f7");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        const from = z.screen().length;
+        z.type("\r");
+        await z.until("preexec", () => z.lines().some((line) => line.startsWith("RAN read")));
+        await Bun.sleep(300);
+        z.type(reply(""));
+        await Bun.sleep(100);
+        z.type("def\r");
+        await z.until("read", () => z.lines().some((line) => line.startsWith("GOT ")));
+        expect(z.lines().filter((line) => line.startsWith("GOT "))).toEqual(["GOT [def]"]);
+        expect(z.screen().slice(from)).not.toContain("62;22c");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply that comes after Enter to a query zsh gave up on before it was answered stays out of the command, and is not echoed",
+    async () => {
+      const z = await start({ FX_WAIT: "1" });
+      try {
+        z.type("preexec_functions+=(_figxit_preexec)\r");
+        await z.until("hook", () => z.lines().some((line) => line.startsWith("RAN preexec_functions")));
+        await z.typed('read -r line; print -r -- "GOT [$line]" >> $FX_OUT');
+        z.engine("Q\x1f6");
+        await z.until("query 6", () => z.queries() > 0);
+        await Bun.sleep(1100);
+        z.engine("Q\x1f7");
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        const from = z.screen().length;
+        z.type("\r");
+        await z.until("preexec", () => z.lines().some((line) => line.startsWith("RAN read")));
+        await Bun.sleep(300);
+        z.type(reply(z.screen()));
+        await Bun.sleep(100);
+        z.type("def\r");
+        await z.until("read", () => z.lines().some((line) => line.startsWith("GOT ")));
+        expect(z.lines().filter((line) => line.startsWith("GOT "))).toEqual(["GOT [def]"]);
+        expect(z.sent()).toEqual(["SENT C|7"]);
+        expect(z.screen().slice(from)).not.toContain("62;22c");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "after Enter waited for a reply that did not come, the next command gets the keys typed right after its Enter",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        z.type("preexec_functions+=(_figxit_preexec)\r");
+        await z.until("hook", () => z.lines().some((line) => line.startsWith("RAN preexec_functions")));
+        await z.typed("true");
+        z.engine("Q\x1f6");
+        await z.until("query 6", () => z.queries() > 0);
+        const prompts = z.prompts();
+        z.type("\r");
+        await z.until("next prompt", () => z.prompts() > prompts);
+        await z.typed('read -r line; print -r -- "GOT [$line]" >> $FX_OUT');
+        z.type("\r");
+        await z.until("preexec", () => z.lines().some((line) => line.startsWith("RAN read")));
+        z.type("abc\r");
+        await z.until("read", () => z.lines().some((line) => line.startsWith("GOT ")));
+        expect(z.lines().filter((line) => line.startsWith("GOT "))).toEqual(["GOT [abc]"]);
       } finally {
         await z.close();
       }
@@ -736,6 +958,223 @@ describe("zsh cursor query", () => {
         z.type(END);
         await Bun.sleep(100);
         expect(await z.line()).toEqual(["LINE [x] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply that comes after the time limit is dropped, and the shell asks again at the next prompt without waiting for the reply",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        await z.query(7, [100, "ab", 600, reply("")]);
+        expect(await z.line()).toEqual(["LINE [wc ab] REPORTS 0"]);
+        z.engine("Q\x1f8");
+        await z.until("answer to 8", () => z.sent().includes("SENT C|8"));
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 2, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8"] });
+        const prompts = z.prompts();
+        z.type("\x03");
+        await z.until("new prompt", () => z.prompts() > prompts);
+        await z.typed("x");
+        z.engine("Q\x1f9");
+        await z.until("query 9", () => z.queries() > 2);
+        await z.typed("y");
+        z.type(reply(""));
+        await z.until("answer to 9", () => z.sent().some((line) => line.startsWith("SENT C|9|")));
+        expect(await z.line()).toEqual(["LINE [xy] REPORTS 1"]);
+        expect(z.sent().at(-1)).toBe("SENT C|9|5|12|120|35|20|8|600|960");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply in parts that comes after the time limit is dropped whole, and none of it is typed into the line",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        await z.query(7, [100, "ab", 700, `${ESC}[?62;22c`, 25, `${ESC}[4;600;960t`, 25, `${ESC}[6;20;8t`, 25, `${ESC}[5;12R`, 25, END]);
+        expect(await z.line()).toEqual(["LINE [wc ab] REPORTS 0"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply that pauses across the time limit is read to its end, none of it is typed into the line, and the next query does not wait in place",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        await z.query(7, [100, "ab", 300, `${ESC}[?62;22c`, 300, `${ESC}[5;12R${END}`]);
+        expect(await z.line()).toEqual(["LINE [wc ab] REPORTS 1"]);
+        z.engine("Q\x1f8");
+        await z.until("query 8", () => z.queries() > 2);
+        await z.typed("c");
+        z.type(reply(""));
+        await z.until("answer to 8", () => z.sent().some((line) => line.startsWith("SENT C|8|")));
+        expect(await z.line()).toEqual(["LINE [wc abc] REPORTS 1"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7|5|12|120|35|20|8|600|960", "SENT C|8|5|12|120|35|20|8|600|960"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a paste that is still coming in at the time limit is read whole, and a newline in it does not run the line",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        await Bun.sleep(300);
+        z.type(`${ESC}[200~echo one`);
+        await Bun.sleep(300);
+        z.type(`\recho two${ESC}[201~`);
+        await z.until("answer to 7", () => z.sent().includes("SENT C|7"));
+        await Bun.sleep(300);
+        z.type(reply(""));
+        expect(await z.line()).toEqual(["LINE [wc echo one", "echo two] REPORTS 0"]);
+        expect(z.lines().filter((line) => line.startsWith("RAN "))).toEqual([]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a query that comes while the first reply of a shell is on its way is asked again once that reply is in",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("git ch");
+        z.engine("Q\x1f6");
+        await z.until("query 6", () => z.queries() > 0);
+        z.engine("Q\x1f7", "Q\x1f8");
+        await Bun.sleep(200);
+        z.type(`${ESC}[?62;22c${PLAIN}${ESC}[5;10R${END}`);
+        await z.until("query 8", () => z.queries() > 1, 3000);
+        z.type(`${ESC}[?62;22c${ESC}[5;12R${END}`);
+        await z.until("answer to 8", () => z.sent().some((line) => line.startsWith("SENT C|8")));
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({
+          queries: 2,
+          sent: ["SENT C|6|5|10|120|35|20|8|600|960", "SENT C|8|5|12|120|35|20|8|600|960"],
+        });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in a shell whose replies come without an end marker, a late reply to a query zsh gave up on is not sent as the answer to the next query",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.typed("wc ");
+        await z.query(6, [`${ESC}[?62;22c${PLAIN}${ESC}[5;12R`]);
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        await Bun.sleep(700);
+        z.engine("Q\x1f8");
+        await z.until("answer to 8", () => z.sent().some((line) => line.startsWith("SENT C|8")));
+        z.type(`${ESC}[?62;22c${ESC}[5;12R${END}`);
+        await z.typed("x");
+        expect(await z.line()).toEqual(["LINE [wc x] REPORTS 0"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 2, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|8"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a terminal reply that reaches the prompt with no query open is dropped at once, and the next query still gets a position",
+    async () => {
+      const z = await start();
+      try {
+        z.type(`${ESC}[?62;22c`);
+        const typed = performance.now();
+        await z.typed("x");
+        expect(performance.now() - typed).toBeLessThan(1000);
+        z.type(`${ESC}[?2026;2$y`);
+        await z.typed("y");
+        expect(await z.line()).toEqual(["LINE [xy] REPORTS 1"]);
+        await z.query(6);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "in vi mode, an Esc right before the first reply of a shell goes to command mode, and the reply is still read",
+    async () => {
+      const z = await start({ FX_KEYS: "1" });
+      try {
+        z.type("bindkey -v; bindkey -M viins '^[[24~' _fx_line; bindkey -M vicmd '^[[24~' _fx_line\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN bindkey")));
+        await z.typed("echo hello");
+        await z.query(6, [ESC, 20, reply("")]);
+        expect(await z.line()).toEqual(["LINE [echo hello] REPORTS 1"]);
+        z.type("A");
+        expect(await z.line()).toEqual(["LINE [echo hello] REPORTS 1"]);
+        await z.query(7);
+        expect(await z.line()).toEqual(["LINE [echo hello] REPORTS 1"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|", "SENT C|7|5|12|120|35|"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "keys typed between Enter and a late first reply stay off the next line, and neither they nor the reply are echoed",
+    async () => {
+      const z = await start({ FX_WAIT: "1" });
+      try {
+        z.type("preexec_functions+=(_figxit_preexec)\r");
+        await z.until("hook", () => z.lines().some((line) => line.startsWith("RAN preexec_functions")));
+        await z.typed("echo hi");
+        z.engine("Q\x1f6");
+        await z.until("query 6", () => z.queries() > 0);
+        const from = z.screen().length;
+        const prompts = z.prompts();
+        z.type("\r");
+        await z.until("preexec", () => z.lines().includes("RAN echo hi"));
+        await Bun.sleep(300);
+        z.type("secret\r");
+        await Bun.sleep(100);
+        z.type(reply(z.screen()));
+        await z.until("next prompt", () => z.prompts() > prompts);
+        expect(await z.line()).toEqual(["LINE [] REPORTS 1"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960"]);
+        expect(z.screen().slice(from)).not.toContain("secret");
+        expect(z.screen().slice(from)).not.toContain("62;22c");
       } finally {
         await z.close();
       }
@@ -807,7 +1246,7 @@ describe("zsh cursor query", () => {
   );
 
   test(
-    "a terminal that never answers leaves typed keys alone, and reports turn off",
+    "a terminal that never answers leaves typed keys alone, and reports pause until the next prompt",
     async () => {
       const z = await start({ FX_WAIT: "0.5" });
       try {
@@ -818,7 +1257,7 @@ describe("zsh cursor query", () => {
         await Bun.sleep(600);
         z.engine("Q\x1f8");
         await z.until("answer", () => z.lines().includes("SENT C|8"));
-        expect({ queries: z.queries(), line: await z.line() }).toEqual({ queries: 1, line: ["LINE [wc ab] REPORTS -1"] });
+        expect({ queries: z.queries(), line: await z.line() }).toEqual({ queries: 1, line: ["LINE [wc ab] REPORTS 0"] });
       } finally {
         await z.close();
       }

@@ -7,9 +7,32 @@ _figxit_bind_esc() {
   bindkey -M main '\e' figxit-esc
 }
 
+_figxit_scan() {
+  emulate -L zsh
+  setopt extendedglob
+  local line first rest widget last c
+  local -a match mbegin mend
+  _figxit_bound=
+  for line; do
+    [[ $line == (#b)\"(\\[\\\"^]|[^\\^])(*)\"\ (*) ]] || continue
+    first=${match[1]#\\} rest=$match[2] widget=$match[3]
+    [[ $widget == self-insert && $rest == (|\"-\"*) ]] && continue
+    if [[ $rest == (#b)\"-\"(\\[\\\"^]|[^\\^]) ]]; then
+      last=${match[1]#\\}
+      for (( c = #first; c <= #last; c++ )); do
+        _figxit_bound+=${(#)c}
+      done
+    else
+      _figxit_bound+=$first
+    fi
+  done
+}
+
 _figxit_bind() {
-  local line key widget ours
-  for line in ${(f)"$(bindkey -M main)"}; do
+  local line key widget ours map
+  local -a lines=(${(f)"$(bindkey -M main)"})
+  _figxit_scan "${lines[@]}"
+  for line in "${lines[@]}"; do
     key=${line%% *}
     ours=$_figxit_keys[$key]
     [[ -n $ours ]] || continue
@@ -21,8 +44,10 @@ _figxit_bind() {
     bindkey -M main ${(Q)key} $ours
   done
   _figxit_bind_esc
-  bindkey -M main '^[[?' figxit-report
-  bindkey -M main '^[[0n' figxit-report-end
+  for map in main vicmd visual viopp; do
+    bindkey -M $map '^[[?' figxit-report
+    bindkey -M $map '^[[0n' figxit-report-end
+  done
 }
 
 _figxit_keytimeout() {
