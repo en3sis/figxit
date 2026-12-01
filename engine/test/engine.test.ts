@@ -20,12 +20,13 @@ import { commandWords, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
 import { verbOf } from "../src/verbs";
 import { pinnedEnv } from "./env";
+import { temp } from "./temp";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
 
 function project(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "figxit-"));
+  const dir = temp(mkdtempSync(join(tmpdir(), "figxit-")));
   for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
   return dir;
 }
@@ -577,7 +578,7 @@ describe("Makefile and package.json", () => {
   });
 
   test("does not read a Makefile or package.json that is not a regular file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "figxit-fifo-"));
+    const dir = temp(mkdtempSync(join(tmpdir(), "figxit-fifo-")));
     Bun.spawnSync(["mkfifo", join(dir, "Makefile"), join(dir, "package.json")]);
     const sources = join(import.meta.dir, "../src/sources");
     for (const words of [["make"], ["npm", "run"]]) {
@@ -855,7 +856,7 @@ describe("aliases", () => {
   });
 
   test("the alias directive runs its command in the current directory", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "figxit-git-"));
+    const repo = temp(mkdtempSync(join(tmpdir(), "figxit-git-")));
     const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: pinnedEnv(repo), stdout: "ignore", stderr: "ignore" });
     git("init", "-q");
     git("config", "alias.figxit-test-sw", "checkout");
@@ -1144,8 +1145,8 @@ describe("figxit specs", () => {
   };
 
   test("z lists zoxide folders in zoxide's order for the words typed", async () => {
-    const bin = mkdtempSync(join(tmpdir(), "figxit-bin-"));
-    const cwd = mkdtempSync(join(tmpdir(), "figxit-z-"));
+    const bin = temp(mkdtempSync(join(tmpdir(), "figxit-bin-")));
+    const cwd = temp(mkdtempSync(join(tmpdir(), "figxit-z-")));
     const home = homedir();
     writeFileSync(
       join(bin, "zoxide"),
@@ -1167,8 +1168,8 @@ describe("figxit specs", () => {
   });
 
   test("z shows nothing when zoxide is not installed", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "figxit-z-"));
-    await withPath(mkdtempSync(join(tmpdir(), "figxit-bin-")), async () => {
+    const cwd = temp(mkdtempSync(join(tmpdir(), "figxit-z-")));
+    await withPath(temp(mkdtempSync(join(tmpdir(), "figxit-bin-"))), async () => {
       expect(await suggest("z ze", 4, cwd, historyOf([]), NOW)).toBeNull();
     });
   });
@@ -1687,7 +1688,7 @@ describe("atuin history", () => {
   }
 
   test("the database is found where atuin keeps it", () => {
-    const home = mkdtempSync(join(tmpdir(), "figxit-home-"));
+    const home = temp(mkdtempSync(join(tmpdir(), "figxit-home-")));
     const make = (path: string, body = "") => {
       mkdirSync(join(home, path, ".."), { recursive: true });
       writeFileSync(join(home, path), body);
@@ -1990,7 +1991,7 @@ describe("cursor report from the shell", () => {
 
 describe("user specs in ~/.config/figxit/specs", () => {
   async function withUserSpecs(run: (dir: string) => Promise<void>) {
-    const dir = mkdtempSync(join(tmpdir(), "figxit-user-specs-"));
+    const dir = temp(mkdtempSync(join(tmpdir(), "figxit-user-specs-")));
     const saved = process.env.FIGXIT_USER_SPECS;
     process.env.FIGXIT_USER_SPECS = dir;
     try {
@@ -2120,7 +2121,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("every folder between a spec and $HOME is checked", () => {
-    const home = mkdtempSync(join(tmpdir(), "figxit-home-"));
+    const home = temp(mkdtempSync(join(tmpdir(), "figxit-home-")));
     const folders = [".config", ".config/figxit", ".config/figxit/specs", ".config/figxit/specs/tool"];
     for (const folder of folders) mkdirSync(join(home, folder), { mode: 0o755 });
     const file = join(home, ".config/figxit/specs/tool/plugin.js");
@@ -2134,7 +2135,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("outside $HOME, the folders above the spec are checked up to the ones that lead to $HOME", () => {
-    const base = mkdtempSync(join(tmpdir(), "figxit-outside-"));
+    const base = temp(mkdtempSync(join(tmpdir(), "figxit-outside-")));
     const home = join(base, "home");
     const specs = join(base, "config/figxit/specs");
     mkdirSync(home);
@@ -2147,7 +2148,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("the folders a symlinked spec really lives in are checked too", () => {
-    const base = mkdtempSync(join(tmpdir(), "figxit-links-"));
+    const base = temp(mkdtempSync(join(tmpdir(), "figxit-links-")));
     const home = join(base, "home");
     const shared = join(base, "shared");
     mkdirSync(join(home, ".config"), { recursive: true, mode: 0o755 });
@@ -2168,7 +2169,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("every link on the way to a spec is followed, and the folder each link sits in is checked", () => {
-    const home = mkdtempSync(join(tmpdir(), "figxit-hops-"));
+    const home = temp(mkdtempSync(join(tmpdir(), "figxit-hops-")));
     for (const folder of [".config/r", "x", "p/q/specs", "p/r"]) mkdirSync(join(home, folder), { recursive: true, mode: 0o755 });
     symlinkSync(join(home, "p/q"), join(home, "x/y"));
     symlinkSync(join(home, "x/y"), join(home, ".config/figxit"));
@@ -2189,7 +2190,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("a .. in a link target climbs from where the link before it leads, as the OS does", () => {
-    const home = mkdtempSync(join(tmpdir(), "figxit-dots-"));
+    const home = temp(mkdtempSync(join(tmpdir(), "figxit-dots-")));
     const specs = join(home, ".config/figxit/specs");
     mkdirSync(specs, { recursive: true, mode: 0o755 });
     mkdirSync(join(home, "open/deep"), { recursive: true, mode: 0o755 });
@@ -2203,7 +2204,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("a link the OS can't follow is not followed either", () => {
-    const specs = mkdtempSync(join(tmpdir(), "figxit-notdir-"));
+    const specs = temp(mkdtempSync(join(tmpdir(), "figxit-notdir-")));
     writeFileSync(join(specs, "plain.js"), "");
     symlinkSync("plain.js", join(specs, "linked.js"));
     symlinkSync("plain.js/", join(specs, "slash.js"));
@@ -2225,7 +2226,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
 
   const setfacl = Bun.which("setfacl");
   test.skipIf(!setfacl || !ownGroup(userInfo().gid))("a file in the user's own group that an ACL lets someone else write is not trusted", () => {
-    const dir = mkdtempSync(join(tmpdir(), "figxit-acl-"));
+    const dir = temp(mkdtempSync(join(tmpdir(), "figxit-acl-")));
     const other = `u:${userInfo().uid + 1}:rw`;
     const file = join(dir, "spec.js");
     writeFileSync(file, "");
@@ -2242,7 +2243,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test.skipIf(!ownGroup(userInfo().gid))("a file in the user's own group whose ACL can't be read is not trusted", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "figxit-gone-")), "spec.js");
+    const file = join(temp(mkdtempSync(join(tmpdir(), "figxit-gone-"))), "spec.js");
     writeFileSync(file, "");
     chmodSync(file, 0o664);
     const stat = statSync(file);
@@ -2268,7 +2269,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("the group is checked again when /etc/group or /etc/passwd changes", () => {
-    const dir = mkdtempSync(join(tmpdir(), "figxit-accounts-"));
+    const dir = temp(mkdtempSync(join(tmpdir(), "figxit-accounts-")));
     const { username, uid, gid } = userInfo();
     const group = join(dir, "group");
     const passwd = join(dir, "passwd");
@@ -2287,7 +2288,7 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 
   test("a /etc/group replaced by one of the same size and mtime is read again", () => {
-    const dir = mkdtempSync(join(tmpdir(), "figxit-accounts-"));
+    const dir = temp(mkdtempSync(join(tmpdir(), "figxit-accounts-")));
     const { username, uid, gid } = userInfo();
     const group = join(dir, "group");
     const passwd = join(dir, "passwd");

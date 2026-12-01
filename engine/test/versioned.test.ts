@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyVersions } from "../src/versioned";
 import { pinnedEnv } from "./env";
+import { temp } from "./temp";
 
 const root = join(import.meta.dir, "..");
-const work = mkdtempSync(join(tmpdir(), "figxit-versioned-"));
+const work = temp(mkdtempSync(join(tmpdir(), "figxit-versioned-")));
 let result: Record<string, any> = {};
 
 beforeAll(async () => {
@@ -30,7 +31,7 @@ console.log(JSON.stringify({ az, first, later }));
 `,
   );
   const env = { ...pinnedEnv(work), PATH: `${work}:${process.env.PATH}` };
-  const run = Bun.spawn(["bun", join(work, "run.ts")], { env, stdout: "pipe" });
+  const run = Bun.spawn([process.execPath, join(work, "run.ts")], { env, stdout: "pipe" });
   result = JSON.parse(await new Response(run.stdout).text());
 });
 

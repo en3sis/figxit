@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pinnedEnv } from "./env";
+import { temp } from "./temp";
 
 const root = join(import.meta.dir, "..");
-const work = mkdtempSync(join(tmpdir(), "figxit-extras-"));
+const work = temp(mkdtempSync(join(tmpdir(), "figxit-extras-")));
 const installed = join(work, "installed");
 let result: Record<string, any> = {};
 
@@ -71,7 +72,7 @@ console.log(JSON.stringify({
 }));
 `,
   );
-  const run = Bun.spawn(["bun", join(work, "run.ts")], {
+  const run = Bun.spawn([process.execPath, join(work, "run.ts")], {
     env: {
       ...pinnedEnv(work),
       FIGXIT_SPECS: "off",
