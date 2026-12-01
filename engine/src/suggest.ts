@@ -3,7 +3,7 @@ import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
-import { commandIcon, emit, findOption, list, loadSpec, locate, toCandidate, type Emitted, type Spec } from "./specs";
+import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";
 
@@ -51,12 +51,12 @@ function passwordOf(command: string | undefined): Password | undefined {
 
 function takesSecret(path: Spec[], command: string | undefined, option: string): boolean {
   if (passwordOf(command)?.option === option) return true;
-  return list<Spec>(findOption(path, option)?.args).some((arg) => SECRET_ARG.test(arg?.name ?? ""));
+  return nodes(findOption(path, option)?.args).some((arg) => SECRET_ARG.test(arg.name ?? ""));
 }
 
 function takesValue(path: Spec[], command: string | undefined, letter: string): boolean {
   const option = findOption(path, `-${letter}`);
-  if (option) return list(option.args).length > 0;
+  if (option) return nodes(option.args).length > 0;
   const values = passwordOf(command)?.values;
   return values === undefined || values.includes(letter);
 }
@@ -221,9 +221,9 @@ async function complete(
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
 
   const parsed = scan(buffer.slice(0, cursor));
-  if (parsed.quoted) return EMPTY;
-  const words = commandWords(parsed.segments[parsed.segments.length - 1]!);
+  if (parsed.quoted || parsed.comment) return EMPTY;
   const prefix = parsed.prefix;
+  const words = commandWords([...parsed.segments[parsed.segments.length - 1]!, prefix]).slice(0, -1);
   const depth = words.length;
   if (depth === 0 && prefix === "") return EMPTY;
   if (UNSAFE.test(prefix)) return EMPTY;
@@ -242,7 +242,7 @@ async function complete(
   const valueWords = equals ? [...effectiveWords, equals[1]!] : effectiveWords;
   let position = spec ? await locate(spec, valueWords, cwd) : null;
   if (equals) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
-  const generated = list<Spec>(position?.arg?.generators).some((generator) => !generator.template);
+  const generated = nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const stats = history.nextTokens(words, cwd, repoRoot(cwd), now);
@@ -357,6 +357,7 @@ async function complete(
 
     let items: Candidate[] = [];
     let prefixed = false;
+    const dashes = prefix === "-" || prefix === "--";
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
       if (candidate === exact) continue;
@@ -367,6 +368,7 @@ async function complete(
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
       const item = { ...candidate, score: candidate.score * match };
       if (match >= 0.9) prefixed = true;
+      if (match < 0.9 || dashes) item.pick = item.likely = false;
       matches.set(item, match);
       items.push(item);
     }
