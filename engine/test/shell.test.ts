@@ -890,6 +890,221 @@ describe("zsh cursor query", () => {
   );
 });
 
+describe("aliases defined before Figxit", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "al");
+  const GLOBAL = "alias -g A='| awk' L='| less' N='| cat' S='| sort' U='| uniq' X='| xargs'";
+  const KILL = "alias kill='kill -9'";
+  const COMMANDS = "alias kill='kill -9' bun='bun --bun' read='read -e'";
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8" };
+  const bridge = join(dir, "bridge");
+  const old = ["/bin/bash"].find((path) => {
+    try {
+      return Bun.spawnSync([path, "-c", "echo ${BASH_VERSINFO[0]}"]).stdout.toString().trim() === "3";
+    } catch {
+      return false;
+    }
+  });
+  mkdirSync(join(dir, "aliases"), { recursive: true });
+  writeFileSync(bridge, '#!/bin/sh\nexec cat >>"$FX_LOG"\n', { mode: 0o755 });
+  let runs = 0;
+
+  async function until(what: string, ok: () => boolean, context: () => string) {
+    for (const stop = performance.now() + 10000; !ok(); await Bun.sleep(10)) {
+      if (performance.now() > stop) throw new Error(`no ${what}: ${context()}`);
+    }
+  }
+
+  function load(command: string[], aliases: string, source: string, dump: string, check: string) {
+    const script = [aliases, source, source, dump, "echo --", check, ""].join("\n");
+    const run = Bun.spawnSync([...command, script], { cwd: dir, env: { ...env, FIGXIT_SOCK: join(dir, "none.sock") } });
+    const [functions, after] = run.stdout.toString().split("--\n");
+    return { functions, after, errors: run.stderr.toString().replace(/^bash: (cannot set terminal process group|no job control in this shell).*\n/gm, "") };
+  }
+
+  const loadZsh = (aliases: string) =>
+    load(
+      ["zsh", "-f", "-i", "-c"],
+      `setopt warn_create_global\n${aliases}`,
+      `() { source ${root}/shell/zsh/figxit.zsh }`,
+      "functions -m 'figxit*' '_figxit*'",
+      "[[ -o aliases ]] && echo on; alias L kill bun",
+    );
+  const loadBash = (shell: string, aliases: string) =>
+    load(
+      [shell, "--norc", "--noprofile", "-i", "-c"],
+      aliases,
+      `source ${root}/shell/bash/figxit.bash`,
+      "declare -f",
+      "shopt -q expand_aliases && echo on; alias -p",
+    );
+
+  function terminal(command: string[], extra: Record<string, string>) {
+    let screen = "";
+    const proc = Bun.spawn(command, {
+      cwd: dir,
+      env: { ...env, ...extra },
+      terminal: { cols: 120, rows: 35, data: (_terminal, data) => (screen += Buffer.from(data).toString("latin1")) },
+    });
+    return {
+      screen: () => screen,
+      type: (keys: string) => proc.terminal!.write(keys),
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+  }
+
+  async function zsh(aliases: string) {
+    const run = ++runs;
+    const sock = join(dir, `e${run}.sock`);
+    const zdot = join(dir, `z${run}`);
+    mkdirSync(zdot);
+    writeFileSync(join(zdot, ".zshrc"), `PS1='> '\n${aliases}\nsource ${root}/shell/zsh/figxit.zsh\n`);
+    let client: Socket | undefined;
+    let received = "";
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        open(socket) {
+          client = socket;
+        },
+        data(_socket, chunk) {
+          received += Buffer.from(chunk).toString("latin1");
+        },
+      },
+    });
+    const term = terminal(["zsh", "-d", "-i"], { ZDOTDIR: zdot, FIGXIT_SOCK: sock });
+    const z = {
+      ...term,
+      sent: () => received.split("\n").slice(0, -1).map((line) => line.split(SEP)),
+      kinds: () => z.sent().map((f) => (f[0] === "E" ? `E ${f[3]}` : f[0]!)),
+      engine: (line: string) => client!.write(`${line}\n`),
+      count: (text: string) => term.screen().split(text).length - 1,
+      until: (what: string, ok: () => boolean) => until(what, ok, () => `${JSON.stringify(z.kinds())} ${JSON.stringify(term.screen().slice(-300))}`),
+      async close() {
+        await term.close();
+        server.stop(true);
+      },
+    };
+    return z;
+  }
+
+  test("zsh: loaded from a function, Figxit prints nothing, its functions are the same as without the aliases, and the aliases stay on", () => {
+    const clean = loadZsh("");
+    const aliased = loadZsh(`${GLOBAL}\n${COMMANDS}`);
+    expect(aliased.errors).toBe("");
+    expect(aliased.functions).toBe(clean.functions!);
+    expect(aliased.after).toBe("on\nL='| less'\nkill='kill -9'\nbun='bun --bun'\n");
+  });
+
+  test(
+    "zsh: with global aliases L, A, S, X, N and U, the engine gets every message, and Enter and Up work",
+    async () => {
+      const z = await zsh(`${GLOBAL}\n${KILL}`);
+      try {
+        await z.until("line start", () => z.kinds().includes("L"));
+        z.engine(`S${SEP}0`);
+        z.type("echo alive-$((6*7))");
+        await z.until("line", () => z.kinds().at(-1) === "E echo alive-$((6*7))");
+        z.type("\r");
+        await z.until("command", () => z.count("alive-42") === 1 && z.kinds().at(-1) === "L");
+        z.type(`${ESC}[A`);
+        await z.until("recall", () => z.kinds().at(-1) === "N");
+        z.type("\r");
+        await z.until("second command", () => z.count("alive-42") === 2 && z.kinds().at(-1) === "L");
+        expect(z.kinds().filter((kind) => !kind.startsWith("E "))).toEqual(["H", "U", "L", "X", "L", "N", "X", "L"]);
+        expect(z.screen()).not.toMatch(/parse error|no such shell function|command not found/i);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  const ctrlCWhileZshWaits = async (rc: string) => {
+    const z = await zsh(rc);
+    try {
+      await z.until("line start", () => z.kinds().includes("L"));
+      z.engine(`Q${SEP}1`);
+      await z.until("query 1", () => z.count(`${ESC}[6n`) === 1);
+      z.type(`${ESC}[?62;22c${PLAIN}${ESC}[5;12R${END}`);
+      await z.until("answer to 1", () => z.kinds().includes("C"));
+      z.engine(`Q${SEP}2`);
+      await z.until("query 2", () => z.count(`${ESC}[6n`) === 2);
+      const prompts = z.count("> ");
+      let marks = z.count(`${ESC}[5n`);
+      z.type("\x03");
+      await z.until("new prompt", () => {
+        for (; marks < z.count(`${ESC}[5n`); marks++) z.type(END);
+        return z.count("> ") > prompts && z.kinds().at(-1) === "L";
+      });
+      z.type("echo alive-$((6*7))\r");
+      await z.until("command", () => z.count("alive-42") === 1);
+      expect(z.screen()).not.toContain("illegal pid");
+    } finally {
+      await z.close();
+    }
+  };
+
+  for (const [name, kill] of [
+    ["an alias", KILL],
+    ["a function", 'kill() { builtin kill -9 "$@"; }'],
+  ]) {
+    test(
+      `zsh: with kill -9 as ${name}, Ctrl-C while zsh waits for a reply ends the line and the shell keeps running`,
+      () => ctrlCWhileZshWaits(kill!),
+      30000,
+    );
+
+    test.skipIf(!bash)(
+      `bash: with kill -9 as ${name}, the shell starts and the engine gets the hello and the line`,
+      async () => {
+        const run = ++runs;
+        const rc = join(dir, `rc${run}.bash`);
+        const log = join(dir, `bridge${run}.log`);
+        writeFileSync(rc, `PS1='> '\n${kill}\nsource ${root}/shell/bash/figxit.bash\n`);
+        writeFileSync(log, "");
+        const b = terminal([bash!, "--noprofile", "--rcfile", rc, "-i"], { FIGXIT_SOCK: join(dir, "b", "e.sock"), FIGXIT_BRIDGE: bridge, FX_LOG: log });
+        const kinds = () => readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => line.split(SEP)[0]);
+        try {
+          await until("line start", () => kinds().includes("L"), () => `${JSON.stringify(kinds())} ${JSON.stringify(b.screen().slice(-300))}`);
+          b.type("echo alive-$((6*7))\r");
+          await until("command", () => b.screen().includes("alive-42"), () => JSON.stringify(b.screen().slice(-300)));
+          expect(kinds().slice(0, 2)).toEqual(["H", "L"]);
+        } finally {
+          await b.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "zsh: with print -r as an alias, Ctrl-C while zsh waits for a reply ends the line and the shell keeps running",
+    () => ctrlCWhileZshWaits("alias print='print -r'"),
+    30000,
+  );
+
+  test.skipIf(!bash)("bash: Figxit's functions are the same as without the aliases, and a second load keeps the aliases on", () => {
+    const clean = loadBash(bash!, "");
+    const aliased = loadBash(bash!, COMMANDS);
+    expect(aliased.errors).toBe("");
+    expect(aliased.functions).toBe(clean.functions!);
+    expect(aliased.after).toBe("on\nalias bun='bun --bun'\nalias kill='kill -9'\nalias read='read -e'\n");
+  });
+
+  test.skipIf(!old)("bash 3.2: the file still loads with its version notice, figxit is the same as without the aliases, and the aliases stay on", () => {
+    const clean = loadBash(old!, "");
+    const aliased = loadBash(old!, COMMANDS);
+    expect(aliased.errors).toMatch(/^(figxit: bash 5 or later is needed, this shell is bash 3\.[^\n]*\n){2}$/);
+    expect(aliased.functions).toBe(clean.functions!);
+    expect(aliased.after).toBe("on\nalias bun='bun --bun'\nalias kill='kill -9'\nalias read='read -e'\n");
+  });
+});
+
 describe("zsh with an engine that stops reading", () => {
   const SEP = "\x1f";
   const zdot = join(work, "zdot");
@@ -1434,6 +1649,306 @@ describe.skipIf(!fish)("fish key bindings", () => {
       "_figxit_bind",
     ].join("\n");
     const out = Bun.spawnSync([fish!, "--no-config", "-c", script]).stdout.toString().trim().split("\n");
-    expect(out).toEqual(["BIND '' self-insert _figxit_hook", "BIND ctrl-v fish_clipboard_paste _figxit_hook"]);
+    expect(out).toEqual(["BIND '' self-insert _figxit_hook"]);
   });
+});
+
+describe.skipIf(!fish)("fish keys", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "fish");
+  const bin = join(dir, "bin");
+  const rc = join(dir, "rc.fish");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "pbpaste"), "#!/bin/sh\nprintf PASTED\n", { mode: 0o755 });
+  writeFileSync(
+    rc,
+    [
+      "function fish_prompt; echo -n '> '; end",
+      "set -g fish_autosuggestion_enabled 0",
+      "function _fx_before --on-event fish_prompt",
+      "    functions -e _fx_before",
+      "    bind -a >$FX_DIR/before",
+      "end",
+      `source ${root}/shell/fish/figxit.fish`,
+      "set -g _figxit_pid $fish_pid",
+      "set -g _figxit_plain 0",
+      "set -g _figxit_dir $FX_DIR",
+      "function _figxit_send",
+      '    string match -q -- "K$_figxit_sep*" $argv[1]; and echo "KEY $(string split -f2 -- $_figxit_sep $argv[1])" >>$FX_OUT',
+      '    string match -q -- "E$_figxit_sep*" $argv[1]; and echo "SENT $(string split -f4 -- $_figxit_sep $argv[1])" >>$FX_OUT',
+      '    test "$argv[1]" = N; and echo HIDE >>$FX_OUT',
+      '    string match -q -- "a$_figxit_sep*" $argv[1]; or return 0',
+      "    set -l f (string split -- $_figxit_sep $argv[1])",
+      "    echo $f[2]$_figxit_sep(command cat $_figxit_dir/answer) >$_figxit_dir/reply",
+      "end",
+      "function _fx_ran --on-event fish_preexec",
+      "    printf %s $argv[1] >$FX_DIR/ran",
+      "    echo RAN >>$FX_OUT",
+      "end",
+      "function _fx_line",
+      "    commandline >$FX_DIR/line",
+      "    echo LINE (commandline -C) >>$FX_OUT",
+      "end",
+      "function _fx_after --on-event fish_prompt",
+      "    functions -e _fx_after",
+      "    bind -a >$FX_DIR/after",
+      "end",
+      "bind f12 _fx_line",
+      "echo READY >>$FX_OUT",
+      "",
+    ].join("\n"),
+  );
+
+  async function start(term = "xterm", config: string[] = []) {
+    const home = mkdtempSync(join(dir, "s-"));
+    const out = join(home, "out");
+    writeFileSync(out, "");
+    writeFileSync(join(home, "state"), "0\n");
+    let screen = "";
+    const proc = Bun.spawn([fish!, "--no-config", "-i", "-C", `source ${rc}`, ...config.flatMap((line) => ["-C", line])], {
+      cwd: home,
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, TERM: term, LANG: "en_US.UTF-8", FX_DIR: home, FX_OUT: out },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data: (terminal, data) => {
+          const text = Buffer.from(data).toString("latin1");
+          screen += text;
+          if (/\x1b\[0?c/.test(text)) terminal.write(`${ESC}[?62c`);
+        },
+      },
+    });
+    const lines = () => readFileSync(out, "utf8").split("\n").filter(Boolean);
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(lines())} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    const f = {
+      type: (keys: string) => proc.terminal!.write(keys),
+      show(answer: string) {
+        writeFileSync(join(home, "answer"), answer);
+        writeFileSync(join(home, "state"), "1\n");
+      },
+      keys: () => lines().filter((line) => line.startsWith("KEY ")).map((line) => line.slice(4)),
+      sent: () => lines().filter((line) => line.startsWith("SENT ")).map((line) => line.slice(5)),
+      hides: () => lines().filter((line) => line === "HIDE").length,
+      screen: () => screen,
+      bindings: (when: string) => readFileSync(join(home, when), "utf8").split("\n").filter((line) => line.startsWith("bind ")),
+      async line() {
+        const count = lines().length;
+        const found = () => lines().slice(count).find((line) => line.startsWith("LINE "));
+        f.type(`${ESC}[24~`);
+        await until("line", () => found() !== undefined);
+        return { line: readFileSync(join(home, "line"), "utf8").slice(0, -1), cursor: Number(found()!.slice(5)) };
+      },
+      async ran() {
+        await until("command", () => lines().includes("RAN"));
+        return readFileSync(join(home, "ran"), "utf8");
+      },
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+    await until("prompt", () => lines().includes("READY") && screen.includes("> "));
+    return f;
+  }
+
+  test("with TERM=xterm-256color, typed letters go into the line and to the engine instead of pasting, and Esc Space e p still pastes", async () => {
+    const f = await start("xterm-256color");
+    try {
+      f.type("echo hi\r");
+      expect(await f.ran()).toBe("echo hi");
+      expect(f.sent()).toContain("echo hi");
+      f.type(`${ESC} ep`);
+      expect(await f.line()).toEqual({ line: "PASTED", cursor: 6 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  for (const term of ["xterm", "xterm-256color"]) {
+    test(`with TERM=${term}, only the keys Figxit uses get new bindings, and every other preset and user binding stays byte for byte`, async () => {
+      const used = ["tab", "ctrl-i", "enter", "ctrl-j", "ctrl-m", "up", "down", "escape", "''", "space", "shift-space", "\\;", "\\|", "\\&", "\\>", "\\<", "\\)", "alt-enter", "shift-enter", "backspace", "shift-backspace", "ctrl-h", "delete", "ctrl-w", "alt-backspace", "ctrl-alt-h", "alt-d", "ctrl-u", "ctrl-k", "ctrl-y", "ctrl-z", "ctrl-_", "left", "right", "ctrl-b", "ctrl-f", "alt-b", "alt-f", "alt-left", "alt-right", "home", "end", "ctrl-a", "ctrl-e", "ctrl-p", "ctrl-n"];
+      const f = await start(term, ["bind ! 'commandline -i !'", "bind \\e\\x20x 'commandline -i X'", "bind alt-s 'commandline -i \"a b\"'", "bind backspace 'commandline -f backward-delete-char'"]);
+      try {
+        const key = (line: string) => /^bind (?:--preset )?(\S+) /.exec(line)![1]!;
+        const before = f.bindings("before");
+        const after = f.bindings("after");
+        const added = after.filter((line) => !before.includes(line));
+        const removed = before.filter((line) => !after.includes(line));
+        expect(added.map(key).sort()).toEqual([...used].sort());
+        expect(added.filter((line) => !line.includes("_figxit_"))).toEqual([]);
+        expect(removed.map(key).filter((name) => !used.includes(name))).toEqual([]);
+        expect(after).toContain("bind \\e\\uF50Ex 'commandline -i X'");
+        expect(after).toContain("bind backspace 'commandline -f backward-delete-char' _figxit_hook");
+        f.type(`a!b${ESC} x`);
+        expect(await f.line()).toEqual({ line: "a!bX", cursor: 4 });
+        expect(f.screen()).not.toMatch(/fish:|bind:|test:/);
+      } finally {
+        await f.close();
+      }
+    }, 30000);
+  }
+
+  test("the characters fish binds apart from letters, Ctrl-U, Ctrl-W, Ctrl-Y, Left, Alt-B, Ctrl-A, Ctrl-K and Ctrl-_ each send the line to the engine", async () => {
+    const f = await start();
+    try {
+      const keys = async (text: string) => {
+        const count = f.sent().length;
+        f.type(text);
+        await f.line();
+        return f.sent().slice(count);
+      };
+      expect(await keys("a;b|c&d>e<f) g")).toEqual([..."a;b|c&d>e<f) g"].map((_, at, all) => all.slice(0, at + 1).join("")));
+      expect(await keys("\x15")).toEqual([""]);
+      await keys("echo one two");
+      expect(await keys("\x17")).toEqual(["echo one "]);
+      expect(await keys("\x19")).toEqual(["echo one two"]);
+      expect(await keys(`${ESC}[D`)).toEqual(["echo one two"]);
+      expect(await keys(`${ESC}b`)).toEqual(["echo one two"]);
+      expect(await keys("\x01")).toEqual(["echo one two"]);
+      expect(await keys("\x0b")).toEqual([""]);
+      expect(await keys("\x1f")).toEqual(["echo one two"]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("after an emoji and wide characters, the engine gets the whole line and Tab replaces only the word", async () => {
+    const f = await start();
+    try {
+      f.type("echo 🎉 日本 && make dep");
+      await f.line();
+      expect(f.sent().at(-1)).toBe("echo 🎉 日本 && make dep");
+      f.show(`3${SEP}deploy `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "echo 🎉 日本 && make deploy ", cursor: 25 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Tab on the second line of a block replaces only the word before the cursor", async () => {
+    const f = await start();
+    try {
+      f.type("for x in 1 2\rmake dep");
+      await f.line();
+      f.show(`3${SEP}deploy `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "for x in 1 2\nmake deploy ", cursor: 25 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Tab on the first word of the second line keeps the line break before it", async () => {
+    const f = await start();
+    try {
+      f.type("for x in 1 2\rec");
+      await f.line();
+      f.show(`2${SEP}echo `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "for x in 1 2\necho ", cursor: 18 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Tab on the first line keeps the lines after the cursor once", async () => {
+    const f = await start();
+    try {
+      f.type(`make dep${ESC}\r`);
+      f.type("echo done");
+      f.type(`${ESC}[D`.repeat(10));
+      expect(await f.line()).toEqual({ line: "make dep\necho done", cursor: 8 });
+      f.show(`3${SEP}deploy `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "make deploy \necho done", cursor: 12 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("after Alt-Enter the engine sees the line break, and Tab on the empty line keeps it", async () => {
+    const f = await start();
+    try {
+      f.type("make dep");
+      f.type(`${ESC}\r`);
+      await f.line();
+      expect(f.sent().at(-1)).toBe("make dep\x1e");
+      f.show(`0${SEP}make `);
+      f.type("\t");
+      expect(await f.line()).toEqual({ line: "make dep\nmake ", cursor: 14 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Backspace to an empty line sends the empty line to the engine", async () => {
+    const f = await start();
+    try {
+      f.type("ab\x7f\x7f");
+      await f.line();
+      expect(f.sent()).toEqual(["a", "ab", "a", ""]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Enter on a row in a two-line command runs both lines with only the word completed", async () => {
+    const f = await start();
+    try {
+      f.type("echo one");
+      f.type(`${ESC}\r`);
+      f.type("echo tw");
+      await f.line();
+      f.show(`2${SEP}two ${SEP}1`);
+      f.type("\r");
+      expect(await f.ran()).toBe("echo one\necho two ");
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Up and Down go to fish while the popup is hidden, and to the popup while its rows are for the line as it is", async () => {
+    const f = await start();
+    try {
+      f.type("echo one");
+      f.type(`${ESC}\r`);
+      f.type("echo two");
+      f.type(`${ESC}[A`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 8 });
+      f.type(`${ESC}[B`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 17 });
+      expect(f.hides()).toBe(2);
+      f.show("");
+      f.type(`${ESC}[A${ESC}[B`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 17 });
+      expect({ keys: f.keys(), hides: f.hides() }).toEqual({ keys: ["up", "down"], hides: 2 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("after Ctrl-Left or Ctrl-Right, Up and Down move the cursor in fish and close the popup for the old line", async () => {
+    const f = await start();
+    try {
+      f.type("echo one");
+      f.type(`${ESC}\r`);
+      f.type("echo two");
+      await f.line();
+      f.show("");
+      f.type(`${ESC}[1;5D${ESC}[A`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 5 });
+      f.show("");
+      f.type(`${ESC}[1;5C${ESC}[B`);
+      expect(await f.line()).toEqual({ line: "echo one\necho two", cursor: 17 });
+      expect({ keys: f.keys(), hides: f.hides() }).toEqual({ keys: [], hides: 2 });
+    } finally {
+      await f.close();
+    }
+  }, 30000);
 });
