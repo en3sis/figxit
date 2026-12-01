@@ -196,6 +196,8 @@ describe("daemon", () => {
   }, 20000);
 
   test("removes the alias file of a shell that has exited, and keeps the others", async () => {
+    const kept = join(work, "aliases", String(process.pid));
+    writeFileSync(kept, "m=make\n");
     const exited = Bun.spawn(["true"]);
     await exited.exited;
     const gone = join(work, "aliases", String(exited.pid));
@@ -203,7 +205,7 @@ describe("daemon", () => {
     const other = await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } });
     other.end();
     expect(await until(() => (existsSync(gone) ? undefined : true))).toBe(true);
-    expect(existsSync(join(work, "aliases", String(process.pid)))).toBe(true);
+    expect(existsSync(kept)).toBe(true);
   }, 20000);
 
   test("the popup stays open while the next list of folders loads", async () => {
