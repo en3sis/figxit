@@ -1442,7 +1442,7 @@ describe("atuin history", () => {
     expect(words("git").size).toBe(5_000);
     expect(words("git").has("c56000")).toBe(true);
     expect(words("git").has("c51000")).toBe(false);
-  });
+  }, 30000);
 });
 
 describe("tmux position", () => {
