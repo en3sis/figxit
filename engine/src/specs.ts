@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
 import { FIGXIT_ICONS, FIGXIT_SPECS, PATCHES } from "./figxit";
-import { extraRoot, extraSource } from "./extras";
+import { extraSource } from "./extras";
 import { specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
 import type { Candidate } from "./sources";
@@ -112,10 +112,10 @@ export function loadSpec(name: string): Promise<Spec | null> {
 }
 
 function bundledSpec(name: string): Promise<Spec | null> {
+  if (!NAME.test(name)) return Promise.resolve(null);
   const hit = modules.get(name);
   if (hit) return hit;
   const loading = (async () => {
-    if (!NAME.test(name)) return null;
     const extra = extraSource(name);
     if (extra?.file) return importSpec(name, extra.file);
     if (extra?.versioned) return versionedSpec(name, extra.versioned);
@@ -127,12 +127,14 @@ function bundledSpec(name: string): Promise<Spec | null> {
     return importSpec(name, join(directory, `${name}.js`));
   })();
   modules.set(name, loading);
-  if (extraRoot(name)) {
-    loading.then((spec) => {
-      if (!spec && modules.get(name) === loading) modules.delete(name);
-    });
-  }
+  loading.then((spec) => {
+    if (!spec && modules.get(name) === loading) modules.delete(name);
+  });
   return loading;
+}
+
+export function specCacheSize(): number {
+  return modules.size;
 }
 
 export function list<T>(value: T | T[] | undefined | null): T[] {

@@ -15,7 +15,7 @@ import { makeTargets, parseMakefile, parseScripts } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync } from "../src/suggest";
 import { expandAlias, fileCandidates } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
-import { loadSpec, registerSpec } from "../src/specs";
+import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
 import { verbOf } from "../src/verbs";
 import { pinnedEnv } from "./env";
@@ -1124,6 +1124,13 @@ describe("specs", () => {
       ["tool co main", "/here"],
     ]);
     expect((await labels("tool ", "/here", history))[0]).toBe("checkout");
+  });
+
+  test("command words without a spec are not kept in memory", async () => {
+    const before = specCacheSize();
+    await Promise.all(Array.from({ length: 10_000 }, (_, i) => loadSpec(`nosuch${i}`)));
+    await Promise.all(Array.from({ length: 1_000 }, (_, i) => loadSpec(`V${i}=x`)));
+    expect(specCacheSize()).toBeLessThanOrEqual(before);
   });
 });
 
