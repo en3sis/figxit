@@ -7,10 +7,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane } from "../src/geometry";
-import { ICONS } from "../src/brands";
+import { brandIcon, ICONS } from "../src/brands";
 import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
-import { makeTargets, parseMakefile, parseScripts } from "../src/sources";
+import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync } from "../src/suggest";
 import { expandAlias, fileCandidates } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
@@ -281,6 +281,13 @@ describe("Makefile and package.json", () => {
   test("reads package.json scripts, and nothing from a broken file", () => {
     expect(parseScripts('{"scripts":{"dev":"vite","lint":"eslint ."}}').map((s) => s.label)).toEqual(["dev", "lint"]);
     expect(parseScripts("not json")).toEqual([]);
+  });
+
+  test("a command named like an Object.prototype member has no project rows and no brand icon", () => {
+    const cwd = project({ "package.json": '{"scripts":{"dev":"vite"}}' });
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect({ name, rows: projectCandidates([name], "", cwd), icon: brandIcon(name) }).toEqual({ name, rows: { candidates: [], authoritative: false }, icon: null });
+    }
   });
 });
 
