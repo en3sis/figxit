@@ -1,19 +1,20 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Socket } from "bun";
 import { appPath, HELPER_SOCK } from "./paths";
+import { writer, type Writer } from "./socket";
 
 const SOCK = HELPER_SOCK;
 
 export class Helper {
-  private socket: Socket | null = null;
+  private socket: Writer | null = null;
   private connecting: Promise<boolean> | null = null;
   private launchedAt = 0;
   private pending = "";
+  private decoder = new TextDecoder();
   onHidden: (() => void) | null = null;
 
   private receive(chunk: Buffer) {
-    this.pending += chunk.toString();
+    this.pending += this.decoder.decode(chunk, { stream: true });
     let newline: number;
     while ((newline = this.pending.indexOf("\n")) >= 0) {
       const line = this.pending.slice(0, newline);
@@ -24,18 +25,22 @@ export class Helper {
 
   private async open(): Promise<boolean> {
     try {
-      this.socket = await Bun.connect({
+      const socket = await Bun.connect({
         unix: SOCK,
         socket: {
           data: (_socket, chunk) => this.receive(chunk),
+          drain: () => this.socket?.flush(),
           close: () => {
             this.socket = null;
+            this.pending = "";
+            this.decoder = new TextDecoder();
           },
           error: () => {
             this.socket = null;
           },
         },
       });
+      this.socket = writer(socket);
       return true;
     } catch {
       this.socket = null;

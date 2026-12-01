@@ -1,8 +1,29 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Socket } from "bun";
 import { advance, Bridge, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
+import { pinnedEnv } from "./env";
 
 const SEP = "\x1f";
 const line = (...fields: (string | number)[]) => fields.join(SEP);
+
+function lines(receive: (text: string) => void) {
+  const decoder = new TextDecoder();
+  let pending = "";
+  return (chunk: Uint8Array) => {
+    pending += decoder.decode(chunk, { stream: true });
+    for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) receive(pending.slice(0, newline));
+  };
+}
+
+async function until<T>(find: () => T | undefined, ms = 8000): Promise<T | undefined> {
+  for (const stop = Date.now() + ms; Date.now() < stop; await Bun.sleep(10)) {
+    const found = find();
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
 
 function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: string, lines: string) => Located } = {}) {
   const engine: string[] = [];
@@ -76,6 +97,63 @@ describe("terminal reports", () => {
     expect(advance(["24", "78", "80", "24", "c"], 5)).toEqual(["24", "3", "80", "24", "c"]);
     expect(advance(["2", "4", "80", "24", "c"], -1)).toEqual(["2", "3", "80", "24", "c"]);
   });
+});
+
+describe("bridge on a real engine socket", () => {
+  const work = mkdtempSync("/tmp/fx");
+  const engine: string[] = [];
+  const shell: string[] = [];
+  let peer: Socket<unknown> | undefined;
+  let server: ReturnType<typeof Bun.listen> | undefined;
+  let stop = () => {};
+  let send = (_text: string) => {};
+
+  beforeAll(async () => {
+    writeFileSync(join(work, "stopped"), "");
+    const fromBridge = lines((text) => engine.push(text));
+    server = Bun.listen({ unix: join(work, "e.sock"), socket: { open: (socket) => void (peer = socket), data: (_socket, chunk) => fromBridge(chunk) } });
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock") };
+    const bridge = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "bridge"], { env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    stop = () => bridge.kill();
+    send = (text) => {
+      bridge.stdin.write(text + "\n");
+      bridge.stdin.flush();
+    };
+    const toShell = lines((text) => shell.push(text));
+    (async () => {
+      for await (const chunk of bridge.stdout) toShell(chunk);
+    })();
+    send(line("H", process.pid));
+    await until(() => (engine.includes(line("H", process.pid)) ? true : undefined), 15000);
+  }, 20000);
+
+  afterAll(() => {
+    stop();
+    server?.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  test("a reply split inside a multibyte character reaches the shell intact", async () => {
+    const from = engine.length;
+    send(line("a", 7, "A"));
+    expect(await until(() => (engine.slice(from).includes("A") ? true : undefined))).toBe(true);
+    const reply = Buffer.from(`${line("A", 3, "日本/")}\n`);
+    const cut = reply.indexOf(Buffer.from("日")) + 1;
+    peer?.write(reply.subarray(0, cut));
+    await Bun.sleep(100);
+    peer?.write(reply.subarray(cut));
+    expect(await until(() => shell.find((text) => text.startsWith(line("r", 7, ""))))).toBe(line("r", 7, 3, "日本/"));
+  }, 20000);
+
+  test("a line longer than the socket buffer reaches the engine whole, and the next line stays apart", async () => {
+    const long = line("E", 20005, "/tmp", `echo ${"y".repeat(20000)}`, "120 30");
+    const from = engine.length;
+    send(long);
+    send("X");
+    const got = await until(() => (engine.at(-1)?.endsWith("X") ? engine.slice(from) : undefined));
+    expect(got?.map((text) => text.length)).toEqual([long.length, 1]);
+    expect(got).toEqual([long, "X"]);
+  }, 20000);
 });
 
 describe("bash bridge", () => {
