@@ -55,7 +55,7 @@ _figxit_enter() {
 }
 
 _figxit_done() {
-  local line=
+  local REPLY line=
   _figxit_visible=0
   _figxit_last=
   _figxit_send X || return 0
@@ -63,8 +63,22 @@ _figxit_done() {
     [[ $line == Z"$_figxit_sep"* ]] && break
     _figxit_apply "$line"
   done
-  [[ $line == "Z${_figxit_sep}1" ]] && _figxit_read
+  [[ $line == "Z${_figxit_sep}1" ]] && _figxit_read && [[ -n $REPLY ]] && _figxit_retype "$REPLY"
   _figxit_visible=0
+}
+
+_figxit_retype() {
+  local LC_ALL=C i byte line keys=
+  for (( i = 0; i < ${#1}; i++ )); do
+    printf -v byte '%d' "'${1:i:1}"
+    printf -v byte '%02x' $(( byte & 255 ))
+    keys+=$byte
+  done
+  _figxit_send "t${_figxit_sep}$(( ${EPOCHREALTIME//[!0-9]} / 1000 + 50 ))${_figxit_sep}${keys}" || return 0
+  while IFS= read -r -t 0.1 -u "$_figxit_in" line; do
+    [[ $line == t ]] && return 0
+    _figxit_apply "$line"
+  done
 }
 
 _figxit_move() {

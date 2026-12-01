@@ -10,6 +10,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
   const engine: string[] = [];
   const shell: string[] = [];
   const tty: string[] = [];
+  const retyped: [string, number][] = [];
   const timers: { run: () => void; ms: number; live: boolean }[] = [];
   let writable = options.tty !== false;
   const bridge = new Bridge({
@@ -29,6 +30,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
       timers.push(timer);
       return () => void (timer.live = false);
     },
+    retype: (keys, until) => void retyped.push([keys.toString("latin1"), until]),
     ...(options.locate ? { locate: options.locate } : {}),
   });
   const tick = (ms: number) => {
@@ -37,7 +39,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
       timer.run();
     }
   };
-  return { bridge, engine, shell, tty, tick, writable: (on: boolean) => void (writable = on) };
+  return { bridge, engine, shell, tty, retyped, tick, writable: (on: boolean) => void (writable = on) };
 }
 
 async function until<T>(find: () => T | undefined, what: string, ms = 8000): Promise<T> {
@@ -237,6 +239,14 @@ describe("bash bridge", () => {
     expect(shell.at(-1)).toBe(line("Z", 1));
   });
 
+  test("gives keys typed after Enter back to the terminal with the shell's deadline, then tells the shell", () => {
+    const { bridge, engine, shell, retyped } = rig();
+    bridge.fromShell(line("t", 1234, "61620d1b5b323030"));
+    expect(retyped).toEqual([["ab\r\x1b[200", 1234]]);
+    expect(shell).toEqual(["t"]);
+    expect(engine).toEqual([]);
+  });
+
   test("stops asking when the terminal does not answer", () => {
     const { bridge, engine, tty, tick } = rig();
     bridge.fromShell(line("H", 1, "", "", "/bin", ""));
@@ -390,6 +400,18 @@ describe("fish bridge", () => {
       fish.send(line("L", 1));
       await fish.press(3);
       expect(fish.queries()).toBe(2);
+    } finally {
+      await fish.stop();
+    }
+  }, 20000);
+
+  test("types no keys into the terminal for a t line, so the next lookup finds none waiting and asks", async () => {
+    const fish = fishBridge();
+    try {
+      await fish.start();
+      fish.send(line("t", Date.now() + 60000, Buffer.from("zz\r").toString("hex")));
+      expect(await fish.press(1)).toEqual(["", ""]);
+      await until(() => fish.queries() || undefined, "lookup that asks the terminal");
     } finally {
       await fish.stop();
     }

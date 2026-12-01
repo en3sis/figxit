@@ -15,6 +15,9 @@ const FOLLOW_TURNS = 50;
 const SIGTTIN = 21;
 const SIGTTOU = 22;
 const SIG_IGN = 1n;
+const FIONREAD = 0x4004667f;
+const TIOCSTI = 0x80017472;
+const MAX_INPUT = 1024;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
@@ -32,6 +35,7 @@ export interface Wires {
   delay: (run: () => void, ms: number) => () => void;
   locate?: (cols: string, lines: string) => Located;
   resume?: () => void;
+  retype?: (keys: Buffer, until: number) => void;
 }
 
 export function parseReports(raw: string, cols: string, lines: string, cell: string): { fields: string[] | null; cell: string; typed: string } {
@@ -133,6 +137,10 @@ export class Bridge {
       case "c":
         this.report(f.slice(1));
         return;
+      case "t":
+        this.wires.retype?.(Buffer.from(f[2] ?? "", "hex"), Number(f[1]) || 0);
+        this.wires.shell("t");
+        return;
     }
     this.wires.engine(line);
   }
@@ -220,6 +228,7 @@ function system() {
       signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
       tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
       getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
     }).symbols;
   } catch {
     return null;
@@ -278,6 +287,18 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     return select(fd + 1, ptr(set), null, null, ptr(new Uint8Array(16))) > 0;
   }
 
+  function retype(keys: Buffer, until: number) {
+    if (!calls || keys.length > MAX_INPUT || Date.now() >= until) return;
+    const fd = source();
+    const count = new Int32Array(1);
+    if (fd === null || calls.__ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return;
+    const byte = new Uint8Array(1);
+    for (const key of keys) {
+      byte[0] = key;
+      if (calls.__ioctl(fd, TIOCSTI, ptr(byte)) !== 0) return;
+    }
+  }
+
   function locate(cols: string, lines: string): Located {
     if (waiting()) return { fields: null, typed: "", busy: true };
     let raw = "";
@@ -296,7 +317,7 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     return { fields: parsed.fields, typed: typed(parsed.typed), busy };
   }
 
-  return { write, locate, resume: () => void (reports = true) };
+  return { write, locate, retype, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -416,7 +437,7 @@ export async function bridge(args: string[]) {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
-    ...(dir ? { locate: tty.locate, resume: tty.resume } : {}),
+    ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype }),
   });
 
   async function connect() {
