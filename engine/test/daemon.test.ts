@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
+import { temp } from "./temp";
 
 const SEP = "\x1f";
 const line = (...fields: (string | number)[]) => fields.join(SEP);
@@ -43,7 +44,7 @@ describe("the cursor from the shell", () => {
 });
 
 describe("daemon", () => {
-  const work = mkdtempSync("/tmp/fx");
+  const work = temp(mkdtempSync("/tmp/fx"));
   const cwd = join(work, "proj");
   const COL = 41;
   const shown: any[] = [];

@@ -20,7 +20,7 @@ for (const folder of ["日本docs", "🎉party"]) mkdirSync(join(project, folder
 const real = process.env.FIGXIT_E2E_REAL === "1";
 const plain = process.env.FIGXIT_E2E_PLAIN === "1";
 const name = process.env.FIGXIT_E2E_SHELL ?? "zsh";
-const engine = process.env.FIGXIT_E2E_ENGINE ?? `bun run ${root}/engine/src/main.ts`;
+const engine = process.env.FIGXIT_E2E_ENGINE ?? `${process.execPath} run ${root}/engine/src/main.ts`;
 const bash = existsSync("/opt/homebrew/bin/bash") ? "/opt/homebrew/bin/bash" : "bash";
 const launch: Record<string, string[]> = {
   zsh: ["zsh", "-i"],
@@ -81,6 +81,9 @@ const keys = async (...args: string[]) => {
   await Bun.sleep(400);
 };
 const screen = () => tmux("capture-pane", "-p", "-t", "main").stdout.toString().trimEnd();
+const until = async (ok: () => boolean, ms = 10000) => {
+  for (const stop = performance.now() + ms; !ok() && performance.now() < stop; ) await Bun.sleep(50);
+};
 const lastShow = () => messages.reduce((shown, m) => (m.cmd === "show" ? m : m.cmd === "select" && shown ? { ...shown, selected: m.selected } : shown), undefined);
 const check = (name: string, ok: boolean, detail?: unknown) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : " -> " + JSON.stringify(detail)}`);
@@ -355,6 +358,7 @@ try {
     await keys("Enter");
     await keys("C-l");
     await keys("wc a");
+    await until(() => messages.at(-1)?.cmd === "show" && messages.at(-1).items.some((i: any) => i.label === "a.txt"));
     check("menu: the popup is open after 'wc a'", messages.at(-1)?.cmd === "show", messages.slice(-2));
     await keys("Tab");
     await keys("Tab");

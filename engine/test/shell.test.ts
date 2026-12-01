@@ -1,18 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
 import { pinnedEnv } from "./env";
+import { temp } from "./temp";
 
 const root = join(import.meta.dir, "../..");
-const work = mkdtempSync(join(tmpdir(), "figxit-shell-"));
+const work = temp(mkdtempSync("/tmp/fx"));
 const ESC = "\x1b";
 const ITERM = `${ESC}[4;777;987t${ESC}]1337;ReportCellSize=21.0;8.0;1.0${ESC}\\`;
 const ITERM_BOTH = `${ESC}[4;777;987t${ESC}[6;21;8t${ESC}]1337;ReportCellSize=20.5;8.0\x07`;
 const PLAIN = `${ESC}[4;600;960t${ESC}[6;20;8t`;
 const END = `${ESC}[0n`;
+const SCALE = Number(process.env.FX_TIMEOUT_SCALE) || 1;
 
 function body(file: string, name: string): string {
   const found = new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}$`, "m").exec(readFileSync(join(root, file), "utf8"));
@@ -351,7 +352,7 @@ describe("zsh cursor query", () => {
       },
     };
     z.type(`source ${rc}\r`);
-    await until("prompt", () => lines().includes("READY"));
+    await until("prompt", () => lines().includes("READY"), 10000 * SCALE);
     return z;
   }
 
@@ -730,6 +731,7 @@ describe("zsh cursor query", () => {
         expect(await z.line()).toEqual(["LINE [wc a2 ] REPORTS 1"]);
         z.type("x");
         expect(await z.line()).toEqual(["LINE [wc a2 x] REPORTS 1"]);
+        await z.until("E for x", () => told().at(-1) === "wc a2 x");
         expect(told()).toEqual(["wc a", "hide", "wc a2 x"]);
       } finally {
         await z.close();
@@ -753,6 +755,7 @@ describe("zsh cursor query", () => {
         expect(await z.line()).toEqual(["LINE [wc a2] REPORTS 1"]);
         z.type("x");
         expect(await z.line()).toEqual(["LINE [wc a2x] REPORTS 1"]);
+        await z.until("E for x", () => told().at(-1) === "wc a2x");
         expect(told().slice(told().indexOf("hide"))).toEqual(["hide", "wc a2x"]);
       } finally {
         await z.close();
