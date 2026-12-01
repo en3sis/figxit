@@ -12,6 +12,9 @@ const WATCH_MS = 2000;
 const LOCATE_MS = 60;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
+const FIONREAD = 0x4004667f;
+const TIOCSTI = 0x80017472;
+const ICANON = 0x100n;
 const SIGTTIN = 21;
 const SIGTTOU = 22;
 const SIG_IGN = 1n;
@@ -75,6 +78,27 @@ export function splitTyped(typed: string): { text: string; key: string } {
   return { text: typed.slice(0, stop), key: keys[typed[stop]!] ?? "" };
 }
 
+export function retype(keys: Uint8Array): boolean {
+  try {
+    const { __ioctl, tcgetattr } = dlopen("libSystem.B.dylib", {
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+      tcgetattr: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    }).symbols;
+    const fd = openSync("/dev/tty", "r");
+    const mode = new BigUint64Array(9);
+    const count = new Int32Array(1);
+    if (tcgetattr(fd, ptr(mode)) !== 0 || mode[3]! & ICANON || __ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return false;
+    const byte = new Uint8Array(1);
+    for (const key of keys) {
+      byte[0] = key;
+      if (__ioctl(fd, TIOCSTI, ptr(byte)) !== 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class Bridge {
   hello = "";
   private plain = false;
@@ -104,10 +128,12 @@ export class Bridge {
         this.position = this.located;
         this.located = null;
         break;
-      case "a":
-        this.accepting = f[1] ?? "";
-        if (!this.wires.engine(f[2] === "R" ? (f[3] === "1" ? `R${SEP}1` : "R") : "A")) this.answer(`-1${SEP}`);
+      case "a": {
+        const id = f[1] ?? "";
+        this.accepting = id;
+        if (!this.wires.engine(f[2] === "R" ? `R${SEP}${f[3] === "1" ? 1 : ""}${SEP}${id}` : `A${SEP}${id}`)) this.answer(`${id}${SEP}-1${SEP}`);
         return;
+      }
       case "p": {
         const found = this.plain && this.wires.locate ? this.wires.locate(f[2] ?? "", f[3] ?? "") : { fields: null, typed: "", busy: false };
         const typed = splitTyped(found.typed);
@@ -145,13 +171,13 @@ export class Bridge {
 
   lost() {
     this.idle();
-    if (this.accepting !== null) this.answer(`-1${SEP}`);
+    if (this.accepting !== null) this.answer(`${this.accepting}${SEP}-1${SEP}`);
     this.wires.shell(`S${SEP}0`);
   }
 
   private answer(rest: string) {
-    this.wires.shell(`r${SEP}${this.accepting}${SEP}${rest}`);
-    this.accepting = null;
+    this.wires.shell(`r${SEP}${rest}`);
+    if (rest.startsWith(`${this.accepting}${SEP}`)) this.accepting = null;
   }
 
   private idle() {

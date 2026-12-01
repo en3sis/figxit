@@ -22,10 +22,22 @@ struct Item: Decodable {
 
 struct Request: Decodable {
     let cmd: String
+    let id: Int?
+    let pid: Int?
+    let client: Int?
     let grid: Grid?
     let items: [Item]?
     let selected: Int?
     let caret: Int?
+}
+
+struct RequestID: Decodable {
+    let id: Int?
+}
+
+struct PopupEvent: Encodable {
+    let event: String
+    let id: Int
 }
 
 struct Rect: Encodable {
