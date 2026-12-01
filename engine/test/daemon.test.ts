@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
@@ -35,11 +35,12 @@ const SPECS = {
   pwl: '{ name: "pwl", args: { generators: [{ custom: async () => { await Bun.sleep(100); return [{ get name() { throw new Error("late failure"); } }]; } }] } }',
   pwm: '(() => { let runs = 0; return { name: "pwm", args: { generators: { cache: { strategy: "max-age", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }] : (await Bun.sleep(300), [{ name: "new-a" }])) } } }; })()',
   pwr: '(() => { let runs = 0; return { name: "pwr", args: { generators: { cache: { strategy: "stale-while-revalidate", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }, { name: "old-b" }] : (await Bun.sleep(300), [{ name: "new-a" }, { name: "new-b" }])) } } }; })()',
+  pwc: '{ name: "pwc", args: { generators: [{ trigger: { on: "change" }, custom: async (tokens) => { (await import("node:fs")).appendFileSync(process.env.HOME + "/passes", tokens.at(-1) + "\\n"); return [{ name: tokens.at(-1) + "z" }]; } }] } }',
 };
 
-async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}) {
+async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}, extra: Record<string, string> = {}) {
   writeFileSync(join(work, "stopped"), "");
-  const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+  const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), ...extra };
   const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "pipe" });
   let shell: Socket | undefined;
   for (const stop = Date.now() + 15000; !shell && Date.now() < stop; await Bun.sleep(50)) {
@@ -279,6 +280,48 @@ describe("daemon", () => {
     expect(message?.items.map((item: any) => item.label)).toEqual(["deploy"]);
     expect([message?.grid.col, message?.caret]).toEqual([COL - 1 - 3, 3]);
     expect(await accept()).toBe(line("A", 3, "deploy "));
+  }, 20000);
+
+  test("twenty edits in one write: the generator runs once, for the last line", async () => {
+    const words = Array.from({ length: 20 }, (_, index) => "q".repeat(index + 1));
+    const passes = join(work, "passes");
+    const before = existsSync(passes) ? readFileSync(passes, "utf8").length : 0;
+    shell?.write("L\n");
+    const from = shown.length;
+    shell?.write(words.map((word) => `${line("E", 4 + word.length, cwd, `pwc ${word}`, "120 30")}\n`).join(""));
+    expect((await show(from))?.items.map((item: any) => item.label)).toEqual([`${words[19]}z`]);
+    expect(readFileSync(passes, "utf8").slice(before)).toBe(`${words[19]}\n`);
+  }, 20000);
+
+  test("a Tab between two edits in one write takes no row from the popup of the older line, and the last line still completes", async () => {
+    expect((await show(type("make d")))?.items.map((item: any) => item.label)).toEqual(["deploy", "dev"]);
+    const tab = replies.length;
+    const from = shown.length;
+    shell?.write(`${line("E", 7, cwd, "make de", "120 30")}\nA\n${line("E", 8, cwd, "make dep", "120 30")}\n`);
+    expect(await until(() => replies.slice(tab).find((reply) => reply.startsWith(`A${SEP}`)))).toBe(line("A", -1, ""));
+    expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["deploy"]);
+  }, 20000);
+
+  test("an edit that N hides in the same write runs no generator", async () => {
+    expect((await show(type("pwc v")))?.items.map((item: any) => item.label)).toEqual(["vz"]);
+    const from = shown.length;
+    shell?.write(`${line("E", 5, cwd, "pwc w", "120 30")}\nN\n`);
+    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect((await show(edit("pwc s")))?.items.map((item: any) => item.label)).toEqual(["sz"]);
+    const passes = readFileSync(join(work, "passes"), "utf8").split("\n");
+    expect(passes.slice(passes.indexOf("v"))).toEqual(["v", "s", ""]);
+  }, 20000);
+
+  test("two edits in one write while the popup is open: it stays open and lists the last line's rows once they load", async () => {
+    expect((await show(type("pwc m")))?.items.map((item: any) => item.label)).toEqual(["mz"]);
+    const from = shown.length;
+    shell?.write(`${line("E", 6, cwd, "pwc mn", "120 30")}\n${line("E", 7, cwd, "pwc mno", "120 30")}\n`);
+    const next = await until(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
+    expect({ cmd: next?.cmd, labels: next?.items?.map((item: any) => item.label) }).toEqual({ cmd: "show", labels: ["mnoz"] });
+    await Bun.sleep(500);
+    expect(shown.slice(from).filter((message) => message.cmd === "hide")).toEqual([]);
+    const passes = readFileSync(join(work, "passes"), "utf8").split("\n");
+    expect(passes.slice(passes.indexOf("m"))).toEqual(["m", "mno", ""]);
   }, 20000);
 
   test("an emoji before a space: the popup lists what comes next", async () => {
@@ -1250,4 +1293,102 @@ describe("a daemon that starts next to a folder named like an exited shell's pid
       rmSync(work, { recursive: true, force: true });
     }
   }, 20000);
+});
+
+describe("a daemon that reads Ghostty's padding", () => {
+  async function withGhostty(script: (work: string) => string, check: (session: { work: string; shown: any[]; replies: string[]; ghostty: Socket; other: Socket }) => Promise<void>) {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "Makefile"), "build:\ndeploy:\n");
+    writeFileSync(join(work, "ghostty"), `#!/bin/sh\n${script(work)}`);
+    chmodSync(join(work, "ghostty"), 0o755);
+    const shown: any[] = [];
+    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
+    let ghostty: Socket | undefined;
+    const toGhostty = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") ghostty?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    });
+    const started = await start(work, toGhostty, { FIGXIT_GHOSTTY: join(work, "ghostty") });
+    ghostty = started.shell;
+    const replies: string[] = [];
+    const toOther = lines((reply) => replies.push(reply));
+    const other = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
+    try {
+      await check({ work, shown, replies, ghostty: ghostty!, other });
+    } finally {
+      writeFileSync(join(work, "release"), "");
+      other.end();
+      ghostty?.end();
+      started.daemon.kill();
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  const padding = 'echo "window-padding-x = 7"\necho "window-padding-y = 9"\n';
+  const connect = `${line("H", process.pid, "", "", process.env.PATH ?? "", "ghostty")}\n`;
+
+  test("another shell's Tab is answered while Ghostty is slow to report its padding", () =>
+    withGhostty(
+      (work) => `touch "${join(work, "asked")}"\ni=0\nwhile [ ! -e "${join(work, "release")}" ] && [ $i -lt 300 ]; do sleep 0.02; i=$((i + 1)); done\n${padding}`,
+      async ({ work, replies, ghostty, other }) => {
+        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
+        expect(await until(() => (existsSync(join(work, "asked")) ? true : undefined))).toBe(true);
+        other.write("A\n");
+        expect(await until(() => replies.find((reply) => reply.startsWith(`A${SEP}`)), 3000)).toBe(line("A", -1, ""));
+      },
+    ), 30000);
+
+  test("a Ghostty shell's first popup uses the padding Ghostty reported after the shell connected", () =>
+    withGhostty(
+      (work) => `${padding}exec 1>&-\ntouch "${join(work, "answered")}"\n`,
+      async ({ work, shown, replies, ghostty, other }) => {
+        ghostty.write(connect);
+        await until(() => (existsSync(join(work, "answered")) ? true : undefined), 3000);
+        other.write("A\n");
+        await until(() => replies.find((reply) => reply.startsWith(`A${SEP}`)));
+        ghostty.write(`${line("E", 5, work, "make ", "120 30")}\n`);
+        const message = await until(() => shown.find((message) => message.cmd === "show"));
+        expect([message?.grid.padX, message?.grid.padY]).toEqual([7, 9]);
+      },
+    ), 30000);
+});
+
+describe("a daemon whose history is still loading", () => {
+  test("accepts a shell before the history has loaded, and completes once it has", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "Makefile"), "build:\n");
+    const fifo = join(work, "none.db");
+    Bun.spawnSync(["mkfifo", fifo]);
+    const shown: any[] = [];
+    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
+    let shell: Socket | undefined;
+    const toShell = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") shell?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    });
+    const started = await start(work, toShell);
+    shell = started.shell;
+    try {
+      expect(shell).toBeDefined();
+      const writer = await until(() => {
+        try {
+          return openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK);
+        } catch {
+          return undefined;
+        }
+      });
+      if (writer !== undefined) closeSync(writer);
+      shell?.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\n${line("E", 5, work, "make ", "120 30")}\n`);
+      const message = await until(() => shown.find((message) => message.cmd === "show"));
+      expect(message?.items.map((item: any) => item.label)).toEqual(["build"]);
+    } finally {
+      shell?.end();
+      started.daemon.kill();
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 30000);
 });
