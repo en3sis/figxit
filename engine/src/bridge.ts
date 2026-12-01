@@ -529,6 +529,7 @@ export async function bridge(args: string[]) {
   }
 
   for (const signal of ["SIGINT", "SIGQUIT", "SIGTSTP"] as const) process.on(signal, () => {});
+  for (const signal of ["SIGHUP", "SIGTERM"] as const) process.on(signal, () => leave(true));
   process.stdout.on("error", () => leave(false));
   setInterval(() => {
     if (dir ? !alive(parent) : process.ppid !== parent) leave(true);

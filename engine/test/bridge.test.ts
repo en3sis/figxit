@@ -92,7 +92,10 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
     take: () => writeFileSync(join(work, "take"), ""),
     seen: () => read("seen").trim(),
     note: () => read("reply").trim(),
+    folder: () => existsSync(dir),
     signal: (name: NodeJS.Signals) => proc.kill(name),
+    exited: () => proc.exited,
+    hangup: () => proc.terminal!.close(),
     size: () => statSync(join(dir, "in")).size,
     async start(hello = line("H", process.pid, "", "", "/bin", "")) {
       await until(() => existsSync(join(dir, "state")) || undefined, "bridge");
@@ -538,6 +541,47 @@ describe("fish bridge on a terminal", () => {
         bridge.signal("SIGINT");
         expect(await answer).toEqual(["", ""]);
         expect(await position(bridge, 5)).toBe(line("C", 5, 12, 7, 80, 24, line(20, 10, 480, 800)));
+      } finally {
+        await bridge.stop();
+      }
+    },
+    20000,
+  );
+
+  test(
+    "removes its folder on a hangup or SIGTERM",
+    async () => {
+      for (const signal of ["SIGHUP", "SIGTERM"] as const) {
+        const bridge = fishBridge();
+        try {
+          await bridge.start();
+          expect(await bridge.press(1)).toEqual(["", ""]);
+          bridge.signal(signal);
+          await bridge.exited();
+          expect(bridge.folder()).toBe(false);
+        } finally {
+          await bridge.stop();
+        }
+      }
+    },
+    20000,
+  );
+
+  test(
+    "a hangup while a paste is still coming ends the lookup and removes the folder",
+    async () => {
+      const bridge = fishBridge();
+      try {
+        await bridge.start();
+        expect(await bridge.press(1)).toEqual(["", ""]);
+        bridge.ask(2, { after: "\x1b[200~x" });
+        await until(() => (bridge.queries() === 2 ? true : undefined), "query");
+        await Bun.sleep(100);
+        const closed = performance.now();
+        bridge.hangup();
+        await bridge.exited();
+        expect(performance.now() - closed).toBeLessThan(1000);
+        expect(bridge.folder()).toBe(false);
       } finally {
         await bridge.stop();
       }
