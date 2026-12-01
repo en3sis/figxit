@@ -11,7 +11,7 @@ _figxit_ask() {
     _figxit_asked= _figxit_reports=0
   fi
   _figxit_next=
-  if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed || -n ${_figxit_from:+$KEYS} ]]; then
+  if (( _figxit_reports < 1 || PENDING || _figxit_isearch )) || [[ $KEYMAP != main || -n $_figxit_typed || -n ${_figxit_from:+$KEYS} ]]; then
     _figxit_send "C${_figxit_sep}$1"
     return
   fi
@@ -34,7 +34,7 @@ _figxit_ask() {
   fi
   _figxit_ends=0
   (( PENDING )) || _figxit_retype $'\e[0n'
-  kill -INT $$
+  builtin kill -INT $$
 }
 
 _figxit_report() {
@@ -47,7 +47,7 @@ _figxit_report() {
   local -i n=0
   [[ -z $1$_figxit_asked ]] && (( ! _figxit_asked_at )) && stop=$(( EPOCHREALTIME + 0.05 ))
   if [[ $1 == ask ]]; then
-    trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); [[ -n $out ]] && print -n -- "\e[5n" >/dev/tty' INT
+    trap 'int+=.; (( $#int == 2 )) && stop=$(( EPOCHREALTIME + _figxit_wait )); [[ -n $out ]] && builtin print -n -- "\e[5n" >/dev/tty' INT
     print -n -- $3 >/dev/tty
     out=1 _figxit_asked=$2 _figxit_asked_at=$EPOCHREALTIME
   fi

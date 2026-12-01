@@ -211,7 +211,7 @@ export function projectCandidates(words: string[], prefix: string, cwd: string, 
     return none;
   }
 
-  const runner = SCRIPT_RUNNERS[command];
+  const runner = Object.hasOwn(SCRIPT_RUNNERS, command) ? SCRIPT_RUNNERS[command] : undefined;
   if (runner && runner.includes(depth) && (depth === 1 || words[1] === "run" || words[1] === "run-script")) {
     const path = join(cwd, "package.json");
     if (!existsSync(path)) return none;

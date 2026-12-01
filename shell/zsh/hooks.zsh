@@ -7,10 +7,15 @@ _figxit_line_init() {
 }
 
 _figxit_redraw() {
+  (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
   if [[ -z $_figxit_fd ]]; then
     _figxit_connect || return 0
     _figxit_bind
+  fi
+  if (( _figxit_stalled )); then
+    _figxit_send L || return 0
+    _figxit_stalled=0
   fi
   if (( $funcstack[(I)figxit-tab] )) || [[ $LASTWIDGET == (*complete*|menu-select|list-choices) ]] ||
     { (( _figxit_held )) && [[ $BUFFER == "$_figxit_last" || $LASTWIDGET == (figxit-*|_figxit_*) ]] }; then
@@ -19,9 +24,10 @@ _figxit_redraw() {
   fi
   _figxit_held=0
   (( PENDING )) && return 0
-  if (( _figxit_stalled )); then
-    _figxit_send L || return 0
-    _figxit_stalled=0
+  if [[ $LASTWIDGET == clear-screen ]]; then
+    _figxit_send N
+    _figxit_last=
+    return 0
   fi
   if [[ $KEYMAP == vicmd ]]; then
     (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
@@ -40,10 +46,14 @@ _figxit_hold() {
   _figxit_held=1 _figxit_last=$BUFFER
 }
 
+_figxit_isearch_update() {
+  _figxit_isearch=2
+}
+
 _figxit_preexec() {
   local REPLY tty
   _figxit_visible=0
-  _figxit_send X
+  _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
   if (( _figxit_asked_at )); then
     tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
     _figxit_report drain
