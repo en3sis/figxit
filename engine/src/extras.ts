@@ -95,6 +95,7 @@ export function downloadable(buffer: string, cursor: number): ExtraState | null 
 }
 
 export async function addExtra(name: string): Promise<string | null> {
+  if (!Object.hasOwn(EXTRAS, name)) return `${name} is not an extra`;
   const entry = manifest()[name];
   if (!entry) return `${name} is not an extra in this version of Figxit`;
   let data: Uint8Array;
