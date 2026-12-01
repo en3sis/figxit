@@ -19,7 +19,7 @@ _figxit_close() {
 
 _figxit_send() {
   [[ -n $_figxit_out ]] || return 1
-  if ! kill -0 "$_figxit_pid" 2>/dev/null; then
+  if ! builtin kill -0 "$_figxit_pid" 2>/dev/null; then
     _figxit_close
     return 1
   fi

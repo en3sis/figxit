@@ -1,5 +1,7 @@
 [[ -o interactive ]] || return 0
 
+[[ -o aliases ]] && typeset -g _figxit_aliased=1
+setopt noaliases
 figxit() {
   if [[ -n $FIGXIT_APP ]]; then
     "$FIGXIT_APP/Contents/MacOS/figxit-engine" "$@"
@@ -9,6 +11,8 @@ figxit() {
     "$FIGXIT_HOME/dist/Figxit.app/Contents/MacOS/figxit-engine" "$@"
   fi
 }
+(( $+_figxit_aliased )) && setopt aliases
+unset _figxit_aliased
 
 zmodload zsh/net/socket zsh/datetime zsh/zselect 2>/dev/null || return 0
 autoload -Uz add-zle-hook-widget add-zsh-hook
@@ -33,6 +37,7 @@ typeset -gA _figxit_keys=(
 )
 
 () {
+  setopt localoptions noaliases
   local module
   for module in connect cursor keys bind hooks; do
     source $1/$module.zsh

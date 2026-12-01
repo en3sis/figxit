@@ -1,5 +1,7 @@
 [[ $- == *i* ]] || return 0
 
+shopt -q expand_aliases && _figxit_aliased=1
+shopt -u expand_aliases
 figxit() {
   if [[ -n $FIGXIT_APP ]]; then
     "$FIGXIT_APP/Contents/MacOS/figxit-engine" "$@"
@@ -9,6 +11,8 @@ figxit() {
     "$FIGXIT_HOME/dist/Figxit.app/Contents/MacOS/figxit-engine" "$@"
   fi
 }
+[[ -n ${_figxit_aliased-} ]] && shopt -s expand_aliases
+unset _figxit_aliased
 
 [[ -z ${_figxit_sep-} ]] || return 0
 FIGXIT_HOME=${FIGXIT_HOME:-$(cd "${BASH_SOURCE[0]%/*}/../.." 2>/dev/null && pwd -P)}
@@ -24,10 +28,13 @@ _figxit_bound= _figxit_alias_state= _figxit_visible=0 _figxit_retry=0 _figxit_tr
 _figxit_run=()
 declare -A _figxit_pass _figxit_route _figxit_keymap
 
+shopt -q expand_aliases && _figxit_aliased=1
+shopt -u expand_aliases
 for _figxit_module in connect cursor keys bind hooks; do
   source "${BASH_SOURCE[0]%/*}/$_figxit_module.bash"
 done
-unset _figxit_module
+[[ -n ${_figxit_aliased-} ]] && shopt -s expand_aliases
+unset _figxit_module _figxit_aliased
 
 if [[ ${PROMPT_COMMAND@a} == *a* ]]; then
   PROMPT_COMMAND+=(_figxit_prompt)
