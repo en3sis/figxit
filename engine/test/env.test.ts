@@ -1,14 +1,13 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pinnedEnv } from "./env";
+import { temp } from "./temp";
 
-const work = mkdtempSync(join(tmpdir(), "figxit-env-"));
+const work = temp(mkdtempSync(join(tmpdir(), "figxit-env-")));
 const developer = join(work, "developer");
 const fish = Bun.which("fish");
-
-afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 function withExported(variables: Record<string, string>): Record<string, string | undefined> {
   const saved = Object.fromEntries(Object.keys(variables).map((name) => [name, process.env[name]]));
