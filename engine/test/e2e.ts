@@ -402,9 +402,10 @@ try {
   await keys("C-u");
 
   await keys("Escape");
+  if (name !== "fish") await keys("b");
   await keys("echo esc-ok");
   await keys("Enter");
-  check("the shell works after an Escape with the popup closed", screen().includes("esc-ok") && !/error|not found/i.test(screen()), screen());
+  check(name === "fish" ? "the shell works after an Escape with the popup closed" : "Escape then b with the popup closed is Meta-b, which moves nothing on an empty line", screen().includes("esc-ok") && !/error|not found/i.test(screen()), screen());
 
   if (name === "zsh" && !real) {
     await keys(` source ${join(work, "menu.zsh")}`);

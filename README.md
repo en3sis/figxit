@@ -141,9 +141,9 @@ To hide the menu bar icon, turn off **Show in menu bar** in Settings. Run `figxi
 | Enter | Insert the row and run the line. Turn this off in Settings to only insert |
 | Esc | Close the list |
 
-When the list is closed, your keys work as before.
+When the list is closed, your keys work as before. In zsh and bash emacs mode, that includes Esc as the Meta key: Esc then `b` moves back a word, however long you wait between the two.
 
-After Esc, the shell waits to tell it apart from arrow keys: 400 ms in zsh, 500 ms in bash. Figxit sets this wait to 50 ms, unless you set your own `KEYTIMEOUT` (zsh) or `keyseq-timeout` (bash), or you have a key binding of two or more keys that starts with a letter, like `jk`.
+When Esc does something on its own, like closing the list or leaving vi insert mode, the shell waits after it to tell it apart from arrow keys and Meta keys: 400 ms in zsh, 500 ms in bash. Figxit sets this wait to 50 ms, unless you set your own `KEYTIMEOUT` (zsh) or `keyseq-timeout` (bash), or you have a key binding of two or more keys that starts with a letter, like `jk`.
 
 ## Works with
 

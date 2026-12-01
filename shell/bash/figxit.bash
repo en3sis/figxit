@@ -30,7 +30,7 @@ _figxit_sock=${FIGXIT_SOCK:-$HOME/.local/state/figxit/engine.sock}
   exit 1
 ) || return 0
 _figxit_out= _figxit_in= _figxit_pid= _figxit_last= _figxit_cell= _figxit_pushed=
-_figxit_bound= _figxit_alias_state= _figxit_visible=0 _figxit_retry=0 _figxit_trap=1 _figxit_recall=0 _figxit_restore=0 _figxit_shown=0 _figxit_watching=0 _figxit_unwrapped= _figxit_ended= _figxit_id=0 _figxit_int=0 _figxit_late=0 _figxit_held=0 _figxit_count=
+_figxit_bound= _figxit_alias_state= _figxit_visible=0 _figxit_retry=0 _figxit_trap=1 _figxit_recall=0 _figxit_restore=0 _figxit_shown=0 _figxit_watching=0 _figxit_unwrapped= _figxit_ended= _figxit_id=0 _figxit_int=0 _figxit_late=0 _figxit_held=0 _figxit_count= _figxit_meta=
 _figxit_run=()
 declare -A _figxit_pass _figxit_route _figxit_keymap _figxit_plain _figxit_wrapped _figxit_insert
 
