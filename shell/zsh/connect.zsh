@@ -78,10 +78,10 @@ _figxit_recv() {
     _figxit_drop $1
     return
   fi
+  (( _figxit_stalled )) && _figxit_redraw
   if [[ $line == Q$_figxit_sep* ]]; then
     _figxit_ask ${line#*$_figxit_sep}
   else
     _figxit_apply $line
   fi
-  (( _figxit_stalled )) && _figxit_redraw
 }

@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private var status: StatusController?
     private let popup = PopupController()
-    private var shown: (pid: pid_t, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int)?
+    private var shown: (pid: pid_t, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int, id: Int)?
     private let caret = CaretClient()
     private var watcher: Timer?
     private var observer: AXObserver?
@@ -144,6 +144,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stopObserving()
     }
 
+    private func report(_ event: String, _ id: Int) {
+        guard let data = try? encoder.encode(PopupEvent(event: event, id: id)) else { return }
+        server?.broadcast(data)
+    }
+
+    private func dismiss(_ id: Int) {
+        forget()
+        popup.hide()
+        report("hidden", id)
+    }
+
     private func observe(pid: pid_t) {
         guard AXIsProcessTrusted() else { return }
         let app = AXUIElementCreateApplication(pid)
@@ -178,12 +189,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func axChanged(_ name: String, _ element: AXUIElement) {
-        guard shown != nil else { return }
+        guard let shown = shown else { return }
         if name == kAXFocusedUIElementChangedNotification as String, let focused = focused, !CFEqual(focused, element) {
-            forget()
-            popup.hide()
-            server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-            return
+            return dismiss(shown.id)
         }
         checkWindow()
     }
@@ -192,12 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let shown = shown else { return forget() }
         guard let terminal = Geometry.frontTerminal(), terminal.pid == shown.pid else { return }
         let current = Geometry.cgWindow(pid: shown.pid)
-        if current?.id != shown.window {
-            forget()
-            popup.hide()
-            server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-            return
-        }
+        if current?.id != shown.window { return dismiss(shown.id) }
         guard current?.frame != shown.frame else { return }
         self.shown?.frame = current?.frame
         if Caret.handles(terminal) { return placeAtCaret() }
@@ -207,16 +210,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func placeAtCaret() {
+        guard let id = shown?.id else { return }
         caret.ask { [weak self] rect in
-            guard let self = self, let shown = self.shown, let rect = rect,
-                  Geometry.frontTerminal()?.pid == shown.pid
-            else {
-                self?.forget()
-                self?.popup.hide()
-                self?.server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
-                return
-            }
+            guard let self = self, let shown = self.shown, shown.id == id else { return }
+            guard let rect = rect, Geometry.frontTerminal()?.pid == shown.pid else { return self.dismiss(id) }
             self.popup.show(items: shown.items, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
+            self.report("shown", id)
         }
     }
 
@@ -226,12 +225,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let terminal = Geometry.frontTerminal()
         else { return popup.hide() }
         if Caret.handles(terminal) { return placeAtCaret() }
-        guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return popup.hide() }
+        guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return dismiss(shown.id) }
         popup.show(items: shown.items, selected: shown.selected, placement: placement)
     }
 
     private func handle(_ line: Data) -> Data? {
         guard let request = try? decoder.decode(Request.self, from: line) else {
+            if let id = (try? decoder.decode(RequestID.self, from: line))?.id { dismiss(id) }
             return try? encoder.encode(StatusReply(ok: false, error: "bad request", placement: nil))
         }
         switch request.cmd {
@@ -239,10 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let grid = request.grid, let items = request.items else {
                 return try? encoder.encode(StatusReply(ok: false, error: "show needs grid and items", placement: nil))
             }
+            let id = request.id ?? 0
             let terminal = Geometry.frontTerminal()
             let window = terminal.flatMap { Geometry.cgWindow(pid: $0.pid) }
             if let terminal = terminal, Caret.handles(terminal) {
-                shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0)
+                shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0, id)
                 watch()
                 placeAtCaret()
                 return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
@@ -251,15 +252,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let terminal = terminal, let placement = located?.placement else {
                 if located?.split == true, !AXIsProcessTrusted() { status?.splitWithoutAccess() }
                 if located?.split == true, AXIsProcessTrusted(), !Geometry.editorTree, terminal.map({ Geometry.electron($0) }) == true { status?.editorWithoutTree() }
-                forget()
-                popup.hide()
-                server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
+                dismiss(id)
                 return try? encoder.encode(StatusReply(ok: false, error: "no terminal window", placement: nil))
             }
-            shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0)
+            shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0, id)
             watch()
             observe(pid: terminal.pid)
             popup.show(items: items, selected: request.selected ?? 0, placement: placement)
+            report("shown", id)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: placement))
         case "select":
             guard let selected = request.selected, shown != nil else {
