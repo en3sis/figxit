@@ -118,6 +118,7 @@ _figxit_report() {
     _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
     [[ -n $done && -n $_figxit_typed$int ]] && print -n -- $'\e[5n' >/dev/tty
   fi
+  [[ $1 == drain && -n $done && -n $REPLY ]] && _figxit_retype $REPLY
   [[ -z $int ]]
 }
 
@@ -139,6 +140,10 @@ _figxit_cut() {
 
 _figxit_inside() {
   [[ -n $paste$part ]]
+}
+
+_figxit_retype() {
+  print -rn -- "$1" | figxit retype &>/dev/null
 }
 
 _figxit_queued() {

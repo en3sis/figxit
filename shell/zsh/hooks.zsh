@@ -45,7 +45,7 @@ _figxit_preexec() {
   _figxit_visible=0
   _figxit_send X
   if (( _figxit_asked_at )); then
-    tty=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null
+    tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
     _figxit_report drain
     [[ -n $tty ]] && stty $tty 2>/dev/null
     _figxit_asked_at=0

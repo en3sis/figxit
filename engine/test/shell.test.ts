@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
 
@@ -46,6 +46,7 @@ describe("zsh reply reader", () => {
       "COLUMNS=120 LINES=35",
       '_figxit_send() { print -r -- "SENT ${1//$_figxit_sep/|}" }',
       `source ${root}/shell/zsh/cursor.zsh`,
+      '_figxit_retype() { print -r -- "RETYPE [$1]" }',
       "print -r -- READY",
       "local tail= c",
       "local -F began=$EPOCHREALTIME",
@@ -100,6 +101,7 @@ describe("zsh reply reader", () => {
       typed: /TYPED \[([^\]]*)\]/.exec(out)?.[1],
       ends: /ENDS (\d)/.exec(out)?.[1],
       seen: /SEEN (\d)/.exec(out)?.[1],
+      retyped: /RETYPE \[([^\]]*)\]/.exec(out)?.[1],
       plain: Number(/PLAIN ([\d.]+)/.exec(out)?.[1]),
       took: Number(/TOOK ([\d.]+)/.exec(out)?.[1]),
       status: [...out.matchAll(/STATUS (\d+)/g)].map((m) => Number(m[1])),
@@ -132,6 +134,12 @@ describe("zsh reply reader", () => {
   test("before a command runs, reads the reply up to the end marker", async () => {
     const { sent, rest } = await read([`${ESC}[?62c${ESC}[5;12R${END}x`], { FX_MODE: "drain" });
     expect({ sent, rest }).toEqual({ sent: ["C|7|5|12|120|35|"], rest: "x" });
+  });
+
+  test("before a command runs, gives back the keys read before the end marker, and none when the end marker does not come", async () => {
+    const handed = await read([`ab${ESC}[?62c${ESC}[5;12R${END}`], { FX_MODE: "drain" });
+    const cut = await read([`ab${ESC}[?62c${ESC}[5;12R`], { FX_MODE: "drain", FX_WAIT: "0.2" });
+    expect([handed.retyped, cut.retyped]).toEqual(["ab", undefined]);
   });
 
   test("waits for a cursor position that comes 300 ms after the first reply", async () => {
@@ -312,6 +320,8 @@ describe("zsh cursor query", () => {
       "typeset -gi _figxit_reports=1 _figxit_seen=0 _figxit_ends=0 _figxit_visible=0 _figxit_held=0 _figxit_depth=0 _figxit_timed=1",
       "typeset -gA _figxit_orig _figxit_base",
       "typeset -g _figxit_last= _figxit_fd= _figxit_sock=$PWD/none.sock",
+      `typeset -g FIGXIT_HOME=${root}`,
+      body("shell/zsh/figxit.zsh", "figxit"),
       `source ${root}/shell/zsh/connect.zsh`,
       `source ${root}/shell/zsh/cursor.zsh`,
       `source ${root}/shell/zsh/hooks.zsh`,
@@ -368,7 +378,7 @@ describe("zsh cursor query", () => {
     const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("FIGXIT_")));
     const proc = Bun.spawn(["zsh", "-f", "-i"], {
       cwd: dir,
-      env: { ...clean, ...env, FX_OUT: out },
+      env: { ...clean, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, ...env, FX_OUT: out },
       terminal: {
         cols: 120,
         rows: 35,
@@ -1224,29 +1234,104 @@ describe("zsh cursor query", () => {
     30000,
   );
 
+  async function reading(z: Awaited<ReturnType<typeof start>>, command: string) {
+    z.type("preexec_functions+=(_figxit_preexec)\r");
+    await z.until("hook", () => z.lines().some((line) => line.startsWith("RAN preexec_functions")));
+    await z.typed(command);
+    z.engine("Q\x1f6");
+    await z.until("query 6", () => z.queries() > 0);
+    return z.screen().length;
+  }
+
   test(
-    "keys typed between Enter and a late first reply stay off the next line, and neither they nor the reply are echoed",
+    "keys typed between Enter and a late reply reach the command in order and stay out of process arguments, and the reply neither reaches it nor is echoed",
     async () => {
       const z = await start({ FX_WAIT: "1" });
       try {
-        z.type("preexec_functions+=(_figxit_preexec)\r");
-        await z.until("hook", () => z.lines().some((line) => line.startsWith("RAN preexec_functions")));
-        await z.typed("echo hi");
-        z.engine("Q\x1f6");
-        await z.until("query 6", () => z.queries() > 0);
-        const from = z.screen().length;
+        z.type('functions[_fx_figxit]=$functions[figxit]; figxit() { print -r -- "ARGS [$*]" >> $FX_OUT; _fx_figxit "$@" }\r');
+        await z.until("figxit", () => z.lines().some((line) => line.startsWith("RAN functions")));
+        const from = await reading(z, 'print -r -- READING >> $FX_OUT; read -r line; print -r -- "GOT [$line]" >> $FX_OUT');
+        z.type("\r");
+        await z.until("preexec", () => z.lines().some((line) => line.startsWith("RAN print -r -- READING")));
+        await Bun.sleep(300);
+        z.type("abc");
+        await Bun.sleep(100);
+        z.type(reply(z.screen()));
+        await z.until("command", () => z.lines().includes("READING"));
+        z.type("def\r");
+        await z.until("read", () => z.lines().some((line) => line.startsWith("GOT ")));
+        expect(z.lines().filter((line) => line.startsWith("GOT "))).toEqual(["GOT [abcdef]"]);
+        expect(z.lines().filter((line) => line.startsWith("ARGS "))).toEqual(["ARGS [retype]"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960"]);
+        expect(z.screen().slice(from)).not.toContain("62;22c");
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "keys typed between Enter and a late reply are dropped when newer keys already wait, so the command gets only the newer ones",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await reading(z, 'print -r -- READING >> $FX_OUT; read -r line; print -r -- "GOT [$line]" >> $FX_OUT');
+        z.type("\r");
+        await Bun.sleep(50);
+        z.type("abc");
+        await Bun.sleep(100);
+        z.type(`${reply(z.screen())}xyz`);
+        await z.until("command", () => z.lines().includes("READING"));
+        z.type("\r");
+        await z.until("read", () => z.lines().some((line) => line.startsWith("GOT ")));
+        expect(z.lines().filter((line) => line.startsWith("GOT "))).toEqual(["GOT [xyz]"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "with a frozen tty (ttyctl -f), keys typed between Enter and a late reply are dropped when newer keys already wait",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        z.type("ttyctl -f\r");
+        await z.until("ttyctl", () => z.lines().includes("RAN ttyctl -f"));
+        await reading(z, 'print -r -- READING >> $FX_OUT; read -r line; print -r -- "GOT [$line]" >> $FX_OUT');
+        z.type("\r");
+        await Bun.sleep(50);
+        z.type("abc");
+        await Bun.sleep(100);
+        z.type(`${reply(z.screen())}xyz`);
+        await z.until("command", () => z.lines().includes("READING"));
+        z.type("\r");
+        await z.until("read", () => z.lines().some((line) => line.startsWith("GOT ")));
+        expect(z.lines().filter((line) => line.startsWith("GOT "))).toEqual(["GOT [xyz]"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a paste between Enter and a late reply reaches the next line as a paste and runs nothing",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await reading(z, "true");
         const prompts = z.prompts();
         z.type("\r");
-        await z.until("preexec", () => z.lines().includes("RAN echo hi"));
-        await Bun.sleep(300);
-        z.type("secret\r");
+        await Bun.sleep(50);
+        z.type(`${ESC}[200~echo one\recho two${ESC}[201~`);
         await Bun.sleep(100);
         z.type(reply(z.screen()));
         await z.until("next prompt", () => z.prompts() > prompts);
-        expect(await z.line()).toEqual(["LINE [] REPORTS 1"]);
-        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|20|8|600|960"]);
-        expect(z.screen().slice(from)).not.toContain("secret");
-        expect(z.screen().slice(from)).not.toContain("62;22c");
+        expect(await z.line()).toEqual(["LINE [echo one", "echo two] REPORTS 1"]);
+        expect(z.lines().filter((line) => line.startsWith("RAN "))).toEqual(["RAN preexec_functions+=(_figxit_preexec)", "RAN true"]);
       } finally {
         await z.close();
       }
