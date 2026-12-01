@@ -2,14 +2,16 @@ import Foundation
 
 final class SocketServer {
     private let path: String
-    private let handler: (Data) -> Data?
+    private let handler: (Data, Int32) -> Data?
+    private let closed: (Int32) -> Void
     private var listenFd: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var clients: [Int32: (source: DispatchSourceRead, buffer: Data)] = [:]
 
-    init(path: String, handler: @escaping (Data) -> Data?) {
+    init(path: String, handler: @escaping (Data, Int32) -> Data?, closed: @escaping (Int32) -> Void = { _ in }) {
         self.path = path
         self.handler = handler
+        self.closed = closed
     }
 
     private func address() -> sockaddr_un? {
@@ -69,6 +71,13 @@ final class SocketServer {
         }
     }
 
+    func send(_ message: Data, to fd: Int32) {
+        guard clients[fd] != nil else { return }
+        var line = message
+        line.append(0x0A)
+        line.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
+    }
+
     private func acceptClient() {
         let fd = accept(listenFd, nil, nil)
         guard fd >= 0 else { return }
@@ -87,13 +96,14 @@ final class SocketServer {
         guard count > 0, var client = clients[fd] else {
             clients[fd]?.source.cancel()
             clients[fd] = nil
+            closed(fd)
             return
         }
         client.buffer.append(contentsOf: chunk[0..<count])
         while let newline = client.buffer.firstIndex(of: 0x0A) {
             let line = client.buffer.subdata(in: client.buffer.startIndex..<newline)
             client.buffer.removeSubrange(client.buffer.startIndex...newline)
-            guard !line.isEmpty, var reply = handler(line) else { continue }
+            guard !line.isEmpty, var reply = handler(line, fd) else { continue }
             reply.append(0x0A)
             reply.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
         }

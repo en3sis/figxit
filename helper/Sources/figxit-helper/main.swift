@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: StatusController?
     private let popup = PopupController()
     private var shown: (pid: pid_t, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int)?
-    private let caret = CaretClient()
+    private let caret: CaretClient
     private var watcher: Timer?
     private var observer: AXObserver?
     private var focused: AXUIElement?
@@ -84,19 +84,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
+    init(caret: CaretClient = CaretClient()) {
+        self.caret = caret
+    }
+
     static var socketPath: String {
         if let override = ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] { return override }
         return NSHomeDirectory() + "/.local/state/figxit/helper.sock"
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let server = SocketServer(path: Self.socketPath) { [weak self] line in self?.handle(line) }
+        let server = SocketServer(path: Self.socketPath, handler: { [weak self] in self?.handle($0, from: $1) }, closed: { [weak self] in self?.caret.closed($0) })
         if server.alreadyRunning() { exit(0) }
         guard server.start() else {
             FileHandle.standardError.write("figxit-helper: cannot listen on \(Self.socketPath)\n".data(using: .utf8)!)
             exit(1)
         }
         self.server = server
+        caret.send = server.send
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
         if engine != nil { Install.markStopped(false) }
         Caret.refresh()
@@ -230,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popup.show(items: shown.items, selected: shown.selected, placement: placement)
     }
 
-    private func handle(_ line: Data) -> Data? {
+    func handle(_ line: Data, from client: Int32) -> Data? {
         guard let request = try? decoder.decode(Request.self, from: line) else {
             return try? encoder.encode(StatusReply(ok: false, error: "bad request", placement: nil))
         }
@@ -276,6 +281,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "open":
             status?.showIconAndSettings()
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
+        case "input":
+            caret.input = client
+            return nil
+        case "caret":
+            if let reply = try? decoder.decode(CaretReply.self, from: line) { caret.received(reply, from: client) }
+            return nil
         case "quit":
             Install.markStopped(true)
             popup.hide()
