@@ -290,6 +290,8 @@ export function specsDir(): string | null {
   return candidates.find((path) => path && existsSync(join(path, "index.js"))) ?? null;
 }
 
+export const SPEC_NAME = /^(?!\.+(\/|$))[\w@.+-]+(\/(?!\.+(\/|$))[\w@.+-]+)*$/;
+
 const DB_PATH = /^[ \t]*db_path[ \t]*=[ \t]*["']([^"'\n]+)["']/m;
 
 function absolute(value: string | undefined): string | undefined {

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { atuinDb } from "./paths";
 import { historySegments } from "./tokenize";
 
@@ -16,8 +16,23 @@ export interface TokenStat {
   local: number;
 }
 
+interface Row {
+  row: number;
+  id: string;
+  command: string;
+  cwd: string;
+  ms: number;
+  exit: number;
+  duration: number;
+}
+
 const DAY = 86_400_000;
 const MAX_COMMAND = 400;
+const KEEP_ENTRIES = 50_000;
+const KEEP_PER_COMMAND = 5_000;
+const MAX_ENTRIES = 60_000;
+const PENDING_MS = 3_600_000;
+const COLUMNS = "rowid as row, id, command, cwd, timestamp / 1000000 as ms, exit, duration";
 
 export function exitWeight(exit: number): number {
   if (exit === 0 || exit === -1) return 1;
@@ -25,52 +40,124 @@ export function exitWeight(exit: number): number {
   return 0.6;
 }
 
+function segments(command: string, cwd: string, ts: number, exit: number): Entry[] {
+  const weight = exitWeight(exit);
+  if (weight === 0 || command.length > MAX_COMMAND) return [];
+  return historySegments(command).map((words) => ({ words, cwd, ts, weight }));
+}
+
+function running(row: Row, now: number): boolean {
+  return row.exit === -1 && row.duration === -1 && row.cwd !== "unknown" && now - row.ms < PENDING_MS;
+}
+
 export class History {
   entries: Entry[] = [];
   private byCommand = new Map<string, Entry[]>();
-  private lastMs = 0;
+  private pending: number[] = [];
+  private last = 0;
+  private top: string | null = null;
+  private live = 0;
   private lastRefresh = 0;
   private db: Database | null = null;
+  private inode = 0;
   source: string | null = null;
 
   constructor(private path?: string) {}
 
   add(command: string, cwd: string, ts: number, exit: number) {
-    const weight = exitWeight(exit);
-    if (weight === 0 || command.length > MAX_COMMAND) return;
-    for (const words of historySegments(command)) {
-      const entry = { words, cwd, ts, weight };
-      this.entries.push(entry);
-      const list = this.byCommand.get(words[0]!);
-      if (list) list.push(entry);
-      else this.byCommand.set(words[0]!, [entry]);
-    }
+    for (const entry of segments(command, cwd, ts, exit)) this.push(entry);
   }
 
-  refresh(minInterval = 2000) {
-    const now = Date.now();
+  private push(entry: Entry) {
+    this.entries.push(entry);
+    const list = this.byCommand.get(entry.words[0]!);
+    if (list) list.push(entry);
+    else this.byCommand.set(entry.words[0]!, [entry]);
+  }
+
+  refresh(minInterval = 2000, now = Date.now()) {
     if (now - this.lastRefresh < minInterval) return;
     this.lastRefresh = now;
     try {
-      if (!this.db) {
-        const path = this.path ?? atuinDb();
-        if (!path || !existsSync(path)) return;
+      const path = this.path ?? atuinDb();
+      const inode = path ? statSync(path, { throwIfNoEntry: false })?.ino : undefined;
+      if (!path || inode === undefined) {
+        this.close();
+        this.clear();
+        return;
+      }
+      if (!this.db || path !== this.source || inode !== this.inode) {
+        this.close();
         this.db = new Database(path, { readonly: true });
         this.source = path;
+        this.inode = inode;
+        this.db.transaction(() => this.rebuild(now))();
+        return;
       }
-      const rows = this.db
-        .query(
-          "select command, cwd, timestamp / 1000000 as ms, exit from history where deleted_at is null and timestamp / 1000000 > ? order by timestamp",
-        )
-        .all(this.lastMs) as { command: string; cwd: string; ms: number; exit: number }[];
-      for (const row of rows) {
-        this.add(row.command, row.cwd, row.ms, row.exit);
-        if (row.ms > this.lastMs) this.lastMs = row.ms;
-      }
+      this.db.transaction(() => this.read(now))();
     } catch {
-      this.db = null;
-      this.source = null;
+      this.close();
     }
+  }
+
+  private read(now: number) {
+    const db = this.db!;
+    const top = db.query("select id from history where rowid = ?").get(this.last) as { id: string } | null;
+    const rows = db.query(`select ${COLUMNS} from history where deleted_at is null and rowid > ? order by rowid`).all(this.last) as Row[];
+    const { live } = db.query("select count(*) as live from history where deleted_at is null").get() as { live: number };
+    if ((top?.id ?? null) !== this.top || live !== this.live + rows.length) return this.rebuild(now);
+    const settling = this.pending.map((row) => db.query(`select ${COLUMNS} from history where rowid = ?`).get(row) as Row | null);
+    this.pending = [];
+    for (const row of [...settling, ...rows]) {
+      if (!row) continue;
+      if (running(row, now)) this.pending.push(row.row);
+      else this.add(row.command, row.cwd, row.ms, row.exit);
+      if (this.entries.length > MAX_ENTRIES) return this.rebuild(now);
+    }
+    const newest = rows.at(-1);
+    if (newest) {
+      this.last = newest.row;
+      this.top = newest.id;
+    }
+    this.live = live;
+  }
+
+  private rebuild(now: number) {
+    const db = this.db!;
+    const newest = db.query("select rowid as row, id from history order by rowid desc limit 1").get() as { row: number; id: string } | null;
+    const { live } = db.query("select count(*) as live from history where deleted_at is null").get() as { live: number };
+    const kept: Entry[] = [];
+    const counts = new Map<string, number>();
+    this.pending = [];
+    for (const row of db.query(`select ${COLUMNS} from history where deleted_at is null order by timestamp desc`).iterate() as IterableIterator<Row>) {
+      if (running(row, now)) {
+        this.pending.push(row.row);
+        continue;
+      }
+      for (const entry of segments(row.command, row.cwd, row.ms, row.exit)) {
+        const count = counts.get(entry.words[0]!) ?? 0;
+        if (count === KEEP_PER_COMMAND) continue;
+        counts.set(entry.words[0]!, count + 1);
+        kept.push(entry);
+      }
+      if (kept.length >= KEEP_ENTRIES) break;
+    }
+    this.clear();
+    for (const entry of kept.slice(0, KEEP_ENTRIES).reverse()) this.push(entry);
+    this.last = newest?.row ?? 0;
+    this.top = newest?.id ?? null;
+    this.live = live;
+  }
+
+  private clear() {
+    this.entries = [];
+    this.byCommand = new Map();
+  }
+
+  private close() {
+    this.db?.close();
+    this.db = null;
+    this.source = null;
   }
 
   nextTokens(words: string[], cwd: string, root: string | null, now = Date.now()): Map<string, TokenStat> {

@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
 import { FIGXIT_ICONS, FIGXIT_SPECS, PATCHES } from "./figxit";
-import { extraRoot, extraSource } from "./extras";
-import { specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
+import { extraSource } from "./extras";
+import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
 import type { Candidate } from "./sources";
 
@@ -31,7 +31,6 @@ export interface Emitted {
 
 const MAX_DETAIL = 64;
 const CONTROL = /[\x00-\x1f]/;
-const NAME = /^[\w@.+-]+(\/[\w@.+-]+)*$/;
 const ALIAS = /^[\w@.+:-]{1,48}$/;
 const MAX_ALIAS_DEPTH = 5;
 
@@ -80,7 +79,6 @@ async function versionedSpec(name: string, dir: string): Promise<Spec | null> {
 }
 
 function userSpec(name: string): { file: string; stamp: string } | null {
-  if (name.split("/").some((part) => /^\.+$/.test(part))) return null;
   const dir = userSpecsDir();
   const wanted = join(dir, `${name}.js`);
   if (!existsSync(wanted)) return null;
@@ -98,7 +96,7 @@ function userSpec(name: string): { file: string; stamp: string } | null {
 const userModules = new Map<string, { stamp: string; spec: Promise<Spec | null> }>();
 
 export function loadSpec(name: string): Promise<Spec | null> {
-  const user = NAME.test(name) ? userSpec(name) : null;
+  const user = SPEC_NAME.test(name) ? userSpec(name) : null;
   if (!user) {
     userModules.delete(name);
     return bundledSpec(name);
@@ -112,10 +110,10 @@ export function loadSpec(name: string): Promise<Spec | null> {
 }
 
 function bundledSpec(name: string): Promise<Spec | null> {
+  if (!SPEC_NAME.test(name)) return Promise.resolve(null);
   const hit = modules.get(name);
   if (hit) return hit;
   const loading = (async () => {
-    if (!NAME.test(name)) return null;
     const extra = extraSource(name);
     if (extra?.file) return importSpec(name, extra.file);
     if (extra?.versioned) return versionedSpec(name, extra.versioned);
@@ -127,12 +125,14 @@ function bundledSpec(name: string): Promise<Spec | null> {
     return importSpec(name, join(directory, `${name}.js`));
   })();
   modules.set(name, loading);
-  if (extraRoot(name)) {
-    loading.then((spec) => {
-      if (!spec && modules.get(name) === loading) modules.delete(name);
-    });
-  }
+  loading.then((spec) => {
+    if (!spec && modules.get(name) === loading) modules.delete(name);
+  });
   return loading;
+}
+
+export function specCacheSize(): number {
+  return modules.size;
 }
 
 export function list<T>(value: T | T[] | undefined | null): T[] {
@@ -149,7 +149,7 @@ export function namesOf(node: Spec | string): string[] {
   return list(node.name).filter((name): name is string => typeof name === "string" && name !== "");
 }
 
-function findOption(path: Spec[], name: string): Spec | null {
+export function findOption(path: Spec[], name: string): Spec | null {
   for (let i = path.length - 1; i >= 0; i--) {
     for (const option of nodes(path[i]!.options)) {
       if ((i === path.length - 1 || option.isPersistent) && namesOf(option).includes(name)) return option;
