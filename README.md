@@ -197,7 +197,7 @@ Zed and Herdr.app report only their window to Accessibility, not their terminal 
 
 The setting adds a hidden input method, the macOS component that also places the window of Chinese and Japanese input next to the text cursor. Figxit uses it only to ask the app where its text cursor is. It does not read or change what you type, and your keyboard layout stays as it is. Fig and Amazon Q used the same method.
 
-Turning the setting off removes the input method. Accessibility is not needed for these apps. Tested in Zed 1.27 on macOS 27. Herdr.app is not tested yet.
+Turning the setting off removes the input method. Turn it off before you delete Figxit, or the input method keeps running until you log out. Accessibility is not needed for these apps. Tested in Zed 1.27 on macOS 27. Herdr.app is not tested yet.
 
 ## How it works
 
