@@ -14,15 +14,22 @@ _figxit_wrap() {
 }
 
 _figxit_bind() {
-  local line key esc=figxit-esc map
-  for line in ${(f)"$(bindkey -M main)"}; do
+  local line key esc=figxit-esc map double=
+  local -a lines=(${(f)"$(bindkey -lL main; bindkey -M main)"})
+  for line in $lines[2,-1]; do
     key=${(g:c:)${(Q)${line%% *}}}
     [[ -n $_figxit_keys[$key] ]] || continue
     [[ $key == $'\e' ]] && esc=${line##* }
+    [[ $key == $'\e\e' ]] && double=1
     [[ ${line#* } == \"* ]] && continue
     _figxit_wrap ${line##* }
   done
-  [[ $esc == figxit-esc ]] && bindkey -M main '\e' figxit-esc
+  _figxit_free=
+  if [[ $esc == figxit-esc ]]; then
+    _figxit_free=${${(z)lines[1]}[3]}
+    [[ -n $double ]] || bindkey -M $_figxit_free '^[^[' figxit-esc-esc
+  fi
+  _figxit_lone 0
   [[ $esc != figxit-esc && -n $widgets[$esc] ]] || esc=undefined-key
   if [[ $esc != "$_figxit_mirror" ]]; then
     for map in command isearch; do
@@ -40,6 +47,17 @@ _figxit_bind() {
   for map in main emacs viins vicmd; do
     bindkey -M $map '^[[I' figxit-focus '^[[O' figxit-focus
   done
+}
+
+_figxit_lone() {
+  if (( $1 )); then
+    [[ -n $_figxit_free ]] || return 0
+    bindkey -M $_figxit_free '\e' figxit-esc
+    _figxit_lone_map=$_figxit_free
+  elif [[ -n $_figxit_lone_map ]]; then
+    bindkey -M $_figxit_lone_map -r '\e'
+    _figxit_lone_map=
+  fi
 }
 
 _figxit_keytimeout() {

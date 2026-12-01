@@ -1122,6 +1122,74 @@ describe("focus reports", () => {
     30000,
   );
 
+  test.skipIf(!bash)(
+    "bash: with the popup closed, Esc then a key is its Meta key however long the wait, and a letter without a Meta key is typed",
+    async () => {
+      const cases: [string, Record<string, string>, (string | number)[], string][] = [
+        ["Esc, b", {}, ["echo one two", ESC, 300, "b", "X"], "visible=0 [echo one Xtwo] 10"],
+        ["Esc, 1 s, b", {}, ["echo one two", ESC, 1000, "b", "X"], "visible=0 [echo one Xtwo] 10"],
+        ["Esc, .", { FX_HISTORY: "echo alpha beta" }, ["echo one ", ESC, 300, "."], "visible=0 [echo one beta] 13"],
+        ["Esc, e", {}, [ESC, 300, "e", "cho"], "visible=0 [echo] 4"],
+        ["Esc and e in one write", {}, [`${ESC}e`, "cho"], "visible=0 [echo] 4"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, keys] of cases) {
+        const z = await start("bash", env);
+        try {
+          for (const key of keys) {
+            if (typeof key === "number") await Bun.sleep(key);
+            else z.type(key);
+          }
+          got[name] = await z.state();
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test.skipIf(!bash)(
+    "bash: with the popup closed, an arrow key, a paste or a focus report after Esc is not typed into the line, and Esc still closes an open popup",
+    async () => {
+      const cases: [string, Record<string, string>, (string | number)[], string][] = [
+        ["Esc, Up", { FX_HISTORY: "echo hist" }, ["echo x", ESC, 300, `${ESC}[A`], "visible=0 [echo hist] 9"],
+        ["Esc, paste", {}, ["echo ", ESC, 300, `${ESC}[200~a\tb${ESC}[201~`], "visible=0 [echo a\tb] 8"],
+        ["Esc, focus out and in", {}, ["echo x", ESC, 300, `${ESC}[O`, `${ESC}[I`, "y"], "visible=0 [echo xy] 7"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, keys] of cases) {
+        const z = await start("bash", env);
+        try {
+          for (const key of keys) {
+            if (typeof key === "number") await Bun.sleep(key);
+            else z.type(key);
+          }
+          got[name] = await z.state();
+        } finally {
+          z.close();
+        }
+      }
+      const z = await start("bash");
+      try {
+        const from = helper.length;
+        z.type("cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        await z.settle("visible=1 [cd ] 3");
+        z.type(ESC);
+        await after(from, "hide");
+        await Bun.sleep(300);
+        z.type("b");
+        got.open = await z.state();
+      } finally {
+        z.close();
+      }
+      expect(got).toEqual({ ...Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])), open: "visible=0 [cd b] 4" });
+    },
+    60000,
+  );
+
   test(
     "zsh: Ctrl-C while the popup shows closes it, and focus reports are on again at the next prompt",
     async () => {
@@ -1345,6 +1413,7 @@ describe("zsh cursor query", () => {
       `source ${root}/shell/zsh/keys.zsh`,
       "_figxit_connect() { return 0 }",
       "_figxit_bind() { }",
+      "_figxit_lone() { }",
       "if [[ -n $FX_KEYS ]]; then",
       `  source ${root}/shell/zsh/bind.zsh`,
       /^typeset -gA _figxit_keys=\([\s\S]*?^\)$/m.exec(figxit)![0],
@@ -2010,6 +2079,7 @@ describe("zsh widgets that Figxit wraps", () => {
         "zle -N replace-string",
         "bindkey '^Xr' replace-string",
         'if [[ -n $FX_SUDO ]]; then KEYTIMEOUT=30; _fx_sudo() { LBUFFER="sudo $LBUFFER" }; zle -N _fx_sudo; bindkey "\\e\\e" _fx_sudo; fi',
+        "[[ -n $FX_KT ]] && KEYTIMEOUT=$FX_KT",
         'if [[ -n $FX_UP ]]; then _fx_up() { BUFFER=MY-UP }; zle -N _fx_up; bindkey -M emacs "^[[A" _fx_up; fi',
         "if [[ -n $FX_TAB ]]; then _fx_tab() { LBUFFER+=Z }; zle -N _fx_tab; bindkey '^I' _fx_tab; fi",
         "_fx_search() {",
@@ -2047,6 +2117,9 @@ describe("zsh widgets that Figxit wraps", () => {
         '_fx_state() { print -r -- "STATE $KEYMAP $_figxit_visible [$BUFFER]" >> $FX_OUT }',
         "zle -N _fx_state",
         "for _fx_map in emacs viins vicmd; do bindkey -M $_fx_map '^[[24~' _fx_state; done",
+        `_fx_esc() { print -r -- "ESC $KEYTIMEOUT \${$(bindkey -M main '^[')##* }" >> $FX_OUT }`,
+        "zle -N _fx_esc",
+        "for _fx_map in emacs viins vicmd; do bindkey -M $_fx_map '^[[20~' _fx_esc; done",
         "",
       ].join("\n"),
     );
@@ -2112,6 +2185,7 @@ describe("zsh widgets that Figxit wraps", () => {
       prompts: () => z.lines().filter((entry) => entry === "L").length,
       gone: () => gone,
       engine: (message: string) => client!.write(`${message}\n`),
+      stop: () => server.stop(true),
       type: (keys: string) => proc.terminal!.write(keys),
       async run(command: string) {
         const prompts = z.prompts();
@@ -2138,9 +2212,10 @@ describe("zsh widgets that Figxit wraps", () => {
     return z;
   }
 
-  async function press(z: Awaited<ReturnType<typeof start>>, keys: string[]) {
+  async function press(z: Awaited<ReturnType<typeof start>>, keys: (string | number)[]) {
     for (const key of keys) {
-      z.type(key);
+      if (typeof key === "number") await Bun.sleep(key);
+      else z.type(key);
       if (key === ESC) await Bun.sleep(300);
     }
   }
@@ -2255,7 +2330,7 @@ describe("zsh widgets that Figxit wraps", () => {
     "a keymap switched away from and back to at the prompt keeps its own Esc, also in : and Ctrl-R, and its own Up",
     async () => {
       const cases: [string, Record<string, string>, string[], string[], string][] = [
-        ["emacs, vi, emacs: Esc then x", {}, ["bindkey -v", "bindkey -e"], ["echo a", ESC, "x"], "main 0 [echo ax]"],
+        ["emacs, vi, emacs: Esc then b", {}, ["bindkey -v", "bindkey -e"], ["echo a", ESC, "b", "X"], "main 0 [echo Xa]"],
         ["vi, emacs, vi: Esc then x", { FX_VI: "1" }, ["bindkey -e", "bindkey -v"], ["echo abc", ESC, "x"], "vicmd 0 [echo ab]"],
         ["vi, emacs, vi: : then Esc", { FX_VI: "1" }, ["bindkey -e", "bindkey -v"], ["echo abc def", ESC, ":backward-kill-line", ESC], "vicmd 0 [f]"],
         ["vi, emacs, vi: Ctrl-R then Esc", { FX_VI: "1", FX_HISTORY: "echo needle-42" }, ["bindkey -e", "bindkey -v"], ["\x12needle", ESC, "x"], "main 0 [echo xneedle-42]"],
@@ -2300,6 +2375,163 @@ describe("zsh widgets that Figxit wraps", () => {
         }
       }
       expect(got).toEqual(Object.fromEntries(cases.map(([name, , , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "emacs mode with the popup closed: Esc then a key is its Meta key however long the wait, also with the user's KEYTIMEOUT",
+    async () => {
+      const cases: [string, Record<string, string>, (string | number)[], string][] = [
+        ["Esc, b", {}, ["echo one two", ESC, "b", "X"], "main 0 [echo one Xtwo]"],
+        ["Esc, 1 s, b", {}, ["echo one two", ESC, 700, "b", "X"], "main 0 [echo one Xtwo]"],
+        ["Esc, Backspace", {}, ["echo one two", ESC, "\x7f"], "main 0 [echo one ]"],
+        ["Esc, .", { FX_HISTORY: "beta" }, ["echo one ", ESC, "."], "main 0 [echo one beta]"],
+        ["KEYTIMEOUT 41: Esc, 1 s, b", { FX_KT: "41" }, ["echo one two", ESC, 700, "b", "X"], "main 0 [echo one Xtwo]"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, keys] of cases) {
+        const z = await start(env);
+        try {
+          const mark = z.out().length;
+          await press(z, keys);
+          const state = await z.state();
+          got[name] = `${z.out().slice(mark).includes("\x07") ? "bell " : ""}${state}`;
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "emacs mode binds Esc only while the popup is open, vi mode keeps its own Esc, and KEYTIMEOUT stays as Figxit or the user set it",
+    async () => {
+      const cases: [string, Record<string, string>, string, string[]][] = [
+        ["emacs", {}, "main", ["5 undefined-key", "5 figxit-esc", "5 undefined-key"]],
+        ["vi", { FX_VI: "1" }, "vicmd", ["5 vi-cmd-mode", "5 vi-cmd-mode", "5 vi-cmd-mode"]],
+        ["emacs, KEYTIMEOUT 30", { FX_KT: "30" }, "main", ["30 undefined-key", "30 figxit-esc", "30 undefined-key"]],
+      ];
+      const got: Record<string, string[]> = {};
+      for (const [name, env, closed, expected] of cases) {
+        const z = await start(env);
+        try {
+          const esc = async (want: string) => {
+            for (const stop = performance.now() + 3000; ; ) {
+              const before = z.output().filter((entry) => entry.startsWith("ESC ")).length;
+              z.type(`${ESC}[20~`);
+              const found = (await until("Esc binding", () => z.output().filter((entry) => entry.startsWith("ESC "))[before])).slice(4);
+              if (found === want || performance.now() > stop) return found;
+            }
+          };
+          const seen = [await esc(expected[0]!)];
+          z.type("cd al");
+          await z.settle("main 1 [cd al]");
+          seen.push(await esc(expected[1]!));
+          z.type(ESC);
+          await z.settle(`${closed} 0 [cd al]`);
+          seen.push(await esc(expected[2]!));
+          got[name] = seen;
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "emacs mode with the popup open: Esc on its own or Esc Esc closes it, and the key after it is typed",
+    async () => {
+      const got: Record<string, string> = {};
+      for (const [name, keys] of [["Esc", ESC], ["Esc Esc", `${ESC}${ESC}`]] as const) {
+        const z = await start();
+        try {
+          z.type("cd al");
+          await z.settle("main 1 [cd al]");
+          const from = z.lines().length;
+          const mark = z.out().length;
+          z.type(keys);
+          await until("K esc", () => (z.lines().slice(from).includes(`K${SEP}esc`) ? true : undefined), 3000);
+          await Bun.sleep(300);
+          z.type("b");
+          const state = await z.state();
+          got[name] = `${z.out().slice(mark).includes("\x07") ? "bell " : ""}${state}`;
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual({ Esc: "main 0 [cd alb]", "Esc Esc": "bell main 0 [cd alb]" });
+    },
+    60000,
+  );
+
+  test(
+    "emacs mode: Esc then a key is its Meta key again when the engine goes away while the popup is open",
+    async () => {
+      const z = await start();
+      try {
+        z.type("cd al");
+        await z.settle("main 1 [cd al]");
+        z.stop();
+        await z.settle("main 0 [cd al]");
+        await press(z, [" x", ESC, "b", "X"]);
+        expect(await z.state()).toBe("main 0 [cd al Xx]");
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "emacs mode: an Esc binding made at the prompt stays, also while the engine is away",
+    async () => {
+      const got: Record<string, string> = {};
+      for (const name of ["engine running", "engine away"]) {
+        const z = await start();
+        try {
+          await z.state();
+          if (name === "engine away") z.stop();
+          z.type("bindkey '\\e' _fx_state; print -r -- RAN >> $FX_OUT\r");
+          await until("command", () => (z.output().includes("RAN") ? true : undefined));
+          z.type(`${ESC}[20~`);
+          got[name] = await until("Esc binding", () => z.output().find((entry) => entry.startsWith("ESC ")));
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual({ "engine running": "ESC 5 _fx_state", "engine away": "ESC 5 _fx_state" });
+    },
+    30000,
+  );
+
+  test(
+    "emacs mode with the popup closed: an arrow key, a paste or a focus report after Esc is not typed into the line, also with Esc Esc bound",
+    async () => {
+      const cases: [string, Record<string, string>, string[], string][] = [
+        ["Esc, Up", { FX_HISTORY: "echo hist" }, ["echo x", ESC, `${ESC}[A`], "main 0 [echo hist]"],
+        ["Esc, paste", {}, ["echo ", ESC, `${ESC}[200~a\tb${ESC}[201~`], "main 0 [echo a\tb]"],
+        ["Esc, focus out and in", {}, ["echo x", ESC, `${ESC}[O`, `${ESC}[I`, "y"], "main 0 [echo xy]"],
+        ["Esc Esc bound: Esc and Up in one write", { FX_SUDO: "1", FX_HISTORY: "echo hist" }, ["echo x", `${ESC}${ESC}[A`], "main 0 [echo hist]"],
+        ["Esc Esc bound: Esc and a paste in one write", { FX_SUDO: "1" }, ["echo ", `${ESC}${ESC}[200~a\tb${ESC}[201~`], "main 0 [echo a\tb]"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, keys] of cases) {
+        const z = await start(env);
+        try {
+          const mark = z.out().length;
+          await press(z, keys);
+          const state = await z.state();
+          got[name] = `${z.out().slice(mark).includes("\x07") ? "bell " : ""}${state}`;
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
     },
     60000,
   );
@@ -2636,6 +2868,7 @@ describe("zsh with an engine that stops reading", () => {
         "zmodload zsh/net/socket zsh/zselect",
         "typeset -g _figxit_fd=",
         "typeset -gi _figxit_stalled=0 _figxit_visible=1 sent=0",
+        "_figxit_lone() { }",
         body("shell/zsh/connect.zsh", "_figxit_close"),
         body("shell/zsh/connect.zsh", "_figxit_send"),
         "zsocket -l $1 && listener=$REPLY && zsocket $1 && _figxit_fd=$REPLY && zsocket -a $listener || exit 1",
@@ -2680,6 +2913,23 @@ describe("zsh with an engine that stops reading", () => {
       await shell.type("x");
       expect(await until(() => /\nE\x1f13\x1f[^\x1f\n]*\x1fecho pendingx\x1f120 35\n$/.test(shell.received()))).toBe(true);
       expect(shell.lines().filter((l) => !/^([HLXNU]|E(\x1f[^\x1f]*){4})(\x1f|$)/.test(l))).toEqual([]);
+    } finally {
+      shell.stop();
+    }
+  }, 60000);
+
+  test("keeps Esc then a key as its Meta key when the engine showed the popup and then stopped reading", async () => {
+    const shell = await start(true);
+    try {
+      await shell.fill();
+      shell.engine().write(`S${SEP}1\n`);
+      await Bun.sleep(200);
+      await shell.type("echo one x");
+      shell.write("\x1b");
+      await Bun.sleep(300);
+      shell.write("b$((6*7))\r");
+      await until(() => /one (42x|xb42)/.test(shell.out()));
+      expect(/one (42x|xb42)/.exec(shell.out())?.[0]).toBe("one 42x");
     } finally {
       shell.stop();
     }

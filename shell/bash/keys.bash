@@ -82,10 +82,18 @@ _figxit_move() {
 }
 
 _figxit_esc() {
+  local state="$READLINE_POINT$_figxit_sep$READLINE_LINE"
   _figxit_unpush
   _figxit_drain
   _figxit_shown=0
-  (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc"
+  if (( _figxit_visible )); then
+    _figxit_send "K${_figxit_sep}esc"
+  elif [[ -n ${1-} && $state != "$_figxit_meta" ]]; then
+    bind -m emacs '"\C-x\C-_p": "\e"'
+    _figxit_pushed=emacs _figxit_meta=$state
+    return 0
+  fi
+  _figxit_meta=
 }
 
 _figxit_blur() {
