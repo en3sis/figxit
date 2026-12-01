@@ -322,24 +322,25 @@ function navigate(s: Session, direction: string) {
   else render(s);
 }
 
-function accept(s: Session, typedOnly: boolean, runs = false) {
+function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = false) {
+  const head = id === undefined ? "A" : `A${SEP}${id}`;
   const item = s.visible && s.fresh ? s.items[s.selected] : undefined;
   if (!item || (typedOnly && (item.run || !chosen(s, item)))) {
-    s.socket.write(`A${SEP}-1${SEP}\n`);
+    s.socket.write(`${head}${SEP}-1${SEP}\n`);
     return;
   }
   if (item.download) {
-    s.socket.write(`A${SEP}0${SEP}\n`);
+    s.socket.write(`${head}${SEP}0${SEP}\n`);
     startDownload(s, item.download);
     return;
   }
   if (item.run) {
-    s.socket.write(`A${SEP}0${SEP} \n`);
+    s.socket.write(`${head}${SEP}0${SEP} \n`);
     hide(s);
     return;
   }
   const run = typedOnly && runs && item.tint !== CAUTION && !existsSync(ENTER_INSERTS);
-  s.socket.write(`A${SEP}${s.remove}${SEP}${item.insert ?? item.label + " "}${run ? `${SEP}1` : ""}\n`);
+  s.socket.write(`${head}${SEP}${s.remove}${SEP}${item.insert ?? item.label + " "}${run ? `${SEP}1` : ""}\n`);
   hide(s);
 }
 
@@ -389,10 +390,10 @@ function onLine(s: Session, line: string) {
       navigate(s, f[1] ?? "down");
       break;
     case "A":
-      accept(s, false);
+      accept(s, f[1], false);
       break;
     case "R":
-      accept(s, true, f[1] === "1");
+      accept(s, f[2], true, f[1] === "1");
       break;
     case "X":
       s.anchorKey = null;

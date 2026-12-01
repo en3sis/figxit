@@ -142,9 +142,9 @@ describe("daemon", () => {
 
   const show = (from: number) => until(() => shown.slice(from).find((message) => message.cmd === "show"));
 
-  function accept(): Promise<string | undefined> {
+  function accept(request = "A"): Promise<string | undefined> {
     const from = replies.length;
-    shell?.write("A\n");
+    shell?.write(`${request}\n`);
     return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
 
@@ -432,6 +432,17 @@ describe("daemon", () => {
       expect(await accept()).toBe(line("A", chars, folder));
     }, 20000);
   }
+
+  test("a Tab reply starts with the id of its request", async () => {
+    expect((await show(type("make dep")))?.items[0]?.label).toBe("deploy");
+    expect(await accept(line("A", 7))).toBe(line("A", 7, 3, "deploy "));
+  }, 20000);
+
+  test("an Enter reply starts with the id of its request, and the run flag stays last", async () => {
+    expect((await show(type("make dep")))?.items[0]?.label).toBe("deploy");
+    shell?.write(`${line("K", "down")}\n`);
+    expect(await accept(line("R", 1, 8))).toBe(line("A", 8, 3, "deploy ", 1));
+  }, 20000);
 
   test("after a command name, the popup starts one cell right of the cursor", async () => {
     const message = await show(type("make"));
