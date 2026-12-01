@@ -3,7 +3,7 @@ _figxit_editing() {
 }
 
 _figxit_line_init() {
-  _figxit_last= _figxit_typed=
+  _figxit_last= _figxit_typed= _figxit_cleared=
   _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
   _figxit_editing || return 0
   _figxit_connect || return 0
@@ -13,6 +13,7 @@ _figxit_line_init() {
 }
 
 _figxit_redraw() {
+  (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
   if ! _figxit_editing; then
     { [[ -n $_figxit_last ]] || (( _figxit_visible )) } && _figxit_send N
@@ -25,6 +26,10 @@ _figxit_redraw() {
     _figxit_bind
     _figxit_watch 1
   fi
+  if (( _figxit_stalled )); then
+    _figxit_send L || return 0
+    _figxit_stalled=0
+  fi
   if (( $funcstack[(I)figxit-tab] )) || [[ $LASTWIDGET == (*complete*|menu-select|list-choices) && -z $_figxit_wrapped[$LASTWIDGET] ]] ||
     { (( _figxit_held )) && [[ $BUFFER == "$_figxit_last" || $LASTWIDGET == (figxit-*|_figxit_*) || -n $_figxit_wrapped[$LASTWIDGET] ]] }; then
     _figxit_hold
@@ -34,9 +39,11 @@ _figxit_redraw() {
   [[ $widgets[$LASTWIDGET] == user:edit-command-line ]] && _figxit_watching=0
   (( _figxit_watching )) || _figxit_watch 1
   (( PENDING )) && return 0
-  if (( _figxit_stalled )); then
-    _figxit_send L || return 0
-    _figxit_stalled=0
+  [[ $LASTWIDGET == figxit-focus && $_figxit_cleared == "$CURSOR$_figxit_sep$BUFFER" ]] && return 0
+  if [[ $LASTWIDGET == clear-screen ]]; then
+    _figxit_send N
+    _figxit_last= _figxit_shown=0 _figxit_cleared="$CURSOR$_figxit_sep$BUFFER"
+    return 0
   fi
   if [[ $KEYMAP == vicmd ]]; then
     (( _figxit_visible )) && _figxit_send "K${_figxit_sep}esc" && _figxit_shown=0
@@ -44,7 +51,7 @@ _figxit_redraw() {
   fi
   local state="$CURSOR$_figxit_sep$BUFFER"
   [[ $state == "$_figxit_last" ]] && return 0
-  _figxit_last=$state _figxit_restore=0
+  _figxit_last=$state _figxit_restore=0 _figxit_cleared=
   local line="E${_figxit_sep}${CURSOR}${_figxit_sep}${PWD}${_figxit_sep}${BUFFER//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
   (( $#line * 4 < 2048 )) || () { setopt localoptions nomultibyte; (( $#1 < 2048 )) } "$line" || line=N
   _figxit_send "$line" || _figxit_last=
@@ -73,14 +80,26 @@ _figxit_watch() {
 }
 
 _figxit_line_finish() {
-  { [[ -n $_figxit_last ]] || (( _figxit_visible )) } && _figxit_send X
+  if [[ -n $_figxit_last ]] || (( _figxit_visible )) || { (( _figxit_stalled )) && _figxit_editing }; then
+    _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
+  fi
   _figxit_last= _figxit_visible=0
   _figxit_watch 0
 }
 
+_figxit_isearch_update() {
+  _figxit_isearch=2
+}
+
 _figxit_preexec() {
-  local REPLY
-  [[ -n $_figxit_asked ]] && _figxit_report drain
+  local REPLY tty
+  _figxit_visible=0
+  if (( _figxit_asked_at )); then
+    tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
+    _figxit_report drain
+    [[ -n $tty ]] && stty $tty 2>/dev/null
+    _figxit_asked_at=0
+  fi
   return 0
 }
 

@@ -79,6 +79,15 @@ const RESOURCE_SUBCMDS = new Set([
   "auth",
 ]);
 
+function shortValue(token: string, subcmd: string | null): [string, string] | null {
+  if (token.length < 3 || !/^-[^-]/.test(token)) return null;
+  for (let i = 1; i < token.length; i++) {
+    const flag = `-${token[i]}`;
+    if (KNOWN_OPTS_WITH_ARG.has(flag) && !(flag === "-f" && subcmd === "logs")) return [flag, token.slice(i + 1)];
+  }
+  return null;
+}
+
 export function extractKubectlContext(tokens: string[]): {
   subcmd: string | null;
   resourceType: string | null;
@@ -97,6 +106,7 @@ export function extractKubectlContext(tokens: string[]): {
       break;
     }
   }
+  const subcmd = subcmdIndex !== -1 ? tokens[subcmdIndex]! : null;
 
   for (let i = 1; i < tokens.length; i++) {
     const t = tokens[i]!;
@@ -133,6 +143,17 @@ export function extractKubectlContext(tokens: string[]): {
       }
     } else if (t.startsWith("-l=") || t.startsWith("--selector=")) {
       flags.push(t);
+    } else {
+      const [flag, value] = shortValue(t, subcmd) ?? [];
+      const next = tokens[i + 1];
+      if (flag === "-n" || flag === "-l") {
+        if (value) {
+          flags.push(flag + value);
+        } else if (next && !next.startsWith("-")) {
+          flags.push(flag, next);
+          i++;
+        }
+      }
     }
   }
 
@@ -141,7 +162,7 @@ export function extractKubectlContext(tokens: string[]): {
     for (let i = subcmdIndex + 1; i < tokens.length; i++) {
       const t = tokens[i]!;
       if (t.startsWith("-")) {
-        if (KNOWN_OPTS_WITH_ARG.has(t)) {
+        if (KNOWN_OPTS_WITH_ARG.has(t) || shortValue(t, subcmd)?.[1] === "") {
           i++;
         }
       } else if (t !== "") {
@@ -151,7 +172,7 @@ export function extractKubectlContext(tokens: string[]): {
   }
 
   return {
-    subcmd: subcmdIndex !== -1 ? tokens[subcmdIndex]! : null,
+    subcmd,
     resourceType: positionals[0] ?? null,
     positionals,
     flags,
