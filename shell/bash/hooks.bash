@@ -1,19 +1,58 @@
 _figxit_hook() {
   _figxit_unpush
+  read -t 0 || _figxit_held=0
+  _figxit_update "${1-}"
+}
+
+_figxit_update() {
   _figxit_meta=
+  _figxit_rewrap
   if (( _figxit_recall )); then
     _figxit_recall=0 _figxit_shown=0
     _figxit_last="$READLINE_POINT$_figxit_sep$READLINE_LINE"
     _figxit_send N
     return 0
   fi
+  if [[ -n ${1-} && -n ${_figxit_insert[$1]} && -z ${READLINE_LINE:READLINE_POINT} ]] && (( ! _figxit_held )) && read -t 0; then
+    [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] || _figxit_last=
+    _figxit_burst "$1"
+    READLINE_POINT=${#READLINE_LINE}
+    [[ -z $_figxit_pushed ]] || return 0
+  fi
   [[ -n $_figxit_out ]] || return 0
-  read -t 0 && return 0
   local state="$READLINE_POINT$_figxit_sep$READLINE_LINE"
+  if read -t 0; then
+    [[ $state == "$_figxit_last" ]] || _figxit_last=
+    return 0
+  fi
   [[ $state == "$_figxit_last" ]] && return 0
-  _figxit_last=$state _figxit_restore=0
+  _figxit_last=$state _figxit_restore=0 _figxit_ended=
   _figxit_watch 1
   _figxit_send "E${_figxit_sep}${READLINE_POINT}${_figxit_sep}${PWD}${_figxit_sep}${READLINE_LINE//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
+}
+
+_figxit_burst() {
+  local LC_ALL=C byte keys text=
+  while read -t 0 && IFS= read -rsn1 -d '' byte; do
+    if [[ $byte == [\ -~] && ${_figxit_insert[$1]} == *"$byte"* ]]; then
+      text+=$byte
+      continue
+    fi
+    printf -v byte '%d' "'$byte"
+    printf -v keys '\\%03o' $(( byte & 255 ))
+    if [[ $keys == '\033' ]]; then
+      _figxit_held=1
+      if ! read -t 0; then
+        # With the popup closed, emacs keeps a lone Esc as the Meta prefix of the next key.
+        _figxit_drain
+        [[ $1 != emacs || $_figxit_visible != 0 ]] && keys+='\C-x\C-_n'
+      fi
+    fi
+    bind -m "$1" "\"\\C-x\\C-_p\": \"$keys\""
+    _figxit_pushed=$1
+    break
+  done
+  READLINE_LINE+=$text
 }
 
 _figxit_watch() {
@@ -46,12 +85,20 @@ _figxit_prompt() {
   if [[ " $_figxit_bound " != *" $mode "* ]]; then
     _figxit_bound+=" $mode"
     [[ -n $(trap -p PIPE) ]] && _figxit_trap=0
+    [[ -z $(trap -p INT) && $BASH_VERSION != 5.0.* ]] && _figxit_int=1
     if [[ $mode == vi ]]; then
       _figxit_bind vi-insert
       _figxit_bind_command
     else
       _figxit_bind emacs
     fi
+  fi
+  _figxit_rewrap
+  local ps0="\$([[ -n \$_figxit_ended ]] || _figxit_send X >/dev/null)"
+  if shopt -q promptvars; then
+    [[ ${PS0-} == *"$ps0"* ]] || PS0+=$ps0
+  elif [[ ${PS0-} == *"$ps0"* ]]; then
+    PS0=${PS0//"$ps0"}
   fi
   _figxit_open || return 0
   [[ ${TERM-} == dumb || -n ${STY-} || ${PS0-} == *$'\e[?1004l' ]] || PS0+=$'\e[?1004l'

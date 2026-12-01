@@ -13,9 +13,31 @@ _figxit_wrap() {
   _figxit_wrapped[$1]=$n
 }
 
+_figxit_scan() {
+  emulate -L zsh
+  setopt extendedglob
+  local line first rest widget last c
+  local -a match mbegin mend
+  _figxit_bound=
+  for line; do
+    [[ $line == (#b)\"(\\[\\\"^]|[^\\^])(*)\"\ (*) ]] || continue
+    first=${match[1]#\\} rest=$match[2] widget=$match[3]
+    [[ $widget == self-insert && $rest == (|\"-\"*) ]] && continue
+    if [[ $rest == (#b)\"-\"(\\[\\\"^]|[^\\^]) ]]; then
+      last=${match[1]#\\}
+      for (( c = #first; c <= #last; c++ )); do
+        _figxit_bound+=${(#)c}
+      done
+    else
+      _figxit_bound+=$first
+    fi
+  done
+}
+
 _figxit_bind() {
   local line key esc=figxit-esc map double=
   local -a lines=(${(f)"$(bindkey -lL main; bindkey -M main)"})
+  _figxit_scan "${(@)lines[2,-1]}"
   for line in $lines[2,-1]; do
     key=${(g:c:)${(Q)${line%% *}}}
     [[ -n $_figxit_keys[$key] ]] || continue
@@ -38,8 +60,10 @@ _figxit_bind() {
     done
     _figxit_mirror=$esc
   fi
-  bindkey -M main '^[[?' figxit-report
-  bindkey -M main '^[[0n' figxit-report-end
+  for map in main vicmd visual viopp; do
+    bindkey -M $map '^[[?' figxit-report
+    bindkey -M $map '^[[0n' figxit-report-end
+  done
   for map in $keymaps; do
     [[ $map == .safe ]] || bindkey -M $map '^[[I' redisplay '^[[O' redisplay
   done

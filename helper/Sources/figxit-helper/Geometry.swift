@@ -7,12 +7,46 @@ struct Terminal {
     let bundleId: String?
 }
 
+enum Follow {
+    case kept, hidden, caret
+    case placed(Placement)
+}
+
+struct Target {
+    let terminal: Terminal
+    let floating: Bool
+    let window: (id: Int, frame: CGRect)?
+}
+
+enum Refusal: String, Error {
+    case behind = "terminal not in front"
+    case floatingWithoutAccess = "terminal window floats, and Accessibility is off"
+    case moved = "terminal window changed"
+    case unplaced = "no terminal window"
+}
+
+enum Offer {
+    case pane, floating, tree
+}
+
+enum Shown {
+    case refused(Refusal)
+    case caret(Target)
+    case placed(Target, Placement)
+}
+
 enum Geometry {
     static let assumedTitlebar: CGFloat = 28
-    static let physicalPixels = "com.mitchellh.ghostty"
+    static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
+    static let cellPadding: [String: CGSize] = ["com.github.wez.wezterm": CGSize(width: 1, height: 0.5)]
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
     private static var treeRequested: Set<pid_t> = []
+
+    static var editorTree: Bool {
+        get { UserDefaults.standard.bool(forKey: "editorTree") }
+        set { UserDefaults.standard.set(newValue, forKey: "editorTree") }
+    }
 
     static func frontTerminal() -> Terminal? {
         guard let app = NSWorkspace.shared.frontmostApplication,
@@ -21,12 +55,129 @@ enum Geometry {
         return Terminal(pid: app.processIdentifier, name: app.localizedName, bundleId: app.bundleIdentifier)
     }
 
-    static func cgWindow(pid: pid_t) -> (id: Int, frame: CGRect)? {
+    static func focusedApp() -> pid_t? {
+        guard AXIsProcessTrusted(), let app = axElement(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute) else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(app, &pid) == .success ? pid : nil
+    }
+
+    static func parentPid(_ pid: pid_t) -> pid_t? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_eproc.e_ppid
+    }
+
+    static func runningApp(_ pid: pid_t) -> (terminal: Terminal, policy: NSApplication.ActivationPolicy)? {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+        return (Terminal(pid: pid, name: app.localizedName, bundleId: app.bundleIdentifier), app.activationPolicy)
+    }
+
+    static func host(of pid: pid_t, parent: (pid_t) -> pid_t? = parentPid,
+                     app: (pid_t) -> (terminal: Terminal, policy: NSApplication.ActivationPolicy)? = runningApp) -> Terminal? {
+        var next: pid_t? = pid
+        var accessory: Terminal?
+        for _ in 0..<64 {
+            guard let current = next, current > 1 else { break }
+            if let found = app(current) {
+                if found.policy == .regular { return found.terminal }
+                if found.policy == .accessory { accessory = accessory ?? found.terminal }
+            }
+            next = parent(current)
+        }
+        return accessory
+    }
+
+    static func target(pid: Int?, client: Int?, seen: [Int: (window: Int?, floating: Bool)], host: (pid_t) -> Terminal?,
+                       trusted: Bool = AXIsProcessTrusted(), frontmost: () -> Terminal? = frontTerminal, focused: () -> pid_t? = focusedApp,
+                       windows: () -> [[String: Any]] = windowList) -> Result<Target, Refusal> {
+        let front = frontmost()
+        let terminal: Terminal
+        var floating = false
+        if let found = (client ?? pid).flatMap({ pid_t(exactly: $0) }).flatMap(host) {
+            terminal = found
+            if front?.pid != found.pid {
+                guard focused() == found.pid else {
+                    let floats = !trusted && window(in: windows(), pid: found.pid, layers: 1...Int.max) != nil
+                    return .failure(floats ? .floatingWithoutAccess : .behind)
+                }
+                floating = true
+            }
+        } else if let front = front {
+            terminal = front
+        } else {
+            return .failure(.behind)
+        }
+        let window = window(in: windows(), pid: terminal.pid, layers: floating ? 0...Int.max : 0...0)
+        if let last = pid.flatMap({ seen[$0] }), last.floating == floating, last.window != window?.id {
+            return .failure(.moved)
+        }
+        return .success(Target(terminal: terminal, floating: floating, window: window))
+    }
+
+    static func isRunning(_ pid: Int) -> Bool {
+        guard let pid = pid_t(exactly: pid), pid > 0 else { return false }
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    static func remember(_ shell: Int, window: Int?, floating: Bool, in seen: [Int: (window: Int?, floating: Bool)], cap: Int = 32,
+                         running: (Int) -> Bool = isRunning) -> [Int: (window: Int?, floating: Bool)] {
+        var kept = seen.filter { $0.key != shell && running($0.key) }
+        while kept.count >= cap, let key = kept.keys.first { kept[key] = nil }
+        kept[shell] = (window, floating)
+        return kept
+    }
+
+    static func remember(_ shown: Shown, pid: Int?, seen: [Int: (window: Int?, floating: Bool)], hosts: [pid_t: Terminal?],
+                         running: (Int) -> Bool = isRunning) -> (seen: [Int: (window: Int?, floating: Bool)], hosts: [pid_t: Terminal?]) {
+        switch shown {
+        case .refused(.behind):
+            return (seen, [:])
+        case .refused(.moved):
+            return (seen.filter { $0.key != pid }, hosts)
+        case .refused:
+            return (seen, hosts)
+        case .caret(let target), .placed(let target, _):
+            guard let pid = pid else { return (seen, hosts) }
+            return (remember(pid, window: target.window?.id, floating: target.floating, in: seen, running: running), hosts)
+        }
+    }
+
+    static func show(_ decided: Result<Target, Refusal>, grid: Grid, trusted: Bool = AXIsProcessTrusted(), caret: (Terminal) -> Bool = Caret.handles,
+                     locate: (Grid, Terminal, CGRect?) -> (placement: Placement?, split: Bool) = Geometry.locate(grid:terminal:window:),
+                     electron: (Terminal) -> Bool = { Geometry.electron($0) }, offer: (Offer) -> Void) -> Shown {
+        let target: Target
+        switch decided {
+        case .failure(let refusal):
+            if refusal == .floatingWithoutAccess { offer(.floating) }
+            return .refused(refusal)
+        case .success(let found):
+            target = found
+        }
+        if caret(target.terminal) { return .caret(target) }
+        let located = locate(grid, target.terminal, target.window?.frame)
+        guard let placement = located.placement else {
+            if located.split, !trusted { offer(.pane) }
+            if located.split, trusted, !editorTree, electron(target.terminal) { offer(.tree) }
+            return .refused(.unplaced)
+        }
+        return .placed(target, placement)
+    }
+
+    static func windowList() -> [[String: Any]] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+
+    static func cgWindow(pid: pid_t, floating: Bool = false) -> (id: Int, frame: CGRect)? {
+        window(in: windowList(), pid: pid, layers: floating ? 0...Int.max : 0...0)
+    }
+
+    static func window(in list: [[String: Any]], pid: pid_t, layers: ClosedRange<Int>) -> (id: Int, frame: CGRect)? {
         for info in list {
             guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owner == pid,
-                  let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let layer = info[kCGWindowLayer as String] as? Int, layers.contains(layer),
                   let id = info[kCGWindowNumber as String] as? Int,
                   let bounds = info[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
@@ -35,6 +186,16 @@ enum Geometry {
             return (id, rect)
         }
         return nil
+    }
+
+    static func follow(_ current: (id: Int, frame: CGRect)?, window: Int?, frame: CGRect?, grid: Grid, terminal: Terminal,
+                       caret: (Terminal) -> Bool = Caret.handles,
+                       locate: (Grid, Terminal, CGRect?) -> (placement: Placement?, split: Bool) = Geometry.locate(grid:terminal:window:)) -> Follow {
+        if current?.id != window { return .hidden }
+        guard current?.frame != frame else { return .kept }
+        if caret(terminal) { return .caret }
+        guard let placement = locate(grid, terminal, current?.frame).placement else { return .hidden }
+        return .placed(placement)
     }
 
     static func cgWindowFrame(pid: pid_t) -> CGRect? {
@@ -76,12 +237,31 @@ enum Geometry {
         return (element, AXNode(depth: 0, role: axRole(element), frame: axFrame(element).map(Rect.init)))
     }
 
-    static func axSurface(pid: pid_t) -> CGRect? {
-        let app = AXUIElementCreateApplication(pid)
+    static func manualAccessibility(_ pid: pid_t) {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+
+    static func bundleURL(_ pid: pid_t) -> URL? {
+        NSRunningApplication(processIdentifier: pid)?.bundleURL
+    }
+
+    static func electron(_ terminal: Terminal, bundle: (pid_t) -> URL? = bundleURL) -> Bool {
+        guard let app = bundle(terminal.pid) else { return false }
+        return FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path)
+    }
+
+    static func requestTree(_ terminal: Terminal, wanted: Bool = editorTree, bundle: (pid_t) -> URL? = bundleURL,
+                            write: (pid_t) -> Void = manualAccessibility) -> Bool {
+        guard wanted, !treeRequested.contains(terminal.pid), electron(terminal, bundle: bundle) else { return false }
+        treeRequested.insert(terminal.pid)
+        write(terminal.pid)
+        return true
+    }
+
+    static func axSurface(_ terminal: Terminal) -> CGRect? {
+        let app = AXUIElementCreateApplication(terminal.pid)
         var element = axElement(app, kAXFocusedUIElementAttribute)
-        if element == nil, !treeRequested.contains(pid) {
-            treeRequested.insert(pid)
-            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        if element == nil, requestTree(terminal) {
             element = axElement(app, kAXFocusedUIElementAttribute)
         }
         for _ in 0...surfaceDepth {
@@ -141,31 +321,51 @@ enum Geometry {
 
     static func locate(grid: Grid, terminal: Terminal, window: CGRect?) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
-        let surface = AXIsProcessTrusted() ? axSurface(pid: terminal.pid) : nil
-        guard let base = surface ?? window else { return (nil, false) }
-        let scale = screen(containing: base)?.backingScaleFactor ?? 2
-        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: terminal.bundleId == physicalPixels)
+        let surface = AXIsProcessTrusted() ? axSurface(terminal) : nil
+        let scale = (surface ?? window).flatMap { screen(containing: $0)?.backingScaleFactor } ?? 2
+        return place(grid: grid, terminal: terminal, surface: surface, window: window, scale: scale)
     }
 
-    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool) -> (placement: Placement?, split: Bool) {
+    static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat,
+                      bundle: (pid_t) -> URL? = bundleURL) -> (placement: Placement?, split: Bool) {
+        let bundleId = terminal.bundleId ?? ""
+        if surface == nil, electron(terminal, bundle: bundle) { return (nil, true) }
+        guard let base = surface ?? window else { return (nil, false) }
+        let physical = physicalPixels.contains(bundleId)
+        let padCells = cellPadding[bundleId] ?? .zero
+        if let surface = surface, let window = window, windowWide(surface, in: window) {
+            let check = fit(grid: grid, base: window, focused: false, scale: scale, physical: physical, padCells: padCells)
+            if check.placement == nil { return check }
+        }
+        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: physical, padCells: padCells)
+    }
+
+    static func windowWide(_ surface: CGRect, in window: CGRect) -> Bool {
+        abs(surface.minX - window.minX) <= 1 && abs(surface.maxX - window.maxX) <= 1 && abs(surface.maxY - window.maxY) <= 1
+            && surface.minY - window.minY <= 2 * assumedTitlebar
+    }
+
+    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool, padCells: CGSize = .zero) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
-        let padX = CGFloat(grid.padX ?? 0)
-        let padY = CGFloat(grid.padY ?? 0)
+        let fixedX = CGFloat(grid.padX ?? 0)
+        let fixedY = CGFloat(grid.padY ?? 0)
         let cols = CGFloat(max(grid.cols, 1))
         let rows = CGFloat(max(grid.rows, 1))
         let source = focused ? "ax" : "cg"
-        var cellW = cellPoints(px: grid.cellPxW, scale: scale, estimate: (base.width - 2 * padX) / cols)
+        var cellW = cellPoints(px: grid.cellPxW, scale: scale, estimate: (base.width - 2 * fixedX) / cols)
+        var cellH: CGFloat = 0
+        var padX: CGFloat { fixedX + padCells.width * cellW }
+        var padY: CGFloat { fixedY + padCells.height * cellH }
 
-        var cellH: CGFloat
         var top: CGFloat
         if source == "ax" {
-            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - 2 * padY) / rows)
+            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - 2 * fixedY) / rows)
             top = base.minY
         } else if grid.cellPxH != nil {
-            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - assumedTitlebar - 2 * padY) / rows)
+            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - assumedTitlebar - 2 * fixedY) / rows)
             top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
         } else {
-            cellH = (base.height - assumedTitlebar - 2 * padY) / rows
+            cellH = (base.height - assumedTitlebar - 2 * fixedY) / rows
             top = base.minY + assumedTitlebar
         }
 
@@ -196,7 +396,7 @@ enum Geometry {
             cellH = CGFloat(pxH) / unit
             guard fills(cellW, cellH) else { return (nil, split(cellW, cellH)) }
             top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
-        } else if grid.pane == true, source == "cg", cellH < 1.6 * cellW || cellH > 3 * cellW {
+        } else if grid.pane == true, source == "cg" {
             return (nil, false)
         } else if grid.pane != true, source == "cg", grid.cellPxW != nil, grid.cellPxH != nil, !fills(cellW, cellH) {
             return (nil, split(cellW, cellH))

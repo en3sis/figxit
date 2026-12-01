@@ -16,16 +16,21 @@ _figxit_send() {
 }
 
 _figxit_start() {
-  [[ -e ${_figxit_sock:h}/stopped ]] && return 0
+  (( EPOCHSECONDS < _figxit_relaunch )) && return 0
+  local found=${_figxit_sock:h}/stopped
+  while [[ ! -e $found ]]; do found=${found:h}; done
+  [[ $found == "${_figxit_sock:h}/stopped" || ! -x $found ]] && return 0
+  _figxit_relaunch=$(( EPOCHSECONDS + _figxit_delay ))
+  (( _figxit_delay = _figxit_delay < 150 ? _figxit_delay * 2 : 300 ))
   if [[ -n $FIGXIT_APP ]]; then
-    open -g $FIGXIT_APP &>/dev/null
+    open -g $FIGXIT_APP &>/dev/null &!
     return 0
   fi
   [[ -n $FIGXIT_AUTOSTART ]] || return 0
   if [[ -n $FIGXIT_ENGINE ]]; then
     ${=FIGXIT_ENGINE} &>/dev/null &!
   elif [[ -d $FIGXIT_HOME/dist/Figxit.app ]]; then
-    open -g $FIGXIT_HOME/dist/Figxit.app &>/dev/null
+    open -g $FIGXIT_HOME/dist/Figxit.app &>/dev/null &!
   fi
 }
 
@@ -50,9 +55,11 @@ _figxit_connect() {
     _figxit_start
     return 1
   fi
-  _figxit_fd=$REPLY
-  zle -F -w $_figxit_fd _figxit_recv
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${TERM_PROGRAM}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
+  _figxit_fd=$REPLY _figxit_relaunch=0 _figxit_delay=3
+  zle -F $_figxit_fd _figxit_recv
+  local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
+  term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
 }
 
 _figxit_apply() {
@@ -74,14 +81,16 @@ _figxit_drop() {
 
 _figxit_recv() {
   local line _figxit_from=$1
+  local -a last=(-f nolast)
+  [[ $ZSH_VERSION == 5.[0-8] || $ZSH_VERSION == 5.[0-8].* ]] && last=()
   if [[ -n $2 ]] || ! IFS= read -r -u $1 line; then
     _figxit_drop $1
     return
   fi
+  (( _figxit_stalled )) && zle _figxit_redraw "${last[@]}"
   if [[ $line == Q$_figxit_sep* ]]; then
-    _figxit_ask ${line#*$_figxit_sep}
+    zle _figxit_ask "${last[@]}" -- ${line#*$_figxit_sep}
   else
     _figxit_apply $line
   fi
-  (( _figxit_stalled )) && _figxit_redraw
 }

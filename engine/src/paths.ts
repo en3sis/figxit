@@ -8,6 +8,7 @@ const STATE = join(homedir(), ".local/state/figxit");
 export const ENGINE_SOCK = process.env.FIGXIT_SOCK ?? join(STATE, "engine.sock");
 export const HELPER_SOCK = process.env.FIGXIT_HELPER_SOCK ?? join(STATE, "helper.sock");
 export const SHELL_ALIASES = join(dirname(ENGINE_SOCK), "aliases");
+export const ENGINE_ERROR = join(dirname(ENGINE_SOCK), "engine-error");
 
 export function executable(): string {
   try {
@@ -51,11 +52,83 @@ export function trustProblem(stat: Stats, path: string): string | null {
   const uid = process.getuid?.();
   if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return `${shown(path)} belongs to another user`;
   if (stat.mode & 0o002) return `${shown(path)} is writable by everyone`;
+  const extended = process.platform === "darwin" ? extendedAcl(path, uid) : "none";
+  if (extended === "set") return `${shown(path)} has an ACL that can let others write to it`;
+  if (extended === "unknown") return `the ACL of ${shown(path)} can't be checked`;
   if ((stat.mode & 0o020) === 0) return null;
   if (!ownGroup(stat.gid)) return `${shown(path)} is writable by group ${groupName(stat.gid)}`;
   const acl = aclState(path);
   if (acl === "set") return `${shown(path)} has an ACL that can let others write to it`;
   return acl === "unknown" ? `${shown(path)} is writable by its group, and its ACL can't be checked` : null;
+}
+
+const ACL_TYPE_EXTENDED = 0x100;
+const ACL_FIRST_ENTRY = 0;
+const ACL_NEXT_ENTRY = -1;
+const ACL_EXTENDED_ALLOW = 1;
+const ACL_WRITE_DATA = 1 << 2;
+const ACL_APPEND_DATA = 1 << 5;
+const ACL_DELETE_CHILD = 1 << 6;
+const ACL_WRITE_SECURITY = 1 << 12;
+const ACL_CHANGE_OWNER = 1 << 13;
+const ACL_WRITES = [ACL_WRITE_DATA, ACL_APPEND_DATA, ACL_DELETE_CHILD, ACL_WRITE_SECURITY, ACL_CHANGE_OWNER];
+const ID_TYPE_UID = 0;
+const ENOENT = 2;
+let libSystem: ReturnType<typeof openLibSystem> | null | undefined;
+
+function openLibSystem() {
+  return dlopen("/usr/lib/libSystem.B.dylib", {
+    acl_get_link_np: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.ptr },
+    acl_get_entry: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    acl_get_tag_type: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    acl_get_permset: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    acl_get_perm_np: { args: [FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
+    acl_get_qualifier: { args: [FFIType.ptr], returns: FFIType.ptr },
+    mbr_uuid_to_id: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    acl_free: { args: [FFIType.ptr], returns: FFIType.i32 },
+    __error: { args: [], returns: FFIType.ptr },
+  }).symbols;
+}
+
+function extendedAcl(path: string, uid: number | undefined): "none" | "set" | "unknown" {
+  if (libSystem === undefined) {
+    try {
+      libSystem = openLibSystem();
+    } catch {
+      libSystem = null;
+    }
+  }
+  const lib = libSystem;
+  if (!lib) return "unknown";
+  try {
+    const acl = lib.acl_get_link_np(Buffer.from(`${path}\0`), ACL_TYPE_EXTENDED);
+    if (!acl) {
+      const errno = lib.__error();
+      return errno && read.i32(errno) === ENOENT ? "none" : "unknown";
+    }
+    try {
+      const entry = new BigUint64Array(1);
+      const tag = new Int32Array(1);
+      const perms = new BigUint64Array(1);
+      const id = new Uint32Array(1);
+      const type = new Int32Array(1);
+      for (let at = ACL_FIRST_ENTRY; lib.acl_get_entry(acl, at, entry) === 0; at = ACL_NEXT_ENTRY) {
+        const item = entry[0]!;
+        if (lib.acl_get_tag_type(item, tag) !== 0 || lib.acl_get_permset(item, perms) !== 0) return "unknown";
+        if (tag[0] !== ACL_EXTENDED_ALLOW || !ACL_WRITES.some((perm) => lib.acl_get_perm_np(perms[0]!, perm) === 1)) continue;
+        const qualifier = lib.acl_get_qualifier(item);
+        if (!qualifier) return "unknown";
+        const resolved = lib.mbr_uuid_to_id(qualifier, id, type) === 0;
+        lib.acl_free(qualifier);
+        if (!resolved || type[0] !== ID_TYPE_UID || (id[0] !== uid && id[0] !== 0)) return "set";
+      }
+      return "none";
+    } finally {
+      lib.acl_free(acl);
+    }
+  } catch {
+    return "unknown";
+  }
 }
 
 const ACL = Buffer.from("system.posix_acl_access\0");
@@ -216,6 +289,8 @@ export function specsDir(): string | null {
   ];
   return candidates.find((path) => path && existsSync(join(path, "index.js"))) ?? null;
 }
+
+export const SPEC_NAME = /^(?!\.+(\/|$))[\w@.+-]+(\/(?!\.+(\/|$))[\w@.+-]+)*$/;
 
 const DB_PATH = /^[ \t]*db_path[ \t]*=[ \t]*["']([^"'\n]+)["']/m;
 
