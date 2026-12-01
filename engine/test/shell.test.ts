@@ -1154,6 +1154,50 @@ describe("zsh cursor query", () => {
     30000,
   );
 
+  test(
+    "a query that comes during a paste asks nothing, and the paste reaches the line whole",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("wc ");
+        z.type(`${ESC}[200~one`);
+        await Bun.sleep(200);
+        z.engine("Q\x1f6");
+        await z.until("answer or query", () => z.sent().includes("SENT C|6") || z.queries() > 0);
+        if (z.queries() > 0) z.type(reply(z.screen()));
+        z.type(` two${ESC}[201~`);
+        expect(await z.line()).toEqual(["LINE [wc one two] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 0, sent: ["SENT C|6"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a query that comes during a paste while zsh reads replies in place takes no bytes from the paste",
+    async () => {
+      const z = await start();
+      try {
+        await z.typed("wc ");
+        await z.query(6);
+        z.type(`${ESC}[200~one`);
+        await Bun.sleep(200);
+        z.engine("Q\x1f7");
+        await z.until("answer or query", () => z.sent().some((line) => line.startsWith("SENT C|7")) || z.queries() > 1);
+        z.type(` two${ESC}[201~`);
+        await Bun.sleep(100);
+        if (z.queries() > 1) z.type(reply(""));
+        expect(await z.line()).toEqual(["LINE [wc one two] REPORTS 1"]);
+        expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 1, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7"] });
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
   async function tellAll(z: Awaited<ReturnType<typeof start>>, tab: string) {
     z.type(`bindkey '^I' ${tab}; _figxit_send() { print -r -- "SENT \${1//$_figxit_sep/|}" >> $FX_OUT }\r`);
     await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN bindkey")));

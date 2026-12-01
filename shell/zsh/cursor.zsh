@@ -11,7 +11,7 @@ _figxit_ask() {
     _figxit_asked= _figxit_reports=0
   fi
   _figxit_next=
-  if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed ]]; then
+  if (( _figxit_reports < 1 || PENDING )) || [[ $KEYMAP != main || -n $_figxit_typed || -n ${_figxit_from:+$KEYS} ]]; then
     _figxit_send "C${_figxit_sep}$1"
     return
   fi
