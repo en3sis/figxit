@@ -311,4 +311,15 @@ final class CaretTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: copy)
         XCTAssertTrue(Caret.stale(pid: getpid(), executable: copy))
     }
+
+    func testAnInputMethodThatCannotBeCheckedIsNotStale() throws {
+        let executable = try XCTUnwrap(Bundle.main.executablePath)
+        let exited = Process()
+        exited.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try exited.run()
+        exited.waitUntilExit()
+        XCTAssertFalse(Caret.stale(pid: exited.processIdentifier, executable: executable))
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        XCTAssertFalse(Caret.stale(pid: getpid(), executable: missing))
+    }
 }

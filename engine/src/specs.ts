@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
 import { FIGXIT_ICONS, FIGXIT_SPECS, PATCHES } from "./figxit";
-import { extraRoot, extraSource } from "./extras";
-import { specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
+import { extraSource } from "./extras";
+import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
 import type { Candidate } from "./sources";
 
@@ -31,7 +31,6 @@ export interface Emitted {
 
 const MAX_DETAIL = 64;
 const CONTROL = /[\x00-\x1f]/;
-const NAME = /^[\w@.+-]+(\/[\w@.+-]+)*$/;
 const ALIAS = /^[\w@.+:-]{1,48}$/;
 const MAX_ALIAS_DEPTH = 5;
 
@@ -80,7 +79,6 @@ async function versionedSpec(name: string, dir: string): Promise<Spec | null> {
 }
 
 function userSpec(name: string): { file: string; stamp: string } | null {
-  if (name.split("/").some((part) => /^\.+$/.test(part))) return null;
   const dir = userSpecsDir();
   const wanted = join(dir, `${name}.js`);
   if (!existsSync(wanted)) return null;
@@ -98,7 +96,7 @@ function userSpec(name: string): { file: string; stamp: string } | null {
 const userModules = new Map<string, { stamp: string; spec: Promise<Spec | null> }>();
 
 export function loadSpec(name: string): Promise<Spec | null> {
-  const user = NAME.test(name) ? userSpec(name) : null;
+  const user = SPEC_NAME.test(name) ? userSpec(name) : null;
   if (!user) {
     userModules.delete(name);
     return bundledSpec(name);
@@ -112,10 +110,10 @@ export function loadSpec(name: string): Promise<Spec | null> {
 }
 
 function bundledSpec(name: string): Promise<Spec | null> {
+  if (!SPEC_NAME.test(name)) return Promise.resolve(null);
   const hit = modules.get(name);
   if (hit) return hit;
   const loading = (async () => {
-    if (!NAME.test(name)) return null;
     const extra = extraSource(name);
     if (extra?.file) return importSpec(name, extra.file);
     if (extra?.versioned) return versionedSpec(name, extra.versioned);
@@ -127,12 +125,14 @@ function bundledSpec(name: string): Promise<Spec | null> {
     return importSpec(name, join(directory, `${name}.js`));
   })();
   modules.set(name, loading);
-  if (extraRoot(name)) {
-    loading.then((spec) => {
-      if (!spec && modules.get(name) === loading) modules.delete(name);
-    });
-  }
+  loading.then((spec) => {
+    if (!spec && modules.get(name) === loading) modules.delete(name);
+  });
   return loading;
+}
+
+export function specCacheSize(): number {
+  return modules.size;
 }
 
 export function list<T>(value: T | T[] | undefined | null): T[] {
@@ -140,14 +140,18 @@ export function list<T>(value: T | T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
+export function nodes(value: unknown): Spec[] {
+  return list(value).filter((node): node is Spec => typeof node === "object" && node !== null);
+}
+
 export function namesOf(node: Spec | string): string[] {
   if (typeof node === "string") return [node];
   return list(node.name).filter((name): name is string => typeof name === "string" && name !== "");
 }
 
-function findOption(path: Spec[], name: string): Spec | null {
+export function findOption(path: Spec[], name: string): Spec | null {
   for (let i = path.length - 1; i >= 0; i--) {
-    for (const option of list<Spec>(path[i]!.options)) {
+    for (const option of nodes(path[i]!.options)) {
       if ((i === path.length - 1 || option.isPersistent) && namesOf(option).includes(name)) return option;
     }
   }
@@ -191,14 +195,14 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
       if (option) {
         for (const alias of namesOf(option)) used.add(alias);
         if (equals < 0) {
-          pending = list<Spec>(option.args).slice();
+          pending = nodes(option.args);
           variadicTaken = false;
         }
       }
       continue;
     }
     if (!positional) {
-      let sub = list<Spec>(node.subcommands).find((candidate) => namesOf(candidate).includes(word));
+      let sub = nodes(node.subcommands).find((candidate) => namesOf(candidate).includes(word));
       if (sub) {
         if (typeof sub.loadSpec === "string") {
           const loaded = await loadSpec(sub.loadSpec);
@@ -330,7 +334,7 @@ export function emit(position: Position, prefix: string): Emitted {
     const label = typeof arg.name === "string" && arg.name ? arg.name : "argument";
     for (const suggestion of list<Spec | string>(arg.suggestions)) push(toCandidate(suggestion, brand, label));
     addTemplates(arg.template);
-    for (const generator of list<Spec>(arg.generators)) {
+    for (const generator of nodes(arg.generators)) {
       if (generator.template) addTemplates(generator.template);
       else if (!arg.debounce) out.generators.push(generator);
     }
@@ -344,7 +348,7 @@ export function emit(position: Position, prefix: string): Emitted {
   if (prefix.startsWith("-") && !position.afterDashes) {
     const last = position.path.length - 1;
     position.path.forEach((node, index) => {
-      for (const option of list<Spec>(node.options)) {
+      for (const option of nodes(node.options)) {
         if (index !== last && !option.isPersistent) continue;
         if (!option.isRepeatable && namesOf(option).some((name) => position.used.has(name))) continue;
         push(optionCandidate(option, prefix));
