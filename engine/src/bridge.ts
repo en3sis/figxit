@@ -12,6 +12,9 @@ const WATCH_MS = 2000;
 const LOCATE_MS = 60;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
+const FIONREAD = 0x4004667f;
+const TIOCSTI = 0x80017472;
+const ICANON = 0x100n;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n`;
@@ -69,6 +72,27 @@ export function splitTyped(typed: string): { text: string; key: string } {
   const stop = typed.search(/[\x00-\x1f\x7f]/);
   if (stop < 0) return { text: typed, key: "" };
   return { text: typed.slice(0, stop), key: keys[typed[stop]!] ?? "" };
+}
+
+export function retype(keys: Uint8Array): boolean {
+  try {
+    const { __ioctl, tcgetattr } = dlopen("libSystem.B.dylib", {
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+      tcgetattr: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    }).symbols;
+    const fd = openSync("/dev/tty", "r");
+    const mode = new BigUint64Array(9);
+    const count = new Int32Array(1);
+    if (tcgetattr(fd, ptr(mode)) !== 0 || mode[3]! & ICANON || __ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return false;
+    const byte = new Uint8Array(1);
+    for (const key of keys) {
+      byte[0] = key;
+      if (__ioctl(fd, TIOCSTI, ptr(byte)) !== 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class Bridge {
