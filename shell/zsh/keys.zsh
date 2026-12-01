@@ -5,14 +5,15 @@ _figxit_accept() {
   while IFS= read -r -t 0 -u $_figxit_fd line; do
     _figxit_apply $line
   done
-  _figxit_send ${1:-A} || return 1
+  _figxit_id=$(( _figxit_id + 1 ))
+  _figxit_send "${1:-A}$_figxit_sep$_figxit_id" || return 1
   while IFS= read -r -t 0.3 -u $_figxit_fd line; do
     f=("${(@ps:$_figxit_sep:)line}")
-    if [[ $f[1] == A ]]; then
-      (( f[2] < 0 )) && return 1
-      (( f[2] > 0 )) && LBUFFER=${LBUFFER[1,-f[2]-1]}
-      LBUFFER+=$f[3]
-      _figxit_go=${f[4]:-0}
+    if [[ $f[1] == A && $f[2] == $_figxit_id ]]; then
+      (( f[3] < 0 )) && return 1
+      (( f[3] > 0 )) && LBUFFER=${LBUFFER[1,-f[3]-1]}
+      LBUFFER+=$f[4]
+      _figxit_go=${f[5]:-0}
       return 0
     fi
     _figxit_apply $line

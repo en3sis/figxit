@@ -2046,6 +2046,117 @@ describe("zsh alias list", () => {
   });
 });
 
+describe("a late reply to Tab or Enter", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "late");
+  const project = join(dir, "project");
+  mkdirSync(project, { recursive: true });
+  for (const name of ["foobar.txt", "xyz.txt"]) writeFileSync(join(project, name), "");
+  writeFileSync(join(dir, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
+  writeFileSync(join(dir, "bashrc"), `PS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);
+  let engines = 0;
+
+  async function until(done: () => boolean, ms = 10000) {
+    const stop = performance.now() + ms;
+    while (!done()) {
+      if (performance.now() > stop) return false;
+      await Bun.sleep(10);
+    }
+    return true;
+  }
+
+  async function late(name: "zsh" | "bash", key: string, second: string) {
+    const sock = join(dir, `e${++engines}.sock`);
+    const lines: string[] = [];
+    const asks: string[][] = [];
+    let pending = "";
+    let out = "";
+    const answer = (socket: Socket, f: string[], rest: string) => {
+      const id = f[0] === "A" ? f[1] : f[2];
+      socket.write(`${id === undefined ? "A" : `A${SEP}${id}`}${SEP}${rest}\n`);
+    };
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        data(socket, chunk) {
+          pending += Buffer.from(chunk).toString();
+          for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) {
+            const line = pending.slice(0, newline);
+            const f = line.split(SEP);
+            lines.push(line);
+            if (f[0] === "E") socket.write(`S${SEP}1\n`);
+            if (f[0] !== "A" && f[0] !== "R") continue;
+            asks.push(f);
+            if (asks.length < 2) continue;
+            answer(socket, asks[0]!, `3${SEP}foobar.txt `);
+            answer(socket, f, second);
+          }
+        },
+      },
+    });
+    const command = name === "zsh" ? ["zsh", "-d", "-i"] : [bash!, "--noprofile", "--rcfile", join(dir, "bashrc"), "-i"];
+    const proc = Bun.spawn(command, {
+      cwd: project,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: dir,
+        ZDOTDIR: dir,
+        INPUTRC: "/dev/null",
+        FIGXIT_SOCK: sock,
+        FIGXIT_BRIDGE: `${process.execPath} run ${root}/engine/src/main.ts bridge`,
+        TERM: "xterm",
+        LANG: "en_US.UTF-8",
+      },
+      terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
+    });
+    const edited = (text: string) => until(() => lines.some((line) => line.split(SEP)[3] === text));
+    const type = async (keys: string) => {
+      for (const key of keys) {
+        const before = out.length;
+        proc.terminal!.write(key);
+        await until(() => out.length > before, 3000);
+      }
+    };
+    try {
+      expect(await until(() => out.includes("> ") && lines.length > 0)).toBe(true);
+      await type("echo foo");
+      expect(await edited("echo foo")).toBe(true);
+      proc.terminal!.write("\t");
+      expect(await until(() => asks.length === 1 && out.includes("foobar.txt"))).toBe(true);
+      await type("x");
+      expect(await edited("echo foobar.txt x")).toBe(true);
+      const from = lines.length;
+      const next = () => lines.slice(from).find((line) => /^[EX](\x1f|$)/.test(line));
+      proc.terminal!.write(key);
+      expect(await until(() => next() !== undefined)).toBe(true);
+      const line = next() === "X" ? "ran" : next()!.split(SEP)[3];
+      const ran = line === "ran" && (await until(() => /[\r\n]foobar\.txt x\r?\n/.test(out)));
+      return { asks: asks.length, line, ran };
+    } finally {
+      proc.kill(9);
+      await proc.exited;
+      proc.terminal!.close();
+      server.stop(true);
+    }
+  }
+
+  test("zsh drops the reply to an earlier Tab, and the next Tab applies its own", async () => {
+    expect(await late("zsh", "\t", `1${SEP}xenon `)).toEqual({ asks: 2, line: "echo foobar.txt xenon ", ran: false });
+  }, 30000);
+
+  test("zsh drops the reply to an earlier Tab, and Enter runs the line as typed", async () => {
+    expect(await late("zsh", "\r", `-1${SEP}`)).toEqual({ asks: 2, line: "ran", ran: true });
+  }, 30000);
+
+  test.skipIf(!bash)("bash drops the reply to an earlier Tab, and the next Tab applies its own", async () => {
+    expect(await late("bash", "\t", `1${SEP}xenon `)).toEqual({ asks: 2, line: "echo foobar.txt xenon ", ran: false });
+  }, 30000);
+
+  test.skipIf(!bash)("bash drops the reply to an earlier Tab, and Enter runs the line as typed", async () => {
+    expect(await late("bash", "\r", `-1${SEP}`)).toEqual({ asks: 2, line: "ran", ran: true });
+  }, 30000);
+});
+
 describe.skipIf(!bash)("bash alias list", () => {
   const bashAliases = (calls: string, fails = 0) => (sock: string) => [
     `_figxit_out=1 _figxit_sock=${sock} _figxit_alias_state= fails=${fails}`,

@@ -236,9 +236,29 @@ describe("fish bridge", () => {
   test("answers an accept request with the engine reply and the request id", () => {
     const { bridge, engine, shell } = rig({ locate: found(null) });
     bridge.fromShell(line("a", 9, "R"));
-    expect(engine.at(-1)).toBe("R");
-    bridge.fromEngine(line("A", 2, "build "));
+    expect(engine.at(-1)).toBe(line("R", "", 9));
+    bridge.fromEngine(line("A", 9, 2, "build "));
     expect(shell.at(-1)).toBe(line("r", 9, 2, "build "));
+  });
+
+  test("a late reply goes to the request it answers, not to the next one", () => {
+    const { bridge, engine, shell } = rig({ locate: found(null) });
+    bridge.fromShell(line("a", 1, "A"));
+    bridge.fromShell(line("a", 2, "A"));
+    expect(engine).toEqual([line("A", 1), line("A", 2)]);
+    bridge.fromEngine(line("A", 1, 3, "foobar.txt "));
+    bridge.fromEngine(line("A", 2, 1, "xenon "));
+    expect(shell).toEqual([line("r", 1, 3, "foobar.txt "), line("r", 2, 1, "xenon ")]);
+  });
+
+  test("without an engine, refuses the request still open after a late reply to an earlier one", () => {
+    const { bridge, engine, shell } = rig({ locate: found(null) });
+    bridge.fromShell(line("a", 1, "A"));
+    bridge.fromShell(line("a", 2, "R", 1));
+    expect(engine).toEqual([line("A", 1), line("R", 1, 2)]);
+    bridge.fromEngine(line("A", 1, 3, "foobar.txt "));
+    bridge.lost();
+    expect(shell).toEqual([line("r", 1, 3, "foobar.txt "), line("r", 2, -1, ""), line("S", 0)]);
   });
 
   test("refuses an accept request at once without an engine", () => {
