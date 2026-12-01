@@ -175,7 +175,7 @@ async function complete(
   const effectiveWords = typedSpec ? words : expanded;
   const command = effectiveWords[0];
   const spec = expandedSpec ?? typedSpec;
-  const project = projectCandidates(effectiveWords, prefix, cwd, spec !== null);
+  const project = projectCandidates(effectiveWords, prefix, cwd);
   // `--opt=value`: complete the value as the option's argument, then put `--opt=` back in front.
   const equals = spec ? OPTION_VALUE.exec(prefix) : null;
   const optionHead = equals?.[0] ?? "";
@@ -188,7 +188,7 @@ async function complete(
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
   if (stale()) return EMPTY;
-  const stats = history.nextTokens(words, cwd, repoRoot(cwd), now);
+  const stats = history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
 

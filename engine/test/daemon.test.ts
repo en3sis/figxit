@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
@@ -34,9 +34,9 @@ const SPECS = {
   pwc: '{ name: "pwc", args: { generators: [{ trigger: { on: "change" }, custom: async (tokens) => { (await import("node:fs")).appendFileSync(process.env.HOME + "/passes", tokens.at(-1) + "\\n"); return [{ name: tokens.at(-1) + "z" }]; } }] } }',
 };
 
-async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}) {
+async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}, extra: Record<string, string> = {}) {
   writeFileSync(join(work, "stopped"), "");
-  const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+  const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), ...extra };
   const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "pipe" });
   let shell: Socket | undefined;
   for (const stop = Date.now() + 15000; !shell && Date.now() < stop; await Bun.sleep(50)) {
@@ -420,4 +420,102 @@ describe("a daemon that starts next to a folder named like an exited shell's pid
       rmSync(work, { recursive: true, force: true });
     }
   }, 20000);
+});
+
+describe("a daemon that reads Ghostty's padding", () => {
+  async function withGhostty(script: (work: string) => string, check: (session: { work: string; shown: any[]; replies: string[]; ghostty: Socket; other: Socket }) => Promise<void>) {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "Makefile"), "build:\ndeploy:\n");
+    writeFileSync(join(work, "ghostty"), `#!/bin/sh\n${script(work)}`);
+    chmodSync(join(work, "ghostty"), 0o755);
+    const shown: any[] = [];
+    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
+    let ghostty: Socket | undefined;
+    const toGhostty = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") ghostty?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    });
+    const started = await start(work, toGhostty, { FIGXIT_GHOSTTY: join(work, "ghostty") });
+    ghostty = started.shell;
+    const replies: string[] = [];
+    const toOther = lines((reply) => replies.push(reply));
+    const other = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
+    try {
+      await check({ work, shown, replies, ghostty: ghostty!, other });
+    } finally {
+      writeFileSync(join(work, "release"), "");
+      other.end();
+      ghostty?.end();
+      started.daemon.kill();
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  const padding = 'echo "window-padding-x = 7"\necho "window-padding-y = 9"\n';
+  const connect = `${line("H", process.pid, "", "", process.env.PATH ?? "", "ghostty")}\n`;
+
+  test("another shell's Tab is answered while Ghostty is slow to report its padding", () =>
+    withGhostty(
+      (work) => `touch "${join(work, "asked")}"\ni=0\nwhile [ ! -e "${join(work, "release")}" ] && [ $i -lt 300 ]; do sleep 0.02; i=$((i + 1)); done\n${padding}`,
+      async ({ work, replies, ghostty, other }) => {
+        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
+        expect(await until(() => (existsSync(join(work, "asked")) ? true : undefined))).toBe(true);
+        other.write("A\n");
+        expect(await until(() => replies.find((reply) => reply.startsWith(`A${SEP}`)), 3000)).toBe(line("A", -1, ""));
+      },
+    ), 30000);
+
+  test("a Ghostty shell's first popup uses the padding Ghostty reported after the shell connected", () =>
+    withGhostty(
+      (work) => `${padding}exec 1>&-\ntouch "${join(work, "answered")}"\n`,
+      async ({ work, shown, replies, ghostty, other }) => {
+        ghostty.write(connect);
+        await until(() => (existsSync(join(work, "answered")) ? true : undefined), 3000);
+        other.write("A\n");
+        await until(() => replies.find((reply) => reply.startsWith(`A${SEP}`)));
+        ghostty.write(`${line("E", 5, work, "make ", "120 30")}\n`);
+        const message = await until(() => shown.find((message) => message.cmd === "show"));
+        expect([message?.grid.padX, message?.grid.padY]).toEqual([7, 9]);
+      },
+    ), 30000);
+});
+
+describe("a daemon whose history is still loading", () => {
+  test("accepts a shell before the history has loaded, and completes once it has", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "Makefile"), "build:\n");
+    const fifo = join(work, "none.db");
+    Bun.spawnSync(["mkfifo", fifo]);
+    const shown: any[] = [];
+    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
+    let shell: Socket | undefined;
+    const toShell = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") shell?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    });
+    const started = await start(work, toShell);
+    shell = started.shell;
+    try {
+      expect(shell).toBeDefined();
+      const writer = await until(() => {
+        try {
+          return openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK);
+        } catch {
+          return undefined;
+        }
+      });
+      if (writer !== undefined) closeSync(writer);
+      shell?.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\n${line("E", 5, work, "make ", "120 30")}\n`);
+      const message = await until(() => shown.find((message) => message.cmd === "show"));
+      expect(message?.items.map((item: any) => item.label)).toEqual(["build"]);
+    } finally {
+      shell?.end();
+      started.daemon.kill();
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 30000);
 });

@@ -935,6 +935,29 @@ describe("aliases", () => {
   });
 });
 
+describe("the repository around a folder", () => {
+  test("a folder outside any repository is looked up again only after 5 s, and the look goes no higher than the home folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "figxit-root-"));
+    const home = join(dir, "home");
+    mkdirSync(join(home, "a/b"), { recursive: true });
+    mkdirSync(join(home, "c"));
+    const sources = join(import.meta.dir, "../src/sources");
+    const code = `
+import { mkdirSync } from "node:fs";
+import { repoRoot } from ${JSON.stringify(sources)};
+const cwd = ${JSON.stringify(join(home, "a/b"))};
+const seen = [repoRoot(cwd, 1000)];
+mkdirSync(${JSON.stringify(join(home, "a/.git"))});
+seen.push(repoRoot(cwd, 5000), repoRoot(cwd, 6001));
+mkdirSync(${JSON.stringify(join(dir, ".git"))});
+seen.push(repoRoot(${JSON.stringify(join(home, "c"))}, 1000));
+console.log(JSON.stringify(seen));`;
+    const run = Bun.spawnSync([process.execPath, "-e", code], { env: { ...process.env, HOME: home }, timeout: 5000 });
+    expect(JSON.parse(run.stdout.toString())).toEqual([null, null, join(home, "a"), null]);
+    rmSync(dir, { recursive: true, force: true });
+  }, 15000);
+});
+
 describe("kubectl patch", () => {
   const patchedKubectl = async () => {
     registerSpec("kubectl", {

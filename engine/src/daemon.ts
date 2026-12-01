@@ -355,6 +355,7 @@ function onLine(s: Session, line: string, latest: boolean) {
       }
       if (f[4]) process.env.PATH = f[4];
       s.term = f[5] ?? "";
+      termPad(s.term);
       s.herdr = s.term === "herdr" && f[6] && f[7] ? { pane: f[6], socket: f[7], bin: f[8] || "herdr" } : null;
       s.pid = f[1] ?? "";
       s.aliases = shellAliases(s.pid);
@@ -433,7 +434,6 @@ export async function daemon() {
   mkdirSync(SHELL_ALIASES, { recursive: true, mode: 0o700 });
   chmodSync(SHELL_ALIASES, 0o700);
   sweepAliases();
-  history.refresh(0);
   count(0);
   helper.notify({ cmd: "hide" });
 
@@ -498,6 +498,7 @@ export async function daemon() {
     },
   });
   chmodSync(SOCK, 0o600);
+  history.refresh(0);
   setInterval(checkFocus, FOCUS_MS);
   updateExtras();
 }
