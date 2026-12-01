@@ -30,8 +30,8 @@ done
 unset _figxit_module
 
 if [[ ${PROMPT_COMMAND@a} == *a* ]]; then
-  PROMPT_COMMAND+=(_figxit_prompt)
+  PROMPT_COMMAND=(_figxit_unwatch "${PROMPT_COMMAND[@]}" _figxit_prompt)
 else
-  PROMPT_COMMAND=${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}_figxit_prompt
+  PROMPT_COMMAND=_figxit_unwatch$'\n'${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}_figxit_prompt
 fi
 [[ -n $(trap -p EXIT) ]] || trap '_figxit_watch 0' EXIT

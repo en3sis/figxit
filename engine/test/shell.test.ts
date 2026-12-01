@@ -270,6 +270,7 @@ describe("focus reports", () => {
     for (let i = 1; i <= 120; i++) writeFileSync(join(many, `file${String(i).padStart(3, "0")}`), "");
     writeFileSync(join(dir, "inputrc"), "set show-all-if-ambiguous on\n");
     writeFileSync(join(dir, "stopped"), "");
+    writeFileSync(join(dir, "editor"), "#!/bin/sh\nprintf '<editor>' >/dev/tty\n: >\"$1\"\n", { mode: 0o755 });
     for (const name of ["slowzsh", "slowbash", "slowfish"]) {
       writeFileSync(
         join(dir, "specs", `${name}.js`),
@@ -288,6 +289,8 @@ describe("focus reports", () => {
         "[[ -n $FX_VI ]] && bindkey -v && bindkey -M viins '^R' history-incremental-search-backward",
         "[[ -n $FX_HISTORY ]] && print -s -- $FX_HISTORY",
         "[[ -n $FX_SLOW ]] && precmd() { sleep 0.05 }",
+        '[[ -n $FX_PRECMD ]] && precmd() { print -n -- "<precmd$?>" }',
+        "[[ -n $FX_EDIT ]] && autoload -Uz edit-command-line && zle -N edit-command-line && bindkey '^X^E' edit-command-line",
         "if [[ -n $FX_MENU ]]; then zmodload zsh/complist; autoload -U compinit; compinit -u -D; zstyle ':completion:*' menu select; fi",
         'if [[ -n $FX_SUDO ]]; then KEYTIMEOUT=30; _fx_sudo() { LBUFFER="sudo $LBUFFER" }; zle -N _fx_sudo; bindkey "\\e\\e" _fx_sudo; fi',
         `source ${root}/shell/zsh/figxit.zsh`,
@@ -910,6 +913,54 @@ describe("focus reports", () => {
         await run.exited;
         const err = await new Response(run.stderr).text();
         expect({ out: (await new Response(run.stdout).text()).match(/one|two/g), tty: err.includes("/dev/tty") }).toEqual({ out: ["one", "two"], tty: false });
+      },
+      30000,
+    );
+  }
+
+  for (const shell of ["zsh", "bash"]) {
+    const skip = shell === "bash" && !bash;
+    const precmd = shell === "bash" ? { PROMPT_COMMAND: `printf '<precmd%s>' "$?"` } : { FX_PRECMD: "1" };
+
+    test.skipIf(skip)(
+      `${shell}: Ctrl-C turns focus reports off before the prompt commands run, and they still see the exit status`,
+      async () => {
+        const z = await start(shell, precmd);
+        try {
+          z.type("x");
+          await until("reports on", () => (z.reports() ? true : undefined));
+          const mark = z.out().length;
+          z.type("\x03");
+          await until("prompt command", () => (z.out().indexOf("<precmd", mark) >= 0 ? true : undefined));
+          const after = z.out().slice(mark);
+          expect(after.indexOf(OFF)).toBeGreaterThanOrEqual(0);
+          expect(after.indexOf(OFF)).toBeLessThan(after.indexOf("<precmd"));
+          z.type("false\r");
+          await until("exit status", () => (z.out().indexOf("<precmd1>", mark) >= 0 ? true : undefined));
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: the editor that Ctrl-X Ctrl-E starts runs with focus reports off`,
+      async () => {
+        const z = await start(shell, { EDITOR: join(dir, "editor"), FX_EDIT: "1" });
+        try {
+          z.type("echo hi");
+          await until("reports on", () => (z.reports() ? true : undefined));
+          const mark = z.out().length;
+          z.type("\x18\x05");
+          await until("editor", () => (z.out().indexOf("<editor>", mark) >= 0 ? true : undefined));
+          const before = z.out().slice(0, z.out().indexOf("<editor>", mark));
+          expect(before.lastIndexOf(OFF)).toBeGreaterThan(before.lastIndexOf(ON));
+          z.type("x");
+          await until("reports on again", () => (z.reports() ? true : undefined));
+        } finally {
+          z.close();
+        }
       },
       30000,
     );
