@@ -286,18 +286,10 @@ final class PopupController {
         let primary = Geometry.primaryHeight()
         let anchor = CGRect(x: placement.x, y: placement.yTop, width: 1, height: placement.yBelow - placement.yTop)
         let visible = (Geometry.screen(containing: anchor) ?? NSScreen.main)?.visibleFrame ?? .zero
-
-        var top = primary - CGFloat(placement.yBelow) - 2
-        if top - size.height < visible.minY {
-            top = primary - CGFloat(placement.yTop) + size.height + 2
-        }
-        var x = CGFloat(placement.x)
-        if x + size.width > visible.maxX { x = visible.maxX - size.width }
-        if x < visible.minX { x = visible.minX }
+        guard let frame = Self.frame(size: size, placement: placement, primary: primary, visible: visible) else { return hide() }
 
         list.items = items
         list.selected = selected < 0 ? -1 : min(selected, items.count - 1)
-        let frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         if list.superview === panel.contentView { list.frame = panel.contentView?.bounds ?? .zero }
         list.needsDisplay = true
@@ -309,6 +301,19 @@ final class PopupController {
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
         }
+    }
+
+    static func frame(size: NSSize, placement: Placement, primary: CGFloat, visible: NSRect) -> NSRect? {
+        guard placement.x.isFinite, placement.yTop.isFinite, placement.yBelow.isFinite else { return nil }
+        var top = primary - CGFloat(placement.yBelow) - 2
+        if top - size.height < visible.minY {
+            top = primary - CGFloat(placement.yTop) + size.height + 2
+        }
+        top = min(max(top, visible.minY + size.height), visible.maxY)
+        var x = CGFloat(placement.x)
+        if x + size.width > visible.maxX { x = visible.maxX - size.width }
+        if x < visible.minX { x = visible.minX }
+        return NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
     }
 
     private func applyMetrics(_ metrics: ListMetrics) {

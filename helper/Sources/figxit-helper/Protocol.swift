@@ -11,6 +11,35 @@ struct Grid: Decodable {
     let padY: Double?
     let pane: Bool?
     let right: Bool?
+
+    static func valid(_ grid: Grid) -> Bool {
+        (1...10_000).contains(grid.cols) && (1...10_000).contains(grid.rows)
+            && (0...grid.cols).contains(grid.col) && (0...grid.rows).contains(grid.row)
+            && [grid.cellPxW, grid.cellPxH, grid.padX, grid.padY].allSatisfy { $0.map { $0.isFinite && $0 >= 0 } ?? true }
+    }
+}
+
+extension Grid {
+    private enum CodingKeys: CodingKey {
+        case cols, rows, col, row, cellPxW, cellPxH, padX, padY, pane, right
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        cols = try values.decode(Int.self, forKey: .cols)
+        rows = try values.decode(Int.self, forKey: .rows)
+        col = try values.decode(Int.self, forKey: .col)
+        row = try values.decode(Int.self, forKey: .row)
+        cellPxW = try values.decodeIfPresent(Double.self, forKey: .cellPxW)
+        cellPxH = try values.decodeIfPresent(Double.self, forKey: .cellPxH)
+        padX = try values.decodeIfPresent(Double.self, forKey: .padX)
+        padY = try values.decodeIfPresent(Double.self, forKey: .padY)
+        pane = try values.decodeIfPresent(Bool.self, forKey: .pane)
+        right = try values.decodeIfPresent(Bool.self, forKey: .right)
+        guard Grid.valid(self) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "The grid is out of range."))
+        }
+    }
 }
 
 struct Item: Decodable {
