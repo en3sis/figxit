@@ -1,0 +1,27 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: brew install bash fish
+      - run: bun install --frozen-lockfile
+        working-directory: engine
+      - name: make test, and check that the tests leave no temp folders
+        run: |
+          leftovers() { find -H "${TMPDIR:-/tmp}" /tmp -maxdepth 1 \( -name 'figxit-*' -o -name 'fx*' \) | wc -l; }
+          before=$(leftovers)
+          make test
+          test "$(leftovers)" -eq "$before"
+        env:
+          FX_TIMEOUT_SCALE: "2"
