@@ -39,7 +39,7 @@ typeset -gA _figxit_keys=(
   done
 } ${${(%):-%x}:A:h}
 
-zle -N _figxit_recv
+zle -N _figxit_ask
 zle -N figxit-tab
 zle -N figxit-report
 zle -N figxit-report-end

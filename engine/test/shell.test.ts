@@ -221,6 +221,7 @@ describe("zsh cursor query", () => {
   const other = join(dir, "other");
   const rc = join(dir, "rc.zsh");
   const figxit = readFileSync(join(root, "shell/zsh/figxit.zsh"), "utf8");
+  const recv = body("shell/zsh/connect.zsh", "_figxit_recv");
   mkdirSync(dir);
   for (const name of ["a1", "a2", "a3"]) writeFileSync(join(dir, name), "");
   Bun.spawnSync(["mkfifo", fifo]);
@@ -247,7 +248,6 @@ describe("zsh cursor query", () => {
       "if [[ -n $FX_KEYS ]]; then",
       `  source ${root}/shell/zsh/bind.zsh`,
       /^typeset -gA _figxit_keys=\([\s\S]*?^\)$/m.exec(figxit)![0],
-      ...figxit.match(/^zle -N .*$/gm)!,
       "  _fx_esc() { print -r -- ESC >> $FX_OUT }",
       '  _fx_sudo() { if [[ $BUFFER == "sudo "* ]]; then LBUFFER=${LBUFFER#sudo }; else LBUFFER="sudo $LBUFFER"; fi }',
       "  zle -N _fx_esc",
@@ -259,10 +259,8 @@ describe("zsh cursor query", () => {
       '_figxit_send() { [[ $1 == C* ]] && print -r -- "SENT ${1//$_figxit_sep/|}" >> $FX_OUT }',
       'preexec() { print -r -- "RAN $1" >> $FX_OUT }',
       '_fx_line() { print -r -- "LINE [$BUFFER] REPORTS $_figxit_reports" >> $FX_OUT }',
-      "zle -N _figxit_recv",
-      "zle -N figxit-report",
-      "zle -N figxit-report-end",
-      "zle -N figxit-tab",
+      ...figxit.match(/^zle -N .*$/gm)!,
+      "zle -N _figxit_redraw",
       "zle -N _fx_line",
       "bindkey '^[[?' figxit-report",
       "bindkey '^[[0n' figxit-report-end",
@@ -270,7 +268,7 @@ describe("zsh cursor query", () => {
       "zle -N zle-line-init _figxit_line_init",
       "zle -N zle-line-pre-redraw _figxit_redraw",
       `exec {fd}<>${fifo}`,
-      "zle -F -w $fd _figxit_recv",
+      /zle -F .*_figxit_recv$/m.exec(readFileSync(join(root, "shell/zsh/connect.zsh"), "utf8"))![0].trim().replace("$_figxit_fd", "$fd"),
       `exec {other}<>${other}`,
       '_fx_other() { local line; IFS= read -r -t 0 -u $1 line; print -r -- "OTHER [$line]" >> $FX_OUT }',
       "_fx_busy() { sleep 0.5 }",
@@ -416,7 +414,7 @@ describe("zsh cursor query", () => {
     async () => {
       const z = await start();
       try {
-        z.type('functions[_fx_recv]=$functions[_figxit_recv]; _figxit_recv() { _fx_recv "$@"; _figxit_redraw }\r');
+        z.type(`functions[_fx_recv]=$functions[_figxit_recv]; _figxit_recv() { _fx_recv "$@"; ${/_figxit_stalled \)\) && (.*)$/m.exec(recv)![1]} }\r`);
         await z.typed("wc ");
         await z.query(7);
         expect(await z.line()).toEqual(["LINE [wc ] REPORTS 1"]);
@@ -698,6 +696,56 @@ describe("zsh cursor query", () => {
     },
     30000,
   );
+
+  test(
+    "an engine message between two Up presses does not restart up-line-or-beginning-search",
+    async () => {
+      const z = await start({ FX_KEYS: "1" });
+      try {
+        z.type("autoload -Uz up-line-or-beginning-search; zle -N up-line-or-beginning-search; bindkey '^[[A' up-line-or-beginning-search\r");
+        await z.until("bindkey", () => z.lines().some((line) => line.startsWith("RAN autoload")));
+        for (const word of ["a", "b", "c"]) {
+          z.type(`: git ${word}\r`);
+          await z.until(`: git ${word}`, () => z.lines().includes(`RAN : git ${word}`));
+        }
+        await z.typed(": git");
+        z.type(`${ESC}[A`);
+        await Bun.sleep(300);
+        z.type(`${ESC}[A`);
+        await Bun.sleep(300);
+        z.engine("S\x1f0", "Q\x1f9");
+        await z.until("query 9", () => z.queries() > 0);
+        z.type(`${ESC}[A`);
+        expect(await z.line()).toEqual(["LINE [: git a] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test("the engine handler passes -f nolast to zle from zsh 5.9 on, also with SH_GLOB or KSH_GLOB set", () => {
+    const run = Bun.spawnSync([
+      "zsh",
+      "-f",
+      "-c",
+      [
+        "_figxit_sep=$'\\x1f'",
+        'zle() { print -r -- "$version $option: $*" }',
+        recv,
+        "for version in 5.8 5.8.1 5.9 5.9.2; do",
+        "  for option in noshglob shglob kshglob; do",
+        "    (ZSH_VERSION=$version; setopt $option; _figxit_recv 0 <<< $'Q\\x1f7')",
+        "  done",
+        "done",
+      ].join("\n"),
+    ]);
+    const flags = { "5.8": "", "5.8.1": "", "5.9": "-f nolast ", "5.9.2": "-f nolast " };
+    expect({ calls: run.stdout.toString().split("\n").filter(Boolean), errors: run.stderr.toString() }).toEqual({
+      calls: Object.entries(flags).flatMap(([version, flag]) => ["noshglob", "shglob", "kshglob"].map((option) => `${version} ${option}: _figxit_ask ${flag}-- 7`)),
+      errors: "",
+    });
+  });
 
   async function tellAll(z: Awaited<ReturnType<typeof start>>, tab: string) {
     z.type(`bindkey '^I' ${tab}; _figxit_send() { print -r -- "SENT \${1//$_figxit_sep/|}" >> $FX_OUT }\r`);
