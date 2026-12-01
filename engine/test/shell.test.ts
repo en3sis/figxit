@@ -2006,7 +2006,9 @@ describe("zsh widgets that Figxit wraps", () => {
         "PS1='> '",
         "[[ -n $FX_VI ]] && bindkey -v && bindkey -M viins '^R' history-incremental-search-backward",
         "for _fx_entry in ${(s:|:)FX_HISTORY}; do print -s -- $_fx_entry; done",
-        "autoload -Uz add-zle-hook-widget history-search-end",
+        "autoload -Uz add-zle-hook-widget history-search-end replace-string",
+        "zle -N replace-string",
+        "bindkey '^Xr' replace-string",
         'if [[ -n $FX_SUDO ]]; then KEYTIMEOUT=30; _fx_sudo() { LBUFFER="sudo $LBUFFER" }; zle -N _fx_sudo; bindkey "\\e\\e" _fx_sudo; fi',
         'if [[ -n $FX_UP ]]; then _fx_up() { BUFFER=MY-UP }; zle -N _fx_up; bindkey -M emacs "^[[A" _fx_up; fi',
         "if [[ -n $FX_TAB ]]; then _fx_tab() { LBUFFER+=Z }; zle -N _fx_tab; bindkey '^I' _fx_tab; fi",
@@ -2069,11 +2071,15 @@ describe("zsh widgets that Figxit wraps", () => {
     let read = 0;
     let line = "";
     let out = "";
+    let gone = false;
     const server = Bun.listen({
       unix: sock,
       socket: {
         open(socket) {
           client = socket;
+        },
+        close() {
+          gone = true;
         },
         data(socket, chunk) {
           received += Buffer.from(chunk).toString();
@@ -2104,6 +2110,7 @@ describe("zsh widgets that Figxit wraps", () => {
       reports: () => out.lastIndexOf(`${ESC}[?1004h`) > out.lastIndexOf(`${ESC}[?1004l`),
       lines: () => received.split("\n").slice(0, -1),
       prompts: () => z.lines().filter((entry) => entry === "L").length,
+      gone: () => gone,
       engine: (message: string) => client!.write(`${message}\n`),
       type: (keys: string) => proc.terminal!.write(keys),
       async run(command: string) {
@@ -2394,6 +2401,109 @@ describe("zsh widgets that Figxit wraps", () => {
     },
     30000,
   );
+
+  test(
+    "vared, a select reply, a continuation line and a heredoc line are not completed, and Enter keeps what was typed",
+    async () => {
+      const cases: [string, string, string[], string][] = [
+        ["vared", 't=; print -r -- READY >> $FX_OUT; vared t; print -r -- "GOT [$t]" >> $FX_OUT; print -r -- DONE >> $FX_OUT', [], "GOT [cd al]"],
+        ["select", 'print -r -- READY >> $FX_OUT; select t in one; do print -r -- "GOT [$REPLY]" >> $FX_OUT; break; done; print -r -- DONE >> $FX_OUT', [], "GOT [cd al]"],
+        ["quote", 'print -r -- "GOT [', [']" >> $FX_OUT; print -r -- DONE >> $FX_OUT'], "GOT [|cd al|]"],
+        ["heredoc", "cat >> $FX_OUT <<'EOF'; print -r -- DONE >> $FX_OUT", ["EOF"], "cd al"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, command, rest] of cases) {
+        const z = await start();
+        try {
+          const from = z.lines().length;
+          z.type(`${command}\r`);
+          if (command.includes("READY")) await until("READY", () => (z.output().includes("READY") ? true : undefined));
+          z.type("cd al");
+          await z.state();
+          z.type("\r");
+          for (const line of rest) z.type(`${line}\r`);
+          await until("DONE", () => (z.output().includes("DONE") ? true : undefined));
+          const completed = z.lines().slice(from).some((entry) => entry.split(SEP)[0] === "E" && entry.split(SEP)[3] === "cd al");
+          got[name] = `${z.output().filter((entry) => !/^(STATE|READY|DONE)/.test(entry)).join("|")}${completed ? " (completed)" : ""}`;
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "the replace-string minibuffer is not completed, gets no focus reports, and Enter finishes it with what was typed",
+    async () => {
+      const z = await start();
+      try {
+        z.type("echo cd al and cd al");
+        await z.settle("main 1 [echo cd al and cd al]");
+        await until("focus reports", () => (z.reports() ? true : undefined));
+        const from = z.lines().length;
+        z.type("\x18rcd al");
+        await z.state();
+        await until("focus reports off", () => (z.reports() ? undefined : true));
+        z.type("\rX");
+        await z.state();
+        z.type("\r");
+        const state = await z.state();
+        await until("focus reports again", () => (z.reports() ? true : undefined));
+        const completed = z.lines().slice(from).some((entry) => entry.split(SEP)[0] === "E" && entry.split(SEP)[3] === "cd al");
+        expect({ state, completed }).toEqual({ state: "main 0 [echo X and X]", completed: false });
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a popup open when Enter starts a continuation line closes",
+    async () => {
+      const z = await start();
+      try {
+        z.type('print -r -- "cd al');
+        await z.settle('main 1 [print -r -- "cd al]');
+        const from = z.lines().length;
+        z.type("\r");
+        await until("hide", () => (z.lines().slice(from).some((entry) => entry === "X" || entry === "L") ? true : undefined));
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "each command sends the engine one X, also a command that goes on over a continuation line and an exit",
+    async () => {
+      const z = await start();
+      try {
+        const xs = (from: number) => z.lines().slice(from).filter((entry) => entry === "X").length;
+        const got: Record<string, number> = {};
+        let from = z.lines().length;
+        await z.run("echo one");
+        got.command = xs(from);
+        from = z.lines().length;
+        z.type('echo "a');
+        await z.state();
+        z.type("\r");
+        await z.run('b"');
+        got.continued = xs(from);
+        from = z.lines().length;
+        z.type("exit\r");
+        await until("exit", () => (z.gone() ? true : undefined));
+        got.exit = xs(from);
+        expect(got).toEqual({ command: 1, continued: 1, exit: 1 });
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
 });
 
 describe("zsh with an engine that stops reading", () => {
@@ -2481,8 +2591,9 @@ describe("zsh with an engine that stops reading", () => {
       [
         "typeset -g _figxit_sep=$'\\x1f' _figxit_fd=9 _figxit_last=",
         "typeset -gi _figxit_stalled=0 _figxit_visible=1 full=1",
-        "COLUMNS=120 LINES=35 PWD=/p BUFFER='make b' CURSOR=6",
+        "COLUMNS=120 LINES=35 PWD=/p BUFFER='make b' CURSOR=6 CONTEXT=start",
         '_figxit_send() { (( full )) && { _figxit_stalled=1 _figxit_visible=0; return 1 }; print -r -- "SENT ${1//$_figxit_sep/|}" }',
+        body("shell/zsh/hooks.zsh", "_figxit_editing"),
         body("shell/zsh/hooks.zsh", "_figxit_redraw"),
         "_figxit_redraw; _figxit_redraw",
         'print -r -- "VISIBLE $_figxit_visible"',
@@ -2502,8 +2613,9 @@ describe("zsh with an engine that stops reading", () => {
       [
         "typeset -g _figxit_sep=$'\\x1f' _figxit_fd=9 _figxit_last=",
         "typeset -gi _figxit_stalled=0 _figxit_visible=0",
-        "COLUMNS=120 LINES=35 PWD=/p",
+        "COLUMNS=120 LINES=35 PWD=/p CONTEXT=start",
         '_figxit_send() { () { setopt localoptions nomultibyte; print -r -- "SENT ${1[1]} ${#1}" } $1 }',
+        body("shell/zsh/hooks.zsh", "_figxit_editing"),
         body("shell/zsh/hooks.zsh", "_figxit_redraw"),
         "BUFFER=${(l:2030::x:)} CURSOR=2030 _figxit_redraw",
         "BUFFER=${(l:2031::x:)} CURSOR=2031 _figxit_redraw",

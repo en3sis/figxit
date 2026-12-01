@@ -31,7 +31,7 @@ _figxit_fallback() {
 
 _figxit_widget() {
   local role=$_figxit_keys[$KEYS]
-  if [[ -n $role ]] && (( ! _figxit_depth )); then
+  if [[ -n $role ]] && (( ! _figxit_depth )) && _figxit_editing; then
     $role "$@"
   else
     zle $1 -- "${@:2}"
