@@ -887,6 +887,131 @@ describe("safety", () => {
     expect(secretLike("keyboard=us")).toBe(false);
   });
 
+  test("a password attached to its option or after a token option is not suggested, other values are", async () => {
+    registerSpec("mysql", {
+      name: "mysql",
+      options: [
+        { name: ["-p", "--password"], args: { name: "password" } },
+        { name: ["-P", "--port"], args: { name: "port_num" } },
+        { name: ["-u", "--user"], args: { name: "user_name" } },
+      ],
+    });
+    registerSpec("vercel", { name: "vercel", options: [{ name: ["-t", "--token"], args: { name: "auth token" } }] });
+    registerSpec("flyctl", { name: "flyctl", options: [{ name: ["-t", "--access-token"], args: { name: "access-token" } }] });
+    const cwd = project({});
+    const history = historyOf([
+      ["mysql -u root -pS3cretValue shop", cwd, 1],
+      ["mysql -pS3cretValue -u root shop", cwd, 2],
+      ["mysql -P3307 -u root shop", cwd, 3],
+      ["vercel -t AbCdEf123456GhIjKl789012 deploy", cwd, 4],
+      ["flyctl --access-token AbCdEf123456GhIjKl789012 deploy", cwd, 5],
+      ["patch -p1 -i fix.diff", "/elsewhere", 6],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("mysql -u root -p")).not.toContain("-pS3cretValue");
+    expect(await labels("mysql -u root -")).not.toContain("-pS3cretValue");
+    const options = await labels("mysql -");
+    expect(options).not.toContain("-pS3cretValue");
+    expect(options).toContain("-P3307");
+    expect(await labels("vercel -t ")).toEqual([]);
+    expect(await labels("flyctl --access-token ")).toEqual([]);
+    expect(await labels("patch -p")).toEqual(["-p1"]);
+  });
+
+  test("a user and password after -u and a value after --passphrase are not suggested", async () => {
+    const cwd = project({});
+    const history = historyOf([
+      ["curl -uadmin:S3cretValue https://example.com", cwd, 1],
+      ["gpg --passphrase S3cretValue -d notes.gpg", cwd, 2],
+      ["git status -uno", cwd, 3],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("curl -")).toEqual([]);
+    expect(await labels("gpg --passphrase ")).toEqual([]);
+    expect(await labels("git status -")).toEqual(["-uno"]);
+    expect(secretLike("-uadmin:S3cretValue")).toBe(true);
+    expect(secretLike("S3cretValue", "--passphrase")).toBe(true);
+    expect(secretLike("-uno")).toBe(false);
+  });
+
+  test("a password attached to -p or -P is not suggested for database, sshpass and archive tools, their other options are", async () => {
+    registerSpec("zip", { name: "zip", options: [{ name: "-r" }, { name: "-e" }, { name: "-s", args: { name: "split size" } }, { name: "-9" }] });
+    const cwd = project({});
+    const history = historyOf([
+      ["mysqldump -uroot -pS3cretValue shop", cwd, 1],
+      ["mysqldump -P3307 --password=S3cretValue shop", cwd, 2],
+      ["mysqladmin -uroot -pS3cretValue status", cwd, 3],
+      ["mariadb -hdb.local -pS3cretValue shop", cwd, 4],
+      ["mariadb -uprod --password=S3cretValue shop", cwd, 5],
+      ["mariadb-dump -pS3cretValue shop", cwd, 6],
+      ["mariadb-admin -i5 -pS3cretValue status", cwd, 7],
+      ["sshpass -pS3cretValue ssh host", cwd, 8],
+      ["sshpass -Ppassphrase -f pw.txt ssh host", cwd, 9],
+      ["7z a -pS3cretValue out.7z notes.txt", cwd, 10],
+      ["7z x -oprojects out.7z", cwd, 11],
+      ["zip -PS3cretValue out.zip notes.txt", cwd, 12],
+      ["zip -s100m out.zip disk.img", cwd, 13],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("mysqldump -")).toEqual(["-uroot", "-P3307"]);
+    expect(await labels("mysqldump -uroot -")).toEqual([]);
+    expect(await labels("mysqldump -P3307 -")).toEqual([]);
+    expect(await labels("mysqladmin -")).toEqual(["-uroot"]);
+    expect(await labels("mysqladmin -uroot -")).toEqual([]);
+    expect(await labels("mariadb -")).toEqual(["-hdb.local", "-uprod"]);
+    expect(await labels("mariadb -hdb.local -")).toEqual([]);
+    expect(await labels("mariadb -uprod -")).toEqual([]);
+    expect(await labels("mariadb-dump -")).toEqual([]);
+    expect(await labels("mariadb-admin -")).toEqual(["-i5"]);
+    expect(await labels("mariadb-admin -i5 -")).toEqual([]);
+    expect(await labels("sshpass -")).toEqual(["-Ppassphrase"]);
+    expect(await labels("7z a -")).toEqual([]);
+    expect(await labels("7z x -")).toEqual(["-oprojects"]);
+    const zip = await labels("zip -");
+    expect(zip).not.toContain("-PS3cretValue");
+    expect(zip).toContain("-s100m");
+  });
+
+  test("a password at the end of a group of short options is not suggested, a value of another option in the group is", async () => {
+    registerSpec("ssh-keygen", {
+      name: "ssh-keygen",
+      options: [
+        { name: "-q" },
+        { name: "-N", args: { name: "new_passphrase" } },
+        { name: "-t", args: { name: "dsa | ecdsa | ed25519 | rsa" } },
+        { name: "-f", args: { name: "output_keyfile" } },
+      ],
+    });
+    registerSpec("zip", { name: "zip", options: [{ name: "-r" }, { name: "-e" }, { name: "-s", args: { name: "split size" } }, { name: "-9" }] });
+    const cwd = project({});
+    const history = historyOf([
+      ["ssh-keygen -qNS3cretValue -f key", cwd, 1],
+      ["ssh-keygen -qN S3cretValue -f key", cwd, 2],
+      ["ssh-keygen -qted25519 -f key", cwd, 3],
+      ["mysqldump -vpS3cretValue shop", cwd, 4],
+      ["mysqldump -vrpart.sql shop", cwd, 5],
+      ["sshpass -vpS3cretValue ssh host", cwd, 6],
+      ["sshpass -vp S3cretValue ssh host", cwd, 7],
+      ["zip -rPS3cretValue out.zip docs", cwd, 8],
+      ["zip -rP S3cretValue out.zip docs", cwd, 9],
+      ["mkdir -pv build/out", cwd, 10],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    const keygen = await labels("ssh-keygen -");
+    expect(keygen).not.toContain("-qNS3cretValue");
+    expect(keygen).toContain("-qted25519");
+    expect(await labels("ssh-keygen -qN ")).toEqual([]);
+    expect(await labels("mysqldump -")).toEqual(["-vrpart.sql"]);
+    expect(await labels("sshpass -")).toEqual(["-vp"]);
+    expect(await labels("sshpass -vp ")).toEqual([]);
+    const zip = await labels("zip -");
+    expect(zip).not.toContain("-rPS3cretValue");
+    expect(zip).toContain("-rP");
+    expect(await labels("zip -rP ")).toEqual([]);
+    expect(await labels("mkdir -")).toEqual(["-pv"]);
+    expect(secretLike("-vpS3cretValue", undefined, [], "constructor")).toBe(false);
+  });
+
   test("history words with spaces or shell syntax are not suggested", async () => {
     const cwd = project({});
     const history = historyOf([

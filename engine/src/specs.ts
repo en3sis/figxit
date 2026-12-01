@@ -147,7 +147,7 @@ export function namesOf(node: Spec | string): string[] {
   return list(node.name).filter((name): name is string => typeof name === "string" && name !== "");
 }
 
-function findOption(path: Spec[], name: string): Spec | null {
+export function findOption(path: Spec[], name: string): Spec | null {
   for (let i = path.length - 1; i >= 0; i--) {
     for (const option of list<Spec>(path[i]!.options)) {
       if ((i === path.length - 1 || option.isPersistent) && namesOf(option).includes(name)) return option;
