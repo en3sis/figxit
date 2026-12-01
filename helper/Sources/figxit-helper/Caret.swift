@@ -167,7 +167,7 @@ final class CaretClient {
         next += 1
         let id = next
         let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] _ in self?.finish(id, nil) }
-        waiting = (id, now, Caret.apps, [done], timer)
+        waiting = (id, now, Caret.apps, (waiting?.done ?? []) + [done], timer)
         request(id)
     }
 

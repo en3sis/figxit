@@ -269,6 +269,32 @@ final class CaretTests: XCTestCase {
         XCTAssertEqual(posted, [1, 2])
     }
 
+    func testAnAskReplacedByANewerRequestGetsTheNewerCaret() {
+        var first: [CGRect?] = []
+        var second: [CGRect?] = []
+        let client = client()
+        client.ask { first.append($0) }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+        client.ask { second.append($0) }
+        client.received(reply(id: 1), from: 3)
+        XCTAssertTrue(first.isEmpty)
+        client.received(reply(id: 2, x: 700), from: 3)
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(first.first??.minX, 700)
+        XCTAssertEqual(second.count, 1)
+        XCTAssertEqual(second.first??.minX, 700)
+    }
+
+    func testAnAskReplacedByANewerRequestThatGetsNoReplyGetsNoCaret() {
+        var answers: [String] = []
+        let client = client()
+        client.ask { answers.append("first \($0 == nil ? "none" : "caret")") }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+        client.ask { answers.append("second \($0 == nil ? "none" : "caret")") }
+        wait { answers.count == 2 }
+        XCTAssertEqual(answers, ["first none", "second none"])
+    }
+
     func testAnInputMethodStartedAfterItsExecutableWasWrittenIsNotStale() throws {
         let executable = try XCTUnwrap(Bundle.main.executablePath)
         let link = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
