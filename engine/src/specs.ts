@@ -4,7 +4,7 @@ import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
 import { FIGXIT_ICONS, FIGXIT_SPECS, PATCHES } from "./figxit";
 import { extraSource } from "./extras";
-import { specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
+import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
 import type { Candidate } from "./sources";
 
@@ -31,7 +31,6 @@ export interface Emitted {
 
 const MAX_DETAIL = 64;
 const CONTROL = /[\x00-\x1f]/;
-const NAME = /^[\w@.+-]+(\/[\w@.+-]+)*$/;
 const ALIAS = /^[\w@.+:-]{1,48}$/;
 const MAX_ALIAS_DEPTH = 5;
 
@@ -80,7 +79,6 @@ async function versionedSpec(name: string, dir: string): Promise<Spec | null> {
 }
 
 function userSpec(name: string): { file: string; stamp: string } | null {
-  if (name.split("/").some((part) => /^\.+$/.test(part))) return null;
   const dir = userSpecsDir();
   const wanted = join(dir, `${name}.js`);
   if (!existsSync(wanted)) return null;
@@ -98,7 +96,7 @@ function userSpec(name: string): { file: string; stamp: string } | null {
 const userModules = new Map<string, { stamp: string; spec: Promise<Spec | null> }>();
 
 export function loadSpec(name: string): Promise<Spec | null> {
-  const user = NAME.test(name) ? userSpec(name) : null;
+  const user = SPEC_NAME.test(name) ? userSpec(name) : null;
   if (!user) {
     userModules.delete(name);
     return bundledSpec(name);
@@ -112,7 +110,7 @@ export function loadSpec(name: string): Promise<Spec | null> {
 }
 
 function bundledSpec(name: string): Promise<Spec | null> {
-  if (!NAME.test(name)) return Promise.resolve(null);
+  if (!SPEC_NAME.test(name)) return Promise.resolve(null);
   const hit = modules.get(name);
   if (hit) return hit;
   const loading = (async () => {

@@ -17,6 +17,7 @@ import { expandAlias, fileCandidates } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
+import { loadVersioned } from "../src/versioned";
 import { verbOf } from "../src/verbs";
 import { pinnedEnv } from "./env";
 
@@ -1256,6 +1257,29 @@ describe("specs", () => {
     await Promise.all(Array.from({ length: 10_000 }, (_, i) => loadSpec(`nosuch${i}`)));
     await Promise.all(Array.from({ length: 1_000 }, (_, i) => loadSpec(`V${i}=x`)));
     expect(specCacheSize()).toBeLessThanOrEqual(before);
+  });
+
+  test("a spec name or versioned spec path with a . or .. segment loads nothing", async () => {
+    const extras = mkdtempSync(join(tmpdir(), "figxit-extras-"));
+    mkdirSync(join(extras, "aws"));
+    writeFileSync(join(extras, "aws/sha256"), "0".repeat(64));
+    mkdirSync(join(extras, "outside"));
+    writeFileSync(join(extras, "outside/marker.js"), 'export default { name: "marker" };\n');
+    const saved = process.env.FIGXIT_EXTRAS_DIR;
+    process.env.FIGXIT_EXTRAS_DIR = extras;
+    try {
+      expect(await loadSpec("aws/../../outside/marker")).toBeNull();
+      expect(await loadSpec("aws/./../../outside/marker")).toBeNull();
+    } finally {
+      if (saved === undefined) delete process.env.FIGXIT_EXTRAS_DIR;
+      else process.env.FIGXIT_EXTRAS_DIR = saved;
+    }
+    const specs = mkdtempSync(join(tmpdir(), "figxit-versioned-"));
+    mkdirSync(join(specs, "climb"));
+    mkdirSync(join(specs, "other"));
+    writeFileSync(join(specs, "climb/index.js"), 'export default async () => ({ versionedSpecPath: "climb/../other/1.0.0" });\n');
+    writeFileSync(join(specs, "other/1.0.0.js"), 'export default { name: "other" };\n');
+    expect(await loadVersioned("climb", specs, () => {})).toBeNull();
   });
 });
 
