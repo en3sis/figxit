@@ -106,8 +106,13 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 
 console.log(`${name}, ${plain ? "no tmux geometry" : "tmux"}`);
+let client: ReturnType<typeof Bun.spawn> | undefined;
 try {
   tmux("new-session", "-d", "-s", "main", "-x", "120", "-y", "30", "-c", project, ...shell);
+  client = Bun.spawn(["tmux", "-L", tmuxName, "-f", "/dev/null", "attach-session", "-t", "main"], {
+    env: { ...env, TERM: "xterm-256color" },
+    terminal: { cols: 120, rows: 31, data() {} },
+  });
   await Bun.sleep(real ? 4000 : 1500);
   const connected = async () => (await Bun.file(join(work, "shells")).text().catch(() => "")).trim() === "1";
   for (let tries = 0; tries < 20 && !(await connected()); tries++) {
@@ -137,6 +142,7 @@ try {
   check("typing filters the list", filtered.slice().sort().join() === "deploy,dev", show?.items);
   check("the anchor column does not move", show?.grid.col === anchorCol, show?.grid);
   if (!plain) check("tmux gives the pane position", show?.grid.pane !== true && (real || (show?.grid.row === 2 && show?.grid.col === 7)), show?.grid);
+  if (!plain) check("tmux gives the client size, with the status line", show?.grid.cols === 120 && show?.grid.rows === 31, show?.grid);
   if (plain) {
     check("the shell reports the cursor cell", show?.grid.pane === true && (real || show?.grid.row === 2) && show?.grid.cols === 120 && show?.grid.rows === 30, show?.grid);
     await keys("C-u");
@@ -445,6 +451,8 @@ try {
   }
 } finally {
   tmux("kill-server");
+  client?.kill();
+  client?.terminal?.close();
   Bun.spawnSync(["pkill", "-f", `daemon ${work}`]);
   fakeHelper.stop(true);
   rmSync(work, { recursive: true, force: true });
