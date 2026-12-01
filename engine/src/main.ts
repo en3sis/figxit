@@ -101,7 +101,7 @@ function loginPath(): string {
 
 function loginShell(): string {
   const name = loginPath().split("/").pop() ?? "";
-  return SHELLS[name] ? name : "zsh";
+  return Object.hasOwn(SHELLS, name) ? name : "zsh";
 }
 
 function executable(path: string): boolean {
@@ -164,7 +164,7 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
 }
 
 function init(shell: string | undefined): number {
-  const entry = shell ? SHELLS[shell] : undefined;
+  const entry = shell && Object.hasOwn(SHELLS, shell) ? SHELLS[shell] : undefined;
   if (!entry) {
     console.error("figxit init: give one of zsh, bash, fish. For example: figxit init zsh");
     return 1;
