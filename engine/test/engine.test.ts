@@ -2,20 +2,22 @@ process.env.FIGXIT_SPECS = "off";
 process.env.FIGXIT_USER_SPECS = "/nonexistent/figxit-user-specs";
 process.env.FIGXIT_USER_ALIASES = "/nonexistent/figxit-user-aliases";
 
+import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane } from "../src/geometry";
-import { ICONS } from "../src/brands";
+import { brandIcon, ICONS } from "../src/brands";
 import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
-import { makeTargets, parseMakefile, parseScripts } from "../src/sources";
+import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync } from "../src/suggest";
 import { expandAlias, fileCandidates } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
-import { loadSpec, registerSpec } from "../src/specs";
+import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
+import { loadVersioned } from "../src/versioned";
 import { verbOf } from "../src/verbs";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
@@ -67,6 +69,183 @@ describe("reading the line", () => {
 
   test("VAR=value and sudo before a command are skipped", () => {
     expect(commandWords(["FOO=1", "sudo", "make", "dev"])).toEqual(["make", "dev"]);
+  });
+
+  test("a redirection and its target are not words of the command", () => {
+    expect(scan("git >out checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git 2>/dev/null checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git > out checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git checkout 2>> log <<< x >| y ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan('echo ">" a ').segments).toEqual([["echo", ">", "a"]]);
+  });
+
+  test("a redirection target being typed stays after its operator", () => {
+    const result = scan("git log > ou");
+    expect(result.segments).toEqual([["git", "log", ">"]]);
+    expect(result.prefix).toBe("ou");
+  });
+
+  test("& in 2>&1, >&2 and &> does not end the command", () => {
+    const result = scan("make 2>&1 de");
+    expect(result.segments).toEqual([["make"]]);
+    expect(result.prefix).toBe("de");
+    expect(scan("make >&2 &>log &>> log de").segments).toEqual([["make"]]);
+    expect(scan("make & de").segments).toEqual([["make"], []]);
+  });
+
+  test("a backtick starts a command, as $( does", () => {
+    expect(scan("echo `git checkout ma").segments.at(-1)).toEqual(["git", "checkout"]);
+  });
+
+  test("a closing backtick goes back to the command around it", () => {
+    const result = scan("kill `pgrep x` gi");
+    expect(result.segments).toEqual([["pgrep", "x"], ["kill", "`pgrep x`"]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("echo a`date`b c").segments.at(-1)).toEqual(["echo", "a`date`b"]);
+    expect(scan("git > `date` checkout ma").segments).toEqual([["date"], ["git", "checkout"]]);
+  });
+
+  test("a closed $( ) or <( ) goes back to the command around it, where it is one word", () => {
+    const result = scan("echo $(date) gi");
+    expect(result.segments).toEqual([["date"], ["echo", "$(date)"]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("echo $(git checkout ma").segments).toEqual([["echo"], ["git", "checkout"]]);
+    expect(scan("echo a$(b $(c) d)e f").segments.at(-1)).toEqual(["echo", "a$(b $(c) d)e"]);
+    expect(scan("echo $(cat `ls` x) `a $(b) c` f").segments.at(-1)).toEqual(["echo", "$(cat `ls` x)", "`a $(b) c`"]);
+    expect(scan("echo $((1 + 2)) $( (cd a; pwd) ) f").segments.at(-1)).toEqual(["echo", "$((1 + 2))", "$( (cd a; pwd) )"]);
+    expect(scan("diff <(sort a) 2>(tee b) f").segments.at(-1)).toEqual(["diff", "<(sort a)", "2>(tee b)"]);
+    expect(scan("git > $(date) checkout >$(date) ma").segments.at(-1)).toEqual(["git", "checkout"]);
+  });
+
+  test("a subshell's parentheses still start and end a command", () => {
+    expect(scan("(cd sub; gi").segments).toEqual([["cd", "sub"], []]);
+    expect(scan("(cd sub) && gi").segments).toEqual([["cd", "sub"], []]);
+    expect(scan("echo $(cd a; (pwd); gi").segments.at(-1)).toEqual([]);
+    expect(scan("echo ((a)) b ").segments).toEqual([["echo"], ["a"], ["b"]]);
+  });
+
+  test("arithmetic in $(( )) stays in its word and starts no command", () => {
+    expect(scan("echo $((1+2)) f").segments).toEqual([["echo", "$((1+2))"]]);
+    expect(scan("x=$(( (a + b) * 2 | c & d )) f").segments).toEqual([["x=$(( (a + b) * 2 | c & d ))"]]);
+    expect(scan("echo $(( 1<(2) > 3 )) f").segments).toEqual([["echo", "$(( 1<(2) > 3 ))"]]);
+    expect(scan("echo $(( $(wc -l < f) + `date` )) f").segments).toEqual([["wc", "-l"], ["date"], ["echo", "$(( $(wc -l < f) + `date` ))"]]);
+    expect(scan("echo $(( cou").quoted).toBe(true);
+  });
+
+  test("history records no command for arithmetic in $(( )), but does for a subshell in $( )", () => {
+    const history = historyOf([["echo $((count + 1))", "/"], ["n=$(( $(wc -l < f) + 1 ))", "/"], ["echo $((1+", "/"], ["echo $( (cd a; pwd) )", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["echo", "$((count + 1))"], ["wc", "-l"], ["cd", "a"], ["pwd"], ["echo", "$( (cd a; pwd) )"]]);
+  });
+
+  test("zsh's >! forms and a heredoc operator on its own are redirections", () => {
+    expect(scan("git >! out checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("git >>! out >&| both &>! all <> rw checkout ma").segments).toEqual([["git", "checkout"]]);
+    expect(scan("cat << EOF -").segments).toEqual([["cat"]]);
+    expect(scan("cat <<- EOF <<'END' -").segments).toEqual([["cat"]]);
+  });
+
+  test("options of sudo, time and command are skipped with their values", () => {
+    expect(commandWords(["sudo", "-u", "root", "git", "checkout"])).toEqual(["git", "checkout"]);
+    expect(commandWords(["sudo", "-E", "-H", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-r", "sysadm_r", "-t", "sysadm_t", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-Eu", "root", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "-uroot", "FOO=1", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--", "git"])).toEqual(["git"]);
+    expect(commandWords(["time", "-p", "git"])).toEqual(["git"]);
+    expect(commandWords(["command", "-p", "git"])).toEqual(["git"]);
+  });
+
+  test("with no command after a wrapper's options, the words start at the wrapper", () => {
+    expect(commandWords(["sudo", "-u"])).toEqual(["sudo", "-u"]);
+    expect(commandWords(["sudo", "--edit", "notes.txt"])).toEqual(["sudo", "--edit", "notes.txt"]);
+    expect(commandWords(["sudo", "--user"])).toEqual(["sudo", "--user"]);
+    expect(commandWords(["sudo", "-e", "notes.txt"])).toEqual(["sudo", "-e", "notes.txt"]);
+    expect(commandWords(["command", "-v", "git"])).toEqual(["command", "-v", "git"]);
+    expect(commandWords(["env", "-S", "git status"])).toEqual(["env", "-S", "git status"]);
+    expect(commandWords(["nice", "-n"])).toEqual(["nice", "-n"]);
+    expect(commandWords(["FOO=1", "sudo", "-E", "env", "-i"])).toEqual(["env", "-i"]);
+    expect(commandWords(["time"])).toEqual(["time"]);
+    const history = historyOf([["sudo -i", "/"], ["env -u HOME", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["sudo", "-i"], ["env", "-u", "HOME"]]);
+  });
+
+  test("long sudo options are skipped with their values", () => {
+    expect(commandWords(["sudo", "--user=root", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--group", "staff", "--login", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--preserve-env", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "--preserve-env=PATH,HOME", "--", "git"])).toEqual(["git"]);
+  });
+
+  test("env with its options and NAME=value words, nohup, nice and exec before a command are skipped", () => {
+    expect(commandWords(["env", "FOO=1", "BAR=2", "git", "checkout"])).toEqual(["git", "checkout"]);
+    expect(commandWords(["env", "-i", "-u", "HOME", "PATH=/bin", "git"])).toEqual(["git"]);
+    expect(commandWords(["env", "-iu", "HOME", "--unset=LANG", "--chdir", "/tmp", "git"])).toEqual(["git"]);
+    expect(commandWords(["nohup", "git", "push"])).toEqual(["git", "push"]);
+    expect(commandWords(["nohup", "--", "git"])).toEqual(["git"]);
+    expect(commandWords(["nice", "-n", "10", "git"])).toEqual(["git"]);
+    expect(commandWords(["nice", "-n10", "nohup", "git"])).toEqual(["git"]);
+    expect(commandWords(["exec", "-a", "name", "-cl", "git"])).toEqual(["git"]);
+    expect(commandWords(["sudo", "env", "FOO=1", "nice", "git"])).toEqual(["git"]);
+  });
+
+  test("an arithmetic command and a for (( )) loop start no command", () => {
+    const result = scan("(( i++ )); gi");
+    expect(result.segments).toEqual([[]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("for (( i = 0; i < 3; i++ )); do echo $i; done ").segments).toEqual([["for"], ["do", "echo", "$i"], ["done"]]);
+    expect(scan("while (( (n + 1) * 2 > 0 )) && gi").segments).toEqual([["while"], []]);
+    expect(scan("if (( $(wc -l < f) > 1 )); then gi").segments).toEqual([["wc", "-l"], ["if"], ["then"]]);
+    expect(scan("(( i +").quoted).toBe(true);
+  });
+
+  test("history records no command for an arithmetic command or a for (( )) loop", () => {
+    const history = historyOf([["(( i++ ))", "/"], ["for (( i = 0; i < 3; i++ )); do echo $i; done", "/"], ["if (( n > 1 )); then make; fi", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["for"], ["echo", "$i"], ["done"], ["make"], ["fi"]]);
+  });
+
+  test("an unquoted # at the start of a word starts a comment until the end of the line", () => {
+    expect(scan("git push # deploy now").segments).toEqual([["git", "push"]]);
+    const open = scan("ls # no");
+    expect([open.prefix, open.tokenStart, open.comment]).toEqual(["", 7, true]);
+    expect(scan("echo a#b '#c' \\#d $# x ").segments).toEqual([["echo", "a#b", "#c", "#d", "$#", "x"]]);
+    const next = scan("echo hi # it's\ngit sw");
+    expect([next.segments, next.prefix, next.comment, next.quoted]).toEqual([[["echo", "hi"], ["git"]], "sw", false, false]);
+    expect(scan("echo hi;# c").segments).toEqual([["echo", "hi"], []]);
+  });
+
+  test("history leaves out a comment", () => {
+    const history = historyOf([["git push # deploy now", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["git", "push"]]);
+  });
+
+  test("a # right after a parenthesis or inside arithmetic starts no comment, as in zsh's (#i) glob flag", () => {
+    for (const line of ["ls (#i)*.jpg | git sw", "print -l *(#qN.) && git sw", "ls (ab)#.c | git sw", "echo $(( ##a )) && git sw"]) {
+      const result = scan(line);
+      expect({ line, comment: result.comment, last: result.segments[result.segments.length - 1], prefix: result.prefix }).toEqual({ line, comment: false, last: ["git"], prefix: "sw" });
+    }
+    expect(scan("( # c").comment).toBe(true);
+  });
+
+  test("zsh's =( ) goes back to the command around it, as <( ) does", () => {
+    const result = scan("diff =(sort a) gi");
+    expect(result.segments).toEqual([["sort", "a"], ["diff", "=(sort a)"]]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("diff =(git checkout ma").segments).toEqual([["diff"], ["git", "checkout"]]);
+    expect(scan("echo a=(b) c ").segments).toEqual([["echo", "a=(b)", "c"]]);
+  });
+
+  test("an array assignment NAME=( ) or NAME+=( ) is one word that starts no command", () => {
+    expect(scan("arr=(a b c) ").segments).toEqual([["arr=(a b c)"]]);
+    const result = scan("local -a opts=(-v \"x y\" $(pwd)) arr+=(d) && gi");
+    expect(result.segments).toEqual([["pwd"], ["local", "-a", "opts=(-v \"x y\" $(pwd))", "arr+=(d)"], []]);
+    expect(result.prefix).toBe("gi");
+    expect(scan("arr=(a b").quoted).toBe(true);
+    expect(commandWords(["arr+=(d)", "x+=1", "git", "checkout"])).toEqual(["git", "checkout"]);
+  });
+
+  test("history records no command from an array assignment, but does from a $( ) inside it", () => {
+    const history = historyOf([["arr=(a b c)", "/"], ["arr+=(d)", "/"], ["files=($(ls -1)); make", "/"]]);
+    expect(history.entries.map((entry) => entry.words)).toEqual([["ls", "-1"], ["make"]]);
   });
 
 });
@@ -212,6 +391,156 @@ describe("files in a folder", () => {
     const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht neu.md"]);
     expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md"]);
   });
+
+  test("a row that matches only by scattered letters is neither picked nor likely", async () => {
+    const cwd = folder(["api.1.gz"]);
+    const history = historyOf([["view api.1.gz", cwd], ["view api.1.gz", cwd]]);
+    const flags = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, cwd, history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
+    expect(await flags("view agz")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view pi.1")).toEqual([["api.1.gz", false, false]]);
+    expect(await flags("view AP")).toEqual([["api.1.gz", true, true]]);
+  });
+});
+
+describe("redirections and wrapper options", () => {
+  registerSpec("scm", {
+    name: "scm",
+    subcommands: [{ name: "checkout", args: { name: "branch", suggestions: ["main", "maint", "dev"] } }],
+  });
+  const rows = async (buffer: string, cwd: string) =>
+    ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => i.label);
+
+  test("a redirection before or after the subcommand keeps the list", async () => {
+    for (const line of ["scm checkout ma", "scm >out checkout ma", "scm 2>/dev/null checkout ma", "scm > out checkout ma", "scm checkout 2>&1 ma"]) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+    const cwd = project({ Makefile: "build:\ndeploy:\ndev:\n" });
+    expect(await rows("make 2>&1 de", cwd)).toEqual(["deploy", "dev"]);
+  });
+
+  test("the target of a redirection is not offered the command's values", async () => {
+    expect(await rows("scm checkout > ma", "/")).toEqual([]);
+  });
+
+  test("a command after sudo, time or command options and after a backtick keeps the list", async () => {
+    for (const line of ["sudo -u root scm checkout ma", "sudo -E scm checkout ma", "time -p scm checkout ma", "command -p scm checkout ma", "echo `scm checkout ma"]) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+    expect((await rows("sudo -u root scm checkout ", "/")).sort()).toEqual(["dev", "main", "maint"]);
+    expect(await rows("sudo -u ro", "/")).toEqual([]);
+  });
+
+  test("a word after a closed backtick is not offered commands", async () => {
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("kill `pgrep x`; gi")).toContain("git");
+    expect(await labels("kill `pgrep x` gi")).toEqual([]);
+  });
+
+  test("a word after a closed $( ) or <( ) is not offered commands", async () => {
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("echo $(date); gi")).toContain("git");
+    expect(await labels("(cd /tmp) && gi")).toContain("git");
+    expect(await labels("echo $(date) gi")).toEqual([]);
+    expect(await labels("diff <(sort a) gi")).toEqual([]);
+    expect((await rows("echo $(scm checkout ma", "/")).sort()).toEqual(["main", "maint"]);
+  });
+
+  test("a word inside $(( )) and arithmetic from history are not offered as commands", async () => {
+    const history = historyOf([["echo $((count + 1))", "/"], ["echo $((count + 1))", "/"], ["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("cou")).toEqual([]);
+    expect(await labels("echo $(( gi")).toEqual([]);
+    expect(await labels("echo $((1+2)) gi")).toEqual([]);
+    expect(await labels("echo $(( $(gi")).toContain("git");
+  });
+
+  test("zsh's >! and a heredoc keep the list", async () => {
+    for (const line of ["scm >! out checkout ma", "scm << EOF checkout ma", "scm <<- EOF checkout ma"]) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+  });
+
+  test("a command after env, nohup, nice, exec or a long sudo option keeps the list", async () => {
+    const lines = [
+      "env FOO=1 scm checkout ma",
+      "env -i PATH=/bin scm checkout ma",
+      "nohup scm checkout ma",
+      "nice -n 5 scm checkout ma",
+      "exec -a x scm checkout ma",
+      "sudo --user=root scm checkout ma",
+      "sudo --group staff --preserve-env scm checkout ma",
+      "sudo -l scm checkout ma",
+      "sudo --list scm checkout ma",
+    ];
+    for (const line of lines) {
+      expect({ line, rows: (await rows(line, "/")).sort() }).toEqual({ line, rows: ["main", "maint"] });
+    }
+    expect(await rows("sudo --user ro", "/")).toEqual([]);
+  });
+
+  test("an arithmetic command is not offered commands, and history records none from it", async () => {
+    const history = historyOf([
+      ["(( i++ ))", "/"],
+      ["(( i++ ))", "/"],
+      ["for (( i = 0; i < 3; i++ )); do echo; done", "/"],
+      ["git status", "/"],
+      ["git status", "/"],
+      ["git status", "/"],
+    ]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("i")).toEqual([]);
+    expect(await labels("(( gi")).toEqual([]);
+    expect(await labels("(( i++ )) && gi")).toContain("git");
+  });
+
+  test("no rows inside a comment", async () => {
+    registerSpec("each", { name: "each", args: { name: "file", template: "filepaths", isVariadic: true } });
+    const cwd = project({ "notes.txt": "" });
+    expect(await rows("each no", cwd)).toEqual(["notes.txt"]);
+    expect(await rows("each # no", cwd)).toEqual([]);
+    expect(await rows("each a.txt # ", cwd)).toEqual([]);
+  });
+
+  test("a word after a closed =( ) is not offered commands", async () => {
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("diff =(sort a) gi")).toEqual([]);
+    expect(await labels("diff =(sort a); gi")).toContain("git");
+  });
+
+  test("a word inside an array assignment is not offered commands, and history records none from it", async () => {
+    const history = historyOf([["arr=(alpha b)", "/"], ["arr=(alpha b)", "/"], ["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("al")).toEqual([]);
+    expect(await labels("arr=(gi")).toEqual([]);
+    expect(await labels("arr=(a b); gi")).toContain("git");
+    expect(await labels("files=($(gi")).toContain("git");
+  });
+
+  test("a zsh glob flag such as (#i) keeps the list after it", async () => {
+    expect((await rows("ls (#i)*.jpg | scm checkout ma", "/")).sort()).toEqual(["main", "maint"]);
+    expect((await rows("print -l *(#qN) && scm checkout ma", "/")).sort()).toEqual(["main", "maint"]);
+  });
+
+  test("a wrapper's own spec answers while its options and their values are typed", async () => {
+    registerSpec("env", {
+      name: "env",
+      options: [{ name: ["-i", "-"] }, { name: "-u", args: { name: "name", suggestions: ["HOME", "PATH"] } }, { name: "-P", args: { name: "altpath", template: "folders" } }],
+    });
+    const cwd = project({ "notes.txt": "" });
+    mkdirSync(join(cwd, "bin"));
+    expect(await rows("env -", cwd)).toEqual(expect.arrayContaining(["-u", "-P"]));
+    expect(await rows("env -i -u ", cwd)).toEqual(["HOME", "PATH"]);
+    expect(await rows("env -u P", cwd)).toEqual(["PATH"]);
+    expect(await rows("env -P ", cwd)).toEqual(["bin/"]);
+    const history = historyOf([["git status", "/"], ["git status", "/"], ["git status", "/"]]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, "/", history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("env -i gi")).toContain("git");
+    expect(await labels("sudo -u root gi")).toContain("git");
+  });
 });
 
 describe("Makefile and package.json", () => {
@@ -282,6 +611,13 @@ describe("Makefile and package.json", () => {
   test("reads package.json scripts, and nothing from a broken file", () => {
     expect(parseScripts('{"scripts":{"dev":"vite","lint":"eslint ."}}').map((s) => s.label)).toEqual(["dev", "lint"]);
     expect(parseScripts("not json")).toEqual([]);
+  });
+
+  test("a command named like an Object.prototype member has no project rows and no brand icon", () => {
+    const cwd = project({ "package.json": '{"scripts":{"dev":"vite"}}' });
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect({ name, rows: projectCandidates([name], "", cwd), icon: brandIcon(name) }).toEqual({ name, rows: { candidates: [], authoritative: false }, icon: null });
+    }
   });
 });
 
@@ -768,6 +1104,14 @@ describe("shell command aliases", () => {
     expect(expand("nope", "foo")).toEqual(["nope", "foo"]);
   });
 
+  test("an alias to a wrapper with no command keeps the name typed", () => {
+    const aliases = new Map([["_", "sudo "], ["se", "sudo -E"]]);
+    const expand = (...words: string[]) => expandCommandWords(words, aliases);
+    expect(expand("_")).toEqual(["_"]);
+    expect(expand("se")).toEqual(["se"]);
+    expect(expand("se", "git")).toEqual(["git"]);
+  });
+
   test("an alias completes like the command it stands for", async () => {
     registerSpec("kubectl", {
       name: "kubectl",
@@ -885,6 +1229,164 @@ describe("safety", () => {
     expect(secretLike("DB_PASS=hunter2")).toBe(true);
     expect(secretLike("--author=sam")).toBe(false);
     expect(secretLike("keyboard=us")).toBe(false);
+  });
+
+  test("a password attached to its option or after a token option is not suggested, other values are", async () => {
+    registerSpec("mysql", {
+      name: "mysql",
+      options: [
+        { name: ["-p", "--password"], args: { name: "password" } },
+        { name: ["-P", "--port"], args: { name: "port_num" } },
+        { name: ["-u", "--user"], args: { name: "user_name" } },
+      ],
+    });
+    registerSpec("vercel", { name: "vercel", options: [{ name: ["-t", "--token"], args: { name: "auth token" } }] });
+    registerSpec("flyctl", { name: "flyctl", options: [{ name: ["-t", "--access-token"], args: { name: "access-token" } }] });
+    const cwd = project({});
+    const history = historyOf([
+      ["mysql -u root -pS3cretValue shop", cwd, 1],
+      ["mysql -pS3cretValue -u root shop", cwd, 2],
+      ["mysql -P3307 -u root shop", cwd, 3],
+      ["vercel -t AbCdEf123456GhIjKl789012 deploy", cwd, 4],
+      ["flyctl --access-token AbCdEf123456GhIjKl789012 deploy", cwd, 5],
+      ["patch -p1 -i fix.diff", "/elsewhere", 6],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("mysql -u root -p")).not.toContain("-pS3cretValue");
+    expect(await labels("mysql -u root -")).not.toContain("-pS3cretValue");
+    const options = await labels("mysql -");
+    expect(options).not.toContain("-pS3cretValue");
+    expect(options).toContain("-P3307");
+    expect(await labels("vercel -t ")).toEqual([]);
+    expect(await labels("flyctl --access-token ")).toEqual([]);
+    expect(await labels("patch -p")).toEqual(["-p1"]);
+  });
+
+  test("a user and password after -u and a value after --passphrase are not suggested", async () => {
+    const cwd = project({});
+    const history = historyOf([
+      ["curl -uadmin:S3cretValue https://example.com", cwd, 1],
+      ["gpg --passphrase S3cretValue -d notes.gpg", cwd, 2],
+      ["git status -uno", cwd, 3],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("curl -")).toEqual([]);
+    expect(await labels("gpg --passphrase ")).toEqual([]);
+    expect(await labels("git status -")).toEqual(["-uno"]);
+    expect(secretLike("-uadmin:S3cretValue")).toBe(true);
+    expect(secretLike("S3cretValue", "--passphrase")).toBe(true);
+    expect(secretLike("-uno")).toBe(false);
+  });
+
+  test("a password attached to -p or -P is not suggested for database, sshpass and archive tools, their other options are", async () => {
+    registerSpec("zip", { name: "zip", options: [{ name: "-r" }, { name: "-e" }, { name: "-s", args: { name: "split size" } }, { name: "-9" }] });
+    const cwd = project({});
+    const history = historyOf([
+      ["mysqldump -uroot -pS3cretValue shop", cwd, 1],
+      ["mysqldump -P3307 --password=S3cretValue shop", cwd, 2],
+      ["mysqladmin -uroot -pS3cretValue status", cwd, 3],
+      ["mariadb -hdb.local -pS3cretValue shop", cwd, 4],
+      ["mariadb -uprod --password=S3cretValue shop", cwd, 5],
+      ["mariadb-dump -pS3cretValue shop", cwd, 6],
+      ["mariadb-admin -i5 -pS3cretValue status", cwd, 7],
+      ["sshpass -pS3cretValue ssh host", cwd, 8],
+      ["sshpass -Ppassphrase -f pw.txt ssh host", cwd, 9],
+      ["7z a -pS3cretValue out.7z notes.txt", cwd, 10],
+      ["7z x -oprojects out.7z", cwd, 11],
+      ["zip -PS3cretValue out.zip notes.txt", cwd, 12],
+      ["zip -s100m out.zip disk.img", cwd, 13],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("mysqldump -")).toEqual(["-uroot", "-P3307"]);
+    expect(await labels("mysqldump -uroot -")).toEqual([]);
+    expect(await labels("mysqldump -P3307 -")).toEqual([]);
+    expect(await labels("mysqladmin -")).toEqual(["-uroot"]);
+    expect(await labels("mysqladmin -uroot -")).toEqual([]);
+    expect(await labels("mariadb -")).toEqual(["-hdb.local", "-uprod"]);
+    expect(await labels("mariadb -hdb.local -")).toEqual([]);
+    expect(await labels("mariadb -uprod -")).toEqual([]);
+    expect(await labels("mariadb-dump -")).toEqual([]);
+    expect(await labels("mariadb-admin -")).toEqual(["-i5"]);
+    expect(await labels("mariadb-admin -i5 -")).toEqual([]);
+    expect(await labels("sshpass -")).toEqual(["-Ppassphrase"]);
+    expect(await labels("7z a -")).toEqual([]);
+    expect(await labels("7z x -")).toEqual(["-oprojects"]);
+    const zip = await labels("zip -");
+    expect(zip).not.toContain("-PS3cretValue");
+    expect(zip).toContain("-s100m");
+  });
+
+  test("the password check reads a spec's options only for a history word it checks, and once per key", async () => {
+    registerSpec("pwt", { name: "pwt", subcommands: [{ name: "ok" }], get options() { throw new Error("broken spec"); } } as never);
+    expect(((await suggest("pwt ", 4, project({}), historyOf([]), NOW))?.items ?? []).map((i) => i.label)).toEqual(["ok"]);
+    let reads = 0;
+    const options = [{ name: ["-l", "--selector"], args: { name: "selector" } }, { name: ["-o", "--output"], args: { name: "format" } }, { name: "-w" }];
+    registerSpec("podctl", {
+      name: "podctl",
+      subcommands: [
+        {
+          name: "get",
+          get options() {
+            reads++;
+            return options;
+          },
+        },
+      ],
+    });
+    const cwd = project({});
+    const lookups = async (count: number) => {
+      const history = historyOf(Array.from({ length: count }, (_, i): [string, string] => [`podctl get -${"low"[i % 3]}x${i}`, cwd]));
+      reads = 0;
+      const labels = ((await suggest("podctl get -", 12, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+      return { reads, labels };
+    };
+    const few = await lookups(3);
+    expect(few.labels).toEqual(expect.arrayContaining(["-lx0", "-ox1", "-wx2"]));
+    const many = await lookups(300);
+    expect(many.labels.filter((label) => /^-[low]x\d+$/.test(label)).length).toBeGreaterThan(3);
+    expect(many.reads).toBe(few.reads);
+  });
+
+  test("a password at the end of a group of short options is not suggested, a value of another option in the group is", async () => {
+    registerSpec("ssh-keygen", {
+      name: "ssh-keygen",
+      options: [
+        { name: "-q" },
+        { name: "-N", args: { name: "new_passphrase" } },
+        { name: "-t", args: { name: "dsa | ecdsa | ed25519 | rsa" } },
+        { name: "-f", args: { name: "output_keyfile" } },
+      ],
+    });
+    registerSpec("zip", { name: "zip", options: [{ name: "-r" }, { name: "-e" }, { name: "-s", args: { name: "split size" } }, { name: "-9" }] });
+    const cwd = project({});
+    const history = historyOf([
+      ["ssh-keygen -qNS3cretValue -f key", cwd, 1],
+      ["ssh-keygen -qN S3cretValue -f key", cwd, 2],
+      ["ssh-keygen -qted25519 -f key", cwd, 3],
+      ["mysqldump -vpS3cretValue shop", cwd, 4],
+      ["mysqldump -vrpart.sql shop", cwd, 5],
+      ["sshpass -vpS3cretValue ssh host", cwd, 6],
+      ["sshpass -vp S3cretValue ssh host", cwd, 7],
+      ["zip -rPS3cretValue out.zip docs", cwd, 8],
+      ["zip -rP S3cretValue out.zip docs", cwd, 9],
+      ["mkdir -pv build/out", cwd, 10],
+    ]);
+    const labels = async (line: string) => ((await suggest(line, line.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    const keygen = await labels("ssh-keygen -");
+    expect(keygen).not.toContain("-qNS3cretValue");
+    expect(keygen).toContain("-qted25519");
+    expect(await labels("ssh-keygen -qN ")).toEqual([]);
+    expect(await labels("mysqldump -")).toEqual(["-vrpart.sql"]);
+    expect(await labels("sshpass -")).toEqual(["-vp"]);
+    expect(await labels("sshpass -vp ")).toEqual([]);
+    const zip = await labels("zip -");
+    expect(zip).not.toContain("-rPS3cretValue");
+    expect(zip).toContain("-rP");
+    expect(await labels("zip -rP ")).toEqual([]);
+    expect(await labels("mkdir -")).toEqual(["-pv"]);
+    expect(secretLike("-vpS3cretValue", undefined, [], "constructor")).toBe(false);
+    const malformed = { name: "fxpass", options: [{ name: "-o", args: [null] }, { name: "-p", args: { name: "password" } }] } as never;
+    expect(secretLike("-opS3cretValue", undefined, [malformed], "fxpass")).toBe(true);
   });
 
   test("history words with spaces or shell syntax are not suggested", async () => {
@@ -1034,6 +1536,18 @@ describe("specs", () => {
     expect((await labels("tool run --e"))[0]).toBe("--env");
   });
 
+  test("a lone - or -- leaves every option neither picked nor likely, one more letter picks it", async () => {
+    const history = historyOf([["tool run --watch", "/here"], ["tool run --watch", "/here"]]);
+    const flags = async (buffer: string) =>
+      ((await suggest(buffer, buffer.length, "/here", history, NOW))?.items ?? []).map((i) => [i.label, i.pick === true, i.likely === true]);
+    for (const buffer of ["tool run -", "tool run --"]) {
+      const rows = await flags(buffer);
+      expect(rows.map((row) => row[0])).toContain("--watch");
+      expect({ buffer, rows: rows.filter((row) => row[1] || row[2]) }).toEqual({ buffer, rows: [] });
+    }
+    expect(await flags("tool run --w")).toEqual([["--watch", true, true]]);
+  });
+
   test("used options are hidden unless they repeat", async () => {
     const after = await labels("tool run --watch -v -");
     expect(after).not.toContain("--watch");
@@ -1125,9 +1639,54 @@ describe("specs", () => {
     ]);
     expect((await labels("tool ", "/here", history))[0]).toBe("checkout");
   });
+
+  test("command words without a spec are not kept in memory", async () => {
+    const before = specCacheSize();
+    await Promise.all(Array.from({ length: 10_000 }, (_, i) => loadSpec(`nosuch${i}`)));
+    await Promise.all(Array.from({ length: 1_000 }, (_, i) => loadSpec(`V${i}=x`)));
+    expect(specCacheSize()).toBeLessThanOrEqual(before);
+  });
+
+  test("a spec name or versioned spec path with a . or .. segment loads nothing", async () => {
+    const extras = mkdtempSync(join(tmpdir(), "figxit-extras-"));
+    mkdirSync(join(extras, "aws"));
+    writeFileSync(join(extras, "aws/sha256"), "0".repeat(64));
+    mkdirSync(join(extras, "outside"));
+    writeFileSync(join(extras, "outside/marker.js"), 'export default { name: "marker" };\n');
+    const saved = process.env.FIGXIT_EXTRAS_DIR;
+    process.env.FIGXIT_EXTRAS_DIR = extras;
+    try {
+      expect(await loadSpec("aws/../../outside/marker")).toBeNull();
+      expect(await loadSpec("aws/./../../outside/marker")).toBeNull();
+    } finally {
+      if (saved === undefined) delete process.env.FIGXIT_EXTRAS_DIR;
+      else process.env.FIGXIT_EXTRAS_DIR = saved;
+    }
+    const specs = mkdtempSync(join(tmpdir(), "figxit-versioned-"));
+    mkdirSync(join(specs, "climb"));
+    mkdirSync(join(specs, "other"));
+    writeFileSync(join(specs, "climb/index.js"), 'export default async () => ({ versionedSpecPath: "climb/../other/1.0.0" });\n');
+    writeFileSync(join(specs, "other/1.0.0.js"), 'export default { name: "other" };\n');
+    expect(await loadVersioned("climb", specs, () => {})).toBeNull();
+  });
 });
 
 describe("atuin history", () => {
+  const root = mkdtempSync(join(tmpdir(), "figxit-atuin-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  function atuinDatabase(path = join(mkdtempSync(join(root, "db-")), "history.db")) {
+    const db = new Database(path);
+    db.run("pragma journal_mode = wal");
+    db.run(
+      "create table history (id text primary key, timestamp integer not null, duration integer not null, exit integer not null, command text not null, cwd text not null, session text not null, hostname text not null, deleted_at integer, unique(timestamp, cwd, command))",
+    );
+    let rows = 0;
+    const add = (command: string, ms: number, exit = 0, duration = 1, cwd = "/p") =>
+      db.run("insert into history values (?, ?, ?, ?, ?, ?, 's', 'h:u', null)", [`row-${rows++}`, BigInt(ms) * 1_000_000n, duration, exit, command, cwd]);
+    return { path, db, add };
+  }
+
   test("the database is found where atuin keeps it", () => {
     const home = temp(mkdtempSync(join(tmpdir(), "figxit-home-")));
     const make = (path: string, body = "") => {
@@ -1147,6 +1706,131 @@ describe("atuin history", () => {
     );
     expect(atuinDb({ FIGXIT_ATUIN_DB: join(home, "missing.db") }, home)).toBeNull();
   });
+
+  test("rows deleted in atuin leave the list at the next refresh", () => {
+    const { path, db, add } = atuinDatabase();
+    add("deployctl status", NOW - 3 * DAY);
+    add("deployctl rollout --force-all", NOW - 2 * DAY);
+    add("deployctl deploy", NOW - DAY);
+    const history = new History(path);
+    const words = () => [...history.nextTokens(["deployctl"], "/p", null, NOW).keys()].sort();
+    history.refresh(0, NOW);
+    expect(words()).toEqual(["deploy", "rollout", "status"]);
+    db.run("delete from history where command = 'deployctl rollout --force-all'");
+    history.refresh(0, NOW + 3000);
+    expect(words()).toEqual(["deploy", "status"]);
+    db.run("delete from history where command = 'deployctl deploy'");
+    add("deployctl upgrade", NOW);
+    history.refresh(0, NOW + 6000);
+    expect(words()).toEqual(["status", "upgrade"]);
+    db.run("update history set deleted_at = 1 where command = 'deployctl status'");
+    history.refresh(0, NOW + 9000);
+    expect(words()).toEqual(["upgrade"]);
+  });
+
+  test("the exit code atuin writes when a command ends sets the row's weight", () => {
+    const { path, db, add } = atuinDatabase();
+    add("tool alpha", NOW - 60_000);
+    add("tool beta", NOW - 50_000, -1, -1);
+    add("tool gamma", NOW - 40_000, -1, -1);
+    add("oldtool imported", NOW - 400 * DAY, -1, -1);
+    const history = new History(path);
+    history.refresh(0, NOW);
+    db.run("update history set exit = 1, duration = 5 where command = 'tool beta'");
+    db.run("update history set exit = 127, duration = 5 where command = 'tool gamma'");
+    history.refresh(0, NOW + 3000);
+    const stats = history.nextTokens(["tool"], "/p", null, NOW);
+    expect([...stats.keys()].sort()).toEqual(["alpha", "beta"]);
+    expect(stats.get("beta")!.score / stats.get("alpha")!.score).toBeCloseTo(0.6, 2);
+    expect([...history.nextTokens(["oldtool"], "/p", null, NOW).keys()]).toEqual(["imported"]);
+  });
+
+  test("rows that atuin adds with an older or the same timestamp are read", () => {
+    const { path, add } = atuinDatabase();
+    add("make build", NOW - DAY);
+    const history = new History(path);
+    history.refresh(0, NOW);
+    add("make imported", NOW - 400 * DAY, -1, 0);
+    add("make same-ms", NOW - DAY);
+    history.refresh(0, NOW + 3000);
+    expect([...history.nextTokens(["make"], "/p", null, NOW).keys()].sort()).toEqual(["build", "imported", "same-ms"]);
+  });
+
+  test("rows that atuin imports without a timestamp are read at once, a running command waits for its exit code", () => {
+    const { path, add } = atuinDatabase();
+    add("bashtool alpha", NOW, -1, -1, "unknown");
+    const history = new History(path);
+    history.refresh(0, NOW);
+    add("bashtool beta", NOW + 1000, -1, -1, "unknown");
+    add("bashtool gamma", NOW + 1000, -1, -1);
+    history.refresh(0, NOW + 3000);
+    expect([...history.nextTokens(["bashtool"], "/p", null, NOW).keys()].sort()).toEqual(["alpha", "beta"]);
+  });
+
+  test("a new database path or a replaced database file is read without a restart", () => {
+    const first = atuinDatabase();
+    const second = atuinDatabase();
+    first.add("kubectl get pods", NOW - DAY);
+    second.add("kubectl logs web", NOW - DAY);
+    const saved = process.env.FIGXIT_ATUIN_DB;
+    try {
+      process.env.FIGXIT_ATUIN_DB = first.path;
+      const history = new History();
+      const verbs = () => [...history.nextTokens(["kubectl"], "/p", null, NOW).keys()];
+      history.refresh(0, NOW);
+      expect(verbs()).toEqual(["get"]);
+      process.env.FIGXIT_ATUIN_DB = second.path;
+      history.refresh(0, NOW + 3000);
+      expect(verbs()).toEqual(["logs"]);
+      expect(history.source).toBe(second.path);
+      second.db.close();
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(second.path + suffix, { force: true });
+      atuinDatabase(second.path).add("kubectl describe node", NOW - DAY);
+      history.refresh(0, NOW + 6000);
+      expect(verbs()).toEqual(["describe"]);
+    } finally {
+      if (saved === undefined) delete process.env.FIGXIT_ATUIN_DB;
+      else process.env.FIGXIT_ATUIN_DB = saved;
+    }
+  });
+
+  test("a database larger than the cap keeps the newest rows, at most 5,000 per command, and older rows read later push out none", () => {
+    const { path, db, add } = atuinDatabase();
+    const insert = db.prepare("insert into history values (?, ?, 1, 0, ?, '/p', 's', 'h:u', null)");
+    let id = 0;
+    const rows = (count: number, row: (i: number) => [string, number]) =>
+      db.transaction(() => {
+        for (let i = 0; i < count; i++) {
+          const [command, ms] = row(i);
+          insert.run(`bulk-${id++}`, BigInt(ms) * 1_000_000n, command);
+        }
+      })();
+    rows(56_000, (i) => [i < 50_000 ? `old${i % 25} a${i}` : `git c${i}`, NOW - (56_000 - i) * 1000]);
+    const history = new History(path);
+    const words = (command: string) => history.nextTokens([command], "/p", null, NOW);
+    history.refresh(0, NOW);
+    expect(history.entries.length).toBe(50_000);
+    expect(words("git").size).toBe(5_000);
+    expect(words("git").has("c51000")).toBe(true);
+    expect(words("git").has("c50999")).toBe(false);
+    expect(words("old0").has("a5000")).toBe(true);
+    expect(words("old0").has("a4975")).toBe(false);
+    rows(2_000, (i) => [`synced s${i}`, NOW - 1000 * DAY + i]);
+    add("git c56000", NOW);
+    history.refresh(0, NOW + 3000);
+    expect(history.entries.length).toBe(52_001);
+    expect(words("synced").size).toBe(2_000);
+    expect(words("git").size).toBe(5_001);
+    expect(words("git").has("c51000")).toBe(true);
+    rows(9_000, (i) => [`fresh f${i}`, NOW - 9_000 + i]);
+    history.refresh(0, NOW + 6000);
+    expect(history.entries.length).toBe(50_000);
+    expect(words("synced").size).toBe(0);
+    expect(words("fresh").size).toBe(5_000);
+    expect(words("git").size).toBe(5_000);
+    expect(words("git").has("c56000")).toBe(true);
+    expect(words("git").has("c51000")).toBe(false);
+  }, 30000);
 });
 
 describe("tmux position", () => {
@@ -1183,6 +1867,11 @@ describe("tmux pane kept between words", () => {
   test("a pane of another size needs a new origin", () => {
     const cursor = parseShell(["4", "9", "80", "50"], { x: 0, y: 0 })!;
     expect(placeInPane(origin, cursor)).toBeNull();
+  });
+
+  test("keeps the pid of the client tmux names, and none for a detached session", () => {
+    expect(parseOrigin("100 1 7 20 200 52 17 37 on top xterm-ghostty 100 50 4321\n", pad)?.client).toBe(4321);
+    expect(parseOrigin("0 0 8 0     on bottom  80 24 \n", pad)?.client).toBeUndefined();
   });
 });
 
@@ -1373,6 +2062,42 @@ describe("user specs in ~/.config/figxit/specs", () => {
       chmodSync(join(dir, "tool-h"), 0o777);
       expect(await subcommands("tool-h/plugin")).toEqual(["bundled"]);
     });
+  });
+
+  test.skipIf(process.platform !== "darwin")("a spec in a folder whose ACL lets others write falls back to the bundled spec", async () => {
+    await withUserSpecs(async (dir) => {
+      mkdirSync(join(dir, "tool-i"), { mode: 0o755 });
+      registerSpec("tool-i/plugin", { name: "plugin", subcommands: [{ name: "bundled" }] });
+      writeFileSync(join(dir, "tool-i/plugin.js"), spec('{ name: "plugin", subcommands: [{ name: "planted" }] }'), { mode: 0o644 });
+      expect(await subcommands("tool-i/plugin")).toEqual(["planted"]);
+      Bun.spawnSync(["/bin/chmod", "+a", "everyone allow add_file,delete_child", join(dir, "tool-i")]);
+      expect(await subcommands("tool-i/plugin")).toEqual(["bundled"]);
+    });
+  });
+
+  test.skipIf(process.platform !== "darwin")("a skipped spec's reason names an ACL that lets others write, and an ACL for the owner is fine", () => {
+    const home = mkdtempSync(join(tmpdir(), "figxit-acl-"));
+    const folder = join(home, ".config/figxit/specs/tool");
+    mkdirSync(folder, { recursive: true, mode: 0o755 });
+    const file = join(folder, "plugin.js");
+    writeFileSync(file, "", { mode: 0o644 });
+    const acl = (path: string, ...entries: string[]) => {
+      Bun.spawnSync(["/bin/chmod", "-N", path]);
+      for (const entry of entries) Bun.spawnSync(["/bin/chmod", "+a", entry, path]);
+    };
+    try {
+      acl(folder, "everyone allow add_file,delete_child");
+      expect(fileProblem(file, home)).toBe(`${realpathSync(folder)} has an ACL that can let others write to it`);
+      acl(folder);
+      for (const entry of ["group:staff allow append", "everyone allow write", "everyone allow writesecurity"]) {
+        acl(file, entry);
+        expect({ entry, problem: fileProblem(file, home) }).toEqual({ entry, problem: `${realpathSync(file)} has an ACL that can let others write to it` });
+      }
+      acl(file, `user:${userInfo().username} allow write,append`, "everyone deny write", "everyone allow read");
+      expect(fileProblem(file, home)).toBeNull();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("a skipped spec's reason names what others can write", () => {

@@ -54,8 +54,10 @@ const fakeHelper = Bun.listen({
       pending += chunk.toString();
       let newline: number;
       while ((newline = pending.indexOf("\n")) >= 0) {
-        messages.push({ ...JSON.parse(pending.slice(0, newline)), at: performance.now() });
+        const message = JSON.parse(pending.slice(0, newline));
+        messages.push({ ...message, at: performance.now() });
         pending = pending.slice(newline + 1);
+        if (message.cmd === "show") socket.write(`${JSON.stringify({ event: "shown", id: message.id })}\n`);
         socket.write('{"ok":true}\n');
       }
     },
@@ -280,7 +282,7 @@ try {
   await keys("make ");
   await listed("");
   check("popup is open before the helper hides it", messages.at(-1)?.cmd === "show", messages.at(-1));
-  for (const client of helperClients) client.write('{"event":"hidden"}\n');
+  for (const client of helperClients) client.write(`${JSON.stringify({ event: "hidden", id: lastShow()?.id })}\n`);
   await Bun.sleep(300);
   const count = messages.length;
   await keys("Down");

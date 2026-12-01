@@ -7,6 +7,7 @@ enum Shell: String, CaseIterable {
     case zsh, bash, fish
 
     private static var versions: [String: String] = [:]
+    private static var zdotdirs: [String: String] = [:]
 
     static var loginPath: String {
         if let entry = getpwuid(getuid()), let shell = entry.pointee.pw_shell { return String(cString: shell) }
@@ -64,7 +65,8 @@ enum Shell: String, CaseIterable {
         guard let newer = newer else { return nil }
         let listed = ((try? String(contentsOfFile: "/etc/shells", encoding: .utf8)) ?? "")
             .split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == newer }
-        return (listed ? "" : "echo \(newer) | sudo tee -a /etc/shells && ") + "chsh -s \(newer)"
+        let path = Shell.quoted(newer, for: Shell.login)
+        return (listed ? "" : "echo \(path) | sudo tee -a /etc/shells && ") + "chsh -s \(path)"
     }
 
     static func version(at path: String) -> String {
@@ -85,7 +87,10 @@ enum Shell: String, CaseIterable {
         return found
     }
 
-    static func forgetVersions() { versions = [:] }
+    static func forget() {
+        versions = [:]
+        zdotdirs = [:]
+    }
 
     var version: String { path.map(Shell.version) ?? "" }
 
@@ -99,42 +104,132 @@ enum Shell: String, CaseIterable {
 
     var tooOld: Bool { path.map { !meetsMinimum($0) } ?? false }
 
-    private func exists(_ name: String) -> Bool {
-        FileManager.default.fileExists(atPath: NSHomeDirectory() + "/" + name)
+    static func read(_ path: String) throws -> Data {
+        do {
+            return try Data(contentsOf: URL(fileURLWithPath: path))
+        } catch CocoaError.fileReadNoSuchFile {
+            return Data()
+        }
     }
 
-    private func text(_ name: String) -> String {
-        (try? String(contentsOfFile: NSHomeDirectory() + "/" + name, encoding: .utf8)) ?? ""
+    static func text(_ path: String) -> String {
+        String(decoding: (try? read(path)) ?? Data(), as: UTF8.self)
+    }
+
+    static func shown(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+
+    static func zdotdir(zsh: String, home: String, environment: [String: String]) -> String {
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard FileManager.default.createFile(atPath: output.path, contents: nil), let handle = try? FileHandle(forWritingTo: output) else { return home }
+        defer { try? FileManager.default.removeItem(at: output) }
+        let process = Process()
+        let exited = DispatchSemaphore(value: 0)
+        process.executableURL = URL(fileURLWithPath: zsh)
+        process.arguments = ["-c", "print -r -- \"${ZDOTDIR:-$HOME}\""]
+        process.environment = environment.merging(["HOME": home]) { $1 }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = handle
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in exited.signal() }
+        guard (try? process.run()) != nil else { return home }
+        guard exited.wait(timeout: .now() + 2) == .success else {
+            process.terminate()
+            return home
+        }
+        let dir = String(decoding: (try? Data(contentsOf: output)) ?? Data(), as: UTF8.self).split(separator: "\n").last.map(String.init) ?? ""
+        return process.terminationStatus == 0 && dir.hasPrefix("/") ? dir : home
+    }
+
+    static func fishDir(home: String, environment: [String: String]) -> String {
+        (environment["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? home + "/.config") + "/fish"
+    }
+
+    var dir: String {
+        let home = NSHomeDirectory()
+        let environment = ProcessInfo.processInfo.environment
+        switch self {
+        case .bash: return home
+        case .fish: return Shell.fishDir(home: home, environment: environment)
+        case .zsh:
+            if let hit = Shell.zdotdirs[home] { return hit }
+            let found = path.map { Shell.zdotdir(zsh: $0, home: home, environment: environment) } ?? home
+            Shell.zdotdirs[home] = found
+            return found
+        }
     }
 
     var files: [String] {
         switch self {
-        case .zsh: return [".zshrc"]
-        case .bash: return [".bashrc", ".bash_profile", ".bash_login", ".profile"]
-        case .fish: return [".config/fish/conf.d/figxit.fish", ".config/fish/config.fish"]
+        case .zsh: return [dir + "/.zshrc"]
+        case .bash: return [".bashrc", ".bash_profile", ".bash_login", ".profile"].map { dir + "/" + $0 }
+        case .fish: return [dir + "/conf.d/figxit.fish", dir + "/config.fish"]
         }
     }
 
     var target: String {
         switch self {
-        case .zsh: return ".zshrc"
-        case .fish: return ".config/fish/conf.d/figxit.fish"
+        case .zsh, .fish: return files[0]
         case .bash:
-            guard let login = [".bash_profile", ".bash_login", ".profile"].first(where: exists) else { return ".bash_profile" }
-            return text(login).contains(".bashrc") ? ".bashrc" : login
+            let home = NSHomeDirectory()
+            let logins = [".bash_profile", ".bash_login", ".profile"].map { home + "/" + $0 }
+            guard let login = logins.first(where: { FileManager.default.fileExists(atPath: $0) }) else { return logins[0] }
+            return Shell.text(login).contains(".bashrc") ? home + "/.bashrc" : login
         }
     }
 
-    var loadedFrom: String? {
-        files.first { text($0).lowercased().contains("figxit") }
+    var loaded: (file: String, command: String)? {
+        for file in files {
+            if let command = Shell.setupCommand(in: Shell.text(file), for: self) { return (file, command) }
+        }
+        return nil
+    }
+
+    var loadedFrom: String? { loaded?.file }
+
+    var missing: String? {
+        guard let command = loaded?.command else { return nil }
+        let engine = Shell.unquoted(command, for: self)
+        return engine.hasPrefix("/") && !FileManager.default.isExecutableFile(atPath: engine) ? engine : nil
+    }
+
+    var ready: Bool { loadedFrom != nil && missing == nil && !tooOld }
+
+    static func setupCommand(in text: String, for shell: Shell) -> String? {
+        let single = shell == .fish ? #"'(?:[^'\\]|\\.)*'"# : #"'(?:[^']|'\\'')*'"#
+        guard let pattern = try? Regex(#"(\#(single)|"[^"]*"|[^\s'"()`;|&]+)\s+init\s+\#(shell.rawValue)\b"#) else { return nil }
+        for line in text.split(separator: "\n") where !line.drop(while: \.isWhitespace).hasPrefix("#") {
+            for match in line.matches(of: pattern) {
+                guard let command = match.output[1].substring.map(String.init) else { continue }
+                if ["figxit", "figxit-engine"].contains((unquoted(command, for: shell) as NSString).lastPathComponent) { return command }
+            }
+        }
+        return nil
+    }
+
+    static func quoted(_ path: String, for shell: Shell) -> String {
+        shell == .fish
+            ? "'" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'") + "'"
+            : "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    static func unquoted(_ command: String, for shell: Shell) -> String {
+        guard let quote = command.first, quote == "'" || quote == "\"" else { return command }
+        let inner = String(command.dropFirst().dropLast())
+        if quote == "\"" { return inner }
+        return shell == .fish ? inner.replacing(#/\\([\\'])/#) { String($0.output.1) } : inner.replacingOccurrences(of: "'\\''", with: "'")
+    }
+
+    func line(engine: String) -> String {
+        switch self {
+        case .zsh, .bash: return "eval \"$(\(Shell.quoted(engine, for: self)) init \(rawValue))\""
+        case .fish: return "status is-interactive; and \(Shell.quoted(engine, for: self)) init fish | source"
+        }
     }
 
     var line: String {
-        let cli = Install.cliURL?.path ?? "/Applications/Figxit.app/Contents/MacOS/figxit-engine"
-        switch self {
-        case .zsh, .bash: return "eval \"$('\(cli)' init \(rawValue))\""
-        case .fish: return "status is-interactive; and '\(cli)' init fish | source"
-        }
+        line(engine: Install.cliURL?.path ?? "/Applications/Figxit.app/Contents/MacOS/figxit-engine")
     }
 }
 
@@ -154,6 +249,16 @@ enum Install {
         Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("figxit-engine")
     }
 
+    static func needsMove(_ path: String, readOnly: Bool) -> Bool {
+        readOnly || path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/")
+    }
+
+    static var needsMove: Bool {
+        guard let cli = cliURL else { return false }
+        let readOnly = (try? cli.deletingLastPathComponent().resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
+        return needsMove(cli.path, readOnly: readOnly)
+    }
+
     static var engineSocket: String {
         ProcessInfo.processInfo.environment["FIGXIT_SOCK"] ?? NSHomeDirectory() + "/.local/state/figxit/engine.sock"
     }
@@ -168,6 +273,14 @@ enum Install {
 
     static var splitSeen: Bool {
         FileManager.default.fileExists(atPath: splitFlag)
+    }
+
+    static var editorFlag: String {
+        (stoppedFlag as NSString).deletingLastPathComponent + "/editor-tree"
+    }
+
+    static var editorSeen: Bool {
+        FileManager.default.fileExists(atPath: editorFlag)
     }
 
     static var enterInsertsFlag: String {
@@ -224,6 +337,7 @@ enum Install {
 
 enum Access {
     static let detail = "Needed in split panes (Cmd+D) and editor terminals, such as VS Code."
+    static let editorDetail = "Finds terminals in VS Code, Cursor and other Electron apps. Later windows start in screen reader mode until the app quits."
 
     static func request() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -256,7 +370,7 @@ enum Checks {
         searchPaths.map { $0 + "/" + tool }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    static var ready: Bool { Shell.found.contains { $0.loadedFrom != nil && !$0.tooOld } }
+    static var ready: Bool { Shell.found.contains(where: \.ready) }
 
     static func all() -> [Check] {
         let running = Install.engineRunning
@@ -264,6 +378,7 @@ enum Checks {
         let tmux = find("tmux") != nil
         let history = Install.historyFound
         let access = AXIsProcessTrusted()
+        let editors = Geometry.editorTree
         return [
             Check(icon: "sf:bolt.fill", tint: "3A3A3C", title: "Engine",
                   detail: running ? "Makes the rows of the popup." : "Select Resume Suggestions in the menu.",
@@ -278,6 +393,10 @@ enum Checks {
                   detail: access ? "Accessibility is on. The popup finds the pane." : Access.detail,
                   status: access ? "Allowed" : "Not allowed", level: access ? .ok : Install.splitSeen ? .bad : .off,
                   action: access ? nil : ("Allow…", #selector(SetupWindow.allowAccess))),
+            Check(icon: "sf:chevron.left.forwardslash.chevron.right", tint: "0A84FF", title: "Terminals in Electron apps",
+                  detail: Access.editorDetail,
+                  status: editors ? "On" : "Off", level: editors ? .ok : Install.editorSeen ? .bad : .off,
+                  action: editors ? nil : ("Turn On", #selector(SetupWindow.turnOnEditors))),
             Check(icon: "sf:clock.arrow.circlepath", tint: "8E8E93", title: "Atuin history",
                   detail: "Optional. Ranks the rows by your history.",
                   status: history ? "Found" : "Not found", level: history ? .ok : .off),
@@ -446,9 +565,11 @@ final class SetupWindow: NSObject {
     private let status = NSTextField(labelWithString: "")
     private var timer: Timer?
     private var shownState = ""
+    private static let moveFirst = "Move Figxit to Applications and open it from there first."
 
     func show(note: String = "") {
         if window == nil { build() }
+        Shell.forget()
         status.stringValue = note
         reload()
         NSApp.activate(ignoringOtherApps: true)
@@ -506,18 +627,26 @@ final class SetupWindow: NSObject {
             }
             return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag, detail: detail, trailing: trailing)
         }
+        let index = Shell.allCases.firstIndex(of: shell) ?? 0
+        if let file = shell.loadedFrom, let missing = shell.missing {
+            let fix = NSButton(title: "Fix", target: self, action: #selector(fixLine(_:)))
+            fix.tag = index
+            fix.bezelStyle = .rounded
+            fix.toolTip = "Points the line in \(Shell.shown(file)) to this copy of Figxit"
+            return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
+                       detail: "\(Shell.shown(file)) points to a missing Figxit at \(missing).", trailing: [Panel.state("Broken", .bad), fix])
+        }
         if let file = shell.loadedFrom {
             return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
-                       detail: "\(version) at \(shell.path ?? ""). Loaded from ~/\(file).", trailing: [Panel.state("Set up", .ok)])
+                       detail: "\(version) at \(shell.path ?? ""). Loaded from \(Shell.shown(file)).", trailing: [Panel.state("Set up", .ok)])
         }
-        let index = Shell.allCases.firstIndex(of: shell) ?? 0
         let copy = NSButton(title: "Copy Line", target: self, action: #selector(copyLine(_:)))
         let add = NSButton(title: "Set Up", target: self, action: #selector(addLine(_:)))
         for button in [copy, add] {
             button.tag = index
             button.bezelStyle = .rounded
         }
-        add.toolTip = "Adds one line to ~/\(shell.target)"
+        add.toolTip = "Adds one line to \(Shell.shown(shell.target))"
         copy.toolTip = "Copies the line, to add it yourself"
         return Panel.row(icon: shell.icon, tint: shell.tint, title: shell.rawValue, tag: tag,
                    detail: "\(version) at \(shell.path ?? "").", trailing: [Panel.state("Not set up", .off), copy, add])
@@ -526,13 +655,13 @@ final class SetupWindow: NSObject {
     private func reload() {
         let shells = Shell.found
         let checks = Checks.all()
-        let key = (shells.map { "\($0)|\($0.loadedFrom ?? "")|\($0.path ?? "")|\($0.newer ?? "")" } + checks.map { "\($0.status)|\($0.detail)" })
+        let key = (shells.map { "\($0)|\($0.loadedFrom ?? "")|\($0.missing ?? "")|\($0.path ?? "")|\($0.newer ?? "")" } + checks.map { "\($0.status)|\($0.detail)" })
             .joined(separator: "\n")
         guard key != shownState else { return }
         shownState = key
         Panel.fill(shellRows, shells.map(row))
         Panel.fill(checkRows, checks.map(row))
-        let on = shells.filter { $0.loadedFrom != nil && !$0.tooOld }.map(\.rawValue)
+        let on = shells.filter(\.ready).map(\.rawValue)
         summary.stringValue = on.isEmpty
             ? "Set up a shell to start."
             : "Set up for \(ListFormatter.localizedString(byJoining: on)). It works in tmux and without tmux."
@@ -600,7 +729,7 @@ final class SetupWindow: NSObject {
     }
 
     @objc private func checkAgain() {
-        Shell.forgetVersions()
+        Shell.forget()
         shownState = ""
         reload()
         status.stringValue = Checks.ready ? "Figxit is ready." : "No shell is set up."
@@ -609,6 +738,12 @@ final class SetupWindow: NSObject {
     @objc func allowAccess() {
         Access.request()
         status.stringValue = "Turn on Figxit in the list that System Settings opened."
+    }
+
+    @objc func turnOnEditors() {
+        Geometry.editorTree = true
+        reload()
+        status.stringValue = "Type in the editor's terminal again."
     }
 
     @objc private func copyLoginFix(_ sender: NSButton) {
@@ -620,9 +755,13 @@ final class SetupWindow: NSObject {
 
     @objc private func copyLine(_ sender: NSButton) {
         let shell = Shell.allCases[sender.tag]
+        if Install.needsMove {
+            status.stringValue = Self.moveFirst
+            return
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(shell.line, forType: .string)
-        status.stringValue = "Copied the line for \(shell.rawValue). Add it to ~/\(shell.target)."
+        status.stringValue = "Copied the line for \(shell.rawValue). Add it to \(Shell.shown(shell.target))."
     }
 
     static func append(_ text: String, to path: String) throws {
@@ -632,23 +771,67 @@ final class SetupWindow: NSObject {
         try handle.write(contentsOf: Data(text.utf8))
     }
 
+    static func add(_ line: String, to path: String) throws {
+        let current = try Shell.read(path)
+        try append((current.isEmpty ? "" : current.last == 0x0A ? "\n" : "\n\n") + "# Figxit\n" + line + "\n", to: path)
+    }
+
+    static func replace(_ old: String, with new: String, in path: String, for shell: Shell) throws -> Bool {
+        var current = try Data(contentsOf: URL(fileURLWithPath: path))
+        guard let line = current.split(separator: 0x0A).first(where: { Shell.setupCommand(in: String(decoding: $0, as: UTF8.self), for: shell) == old }) else { return false }
+        var found = line.range(of: Data(old.utf8))
+        while let range = found {
+            let rest = line[range.upperBound...]
+            let gap = rest.prefix { $0 == 0x20 || $0 == 0x09 }.count
+            if gap > 0, rest.dropFirst(gap).starts(with: Data("init".utf8)) { break }
+            found = rest.range(of: Data(old.utf8))
+        }
+        guard let range = found else { return false }
+        current.replaceSubrange(range, with: Data(new.utf8))
+        guard let handle = FileHandle(forWritingAtPath: path) else { throw CocoaError(.fileWriteNoPermission) }
+        try handle.write(contentsOf: current)
+        try handle.truncate(atOffset: UInt64(current.count))
+        try handle.close()
+        return true
+    }
+
     @objc private func addLine(_ sender: NSButton) {
         let shell = Shell.allCases[sender.tag]
-        let name = shell.target
-        let path = NSHomeDirectory() + "/" + name
-        if let found = shell.loadedFrom {
-            status.stringValue = "~/\(found) already mentions figxit. Edit it by hand."
+        if Install.needsMove {
+            status.stringValue = Self.moveFirst
             return
         }
-        let current = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        let addition = (current.isEmpty || current.hasSuffix("\n") ? "" : "\n") + (current.isEmpty ? "" : "\n") + "# Figxit\n" + shell.line + "\n"
+        let path = shell.target
+        if let found = shell.loadedFrom {
+            status.stringValue = "\(Shell.shown(found)) already loads Figxit."
+            return
+        }
         do {
             try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-            try Self.append(addition, to: path)
+            try Self.add(shell.line, to: path)
             reload()
-            status.stringValue = "Added to ~/\(name). Open a new terminal."
+            status.stringValue = "Added to \(Shell.shown(path)). Open a new terminal."
         } catch {
-            status.stringValue = "Could not write ~/\(name): \(error.localizedDescription)"
+            status.stringValue = "Could not add the line to \(Shell.shown(path)): \(error.localizedDescription) Use Copy Line and add it by hand."
+        }
+    }
+
+    @objc private func fixLine(_ sender: NSButton) {
+        let shell = Shell.allCases[sender.tag]
+        if Install.needsMove {
+            status.stringValue = Self.moveFirst
+            return
+        }
+        guard let loaded = shell.loaded, let cli = Install.cliURL else { return }
+        do {
+            guard try Self.replace(loaded.command, with: Shell.quoted(cli.path, for: shell), in: loaded.file, for: shell) else {
+                status.stringValue = "Could not find the old path in \(Shell.shown(loaded.file)). Edit it by hand."
+                return
+            }
+            reload()
+            status.stringValue = "Fixed \(Shell.shown(loaded.file)). Open a new terminal."
+        } catch {
+            status.stringValue = "Could not fix \(Shell.shown(loaded.file)): \(error.localizedDescription) Edit it by hand."
         }
     }
 }
@@ -739,18 +922,24 @@ final class StatusController: NSObject, NSMenuDelegate {
         setup.show()
     }
 
-    func splitWithoutAccess() {
+    func splitWithoutAccess(note: String = "The popup is hidden in this pane. Click Allow… on Panes and editors.") {
         guard !Install.splitSeen else { return }
         FileManager.default.createFile(atPath: Install.splitFlag, contents: nil)
         refresh()
-        setup.show(note: "The popup is hidden in this pane. Click Allow… on Panes and editors.")
+        setup.show(note: note)
+    }
+
+    func editorWithoutTree() {
+        guard !Install.editorSeen else { return }
+        FileManager.default.createFile(atPath: Install.editorFlag, contents: nil)
+        setup.show(note: "The popup is hidden in this app. Click Turn On on Terminals in Electron apps.")
     }
 
     private func refresh() {
         let running = engine?.running == true || Install.engineRunning
         item.button?.appearsDisabled = !running
         let shells = Install.shellCount
-        stateItem.title = running ? (shells > 0 ? "Running, \(shells) \(shells == 1 ? "terminal" : "terminals") connected" : "Running, no terminal connected") : (engine?.paused == true ? "Suggestions are paused" : "Engine is not running")
+        stateItem.title = running ? (shells > 0 ? "Running, \(shells) \(shells == 1 ? "terminal" : "terminals") connected" : "Running, no terminal connected") : (engine?.paused == true ? "Suggestions are paused" : engine?.gaveUp == true ? "Engine keeps crashing" : "Engine is not running")
         pauseItem.title = engine?.paused == true ? "Resume Suggestions" : "Pause Suggestions"
         restartItem.isEnabled = engine?.paused == false
         let attention = Install.splitSeen && !AXIsProcessTrusted()
