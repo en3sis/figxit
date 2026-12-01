@@ -309,7 +309,7 @@ enum Install {
     }
 
     static var engineRunning: Bool {
-        SocketServer(path: engineSocket) { _ in nil }.alreadyRunning()
+        SocketServer(path: engineSocket) { _, _ in nil }.alreadyRunning()
     }
 
     static func statusIcon() -> NSImage {
