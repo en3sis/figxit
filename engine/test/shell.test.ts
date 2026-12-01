@@ -2679,6 +2679,119 @@ describe("a socket path over 103 bytes", () => {
   }
 });
 
+describe("bash and fish with the engine", () => {
+  const ANSWERS: Record<string, string> = { c: `${ESC}[?62;22c`, "0c": `${ESC}[?62;22c`, "14t": `${ESC}[4;600;960t`, "16t": `${ESC}[6;20;8t` };
+  const dir = join(work, "bridged");
+  mkdirSync(dir, { recursive: true });
+  for (const name of ["deploy.txt", "dev.txt"]) writeFileSync(join(dir, name), "");
+  writeFileSync(join(dir, "rc.bash"), `PS1='> '\nunset HISTFILE\nsource ${root}/shell/bash/figxit.bash\n[[ $FX_MODE == vi ]] && set -o vi\n`);
+  writeFileSync(join(dir, "inputrc"), 'set keymap vi-insert\n"\\C-l": clear-screen\n');
+  writeFileSync(join(dir, "rc.fish"), `function fish_prompt; echo -n '> '; end\nset -g fish_autosuggestion_enabled 0\nsource ${root}/shell/fish/figxit.fish\n`);
+
+  async function start(mode: string) {
+    const state = mkdtempSync("/tmp/fx");
+    writeFileSync(join(state, "stopped"), "");
+    const sent: any[] = [];
+    let pending = "";
+    const helper = Bun.listen({
+      unix: join(state, "h.sock"),
+      socket: {
+        data(_socket, chunk) {
+          pending += Buffer.from(chunk).toString();
+          for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) sent.push(JSON.parse(pending.slice(0, newline)));
+        },
+      },
+    });
+    const sock = join(state, "e.sock");
+    const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env: { ...pinnedEnv(state), FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") }, stdout: "ignore", stderr: "ignore" });
+    let screen = "";
+    let scanned = 0;
+    let row = 30;
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(sent.slice(-3))} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    await until("engine socket", () => readdirSync(state).includes("e.sock"));
+    const proc = Bun.spawn(mode === "fish" ? [fish!, "--no-config", "-i", "-C", `source ${join(dir, "rc.fish")}`] : [bash!, "--noprofile", "--rcfile", join(dir, "rc.bash"), "-i"], {
+      cwd: dir,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: state,
+        XDG_CONFIG_HOME: state,
+        XDG_DATA_HOME: state,
+        TERM: "xterm",
+        LANG: "en_US.UTF-8",
+        LC_ALL: "en_US.UTF-8",
+        INPUTRC: join(dir, "inputrc"),
+        FX_MODE: mode,
+        FIGXIT_SOCK: sock,
+        FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
+      },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data(terminal, data) {
+          screen += Buffer.from(data).toString("latin1");
+          if (screen.includes(`${ESC}[2J`)) row = 1;
+          let answer = "";
+          let end = scanned;
+          for (const query of screen.slice(scanned).matchAll(/\x1b\[(0?c|14t|16t|6n)/g)) {
+            answer += ANSWERS[query[1]!] ?? `${ESC}[${row};12R`;
+            end = scanned + query.index! + query[0].length;
+          }
+          scanned = end;
+          if (answer) terminal.write(answer);
+        },
+      },
+    });
+    const t = {
+      until,
+      shows: () => sent.filter((message) => message.cmd === "show"),
+      screen: () => screen,
+      type: (keys: string) => proc.terminal!.write(keys),
+      async stop() {
+        daemon.kill();
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+        helper.stop(true);
+        rmSync(state, { recursive: true, force: true });
+      },
+    };
+    try {
+      await until("shell connected", () => readdirSync(state).includes("shells") && readFileSync(join(state, "shells"), "utf8").trim() === "1");
+    } catch (error) {
+      await t.stop();
+      throw error;
+    }
+    return t;
+  }
+
+  for (const [name, mode, found] of [
+    ["bash", "emacs", bash],
+    ["bash in vi mode", "vi", bash],
+    ["fish", "fish", fish],
+  ]) {
+    test.skipIf(!found)(`${name}, Ctrl-L in the middle of a word: the popup moves up with the line`, async () => {
+      const t = await start(mode!);
+      try {
+        t.type("ls de");
+        await t.until("popup", () => t.shows().at(-1)?.items.length === 2);
+        expect(t.shows().at(-1).grid.row).toBe(29);
+        const from = t.screen().length;
+        t.type("\x0c");
+        await t.until("cleared screen", () => t.screen().slice(from).includes(`${ESC}[2J`));
+        t.type("p");
+        await t.until("popup for ls dep", () => t.shows().at(-1)?.items.length === 1);
+        expect(t.shows().at(-1).grid.row).toBe(0);
+      } finally {
+        await t.stop();
+      }
+    }, 30000);
+  }
+});
+
 describe.skipIf(!bash)("bash reply reader", () => {
   const script = join(work, "read.bash");
   writeFileSync(
@@ -3259,6 +3372,8 @@ describe.skipIf(!bash)("bash readline commands", () => {
     for (const name of ["alpha", "beta", "delta"]) writeFileSync(join(dir, "three", name), "");
     writeFileSync(join(dir, "kills"), '"\\C-h": backward-kill-word\nset keymap vi-insert\n"\\C-h": backward-kill-word\n"\\C-b": yank-pop\n');
     writeFileSync(join(dir, "menu"), "TAB: menu-complete\nset keymap vi-insert\nTAB: menu-complete\n");
+    writeFileSync(join(dir, "clear"), 'set keymap vi-insert\n"\\C-l": clear-screen\n');
+    writeFileSync(join(dir, "ownclear"), `for m in emacs vi-insert; do bind -m $m -x '"\\C-l": _vt ctrl-l'; done\n`);
     writeFileSync(
       join(dir, "bindx"),
       [
@@ -3507,6 +3622,63 @@ describe.skipIf(!bash)("bash readline commands", () => {
           await z.got(moved, "N");
           expect(await z.state()).toBe("0 [fx after-needle] 15");
           expect(z.moves(mark)).toEqual([]);
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  for (const [name, mode, key, inputrc] of [
+    ["Ctrl-L in emacs mode", "emacs", "\x0c"],
+    ["Ctrl-L in vi insert mode", "vi", "\x0c", "clear"],
+    ["Meta-Ctrl-L", "emacs", `${ESC}\x0c`],
+  ]) {
+    test(
+      `${name} clears the screen and closes the popup, and the next key sends the line again`,
+      async () => {
+        const z = await start({ inputrc, env: { FX_MODE: mode! } });
+        try {
+          let mark = z.mark();
+          z.type("fx de");
+          await z.edit(mark, "fx de");
+          z.show();
+          await z.settle("1 [fx de] 5");
+          mark = z.mark();
+          z.type(key!);
+          await z.got(mark, "N");
+          await z.until("cleared screen", () => z.out().slice(mark.out).includes(`${ESC}[2J`));
+          await z.settle("0 [fx de] 5");
+          mark = z.mark();
+          z.type(`${ESC}[C`);
+          await z.edit(mark, "fx de");
+        } finally {
+          await z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `a user bind -x command on Ctrl-L in ${mode} mode runs as before and leaves the popup open`,
+      async () => {
+        const z = await start({ env: { FX_MODE: mode, FX_RC: join(dir, "ownclear") } });
+        try {
+          let mark = z.mark();
+          z.type("fx de");
+          await z.edit(mark, "fx de");
+          z.show();
+          await z.settle("1 [fx de] 5");
+          mark = z.mark();
+          z.type("\x0c");
+          await z.until("Ctrl-L command", () => z.lines().includes("VT <ctrl-l>"));
+          z.type("p");
+          await z.edit(mark, "fx dep");
+          expect(z.since(mark)).not.toContain("N");
+          expect(await z.state()).toBe("1 [fx dep] 6");
         } finally {
           await z.close();
         }
@@ -5494,6 +5666,7 @@ describe.skipIf(!fish)("fish keys", () => {
       }
     };
     const f = {
+      until,
       type: (keys: string) => proc.terminal!.write(keys),
       show(answer: string) {
         writeFileSync(join(home, "answer"), answer);
@@ -5540,7 +5713,7 @@ describe.skipIf(!fish)("fish keys", () => {
 
   for (const term of ["xterm", "xterm-256color"]) {
     test(`with TERM=${term}, only the keys Figxit uses get new bindings, and every other preset and user binding stays byte for byte`, async () => {
-      const used = ["tab", "ctrl-i", "enter", "ctrl-j", "ctrl-m", "up", "down", "escape", "''", "space", "shift-space", "\\;", "\\|", "\\&", "\\>", "\\<", "\\)", "alt-enter", "shift-enter", "backspace", "shift-backspace", "ctrl-h", "delete", "ctrl-w", "alt-backspace", "ctrl-alt-h", "alt-d", "ctrl-u", "ctrl-k", "ctrl-y", "ctrl-z", "ctrl-_", "left", "right", "ctrl-b", "ctrl-f", "alt-b", "alt-f", "alt-left", "alt-right", "home", "end", "ctrl-a", "ctrl-e", "ctrl-p", "ctrl-n"];
+      const used = ["tab", "ctrl-i", "enter", "ctrl-j", "ctrl-m", "up", "down", "escape", "''", "space", "shift-space", "\\;", "\\|", "\\&", "\\>", "\\<", "\\)", "alt-enter", "shift-enter", "backspace", "shift-backspace", "ctrl-h", "delete", "ctrl-w", "alt-backspace", "ctrl-alt-h", "alt-d", "ctrl-u", "ctrl-k", "ctrl-y", "ctrl-z", "ctrl-_", "left", "right", "ctrl-b", "ctrl-f", "alt-b", "alt-f", "alt-left", "alt-right", "home", "end", "ctrl-a", "ctrl-e", "ctrl-p", "ctrl-n", "ctrl-l"];
       const f = await start(term, ["bind ! 'commandline -i !'", "bind \\e\\x20x 'commandline -i X'", "bind alt-s 'commandline -i \"a b\"'", "bind backspace 'commandline -f backward-delete-char'"]);
       try {
         const key = (line: string) => /^bind (?:--preset )?(\S+) /.exec(line)![1]!;
@@ -5581,6 +5754,41 @@ describe.skipIf(!fish)("fish keys", () => {
       expect(await keys("\x01")).toEqual(["echo one two"]);
       expect(await keys("\x0b")).toEqual([""]);
       expect(await keys("\x1f")).toEqual(["echo one two"]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("Ctrl-L clears the screen and closes the popup, and the next key sends the line again", async () => {
+    const f = await start();
+    try {
+      f.type("ls");
+      expect(await f.line()).toEqual({ line: "ls", cursor: 2 });
+      f.show(`0${SEP}`);
+      const sent = f.sent().length;
+      const from = f.screen().length;
+      f.type("\x0c");
+      await f.line();
+      expect(f.hides()).toBe(1);
+      await f.until("cleared screen", () => f.screen().slice(from).includes(`${ESC}[2J`));
+      f.type(`${ESC}[C`);
+      expect(await f.line()).toEqual({ line: "ls", cursor: 2 });
+      expect(f.sent().slice(sent)).toEqual(["ls"]);
+    } finally {
+      await f.close();
+    }
+  }, 30000);
+
+  test("a user's own Ctrl-L binding stays as it is and leaves the popup open", async () => {
+    const f = await start("xterm", ["bind ctrl-l 'commandline -i L'"]);
+    try {
+      f.type("ls ");
+      expect(await f.line()).toEqual({ line: "ls ", cursor: 3 });
+      f.show(`0${SEP}`);
+      f.type("\x0c");
+      expect(await f.line()).toEqual({ line: "ls L", cursor: 4 });
+      expect(f.bindings("after")).toContain("bind ctrl-l 'commandline -i L'");
+      expect(f.hides()).toBe(0);
     } finally {
       await f.close();
     }

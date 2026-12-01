@@ -12,6 +12,9 @@ function _figxit_bind
             set -l handler (string split ' ' -- $handlers[$at])
             set -g _figxit_orig_(string escape --style=var -- $key) $rest
             bind $key "_figxit_$handler[1] $key $handler[2]"
+        else if test "$key" = ctrl-l; and string match -q -r -- '(^| )clear-screen( |$)' $rest
+            string match -q -- 'bind --preset *' $line; and bind --user ctrl-l >/dev/null 2>&1; and continue
+            eval "bind $key $rest _figxit_clear"
         else if contains -- $key $edit; and not string match -q -r -- '(^| )execute( |$)' $rest
             eval "bind $key $rest _figxit_hook"
         end
