@@ -220,6 +220,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
 - Outside tmux, the terminal must report its cursor position.
+- Without focus reports (GNU screen, or tmux without `focus-events`), the list does not come back after you switch apps, and can stay over another tab until you type there.
 - Warp: no list in Warp's own input editor, which replaces the shell's.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 

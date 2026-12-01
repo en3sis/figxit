@@ -139,10 +139,6 @@ enum Geometry {
         return abs(scaled - estimate) <= abs(raw - estimate) ? scaled : raw
     }
 
-    static func placement(grid: Grid, terminal: Terminal) -> Placement? {
-        locate(grid: grid, terminal: terminal, window: cgWindowFrame(pid: terminal.pid)).placement
-    }
-
     static func locate(grid: Grid, terminal: Terminal, window: CGRect?) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
         let surface = AXIsProcessTrusted() ? axSurface(pid: terminal.pid) : nil
