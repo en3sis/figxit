@@ -5183,6 +5183,244 @@ describe.skipIf(!fish)("fish cursor query", () => {
   }, 30000);
 });
 
+describe.skipIf(!bash)("bash numeric arguments", () => {
+  const dir = join(work, "numeric");
+  const rc = join(dir, "rc.bash");
+  const vi = join(dir, "vi.inputrc");
+  const up = join(dir, "up.bash");
+  mkdirSync(dir);
+  writeFileSync(
+    rc,
+    [
+      "PS1='> '",
+      "unset HISTFILE",
+      "bind 'set enable-bracketed-paste on'",
+      `source ${root}/shell/bash/figxit.bash`,
+      "_figxit_open() { _figxit_out=1; }",
+      '_figxit_send() { printf \'%s\\n\' "$1" >> "$FX_OUT"; }',
+      "[[ $FX_MODE == vi ]] && set -o vi",
+      "for n in 1 2 3 4; do history -s \"fx h$n\"; done",
+      "_fx_show() { _figxit_visible=1; }",
+      "bind -m emacs -x '\"\\e[23~\": _fx_show'",
+      "_fx_state() { printf 'STATE [%s] %s\\n' \"${READLINE_LINE//$'\\n'/\\\\n}\" \"$READLINE_POINT\" >> \"$FX_OUT\"; }",
+      "bind -m emacs -x '\"\\e[24~\": _fx_state'",
+      "bind -m vi-insert -x '\"\\e[24~\": _fx_state'",
+      '[[ -n $FX_RC ]] && source "$FX_RC"',
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(up, ["_fx_up() { printf 'UP <%s>\\n' \"${READLINE_ARGUMENT-}\" >> \"$FX_OUT\"; }", "bind -m emacs -x '\"\\eOA\": _fx_up'", ""].join("\n"));
+  writeFileSync(vi, ["set keymap vi-insert", '"\\e2": digit-argument', '"\\e3": digit-argument', '"\\C-b": backward-char', '"\\ed": kill-word', ""].join("\n"));
+
+  async function start(mode = "emacs", extra = "") {
+    const out = join(dir, `out-${Math.random().toString(36).slice(2)}`);
+    writeFileSync(out, "");
+    let screen = "";
+    const proc = Bun.spawn([bash!, "--noprofile", "--rcfile", rc, "-i"], {
+      cwd: dir,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: dir,
+        LC_ALL: "en_US.UTF-8",
+        TERM: "xterm-256color",
+        INPUTRC: mode === "vi" ? vi : "/dev/null",
+        FIGXIT_SOCK: join(dir, "e.sock"),
+        FX_MODE: mode,
+        FX_OUT: out,
+        FX_RC: extra,
+      },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data: (_terminal, data) => {
+          screen += Buffer.from(data).toString("latin1");
+        },
+      },
+    });
+    const lines = () => readFileSync(out, "utf8").split("\n").filter(Boolean);
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(lines())} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    const edits = (from: number) =>
+      lines()
+        .slice(from)
+        .filter((line) => line.startsWith("E\x1f"))
+        .map((line) => `${line.split("\x1f")[3]} ${line.split("\x1f")[1]}`);
+    const b = {
+      lines,
+      async keys(keys: string[]) {
+        for (const key of keys) {
+          proc.terminal!.write(key);
+          await Bun.sleep(100);
+        }
+      },
+      async edit(keys: string[]) {
+        const from = lines().length;
+        await b.keys(keys);
+        await until(`line after ${JSON.stringify(keys)}`, () => edits(from).length > 0);
+        return edits(from)[0];
+      },
+      async state() {
+        const from = lines().length;
+        proc.terminal!.write(`${ESC}[24~`);
+        await until("state", () => lines().slice(from).some((line) => line.startsWith("STATE ")));
+        return lines().slice(from).find((line) => line.startsWith("STATE "))!.slice(6);
+      },
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+    await until("prompt", () => lines().includes("L"));
+    return b;
+  }
+
+  for (const mode of ["emacs", "vi"]) {
+    test(
+      `${mode} mode: M-3 Ctrl-B moves three characters and sends the line`,
+      async () => {
+        const b = await start(mode);
+        try {
+          expect(await b.edit(["abcdef"])).toBe("abcdef 6");
+          expect(await b.edit([`${ESC}3`, "\x02"])).toBe("abcdef 3");
+          expect(await b.state()).toBe("[abcdef] 3");
+        } finally {
+          await b.close();
+        }
+      },
+      30000,
+    );
+
+    test(
+      `${mode} mode: M-3 Backspace deletes three characters and sends the line`,
+      async () => {
+        const b = await start(mode);
+        try {
+          expect(await b.edit(["abcdef"])).toBe("abcdef 6");
+          expect(await b.edit([`${ESC}3`, "\x7f"])).toBe("abc 3");
+          expect(await b.state()).toBe("[abc] 3");
+        } finally {
+          await b.close();
+        }
+      },
+      30000,
+    );
+
+    test(
+      `${mode} mode: M-2 M-d deletes two words and sends the line`,
+      async () => {
+        const b = await start(mode);
+        try {
+          expect(await b.edit(["one two three"])).toBe("one two three 13");
+          expect(await b.edit([`${ESC}[H`])).toBe("one two three 0");
+          await b.keys([`${ESC}2`, `${ESC}d`]);
+          expect(await b.state()).toBe("[ three] 0");
+        } finally {
+          await b.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test(
+    "digits and M-digits typed after M-1 add to the argument, and M-- turns the key around",
+    async () => {
+      const b = await start();
+      try {
+        expect(await b.edit(["abcdefghijklmnopqrst"])).toBe("abcdefghijklmnopqrst 20");
+        expect(await b.edit([`${ESC}1`, "2", "\x02"])).toBe("abcdefghijklmnopqrst 8");
+        expect(await b.edit([`${ESC}-`, "\x02"])).toBe("abcdefghijklmnopqrst 9");
+        expect(await b.edit([`${ESC}1`, `${ESC}1`, "\x06"])).toBe("abcdefghijklmnopqrst 20");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "M-3 a types three letters",
+    async () => {
+      const b = await start();
+      try {
+        expect(await b.edit([`${ESC}3`, "a"])).toBe("aaa 3");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "M-3 Up goes three commands back, and with the popup open it moves the popup once",
+    async () => {
+      const b = await start();
+      try {
+        await b.keys([`${ESC}3`, `${ESC}[A`]);
+        expect(await b.state()).toBe("[fx h2] 5");
+        await b.keys([`${ESC}[23~`]);
+        const from = b.lines().length;
+        expect(await b.edit([`${ESC}3`, `${ESC}[A`, "\x02"])).toBe("fx h2 4");
+        expect(b.lines().slice(from).filter((line) => line[0] === "K")).toEqual(["K\x1fup"]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a bind -x command of the user's own on Up runs after M-3, and gets the count from bash 5.2 on",
+    async () => {
+      const minor = Number(Bun.spawnSync([bash!, "-c", "echo ${BASH_VERSINFO[1]}"]).stdout.toString());
+      const b = await start("emacs", up);
+      try {
+        await b.keys([`${ESC}3`, `${ESC}OA`]);
+        expect(await b.state()).toBe("[] 0");
+        expect(b.lines().filter((line) => line.startsWith("UP "))).toEqual([minor >= 2 ? "UP <3>" : "UP <>"]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "M-3 Ctrl-D, a key Figxit does not wrap, still deletes three characters",
+    async () => {
+      const b = await start();
+      try {
+        expect(await b.edit(["abcdef"])).toBe("abcdef 6");
+        expect(await b.edit(["\x01"])).toBe("abcdef 0");
+        await b.keys([`${ESC}3`, "\x04"]);
+        expect(await b.state()).toBe("[def] 0");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a bracketed paste after M-3 stays text",
+    async () => {
+      const b = await start();
+      try {
+        expect(await b.edit(["ab"])).toBe("ab 2");
+        await b.keys([`${ESC}3`, `${ESC}[200~x\ry\x02\tz${ESC}[201~`]);
+        expect(await b.state()).toBe("[abx\\ny\x02\tz] 8");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+});
+
 const ALIASES = new Map([
   ["k", "kubectl"],
   ["ll", "ls -la"],

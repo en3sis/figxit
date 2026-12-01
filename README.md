@@ -230,6 +230,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
 - bash: after a key that kills or yanks text, such as Ctrl-W, Ctrl-U, Ctrl-K or Ctrl-Y, the list keeps the rows for the line before until your next key. If the line changed, Tab, Enter, Up and Down in that moment work as they do without Figxit.
+- bash: while you type a numeric argument, such as M-3, the prompt does not change to `(arg: 3)`. The key after it still gets the argument.
 - Outside tmux, the terminal must report its cursor position.
 - Warp: no list in Warp's own input editor, which replaces the shell's.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
