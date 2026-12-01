@@ -13,7 +13,7 @@ function _figxit_command
 end
 
 function _figxit_send
-    test -n "$_figxit_pid"; and echo $argv[1] >>$_figxit_dir/in 2>/dev/null
+    test -n "$_figxit_pid" -a -d "$_figxit_dir"; and echo $argv[1] >>$_figxit_dir/in
 end
 
 function _figxit_open
@@ -49,23 +49,34 @@ function _figxit_aliases
 end
 
 function _figxit_wait
+    set -l stop
     set -l turn 0
     set -l line
-    while test $turn -lt $argv[1]
-        if read line <$_figxit_dir/reply 2>/dev/null; and string match -q -- "$_figxit_id$_figxit_sep*" $line
+    set -l held
+    while true
+        if test -r $_figxit_dir/reply; and read line <$_figxit_dir/reply; and string match -q -- "$_figxit_id$_figxit_sep*" $line
             set _figxit_reply (string split -- $_figxit_sep $line)
             return 0
         end
         set turn (math $turn + 1)
+        test (math $turn % 500) -gt 0; and continue
+        set -l now (date +%s)000
+        if test "$line" != "$held"; and string match -q -- "+$_figxit_id$_figxit_sep*" $line
+            set held $line
+            set stop
+        end
+        test -n "$stop"; or set stop (math $now + $argv[1])
+        test $now -lt $stop; and command kill -0 $_figxit_pid 2>/dev/null; or break
     end
+    _figxit_send "d$_figxit_sep$_figxit_id"
     set _figxit_lost 1
-    echo 0 >$_figxit_dir/state
+    test -d $_figxit_dir; and echo 0 >$_figxit_dir/state
     return 1
 end
 
 function _figxit_visible
     test -n "$_figxit_pid" -a $_figxit_lost -eq 0; or return 1
     set -l visible
-    read visible <$_figxit_dir/state 2>/dev/null; or return 1
+    test -r $_figxit_dir/state; and read visible <$_figxit_dir/state; or return 1
     test "$visible" = 1
 end

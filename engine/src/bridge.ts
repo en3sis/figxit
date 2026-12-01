@@ -10,6 +10,10 @@ const SETTLE_MS = 2;
 const REPORT_MS = 1000;
 const WATCH_MS = 2000;
 const LOCATE_MS = 60;
+const REPLY_MS = 500;
+const HOLD_MS = 250;
+const PASTE_MS = 2000;
+const PASTE_LIMIT = 1 << 22;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
 const FIONREAD = 0x4004667f;
@@ -22,6 +26,30 @@ const MAX_INPUT = 1024;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
+const KEYS: Record<string, string> = {
+  "\r": "enter",
+  "\n": "enter",
+  "\t": "tab",
+  "\x7f": "backspace",
+  "\x17": "ctrl-w",
+  "\x15": "ctrl-u",
+  "\x1b[A": "up",
+  "\x1b[B": "down",
+  "\x1b[C": "right",
+  "\x1b[D": "left",
+  "\x1bOA": "up",
+  "\x1bOB": "down",
+  "\x1bOC": "right",
+  "\x1bOD": "left",
+  "\x1b[I": "focus-in",
+  "\x1b[O": "focus-out",
+};
+const EDITS = ["backspace", "ctrl-w", "ctrl-u", "left", "right", "paste"];
+const PASTE = String.raw`\x1b\[200~(.*?)(?:\x1b\[201~|$)`;
+const ALT = String.raw`\x1b(?=O|\[(?!200~|[IO]))`;
+const CSI = String.raw`\[[0-?]*[ -\/]*[@-~]?`;
+const CONTROL_STRING = String.raw`\][^\x07\x1b]*(?:\x07|\x1b\\)?|[PX^_][^\x1b]*(?:\x1b\\)?`;
+const TYPED = new RegExp(String.raw`${PASTE}|\x1b(?:${ALT})?(?:${CSI}|${CONTROL_STRING}|O.|[^\x1b])?|[\x00-\x1f\x7f]|[^\x00-\x1f\x7f]+`, "gs");
 
 export interface Located {
   fields: string[] | null;
@@ -34,12 +62,12 @@ export interface Wires {
   shell: (line: string) => void;
   tty: (text: string) => boolean;
   delay: (run: () => void, ms: number) => () => void;
-  locate?: (cols: string, lines: string) => Located;
+  locate?: (cols: string, lines: string, hold: () => void) => Located;
   resume?: () => void;
   retype?: (keys: Buffer, until: number) => void;
 }
 
-export function parseReports(raw: string, cols: string, lines: string, cell: string): { fields: string[] | null; cell: string; typed: string } {
+export function parseReports(raw: string, cols: string, lines: string, cell: string, marked = false): { fields: string[] | null; cell: string; typed: string } {
   let rest = raw;
   let fields: string[] | null = null;
   const size: Record<string, string> = {};
@@ -53,10 +81,14 @@ export function parseReports(raw: string, cols: string, lines: string, cell: str
     return "";
   });
   if (size["4"] || size["6"]) cell = `${size["6"] ?? SEP}${SEP}${size["4"] ?? ""}`;
-  rest = rest.replace(/\x1b\[(\d+);(\d+)R/, (_all, row: string, col: string) => {
-    fields = [row, col, cols, lines, cell];
-    return "";
-  });
+  const status = rest.indexOf("\x1b[0n");
+  if (status >= 0) rest = rest.slice(0, status) + rest.slice(status + 4);
+  const from = status >= 0 ? status : marked ? -1 : 0;
+  const found = from < 0 ? null : /\x1b\[(\d+);(\d+)R/.exec(rest.slice(from));
+  if (found) {
+    fields = [found[1]!, found[2]!, cols, lines, cell];
+    rest = rest.slice(0, from + found.index) + rest.slice(from + found.index + found[0].length);
+  }
   return { fields, cell, typed: rest };
 }
 
@@ -73,11 +105,30 @@ export function advance(fields: string[], width: number): string[] {
   return [String(row), String(col), ...fields.slice(2)];
 }
 
-export function splitTyped(typed: string): { text: string; key: string } {
-  const keys: Record<string, string> = { "\r": "enter", "\n": "enter", "\t": "tab", "\x7f": "backspace" };
-  const stop = typed.search(/[\x00-\x1f\x7f]/);
-  if (stop < 0) return { text: typed, key: "" };
-  return { text: typed.slice(0, stop), key: keys[typed[stop]!] ?? "" };
+export function splitTyped(typed: string): string[] {
+  const split = [""];
+  for (const [part, paste] of typed.matchAll(TYPED)) {
+    const key = KEYS[part];
+    if (paste !== undefined) split.push("paste", paste.replace(/\n/g, "\r").replace(/(?![\t\r])[\x00-\x1f\x7f]/g, ""), "", "");
+    else if (key) split.push(key, "");
+    else if (!/[\x00-\x1f\x7f]/.test(part)) split[split.length - 1] += part;
+  }
+  if (split.length > 1 && split.at(-1) === "") split.pop();
+  else split.push("");
+  return split;
+}
+
+function pasting(text: string, open: boolean): boolean {
+  const start = text.lastIndexOf("\x1b[200~");
+  const end = text.lastIndexOf("\x1b[201~");
+  return start === end ? open : start > end;
+}
+
+export function current(lines: string[]): string[] {
+  return lines.filter((line, at) => {
+    const kind = line.split(SEP, 1)[0];
+    return kind !== "d" && ((kind !== "p" && kind !== "a") || at === lines.length - 1);
+  });
 }
 
 // Keys go back to the terminal only when nothing newer is waiting there.
@@ -120,6 +171,7 @@ export class Bridge {
   private expire: (() => void) | null = null;
   private accepting: string | null = null;
   private located: string[] | null = null;
+  private expected: string | null = null;
   private position: string[] | null = null;
 
   constructor(private wires: Wires) {}
@@ -133,7 +185,7 @@ export class Bridge {
         break;
       case "E":
         this.typing = true;
-        this.position = this.located;
+        this.position = this.expected === null || f[1] === this.expected ? this.located : null;
         this.located = null;
         break;
       case "a": {
@@ -143,11 +195,14 @@ export class Bridge {
         return;
       }
       case "p": {
-        const found = this.plain && this.wires.locate ? this.wires.locate(f[2] ?? "", f[3] ?? "") : { fields: null, typed: "", busy: false };
+        let notes = 0;
+        const hold = () => this.wires.shell(`r${SEP}+${f[1] ?? ""}${SEP}${++notes}`);
+        const found = this.plain && this.wires.locate ? this.wires.locate(f[2] ?? "", f[3] ?? "", hold) : { fields: null, typed: "", busy: false };
         const typed = splitTyped(found.typed);
         const unpainted = found.busy ? Number(f[4]) || 0 : 0;
-        this.located = found.fields && advance(found.fields, unpainted + Bun.stringWidth(typed.text));
-        this.wires.shell(`r${SEP}${f[1] ?? ""}${SEP}${typed.text}${SEP}${typed.key}`);
+        this.located = found.fields && !EDITS.includes(typed[1]!) ? advance(found.fields, unpainted + Bun.stringWidth(typed[0]!)) : null;
+        this.expected = f[5] === undefined ? null : String(Number(f[5]) + [...typed[0]!].length);
+        this.wires.shell(`r${SEP}${f[1] ?? ""}${SEP}${typed.join(SEP)}`);
         return;
       }
       case "L":
@@ -269,6 +324,7 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
   let out: number | null = null;
   let input: number | null = null;
   let reports = true;
+  let marked: boolean | null = null;
   let size = "";
   let cell = SEP;
   const select = process.env.FIGXIT_NO_POLL ? null : calls?.select;
@@ -298,23 +354,23 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     return input;
   }
 
-  function read(): string {
+  function read(): string | null {
     try {
       const fd = source();
       if (fd === null) return "";
       const count = readSync(fd, chunk, 0, chunk.length, null);
-      return count > 0 ? chunk.toString("latin1", 0, count) : "";
+      return count > 0 ? chunk.toString("latin1", 0, count) : null;
     } catch {
       return "";
     }
   }
 
-  function waiting(): boolean {
+  function waiting(ms = 0): boolean {
     const fd = source();
     if (!select || fd === null || fd >= 1024) return false;
     const set = new Uint8Array(128);
     set[fd >> 3] = 1 << (fd & 7);
-    return select(fd + 1, ptr(set), null, null, ptr(new Uint8Array(16))) > 0;
+    return select(fd + 1, ptr(set), null, null, ptr(Int32Array.of(Math.floor(ms / 1000), 0, Math.ceil((ms % 1000) * 1000), 0))) > 0;
   }
 
   function retype(keys: Buffer, until: number) {
@@ -323,22 +379,59 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     if (fd !== null) handBack(calls.__ioctl, fd, keys);
   }
 
-  function locate(cols: string, lines: string): Located {
+  function locate(cols: string, lines: string, hold: () => void): Located {
     if (waiting()) return { fields: null, typed: "", busy: true };
     let raw = "";
     for (let more = read(); more; more = read()) raw += more;
     const busy = raw !== "";
     const typed = (text: string) => Buffer.from(text, "latin1").toString();
     const fresh = `${cols} ${lines}` !== size;
-    if (!reports || !write(`${fresh ? CELL : ""}\x1b[6n`)) return { fields: null, typed: typed(raw), busy };
-    const stop = performance.now() + LOCATE_MS;
-    while (performance.now() < stop && !/\x1b\[\d+;\d+R/.test(raw)) raw += read();
-    const parsed = parseReports(raw, cols, lines, fresh ? SEP : cell);
+    if (!reports || !write(`\x1b[?2004h\x1b[5n${fresh ? CELL : ""}\x1b[6n`)) {
+      reports = false;
+      return { fields: null, typed: typed(raw), busy };
+    }
+    let reply = "";
+    let tail = raw.slice(-5);
+    let open = pasting(raw, false);
+    let answered = false;
+    let pasted = 0;
+    const parse = (strict: boolean) => parseReports(reply, cols, lines, fresh ? SEP : cell, strict);
+    let parsed = parse(marked !== false);
+    let since = performance.now();
+    let held = since;
+    for (let now = since; !parsed.fields || open; now = performance.now()) {
+      const late = answered || /\x1b(\[[\d;]*)?$/.test(reply.slice(-12));
+      const stop = open ? held + HOLD_MS : since + (late ? REPLY_MS : LOCATE_MS);
+      if (now >= stop) {
+        if (!open || now - since >= PASTE_MS) break;
+        hold();
+        held = now;
+      } else if (waiting(stop - now) || !select) {
+        const more = read();
+        if (more === null) break;
+        const was = open;
+        open = pasting(tail + more, open);
+        answered ||= (tail + more).includes("\x1b[0n");
+        tail = (tail + more).slice(-5);
+        if (more && (was || open)) {
+          pasted += more.length;
+          since = performance.now();
+        }
+        if (!open || pasted <= PASTE_LIMIT) reply += more;
+        if (!parsed.fields && !open) parsed = parse(marked !== false);
+      }
+    }
+    parsed = parse(marked !== false);
+    if (!parsed.fields && marked === null) {
+      parsed = parse(false);
+      if (parsed.fields) marked = false;
+    }
     if (parsed.fields) {
       size = `${cols} ${lines}`;
       cell = parsed.cell;
     } else reports = false;
-    return { fields: parsed.fields, typed: typed(parsed.typed), busy };
+    if (answered) marked = true;
+    return { fields: parsed.fields, typed: pasted > PASTE_LIMIT ? "" : typed(raw + parsed.typed), busy };
   }
 
   return { write, locate, retype, resume: () => void (reports = true) };
@@ -360,23 +453,23 @@ function files(dir: string, receive: (line: string) => void) {
   }
 
   function pump() {
+    const lines: string[] = [];
     for (;;) {
       if (fstatSync(fd).size < offset) offset = 0;
       const count = readSync(fd, chunk, 0, chunk.length, offset);
       if (count <= 0) break;
       offset += count;
       pending += decoder.decode(chunk.subarray(0, count), { stream: true });
-      let newline: number;
-      while ((newline = pending.indexOf("\n")) >= 0) {
-        const line = pending.slice(0, newline);
-        pending = pending.slice(newline + 1);
-        if (line) receive(line);
-        if (line[0] === "L" && !pending && offset > ROTATE && fstatSync(fd).size === offset) {
-          ftruncateSync(fd, 0);
-          offset = 0;
-        }
-      }
+      const end = pending.lastIndexOf("\n");
+      lines.push(...pending.slice(0, end + 1).split("\n").filter(Boolean));
+      pending = pending.slice(end + 1);
     }
+    const last = lines.at(-1)?.split(SEP, 1)[0];
+    if ((last === "p" || last === "a") && !pending && offset > ROTATE && fstatSync(fd).size === offset) {
+      ftruncateSync(fd, 0);
+      offset = 0;
+    }
+    for (const line of current(lines)) receive(line);
   }
 
   let timer: ReturnType<typeof setInterval> | null = null;
