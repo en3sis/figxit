@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
+import { drain, send } from "./send";
 import { temp } from "./temp";
 
 const SEP = "\x1f";
@@ -91,7 +92,7 @@ describe("daemon", () => {
       else replies.push(reply);
     });
     for (const stop = Date.now() + 15000; !shell && Date.now() < stop; await Bun.sleep(50)) {
-      shell = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toShell(chunk) } }).catch(() => undefined);
+      shell = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toShell(chunk), drain } }).catch(() => undefined);
     }
     shell?.write(line("H", process.pid, "", "", `${join(work, "bin")}:${process.env.PATH ?? ""}`, "") + "\n");
   }, 20000);
@@ -103,14 +104,18 @@ describe("daemon", () => {
     rmSync(work, { recursive: true, force: true });
   });
 
+  function write(text: string) {
+    if (shell) send(shell, text);
+  }
+
   function edit(text: string, cursor = [...text].length, dir = cwd): number {
     const from = shown.length;
-    shell?.write(`${line("E", cursor, dir, text, "120 30")}\n`);
+    write(`${line("E", cursor, dir, text, "120 30")}\n`);
     return from;
   }
 
   function type(text: string, cursor = [...text].length, dir = cwd): number {
-    shell?.write("L\n");
+    write("L\n");
     return edit(text, cursor, dir);
   }
 
@@ -119,13 +124,13 @@ describe("daemon", () => {
 
   function accept(request = "A"): Promise<string | undefined> {
     const from = replies.length;
-    shell?.write(`${request}\n`);
+    write(`${request}\n`);
     return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
 
   function down(): Promise<unknown> {
     const from = shown.length;
-    shell?.write(`${line("K", "down")}\n`);
+    write(`${line("K", "down")}\n`);
     return until(() => shown.slice(from).find((message) => message.cmd === "select"));
   }
 
