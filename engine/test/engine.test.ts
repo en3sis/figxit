@@ -636,6 +636,60 @@ console.log(JSON.stringify([${code}, Date.now()]));
     await gone.refresh;
   });
 
+  test("a repeating argument whose lookup waits for a pause opens no list until a letter is typed", async () => {
+    const cwd = project({});
+    let runs = 0;
+    registerSpec("fetchpkg", {
+      name: "fetchpkg",
+      args: {
+        name: "package",
+        isVariadic: true,
+        debounce: true,
+        generators: {
+          custom: async () => {
+            runs++;
+            return [{ name: "left-pad" }];
+          },
+        },
+      },
+    });
+    const history = historyOf([["fetchpkg alpha beta", cwd]]);
+    expect(await suggest("fetchpkg alpha ", 15, cwd, history, NOW)).toBeNull();
+    expect((await suggest("fetchpkg alpha b", 16, cwd, history, NOW))?.items.map((i) => i.label)).toEqual(["beta"]);
+    expect(runs).toBe(0);
+  });
+
+  test("yarn create, degit, deno upgrade and mgnl search reach only hosts the README names", async () => {
+    const work = mkdtempSync(join(tmpdir(), "figxit-net-"));
+    const root = join(import.meta.dir, "..");
+    try {
+      writeFileSync(join(work, "curl"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FX_CALLS"\n');
+      chmodSync(join(work, "curl"), 0o755);
+      writeFileSync(
+        join(work, "run.ts"),
+        `
+import { History } from "${root}/src/history";
+import { suggest } from "${root}/src/suggest";
+for (const line of ["yarn create acme", "degit acme/", "deno upgrade --version ", "mgnl search acme@"]) await (await suggest(line, line.length, "${work}", new History("/nonexistent"))).more;
+`,
+      );
+      const proxy = "http://127.0.0.1:9";
+      const env = { ...pinnedEnv(work), PATH: `${work}:${process.env.PATH}`, FX_CALLS: join(work, "calls"), ALL_PROXY: proxy, HTTPS_PROXY: proxy, HTTP_PROXY: proxy };
+      await Bun.spawn([process.execPath, join(work, "run.ts")], { env, stdout: "ignore", stderr: "ignore" }).exited;
+      const calls = existsSync(join(work, "calls")) ? readFileSync(join(work, "calls"), "utf8") : "";
+      const urls = (calls.match(/https:\/\/\S+/g) ?? []).sort();
+      expect(urls).toEqual([
+        "https://api.github.com/users/acme/repos",
+        "https://api.npms.io/v2/search?q=create-acme&size=20",
+        "https://cdn.deno.land/deno/meta/versions.json",
+        "https://registry.npmjs.org/acme",
+      ]);
+      const privacy = readFileSync(join(root, "../README.md"), "utf8").split("\n## Privacy\n")[1]!.split("\n## ")[0]!;
+      for (const url of urls) expect(privacy).toContain(new URL(url).host);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 20000);
 });
 
 describe("aliases", () => {

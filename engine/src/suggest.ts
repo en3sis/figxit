@@ -180,7 +180,7 @@ async function complete(
   const valueWords = equals ? [...effectiveWords, equals[1]!] : effectiveWords;
   let position = spec ? await locate(spec, valueWords, cwd) : null;
   if (equals) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
-  const generated = nodes(position?.arg?.generators).some((generator) => !generator.template);
+  const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const stats = history.nextTokens(words, cwd, repoRoot(cwd), now);
