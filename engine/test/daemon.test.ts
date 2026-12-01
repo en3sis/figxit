@@ -215,9 +215,10 @@ describe("daemon", () => {
 
   test("arrows and Tab do nothing while the next list of folders loads", async () => {
     await show(type("z be"));
-    edit("z bet");
+    const from = edit("z bet");
     shell?.write(line("K", "down") + "\n");
     expect(await accept()).toBe(line("A", -1, ""));
+    expect(await show(from)).toBeDefined();
   }, 20000);
 
   test("Enter on a row that completes the typed word inserts it and runs the line", async () => {
