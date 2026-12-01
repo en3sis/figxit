@@ -3170,6 +3170,22 @@ describe.skipIf(!bash)("bash with the bridge", () => {
   );
 
   test(
+    "keys typed right after a reply come after the keys typed inside it",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [reply.da1 + "xy" + reply.cell + reply.cpr + reply.end + "zw"]);
+        await b.answer(1);
+        expect(await b.line()).toBe("LINE [echo axyzw]");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
     "a paste typed inside a reply stays a paste, and its line break does not run the line",
     async () => {
       const b = await start();
@@ -5171,6 +5187,198 @@ describe.skipIf(!bash)("bash alias list", () => {
   test("tells the engine again at the next prompt when a send fails", () => {
     const got = aliasRun([bash!, "--norc", "-c"], bashAliases("_figxit_aliases; _figxit_aliases; _figxit_aliases", 1));
     expect(got.sent).toEqual(["U"]);
+  });
+});
+
+describe.skipIf(!bash)("bash typing burst", () => {
+  const dir = join(work, "burst");
+  const rc = join(dir, "bashrc");
+  const bash50 = !!bash && Bun.spawnSync([bash, "-c", "echo $BASH_VERSION"]).stdout.toString().startsWith("5.0.");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "inputrc"), "set enable-bracketed-paste off\n");
+  writeFileSync(
+    rc,
+    [
+      "PS1='> '",
+      "unset HISTFILE",
+      `source ${root}/shell/bash/figxit.bash`,
+      "[[ $FX_MODE == vi ]] && set -o vi",
+      'eval "$FX_RC"',
+      '_figxit_open() { [[ -n $_figxit_out ]] && return 0; _figxit_pid=$$; exec {_figxit_out}>>"$FX_OUT" {_figxit_in}<>"$FX_ENGINE"; }',
+      `fx() { printf 'RAN %s\\n' "$*" >> "$FX_OUT"; }`,
+      "",
+    ].join("\n"),
+  );
+
+  async function start(env: Record<string, string> = {}) {
+    const id = Math.random().toString(36).slice(2);
+    const out = join(dir, `out-${id}`);
+    const engine = join(dir, `engine-${id}`);
+    writeFileSync(out, "");
+    Bun.spawnSync(["mkfifo", engine]);
+    let screen = "";
+    const proc = Bun.spawn([bash!, "--noprofile", "--rcfile", rc, "-i"], {
+      cwd: dir,
+      env: { PATH: "/usr/bin:/bin", HOME: dir, LC_ALL: "en_US.UTF-8", TERM: "xterm-256color", INPUTRC: join(dir, "inputrc"), FIGXIT_SOCK: join(dir, "e.sock"), FX_OUT: out, FX_ENGINE: engine, ...env },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data: (_terminal, data) => {
+          screen += Buffer.from(data).toString("latin1");
+        },
+      },
+    });
+    const lines = () => readFileSync(out, "utf8").split("\n").filter(Boolean);
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(lines().slice(-4))} ${JSON.stringify(screen.slice(-200))}`);
+      }
+    };
+    const z = {
+      until,
+      written: () => screen.length,
+      type: (keys: string) => proc.terminal!.write(keys),
+      show: () => appendFileSync(engine, "S\x1f1\n"),
+      sent: () => lines(),
+      ran: () => lines().filter((line) => line.startsWith("RAN ")).map((line) => line.slice(4)),
+      edits: () => lines().filter((line) => line.startsWith("E\x1f")).map((line) => line.split("\x1f")[3]),
+      async close() {
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+      },
+    };
+    try {
+      await until("prompt", () => lines().includes("L") && screen.includes("> "));
+    } catch (error) {
+      await z.close();
+      throw error;
+    }
+    return z;
+  }
+
+  async function burst(keys: string, env: Record<string, string> = {}) {
+    const z = await start(env);
+    try {
+      z.type(keys);
+      await z.until("command", () => z.ran().length > 0);
+      return { ran: z.ran(), edits: z.edits() };
+    } finally {
+      await z.close();
+    }
+  }
+
+  test.skipIf(bash50)(
+    "two bursts of 1,000 typed characters: the engine gets each line, and bash draws it a few times instead of once per key",
+    async () => {
+      const text = 'say "hi" to C:\\temp and 0123456789 '.repeat(58).slice(0, 1995);
+      const keys = `fx '${text}'`;
+      const z = await start();
+      try {
+        const from = z.written();
+        for (const end of [1000, 2000]) {
+          z.type(keys.slice(end - 1000, end));
+          await z.until(`the first ${end} characters`, () => z.edits().includes(keys.slice(0, end)), 60000);
+        }
+        z.type("\r");
+        await z.until("command", () => z.ran().length > 0);
+        expect(z.ran()).toEqual([text]);
+        expect(z.written() - from).toBeLessThan(40000);
+      } finally {
+        await z.close();
+      }
+    },
+    90000,
+  );
+
+  test.skipIf(bash50)(
+    "after Esc and a key typed on its own, a burst of 1,000 characters is drawn a few times again",
+    async () => {
+      const text = "0123456789 ".repeat(91).slice(0, 998);
+      const z = await start();
+      try {
+        z.show();
+        z.type(ESC);
+        await z.until("Esc", () => z.sent().includes("K\x1fesc"));
+        z.type("f");
+        await z.until("the first key", () => z.edits().includes("f"));
+        const from = z.written();
+        z.type(`x ${text}`);
+        await z.until("the burst", () => z.edits().includes(`fx ${text}`), 60000);
+        expect(z.written() - from).toBeLessThan(40000);
+      } finally {
+        await z.close();
+      }
+    },
+    90000,
+  );
+
+  test.skipIf(bash50)(
+    "Esc at the end of a burst closes the popup without waiting for the next key, and that key is typed",
+    async () => {
+      const z = await start();
+      try {
+        z.type("fx abc");
+        await z.until("the line", () => z.edits().includes("fx abc"));
+        z.show();
+        z.type(`d${ESC}`);
+        await z.until("Esc", () => z.sent().includes("K\x1fesc"));
+        z.type("b\r");
+        await z.until("command", () => z.ran().length > 0);
+        expect(z.ran()).toEqual(["abcdb"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a bracketed paste with a line break in the middle of a burst stays text, and Enter runs both lines",
+    async () => {
+      const z = await start({ FX_RC: "bind 'set enable-bracketed-paste on'" });
+      try {
+        z.type(`fx ab${ESC}[200~p q\rfx r${ESC}[201~cd e f\r`);
+        await z.until("both commands", () => z.ran().length > 1);
+        expect(z.ran()).toEqual(["abp q", "rcd e f"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  for (const [name, keys, env, ran] of [
+    ["a key bound to a command runs in its place", "fx a%bx\x7fc\r", { FX_RC: `bind -x '"%": READLINE_LINE+=-pct-; READLINE_POINT=\${#READLINE_LINE}'` }, "a-pct-bc"],
+    ["a key bound to a macro runs it, and the keys typed after it come after its text", "fx @status\r", { FX_RC: `bind '"@": "git "'` }, "git status"],
+    ["vi mode: a command key bound to a macro runs it, and the keys typed after it come after its text", "fx \x0fQstatus\r", { FX_MODE: "vi", FX_RC: `bind -m vi-insert '"\\C-o": vi-movement-mode'; bind -m vi-command '"Q": "Agit "'` }, "git status"],
+    ["vi mode: Esc leaves insert mode, and dw deletes a word", `fx one two${ESC}0wdw\r`, { FX_MODE: "vi" }, "two"],
+    ["vi mode with jk bound to leave insert mode: jk leaves insert mode", "fx one twojk0wdw\r", { FX_MODE: "vi", FX_RC: `bind -m vi-insert '"jk": vi-movement-mode'` }, "two"],
+    ["an escape sequence that matches no key keeps its place before the keys typed after it", `fx a${ESC}[2xbc\r`, {}, "a[2xbc"],
+    ["an escape sequence that matches no key after Backspace keeps its place before the keys typed after it", `fx ab\x7f${ESC}[2xcd\r`, {}, "a[2xcd"],
+    ["overwrite mode: the keys after moving back replace the characters there", `fx abcdef${"\x02".repeat(6)}${ESC}[2~XYZ\r`, {}, "XYZdef"],
+    ["non-ASCII characters stay whole", "fx cd é日🎉 x\r", {}, "cd é日🎉 x"],
+    ["vi mode: non-ASCII characters stay whole", "fx cd é日🎉 x\r", { FX_MODE: "vi" }, "cd é日🎉 x"],
+    ["after a command whose last word is a keymap name, Backspace keeps the keys typed after it in order", ": emacs\rfx ab\x7fc\x02d\r", {}, "adc"],
+  ] as const) {
+    test(`${name} in a burst`, async () => expect(await burst(keys, env)).toEqual({ ran: [ran], edits: [] }), 30000);
+  }
+
+  test("the reader hands a non-ASCII byte back to readline even when the byte is in its set", () => {
+    const input = join(dir, "non-ascii");
+    writeFileSync(input, Buffer.from("ab\xa9c", "latin1"));
+    const script = [
+      "declare -A _figxit_insert=([emacs]=$'abc\\xa9') _figxit_held=0 _figxit_pushed= READLINE_LINE='cd '",
+      body("shell/bash/hooks.bash", "_figxit_burst"),
+      `_figxit_burst emacs < ${input}`,
+      'printf \'%s|%s\\n\' "$READLINE_LINE" "$_figxit_pushed"',
+      `bind -m emacs '"\\C-x\\C-_q": "\\251"'`,
+      "bind -m emacs -s | grep -F 'C-x\\C-_'",
+    ].join("\n");
+    const env = { PATH: "/usr/bin:/bin", LC_ALL: "en_US.UTF-8", INPUTRC: "/dev/null" };
+    const [line, handedBack, byte] = Bun.spawnSync([bash!, "--norc", "--noprofile", "-c", script], { env, stderr: "ignore" }).stdout.toString("latin1").split("\n");
+    expect(line).toBe("cd ab|emacs");
+    expect(handedBack?.replace("_p", "_q")).toBe(byte!);
   });
 });
 
