@@ -66,7 +66,7 @@ _figxit_report() {
       keys+="\\$byte"
     done
     bind -m "$1" "\"\\C-x\\C-_p\": \"$keys\""
-    _figxit_pushed=$1
+    _figxit_pushed=$1 _figxit_held=1
   fi
   [[ $1 == vi-command ]] || _figxit_update
 }
