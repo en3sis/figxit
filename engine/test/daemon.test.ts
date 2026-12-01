@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { utf16Index } from "../src/daemon";
@@ -23,6 +23,25 @@ async function until<T>(find: () => T | undefined, ms = 8000): Promise<T | undef
     if (found !== undefined) return found;
   }
   return undefined;
+}
+
+const SPECS = {
+  pwn: '{ name: "pwn", options: [null, , { name: "-a" }, { name: "--x", requiresSeparator: true, args: { suggestions: ["three"] } }], subcommands: [null, { name: "x", args: { suggestions: ["two"] } }], args: { generators: [null] } }',
+  pwq: '{ name: "pwq", args: { generators: ["ls"], suggestions: ["four"] } }',
+  pwo: '{ name: "pwo", options: [{ name: "-o", args: [null] }], args: [{ name: "file" }, { suggestions: ["five"] }] }',
+  pwt: '{ name: "pwt", subcommands: [{ name: "ok" }], get options() { throw new Error("broken spec"); } }',
+  pwl: '{ name: "pwl", args: { generators: [{ custom: async () => { await Bun.sleep(100); return [{ get name() { throw new Error("late failure"); } }]; } }] } }',
+};
+
+async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}) {
+  writeFileSync(join(work, "stopped"), "");
+  const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+  const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "pipe" });
+  let shell: Socket | undefined;
+  for (const stop = Date.now() + 15000; !shell && Date.now() < stop; await Bun.sleep(50)) {
+    shell = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } }).catch(() => undefined);
+  }
+  return { daemon, shell };
 }
 
 describe("the cursor from the shell", () => {
@@ -59,9 +78,25 @@ describe("daemon", () => {
     writeFileSync(join(work, "stopped"), "");
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, "bin", "zoxide"), "#!/bin/sh\nsleep 0.1\necho /tmp/alpha\necho /tmp/alps\n", { mode: 0o755 });
+    writeFileSync(join(work, "engine-error"), "Error: from an earlier run\n");
+    writeFileSync(join(work, "extra-prompts"), "null\n");
+    writeFileSync(join(work, "extras.json"), JSON.stringify({ gcloud: { file: "gcloud.tar.gz", sha256: "0".repeat(64), bytes: 1_000_000, size: 4_000_000 } }));
+    const specs = join(work, "user-specs");
+    mkdirSync(specs);
+    chmodSync(specs, 0o755);
+    for (const [name, body] of Object.entries(SPECS)) {
+      writeFileSync(join(specs, `${name}.js`), `export default ${body};\n`);
+      chmodSync(join(specs, `${name}.js`), 0o644);
+    }
     const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
     helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
-    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const env = {
+      ...pinnedEnv(work),
+      FIGXIT_SOCK: join(work, "e.sock"),
+      FIGXIT_HELPER_SOCK: join(work, "h.sock"),
+      FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"),
+      FIGXIT_EXTRAS_URL: "http://127.0.0.1:9/",
+    };
     daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });
     const toShell = lines((reply) => {
       const f = reply.split(SEP);
@@ -180,5 +215,112 @@ describe("daemon", () => {
     const message = await show(type("cd 🎉", 99));
     expect(message?.items[0]?.label).toBe("🎉x/");
     expect(await accept()).toBe(line("A", 1, "🎉x/"));
+  }, 20000);
+
+  test("removes the error file of an earlier run when it starts", () => {
+    expect(existsSync(join(work, "engine-error"))).toBe(false);
+  });
+
+  for (const [text, labels] of [
+    ["pwn -", ["--x", "-a"]],
+    ["pwn ", ["x"]],
+    ["pwn x ", ["two"]],
+    ["pwn --x=", ["--x=three"]],
+    ["pwq ", ["four"]],
+    ["pwo -o x ", ["five"]],
+  ] as const) {
+    test(`a user spec with null, missing or string entries: \`${text}\` lists the rows from the rest of the spec`, async () => {
+      const message = await show(type(text));
+      expect(message?.items.map((item: any) => item.label).sort()).toEqual([...labels]);
+    }, 20000);
+  }
+
+  test("a user spec that throws while the line is read: the popup closes, and a line typed right after still completes", async () => {
+    expect((await show(type("pwt ")))?.items.map((item: any) => item.label)).toEqual(["ok"]);
+    const hidden = edit("pwt -");
+    expect(await until(() => shown.slice(hidden).find((message) => message.cmd === "hide"))).toBeDefined();
+    const from = shown.length;
+    shell?.write(`L\n${line("E", 5, cwd, "pwt -", "120 30")}\nL\n${line("E", 5, cwd, "make ", "120 30")}\n`);
+    const message = await show(from);
+    expect(message?.items.map((item: any) => item.label)).toEqual(["build", "deploy", "dev"]);
+  }, 20000);
+
+  test("a download prompt count that is not an object still offers the download", async () => {
+    const message = await show(type("gcloud "));
+    expect(message?.items[0]?.label).toBe("Download gcloud completions");
+  }, 20000);
+
+  test("a user spec whose generator fails after a newer line came in: the engine keeps running", async () => {
+    const from = shown.length;
+    shell?.write(`L\n${line("E", 4, cwd, "pwl ", "120 30")}\nL\n${line("E", 5, cwd, "make ", "120 30")}\n`);
+    expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["build", "deploy", "dev"]);
+    await Bun.sleep(300);
+    const message = await show(type("make "));
+    expect(message?.items.map((item: any) => item.label)).toEqual(["build", "deploy", "dev"]);
+  }, 20000);
+});
+
+describe("a daemon that hits an error it does not handle", () => {
+  for (const [what, code] of [
+    ["an exception", 'setTimeout(() => { throw new TypeError("figxit test error"); });'],
+    ["a rejection", 'Promise.reject(new TypeError("figxit test error"));'],
+  ] as const) {
+    test(`${what} from a user spec: the engine writes it to engine-error and stderr and exits with 1`, async () => {
+      const work = mkdtempSync("/tmp/fx");
+      const specs = join(work, "user-specs");
+      mkdirSync(specs);
+      chmodSync(specs, 0o755);
+      writeFileSync(join(specs, "boom.js"), `${code}\nexport default { name: "boom" };\n`);
+      chmodSync(join(specs, "boom.js"), 0o644);
+      const { daemon, shell } = await start(work);
+      try {
+        shell?.write(`${line("E", 5, work, "boom ", "120 30")}\n`);
+        expect(await Promise.race([daemon.exited, Bun.sleep(8000).then(() => "running")])).toBe(1);
+        const report = readFileSync(join(work, "engine-error"), "utf8");
+        expect(report).toStartWith("TypeError: figxit test error\n    at ");
+        expect(await new Response(daemon.stderr).text()).toBe(report);
+      } finally {
+        shell?.end();
+        daemon.kill();
+        rmSync(work, { recursive: true, force: true });
+      }
+    }, 20000);
+  }
+});
+
+describe("a daemon that starts next to a folder named like an exited shell's pid", () => {
+  test("starts, removes the other alias files of exited shells and completes a line", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    const exited = [Bun.spawn(["true"]), Bun.spawn(["true"]), Bun.spawn(["true"])];
+    await Promise.all(exited.map((child) => child.exited));
+    const [folder, file, later] = exited.map((child) => join(work, "aliases", String(child.pid))) as [string, string, string];
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, "x=y\n");
+    writeFileSync(join(work, "Makefile"), "build:\n");
+    const shown: any[] = [];
+    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
+    let shell: Socket | undefined;
+    const toShell = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") shell?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    });
+    const started = await start(work, toShell);
+    shell = started.shell;
+    try {
+      expect(shell).toBeDefined();
+      expect(existsSync(file)).toBe(false);
+      writeFileSync(later, "x=y\n");
+      (await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } })).end();
+      expect(await until(() => (existsSync(later) ? undefined : true))).toBe(true);
+      shell?.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\n${line("E", 5, work, "make ", "120 30")}\n`);
+      const message = await until(() => shown.find((message) => message.cmd === "show"));
+      expect(message?.items.map((item: any) => item.label)).toEqual(["build"]);
+    } finally {
+      shell?.end();
+      started.daemon.kill();
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
   }, 20000);
 });
