@@ -518,6 +518,27 @@ describe("kubectl patch", () => {
       expect(logs.script(["kubectl", "logs", flag, "10", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
     }
   });
+
+  test("-n in a group of short flags, or with the namespace attached, is read like -n NAME", async () => {
+    const patched = await patchedKubectl();
+    const pods = patched.subcommands.find((s: any) => s.name === "logs").args[0].generators;
+    const resources = patched.subcommands.find((s: any) => s.name === "get").args[1].generators;
+    expect(pods.script(["kubectl", "logs", "-fn", "kube-system", ""])).toEqual(["kubectl", "-n", "kube-system", "get", "pods", "-o", "name"]);
+    expect(pods.script(["kubectl", "logs", "-nkube-system", ""])).toEqual(["kubectl", "-nkube-system", "get", "pods", "-o", "name"]);
+    expect(pods.script(["kubectl", "logs", "-pfnkube-system", ""])).toEqual(["kubectl", "-nkube-system", "get", "pods", "-o", "name"]);
+    expect(resources.script(["kubectl", "get", "pods", "-wn", "staging", ""])).toEqual(["kubectl", "-n", "staging", "get", "pods", "-o", "name"]);
+    expect(resources.script(["kubectl", "get", "pods", "-lapp=web", ""])).toEqual(["kubectl", "-lapp=web", "get", "pods", "-o", "name"]);
+  });
+
+  test("the letters or the word after a flag that takes a value are its value, not a namespace or a resource type", async () => {
+    const patched = await patchedKubectl();
+    const pods = patched.subcommands.find((s: any) => s.name === "logs").args[0].generators;
+    const resources = patched.subcommands.find((s: any) => s.name === "get").args[1].generators;
+    expect(resources.script(["kubectl", "get", "pods", "-oname", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
+    expect(resources.script(["kubectl", "get", "-fn", "pods", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
+    expect(pods.script(["kubectl", "logs", "-cnginx", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
+    expect(pods.script(["kubectl", "logs", "-fc", "nginx", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
+  });
 });
 
 describe("shell command aliases", () => {
