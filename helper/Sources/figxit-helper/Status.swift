@@ -937,7 +937,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         let running = engine?.running == true || Install.engineRunning
         item.button?.appearsDisabled = !running
         let shells = Install.shellCount
-        stateItem.title = running ? (shells > 0 ? "Running, \(shells) \(shells == 1 ? "terminal" : "terminals") connected" : "Running, no terminal connected") : (engine?.paused == true ? "Suggestions are paused" : "Engine is not running")
+        stateItem.title = running ? (shells > 0 ? "Running, \(shells) \(shells == 1 ? "terminal" : "terminals") connected" : "Running, no terminal connected") : (engine?.paused == true ? "Suggestions are paused" : engine?.gaveUp == true ? "Engine keeps crashing" : "Engine is not running")
         pauseItem.title = engine?.paused == true ? "Resume Suggestions" : "Pause Suggestions"
         restartItem.isEnabled = engine?.paused == false
         let attention = Install.splitSeen && !AXIsProcessTrusted()
