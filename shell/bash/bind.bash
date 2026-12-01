@@ -1,9 +1,10 @@
 _figxit_bind() {
   local map=$1 tag=${1:0:1} line key value id=0 name wrap
-  local -A function macro command
+  local -A function macro command colon
   local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
   local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert bracketed-paste-begin ' plain="bind -m $map" wrapped="bind -m $map"
+  _figxit_plain["$map-complete"]="bind -m $map" _figxit_wrapped["$map-complete"]="bind -m $map"
   while IFS= read -r line; do
     if [[ $line =~ ^\"(.+)\":\ (.+)$ ]]; then
       function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
@@ -15,13 +16,14 @@ _figxit_bind() {
     [[ $line =~ ^\"(.+)\":\ \"(.*)\"$ ]] && macro[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m "$map" -s)
   while IFS= read -r line; do
-    [[ $line =~ ^\"(.+)\":?\ \"(.*)\"$ ]] && command[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+    [[ $line =~ ^\"(.+)\"(:?)\ \"(.*)\"$ ]] && command[${BASH_REMATCH[1]}]=${BASH_REMATCH[3]} colon[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m "$map" -X)
 
-  bind -m "$map" -x '"\C-x\C-_h": _figxit_hook'
-  bind -m "$map" -x '"\C-x\C-_m": _figxit_modal'
-  bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal; _figxit_unwrap $map"
-  bind -m "$map" -x '"\C-x\C-_d": _figxit_done'
+  bind -m "$map" -x "\"\\C-x\\C-_h\": _figxit_hook \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_m\": _figxit_modal \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_i\": _figxit_modal \"\$_\"; _figxit_unwrap $map \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_c\": _figxit_modal \"\$_\"; _figxit_unwrap $map-complete \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_d\": _figxit_done \"\$_\""
   bind -m "$map" '"\C-x\C-_p": ""'
   for key in "${!function[@]}"; do
     value=${function[$key]}
@@ -29,8 +31,10 @@ _figxit_bind() {
       reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
       beginning-of-history | end-of-history | possible-*completions | quoted-insert | bracketed-paste-begin) wrap='\C-x\C-_m' ;;
       *edit-and-execute-command) wrap='\C-x\C-_d' ;;
+      *kill* | *rubout | unix-line-discard | *yank* | copy-*) continue ;;
       *) wrap= ;;
     esac
+    [[ -z $wrap && $value == *complete* && $edit == *" $key "* ]] && wrap='\C-x\C-_c'
     if [[ $value == self-insert && ( ${#key} == 1 || $key == '\"' || $key == '\\' || $key =~ ^\\[23][0-7][0-7]$ ) ]]; then
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
@@ -47,6 +51,10 @@ _figxit_bind() {
         plain+=" '\"$key\": $value'"
         wrapped+=" '\"$key\": \"$wrap\"'"
       fi
+      if [[ $wrap == '\C-x\C-_c'* ]]; then
+        _figxit_plain["$map-complete"]+=" '\"$key\": $value'"
+        _figxit_wrapped["$map-complete"]+=" '\"$key\": \"$wrap\"'"
+      fi
     fi
   done
   _figxit_plain["$map"]=$plain
@@ -56,12 +64,26 @@ _figxit_bind() {
   for key in "${!nav[@]}"; do
     name=$tag$(( id++ ))
     if [[ -n ${command[$key]+x} ]]; then
-      _figxit_pass[$name]="bind -m $map -x '\"\\C-x\\C-_2$name\": \"${command[$key]//\'/\'\\\'\'}\"'"
+      value=${command[$key]}
+      if [[ -n ${colon[$key]} ]]; then
+        line=${value//\\\\/$'\1'}
+        line=${line//\\\"/\"}
+        line=${line//$'\1'/\\}
+        [[ $line == [\"\']* ]] && line=\"$value\"
+        line="\"\\C-x\\C-_2$name\": $line"
+      else
+        line="\"\\C-x\\C-_2$name\" \"$value\""
+      fi
+      _figxit_pass[$name]="bind -m $map -x '${line//\'/\'\\\'\'}'"
     elif [[ -n ${macro[$key]+x} ]]; then
-      [[ ${macro[$key]} == *'\C-x\C-_'* ]] && continue
+      [[ ${macro[$key]} =~ ^'\C-x\C-_1'[a-z][0-9]+'\C-x\C-_2'[a-z][0-9]+('\C-x\C-_h')?$ ]] && continue
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": \"${macro[$key]//\'/\'\\\'\'}\"'"
     elif [[ -n ${function[$key]+x} ]]; then
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": ${function[$key]}'"
+      if [[ ${nav[$key]} == tab ]]; then
+        _figxit_plain["$map-complete"]+=" '\"$key\": ${function[$key]}'"
+        _figxit_wrapped["$map-complete"]+=" '\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\"'"
+      fi
     else
       _figxit_pass[$name]="bind -m $map '\"\\C-x\\C-_2$name\": \"\"'"
     fi
@@ -69,7 +91,7 @@ _figxit_bind() {
     _figxit_route[$name]=
     _figxit_to "$name" pass
     set -- ${nav[$key]}
-    bind -m "$map" -x "\"\\C-x\\C-_1$name\": _figxit_$1 $name $2"
+    bind -m "$map" -x "\"\\C-x\\C-_1$name\": _figxit_$1 $name $2 \"\$_\""
     if [[ $1 == move ]]; then
       bind -m "$map" "\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\\C-x\\C-_h\""
     else
@@ -78,14 +100,14 @@ _figxit_bind() {
   done
 
   if [[ $map == emacs ]]; then
-    bind -m emacs -x "\"$(printf '\033')\": _figxit_esc"
+    bind -m emacs -x "\"$(printf '\033')\": _figxit_esc \"\$_\""
   else
-    bind -m "$map" -x '"\C-x\C-_e": _figxit_esc'
+    bind -m "$map" -x "\"\\C-x\\C-_e\": _figxit_esc \"\$_\""
     bind -m "$map" "\"\\C-x\\C-_v\": ${function['\e']:-vi-movement-mode}"
     bind -m "$map" '"\e": "\C-x\C-_e\C-x\C-_v"'
   fi
 
-  bind -m "$map" -x "\"\\C-x\\C-_r\": _figxit_report $map"
+  bind -m "$map" -x "\"\\C-x\\C-_r\": _figxit_report $map \"\$_\""
   bind -m "$map" '"\e[?": "\C-x\C-_r\C-x\C-_p"'
 }
 
@@ -95,18 +117,19 @@ _figxit_bind_command() {
   while IFS= read -r line; do
     [[ $line =~ ^\"(.+)\":\ (.+)$ ]] && function[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
   done < <(bind -m vi-command -p)
-  bind -m vi-command -x '"\C-x\C-_d": _figxit_done'
+  bind -m vi-command -x "\"\\C-x\\C-_d\": _figxit_done \"\$_\""
   for key in "${!function[@]}"; do
     [[ $key == '\C-m' || $key == '\C-j' || ${function[$key]} == *edit-and-execute-command ]] || continue
     bind -m vi-command "\"\\C-x\\C-_a$id\": ${function[$key]}"
     bind -m vi-command "\"$key\": \"\\C-x\\C-_d\\C-x\\C-_a$(( id++ ))\""
   done
-  bind -m vi-command -x '"\C-x\C-_r": _figxit_report vi-command'
+  bind -m vi-command -x "\"\\C-x\\C-_r\": _figxit_report vi-command \"\$_\""
   bind -m vi-command '"\C-x\C-_p": ""'
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
 }
 
 _figxit_unwrap() {
+  _figxit_rewrap
   eval "${_figxit_plain[$1]}"
   _figxit_unwrapped=$1
 }
