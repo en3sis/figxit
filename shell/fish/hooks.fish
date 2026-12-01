@@ -1,5 +1,9 @@
 function _figxit_state
-    set -g _figxit_buffer "$(commandline)"
+    set -l lines (commandline)
+    set -g _figxit_buffer $lines[1]
+    for line in $lines[2..-1]
+        set _figxit_buffer "$_figxit_buffer"\n"$line"
+    end
     set -g _figxit_cursor (commandline -C)
 end
 
@@ -91,8 +95,13 @@ function _figxit_prompt --on-event fish_prompt
     set -l seen
     if test -n "$_figxit_pid"
         test -r $_figxit_dir/seen; and read seen <$_figxit_dir/seen
-        if test $_figxit_lost -eq 1 -o "$seen" != "$_figxit_turn"; and not command kill -0 $_figxit_pid 2>/dev/null
-            set _figxit_pid
+        if test $_figxit_lost -eq 1 -o "$seen" != "$_figxit_turn"
+            if string match -q -- "T* --dir $_figxit_dir $fish_pid" (command ps -o stat=,args= -p $_figxit_pid)
+                command kill -KILL $_figxit_pid
+                set _figxit_pid
+            else if not command kill -0 $_figxit_pid 2>/dev/null
+                set _figxit_pid
+            end
         end
     end
     set _figxit_lost 0

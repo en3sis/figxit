@@ -1,7 +1,7 @@
 import { appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { ENGINE_SOCK } from "./paths";
 
 const SEP = "\x1f";
@@ -16,9 +16,16 @@ const PASTE_MS = 2000;
 const PASTE_LIMIT = 1 << 22;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
+const FIONREAD = 0x4004667f;
+const TIOCSTI = 0x80017472;
+const ICANON = 0x100n;
+const SIGTTIN = 21;
+const SIGTTOU = 22;
+const SIG_IGN = 1n;
+const MAX_INPUT = 1024;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
-export const QUERY = `\x1b[c${CELL}\x1b[6n`;
+export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
 const KEYS: Record<string, string> = {
   "\r": "enter",
   "\n": "enter",
@@ -56,6 +63,8 @@ export interface Wires {
   tty: (text: string) => boolean;
   delay: (run: () => void, ms: number) => () => void;
   locate?: (cols: string, lines: string, hold: () => void) => Located;
+  resume?: () => void;
+  retype?: (keys: Buffer, until: number) => void;
 }
 
 export function parseReports(raw: string, cols: string, lines: string, cell: string, marked = false): { fields: string[] | null; cell: string; typed: string } {
@@ -122,11 +131,39 @@ export function current(lines: string[]): string[] {
   });
 }
 
+// Keys go back to the terminal only when nothing newer is waiting there.
+function handBack(ioctl: (fd: number, request: number, arg: Pointer) => number, fd: number, keys: Uint8Array): boolean {
+  const count = new Int32Array(1);
+  if (ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return false;
+  const byte = new Uint8Array(1);
+  for (const key of keys) {
+    byte[0] = key;
+    if (ioctl(fd, TIOCSTI, ptr(byte)) !== 0) return false;
+  }
+  return true;
+}
+
+export function retype(keys: Uint8Array): boolean {
+  try {
+    const { __ioctl, tcgetattr } = dlopen("libSystem.B.dylib", {
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+      tcgetattr: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
+    }).symbols;
+    const fd = openSync("/dev/tty", "r");
+    const mode = new BigUint64Array(9);
+    if (tcgetattr(fd, ptr(mode)) !== 0 || mode[3]! & ICANON) return false;
+    return handBack(__ioctl, fd, keys);
+  } catch {
+    return false;
+  }
+}
+
 export class Bridge {
   hello = "";
   private plain = false;
   private typing = false;
   private reports = true;
+  private paused = false;
   private again = false;
   private asked: string | null = null;
   private next: string | null = null;
@@ -151,10 +188,12 @@ export class Bridge {
         this.position = this.expected === null || f[1] === this.expected ? this.located : null;
         this.located = null;
         break;
-      case "a":
-        this.accepting = f[1] ?? "";
-        if (!this.wires.engine(f[2] === "R" ? (f[3] === "1" ? `R${SEP}1` : "R") : "A")) this.answer(`-1${SEP}`);
+      case "a": {
+        const id = f[1] ?? "";
+        this.accepting = id;
+        if (!this.wires.engine(f[2] === "R" ? `R${SEP}${f[3] === "1" ? 1 : ""}${SEP}${id}` : `A${SEP}${id}`)) this.answer(`${id}${SEP}-1${SEP}`);
         return;
+      }
       case "p": {
         let notes = 0;
         const hold = () => this.wires.shell(`r${SEP}+${f[1] ?? ""}${SEP}${++notes}`);
@@ -168,6 +207,8 @@ export class Bridge {
       }
       case "L":
         this.idle();
+        this.paused = false;
+        this.wires.resume?.();
         if (f[1]) this.wires.shell(`s${SEP}${f[1]}`);
         break;
       case "N":
@@ -181,6 +222,10 @@ export class Bridge {
       case "c":
         this.report(f.slice(1));
         return;
+      case "t":
+        this.wires.retype?.(Buffer.from(f[2] ?? "", "hex"), Number(f[1]) || 0);
+        this.wires.shell("t");
+        return;
     }
     this.wires.engine(line);
   }
@@ -193,13 +238,13 @@ export class Bridge {
 
   lost() {
     this.idle();
-    if (this.accepting !== null) this.answer(`-1${SEP}`);
+    if (this.accepting !== null) this.answer(`${this.accepting}${SEP}-1${SEP}`);
     this.wires.shell(`S${SEP}0`);
   }
 
   private answer(rest: string) {
-    this.wires.shell(`r${SEP}${this.accepting}${SEP}${rest}`);
-    this.accepting = null;
+    this.wires.shell(`r${SEP}${rest}`);
+    if (rest.startsWith(`${this.accepting}${SEP}`)) this.accepting = null;
   }
 
   private idle() {
@@ -219,7 +264,7 @@ export class Bridge {
       else this.empty(seq);
       return;
     }
-    if (!this.plain || !this.reports || !this.typing) return this.empty(seq);
+    if (!this.plain || !this.reports || this.paused || !this.typing) return this.empty(seq);
     this.next = seq;
     if (this.asked !== null) return;
     this.settle ??= this.wires.delay(() => {
@@ -227,10 +272,7 @@ export class Bridge {
       const wanted = this.next;
       this.next = null;
       if (wanted === null) return;
-      if (!this.wires.tty(QUERY)) {
-        this.reports = false;
-        return this.empty(wanted);
-      }
+      if (!this.wires.tty(QUERY)) return this.empty(wanted);
       this.asked = wanted;
       this.expire = this.wires.delay(() => this.report([]), REPORT_MS);
     }, SETTLE_MS);
@@ -246,7 +288,8 @@ export class Bridge {
     this.again = retry;
     if (retry) this.next ??= seq;
     else if (fields.length < 2) {
-      if (fields.length === 0) this.reports = false;
+      if (fields.length === 0) this.paused = true;
+      if (fields[0] === "end") this.reports = false;
       this.empty(seq);
     } else this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
     if (this.next !== null) this.ask(this.next);
@@ -263,19 +306,40 @@ function launch() {
   else if (home && existsSync(join(home, "dist/Figxit.app"))) Bun.spawn(["open", "-g", join(home, "dist/Figxit.app")], quiet);
 }
 
-function terminal() {
+function system() {
+  try {
+    return dlopen("libSystem.B.dylib", {
+      select: { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+      signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+      tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
+      getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
+      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    }).symbols;
+  } catch {
+    return null;
+  }
+}
+
+function terminal(owner: number, calls: ReturnType<typeof system>) {
   let out: number | null = null;
   let input: number | null = null;
   let reports = true;
   let marked: boolean | null = null;
   let size = "";
   let cell = SEP;
-  let select: ((count: number, read: unknown, write: unknown, fail: unknown, wait: unknown) => number) | null | undefined;
+  const select = process.env.FIGXIT_NO_POLL ? null : calls?.select;
   const chunk = Buffer.alloc(4096);
+
+  function owned(fd: number): boolean {
+    if (!calls) return true;
+    const group = calls.tcgetpgrp(fd);
+    return group > 0 && group === calls.getpgid(owner);
+  }
 
   function write(text: string): boolean {
     try {
       out ??= openSync("/dev/tty", "w");
+      if (!owned(out)) return false;
       writeSync(out, text);
       return true;
     } catch {
@@ -302,20 +366,17 @@ function terminal() {
   }
 
   function waiting(ms = 0): boolean {
-    if (select === undefined) {
-      try {
-        if (process.env.FIGXIT_NO_POLL) throw new Error("off");
-        const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
-        select = dlopen("libSystem.B.dylib", { select: kinds }).symbols.select;
-      } catch {
-        select = null;
-      }
-    }
     const fd = source();
     if (!select || fd === null || fd >= 1024) return false;
     const set = new Uint8Array(128);
     set[fd >> 3] = 1 << (fd & 7);
     return select(fd + 1, ptr(set), null, null, ptr(Int32Array.of(Math.floor(ms / 1000), 0, Math.ceil((ms % 1000) * 1000), 0))) > 0;
+  }
+
+  function retype(keys: Buffer, until: number) {
+    if (!calls || keys.length > MAX_INPUT || Date.now() >= until) return;
+    const fd = source();
+    if (fd !== null) handBack(calls.__ioctl, fd, keys);
   }
 
   function locate(cols: string, lines: string, hold: () => void): Located {
@@ -373,7 +434,7 @@ function terminal() {
     return { fields: parsed.fields, typed: pasted > PASTE_LIMIT ? "" : typed(raw + parsed.typed), busy };
   }
 
-  return { write, locate };
+  return { write, locate, retype, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -466,7 +527,9 @@ export async function bridge(args: string[]) {
   let retryAt = 0;
   let held: string | null = null;
   let fromEngine = "";
-  const tty = terminal();
+  const calls = system();
+  for (const signal of [SIGTTIN, SIGTTOU]) calls?.signal(signal, SIG_IGN);
+  const tty = terminal(dir ? 0 : parent, calls);
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
@@ -491,7 +554,7 @@ export async function bridge(args: string[]) {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
-    ...(dir ? { locate: tty.locate } : {}),
+    ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype }),
   });
 
   async function connect() {
