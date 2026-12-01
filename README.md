@@ -238,10 +238,26 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 
 Figxit runs on your Mac. It reads your shell history and the files in the current folder, and sends neither anywhere.
 
-Figxit makes two kinds of network requests, both to figxit.com:
+Figxit makes two kinds of network requests of its own, both to figxit.com:
 
 - The daily update check, which reads one file. I count those checks and the app downloads by version and date, with no IP address and no identifier. You can turn the check off in Settings.
 - Extra completions, only the ones you download. When an app update changes one you have, the engine downloads the new version.
+
+To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings. A few specs look things up online on their own while you type:
+
+| Completion | Host | Sends the word you type |
+|---|---|---|
+| `yarn create`, `bun create` | api.npms.io | Yes |
+| `mgnl search`, `@magnolia/cli search` | api.npms.io, or registry.npmjs.org when the word ends in `@` | Yes |
+| `degit` | api.github.com | Yes |
+| `rustup toolchain install` | api.github.com, through `gh` when it is installed | No |
+| `black --required-version` | api.github.com, through `gh` | No |
+| `nativescript create --template` (also `ns` and `tns`), `stepzen import` | api.github.com | No |
+| `deno upgrade --version`, `deployctl upgrade` | cdn.deno.land | No |
+| `shadcn-ui add`, `shadcn-ui diff` | raw.githubusercontent.com | No |
+| `dapr init --runtime-version` | hub.docker.com | No |
+
+Package, crate, gem and image names, such as after `npm install`, `cargo add` or `docker pull`, are not looked up.
 
 Words from your history that look like secrets, such as a `--token` value or `API_KEY=...`, are not shown.
 

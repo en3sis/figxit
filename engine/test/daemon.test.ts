@@ -33,6 +33,8 @@ const SPECS = {
   pwo: '{ name: "pwo", options: [{ name: "-o", args: [null] }], args: [{ name: "file" }, { suggestions: ["five"] }] }',
   pwt: '{ name: "pwt", subcommands: [{ name: "ok" }], get options() { throw new Error("broken spec"); } }',
   pwl: '{ name: "pwl", args: { generators: [{ custom: async () => { await Bun.sleep(100); return [{ get name() { throw new Error("late failure"); } }]; } }] } }',
+  pwm: '(() => { let runs = 0; return { name: "pwm", args: { generators: { cache: { strategy: "max-age", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }] : (await Bun.sleep(300), [{ name: "new-a" }])) } } }; })()',
+  pwr: '(() => { let runs = 0; return { name: "pwr", args: { generators: { cache: { strategy: "stale-while-revalidate", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }, { name: "old-b" }] : (await Bun.sleep(300), [{ name: "new-a" }, { name: "new-b" }])) } } }; })()',
 };
 
 async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}) {
@@ -966,12 +968,14 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", 1, "newrow "));
   }, 20000);
 
-  test("a late list without the row an arrow moved to keeps the list on screen", async () => {
+  test("a late list without the row an arrow moved to replaces the list and clears the pick", async () => {
     await show(type("cached p"));
     expect(labels(await show(type("cached p")))).toEqual(["pa", "pb"]);
     expect(await down()).toBeDefined();
+    const from = shown.length;
     await finish("cached");
-    expect(await accept()).toBe(line("A", 1, "pb "));
+    expect(labels(await until(() => shown.slice(from).find((message) => message.cmd === "show")))).toEqual(["pc"]);
+    expect(await accept()).toBe(line("A", 1, "pc "));
   }, 20000);
 
   test("a cursor answer to an older query does not place the popup of a newer one", async () => {
@@ -1124,6 +1128,25 @@ describe("daemon", () => {
     const message = await show(type("git --b"));
     expect(message?.selected).toBe(0);
     expect(await enter()).toBe(line("A", 3, "--bare ", 1));
+  }, 20000);
+
+  test("values older than their cache time are not shown again: the popup waits for the new rows, and Tab inserts one", async () => {
+    expect((await show(type("pwm ")))?.items.map((item: any) => item.label)).toEqual(["old-a"]);
+    await Bun.sleep(10);
+    expect((await show(type("pwm ")))?.items.map((item: any) => item.label)).toEqual(["new-a"]);
+    expect(await accept()).toBe(line("A", 0, "new-a "));
+  }, 20000);
+
+  test("a refresh that drops the row picked with Down replaces the list and clears the pick", async () => {
+    expect((await show(type("pwr ")))?.items.map((item: any) => item.label)).toEqual(["old-a", "old-b"]);
+    await Bun.sleep(10);
+    const from = type("pwr ");
+    expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["old-a", "old-b"]);
+    shell?.write(`${line("K", "down")}\n`);
+    const message = await until(() => shown.slice(from).find((message) => message.cmd === "show" && message.items[0]?.label === "new-a"));
+    expect(message?.items.map((item: any) => item.label)).toEqual(["new-a", "new-b"]);
+    expect(message?.selected).toBe(-1);
+    expect(await accept()).toBe(line("A", 0, "new-a "));
   }, 20000);
 
   test("removes the error file of an earlier run when it starts", () => {

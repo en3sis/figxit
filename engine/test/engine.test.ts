@@ -13,7 +13,7 @@ import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
 import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync } from "../src/suggest";
-import { expandAlias, fileCandidates } from "../src/generators";
+import { execute, expandAlias, fileCandidates, lookup, type GenContext } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
@@ -820,6 +820,206 @@ describe("commands", () => {
     expect(short?.items.map((i) => [i.label, i.run === true])).toEqual([["restart", false], ["run-script", false]]);
     expect(await suggest("pkg run", 7, "/", historyOf([]), NOW)).toBeNull();
   });
+});
+
+describe("values from commands", () => {
+  const left = (marker: string) => Bun.spawnSync(["pgrep", "-f", marker]).stdout.toString().trim();
+  const names = (value: unknown[] | undefined) => value?.map((item) => (item as { name: string }).name);
+  const rows = (count: number) => async () => Array.from({ length: count }, (_, index) => ({ name: `row${index}` }));
+  const context = (cwd: string): GenContext => ({ tokens: ["fill", ""], cwd, prefix: "", plain: true });
+
+  for (const [index, [name, script]] of [
+    ["a pipeline", "sleep SECONDS | cat"],
+    ["a child left running in the background", "sleep SECONDS & echo started"],
+    ["a command that ignores SIGTERM", "trap '' TERM; sleep SECONDS; echo done"],
+  ].entries()) {
+    test(`${name} past its timeout: nothing comes back, and every process it started stops`, async () => {
+      const marker = `sleep 30.${process.pid}${index}`;
+      try {
+        const started = Date.now();
+        const result = await Promise.race([execute(script!.replace("sleep SECONDS", marker), "/", 200), Bun.sleep(3000).then(() => null)]);
+        expect(Date.now() - started).toBeLessThan(1000);
+        expect(result?.stdout).toBe("");
+        for (const stop = Date.now() + 2000; left(marker) && Date.now() < stop; ) await Bun.sleep(20);
+        expect(left(marker)).toBe("");
+      } finally {
+        Bun.spawnSync(["pkill", "-9", "-f", marker]);
+      }
+    }, 10000);
+  }
+
+  test("a generator still running when its time is up starts no more commands", async () => {
+    const late = join(mkdtempSync(join(tmpdir(), "figxit-")), "late");
+    let asked: Promise<unknown> | undefined;
+    registerSpec("slowfill", {
+      name: "slowfill",
+      args: {
+        name: "value",
+        generators: {
+          custom: async (_tokens: string[], run: (input: unknown) => Promise<unknown>) => {
+            await Bun.sleep(2700);
+            asked = run({ command: "touch", args: [late] });
+            await asked;
+            return [{ name: "late" }];
+          },
+        },
+      },
+    });
+    expect(await suggest("slowfill ", 9, "/", historyOf([]), NOW)).toBeNull();
+    for (const stop = Date.now() + 2000; !asked && Date.now() < stop; ) await Bun.sleep(10);
+    expect(asked).toBeDefined();
+    await asked;
+    expect(existsSync(late)).toBe(false);
+  }, 10000);
+
+  for (const [name, code, value] of [
+    ["a custom generator", 'await lookup({ custom: async () => [{ name: "a" }] }, ctx).refresh', [{ name: "a" }]],
+    ["a script generator", 'await lookup({ script: ["echo", "a"], splitOn: "\\n" }, ctx).refresh', [{ name: "a" }]],
+    ["an alias from a function", 'await expandAlias(() => "git status", "g", "/")', ["git", "status"]],
+  ] as const) {
+    test(`once ${name} returns, a short-lived process exits without waiting out its time limit`, async () => {
+      const work = mkdtempSync(join(tmpdir(), "figxit-exit-"));
+      try {
+        writeFileSync(
+          join(work, "run.ts"),
+          `
+import { expandAlias, lookup } from "${join(import.meta.dir, "../src/generators")}";
+const ctx = { tokens: ["fill", ""], cwd: "/", prefix: "", plain: true };
+console.log(JSON.stringify([${code}, Date.now()]));
+`,
+        );
+        const proc = Bun.spawn([process.execPath, join(work, "run.ts")], { env: pinnedEnv(work), stdout: "pipe", stderr: "ignore" });
+        const [result, returned] = JSON.parse(await new Response(proc.stdout).text());
+        await proc.exited;
+        expect(result).toEqual(value);
+        expect(Date.now() - returned).toBeLessThan(500);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    }, 10000);
+  }
+
+  test("a command that prints more than 2 MB is stopped, and its output is cut at the last full line", async () => {
+    const { stdout } = await execute(["sh", "-c", "yes 0123456789abcdef | head -c 50000000"], "/", 5000);
+    expect(stdout.length).toBeLessThanOrEqual(2_000_000);
+    expect(stdout.length).toBeGreaterThan(1_000_000);
+    expect([...new Set(stdout.split("\n"))]).toEqual(["0123456789abcdef"]);
+  }, 10000);
+
+  test("a list older than its cache time comes back only when the spec allows stale rows", async () => {
+    let runs = 0;
+    const counted = async () => [{ name: `run-${++runs}` }];
+    const plain = { custom: counted };
+    const maxAge = { cache: { strategy: "max-age", ttl: 10 }, custom: counted };
+    const stale = { cache: { strategy: "stale-while-revalidate", ttl: 10 }, custom: counted };
+    const ttlOnly = { cache: { ttl: 10 }, custom: counted };
+    const ctx = context("/stale");
+    const at = NOW + 20 * DAY;
+    for (const generator of [plain, maxAge, stale, ttlOnly]) await lookup(generator, ctx, at).refresh;
+    const later = [lookup(plain, ctx, at + 3500), lookup(maxAge, ctx, at + 500), lookup(stale, ctx, at + 500), lookup(ttlOnly, ctx, at + 500)];
+    expect(later.map((found) => names(found.value))).toEqual([undefined, undefined, ["run-3"], ["run-4"]]);
+    expect(later.every((found) => found.refresh)).toBe(true);
+    await Promise.all(later.map((found) => found.refresh));
+  });
+
+  test("a list stays fresh for its cache time counted from when its command finished", async () => {
+    const slow = { cache: { ttl: 1000 }, custom: async () => (await Bun.sleep(300), [{ name: "done" }]) };
+    const ctx = context("/slow");
+    const at = NOW + 25 * DAY;
+    await lookup(slow, ctx, at).refresh;
+    const later = lookup(slow, ctx, at + 1200);
+    expect(names(later.value)).toEqual(["done"]);
+    expect(later.refresh).toBeUndefined();
+    await later.refresh;
+  });
+
+  test("the cache keeps 20,000 rows of a list and 50,000 rows in all, and the oldest list leaves first", async () => {
+    const big = { cache: { ttl: DAY }, custom: rows(100_000) };
+    const kept = { cache: { ttl: DAY }, custom: rows(20_000) };
+    const at = NOW + 30 * DAY;
+    expect((await lookup(big, context("/big"), at).refresh)?.length).toBe(20_000);
+    for (let i = 0; i < 2; i++) await lookup(kept, context(`/fill${i}`), at).refresh;
+    const first = lookup(big, context("/big"), at + 100);
+    expect(first.value).toBeUndefined();
+    expect(lookup(kept, context("/fill1"), at + 100).value?.length).toBe(20_000);
+    await first.refresh;
+  });
+
+  test("a long list sorted by name still completes the names at its end", async () => {
+    const packages = ["fizsh", ...Array.from({ length: 9000 }, (_, index) => `pkg${index}`), "zsh"];
+    registerSpec("longfill", { name: "longfill", args: { name: "package", generators: { custom: async () => packages.map((name) => ({ name })) } } });
+    const labels = async (line: string) => (await suggest(line, line.length, "/", historyOf([]), NOW))?.items.map((item) => item.label);
+    expect(await labels("longfill zs")).toEqual(["zsh"]);
+    expect(await labels("longfill zsh")).toEqual(["zsh"]);
+  });
+
+  test("an expired list leaves the cache before lists still in their cache time", async () => {
+    const kept = { cache: { ttl: DAY }, custom: rows(5000) };
+    const brief = { cache: { strategy: "max-age", ttl: 10 }, custom: rows(5000) };
+    const at = NOW + 35 * DAY;
+    await lookup(kept, context("/first"), at).refresh;
+    await lookup(brief, context("/brief"), at).refresh;
+    for (let i = 0; i < 9; i++) await lookup(kept, context(`/more${i}`), at + 100).refresh;
+    expect(lookup(kept, context("/first"), at + 200).value?.length).toBe(5000);
+    const gone = lookup(brief, context("/brief"), at + 200);
+    expect(gone.value).toBeUndefined();
+    await gone.refresh;
+  });
+
+  test("a repeating argument whose lookup waits for a pause opens no list until a letter is typed", async () => {
+    const cwd = project({});
+    let runs = 0;
+    registerSpec("fetchpkg", {
+      name: "fetchpkg",
+      args: {
+        name: "package",
+        isVariadic: true,
+        debounce: true,
+        generators: {
+          custom: async () => {
+            runs++;
+            return [{ name: "left-pad" }];
+          },
+        },
+      },
+    });
+    const history = historyOf([["fetchpkg alpha beta", cwd]]);
+    expect(await suggest("fetchpkg alpha ", 15, cwd, history, NOW)).toBeNull();
+    expect((await suggest("fetchpkg alpha b", 16, cwd, history, NOW))?.items.map((i) => i.label)).toEqual(["beta"]);
+    expect(runs).toBe(0);
+  });
+
+  test("yarn create, degit, deno upgrade and mgnl search reach only hosts the README names", async () => {
+    const work = mkdtempSync(join(tmpdir(), "figxit-net-"));
+    const root = join(import.meta.dir, "..");
+    try {
+      writeFileSync(join(work, "curl"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FX_CALLS"\n');
+      chmodSync(join(work, "curl"), 0o755);
+      writeFileSync(
+        join(work, "run.ts"),
+        `
+import { History } from "${root}/src/history";
+import { suggest } from "${root}/src/suggest";
+for (const line of ["yarn create acme", "degit acme/", "deno upgrade --version ", "mgnl search acme@"]) await (await suggest(line, line.length, "${work}", new History("/nonexistent"))).more;
+`,
+      );
+      const proxy = "http://127.0.0.1:9";
+      const env = { ...pinnedEnv(work), PATH: `${work}:${process.env.PATH}`, FX_CALLS: join(work, "calls"), ALL_PROXY: proxy, HTTPS_PROXY: proxy, HTTP_PROXY: proxy };
+      await Bun.spawn([process.execPath, join(work, "run.ts")], { env, stdout: "ignore", stderr: "ignore" }).exited;
+      const calls = existsSync(join(work, "calls")) ? readFileSync(join(work, "calls"), "utf8") : "";
+      const urls = (calls.match(/https:\/\/\S+/g) ?? []).sort();
+      expect(urls).toEqual([
+        "https://api.github.com/users/acme/repos",
+        "https://api.npms.io/v2/search?q=create-acme&size=20",
+        "https://cdn.deno.land/deno/meta/versions.json",
+        "https://registry.npmjs.org/acme",
+      ]);
+      const privacy = readFileSync(join(root, "../README.md"), "utf8").split("\n## Privacy\n")[1]!.split("\n## ")[0]!;
+      for (const url of urls) expect(privacy).toContain(new URL(url).host);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 20000);
 });
 
 describe("aliases", () => {
