@@ -800,6 +800,23 @@ describe("zsh cursor query", () => {
   );
 
   test(
+    "with Esc Esc bound, an Esc typed right before a first reply that comes in two parts stays an Esc",
+    async () => {
+      const z = await start({ FX_KEYS: "1" });
+      try {
+        await z.typed("wc ");
+        await z.query(6, [ESC, 10, ESC, 30, reply("").slice(1)]);
+        await z.until("Esc", () => z.lines().includes("ESC"));
+        expect(await z.line()).toEqual(["LINE [wc ] REPORTS 1"]);
+        expect(z.sent()).toEqual(["SENT C|6|5|12|120|35|"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
     "Esc Esc with the first reply of a shell between the two presses runs the Esc Esc binding",
     async () => {
       const z = await start({ FX_KEYS: "1" });
@@ -1177,12 +1194,13 @@ describe.skipIf(!bash)("bash with the bridge", () => {
       "PS1='> '",
       "_fx_line() { local l=${READLINE_LINE//$'\\r'/'\\r'}; printf 'LINE [%s]\\n' \"${l//$'\\n'/'\\n'}\" >>\"$FX_OUT\"; }",
       "bind -x '\"\\e[24~\": _fx_line'",
+      'eval "$FX_SETUP"',
       `source ${root}/shell/bash/figxit.bash`,
       "",
     ].join("\n"),
   );
 
-  async function start() {
+  async function start(setup = "") {
     const dir = mkdtempSync("/tmp/fx-");
     const sock = join(dir, "e.sock");
     const out = join(dir, "out");
@@ -1219,6 +1237,7 @@ describe.skipIf(!bash)("bash with the bridge", () => {
         FIGXIT_HELPER_SOCK: join(dir, "h.sock"),
         FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
         FX_OUT: out,
+        FX_SETUP: setup,
       },
       terminal: {
         cols: 120,
@@ -1412,6 +1431,61 @@ describe.skipIf(!bash)("bash with the bridge", () => {
         await b.query(2, (reply) => [600, reply.da1 + reply.cell + reply.cpr + reply.end]);
         await b.answer(2);
         expect(b.sent()).toEqual(["C|1", `C|2|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "an Esc typed 10 ms before a reply stays an Esc, and the reply is read",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo h");
+        b.toShell(`S${SEP}1`);
+        await b.query(1, (reply) => [ESC, 10, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        await b.answer(1);
+        expect(await b.line()).toBe("LINE [echo h]");
+        expect(b.received().filter((line) => line.startsWith("C|") || line.startsWith("K|"))).toEqual(["K|esc", `C|1|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "an Esc typed right before a late end marker stays an Esc, and the marker types nothing",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo h");
+        b.toShell(`S${SEP}1`);
+        await b.query(1, (reply) => [reply.da1 + reply.cell + reply.cpr, 200, ESC, 10, reply.end]);
+        await b.answer(1);
+        await b.replied();
+        expect(await b.line()).toBe("LINE [echo h]");
+        await b.until("Esc", () => b.received().includes("K|esc"));
+        expect(b.received().filter((line) => line.startsWith("C|") || line.startsWith("K|"))).toEqual([`C|1|${AT}`, "K|esc"]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a command bound to Esc Esc with bind -x still runs",
+    async () => {
+      const b = await start(`_fx_sudo() { READLINE_LINE="sudo $READLINE_LINE"; READLINE_POINT=\${#READLINE_LINE}; }; bind -x '"\\e\\e": _fx_sudo'`);
+      try {
+        await b.typed("echo a");
+        b.type(ESC);
+        await Bun.sleep(10);
+        b.type(ESC);
+        expect(await b.line()).toBe("LINE [sudo echo a]");
       } finally {
         await b.close();
       }
