@@ -1,5 +1,9 @@
 function _figxit_state
-    set -g _figxit_buffer "$(commandline)"
+    set -l lines (commandline)
+    set -g _figxit_buffer $lines[1]
+    for line in $lines[2..-1]
+        set _figxit_buffer "$_figxit_buffer"\n"$line"
+    end
     set -g _figxit_cursor (commandline -C)
 end
 

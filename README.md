@@ -105,7 +105,12 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
 
 ## Install
 
-1. Download [Figxit.dmg](https://figxit.com/download/Figxit.dmg), open it, and move Figxit to Applications.
+1. Download [Figxit.dmg](https://figxit.com/download/Figxit.dmg), open it, and move Figxit to Applications. Or install it with Homebrew:
+
+   ```bash
+   brew install --cask en3sis/tap/figxit
+   ```
+
 2. Open Figxit. The setup window shows one line for your shell. Click **Add**, or add it yourself:
 
    ```bash
@@ -220,6 +225,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
 - Outside tmux, the terminal must report its cursor position.
+- Warp: no list in Warp's own input editor, which replaces the shell's.
 - Without focus reports (GNU screen, or tmux without `focus-events`), the list does not come back after you switch apps, and can stay over another tab until you type there.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 
