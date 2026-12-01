@@ -191,6 +191,8 @@ Figxit uses Accessibility to read the position and size of the focused text area
 
 Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet.
 
+In bash, Figxit runs a short shell command on most keys. The bash shell integration of VS Code reads the first of these on each line as the start of your command, so the editor can record the wrong command text, such as the previous line. Other bash `DEBUG` traps also run on most keys, unless they skip these commands as bash-preexec does.
+
 ### Zed and Herdr.app (experimental)
 
 Zed and Herdr.app report only their window to Accessibility, not their terminal panes. To place the list in their terminals, turn on **Settings > Experimental > Zed and Herdr terminals**, then quit and reopen the app. If macOS asks whether to allow Figxit Input, click Allow.
@@ -222,6 +224,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - Without Accessibility, the list stays hidden in split panes of the terminal app and in editor terminals.
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
+- bash: after a key that kills or yanks text, such as Ctrl-W, Ctrl-U, Ctrl-K or Ctrl-Y, the list keeps the rows for the line before until your next key. If the line changed, Tab, Enter, Up and Down in that moment work as they do without Figxit.
 - Outside tmux, the terminal must report its cursor position.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 
