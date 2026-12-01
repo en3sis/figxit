@@ -468,6 +468,106 @@ describe("daemon", () => {
     expect([message?.grid.col, message?.caret]).toEqual([COL, -1]);
   }, 20000);
 
+  test("a second engine exits with status 3, and the first one keeps serving", async () => {
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const second = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });
+    expect(await second.exited).toBe(3);
+    expect((await show(type("make dep")))?.items[0]?.label).toBe("deploy");
+  }, 20000);
+
+  async function spare(command = (args: string[]) => args) {
+    const dir = mkdtempSync("/tmp/fx");
+    mkdirSync(join(dir, "proj"));
+    writeFileSync(join(dir, "proj/Makefile"), "deploy:\n");
+    writeFileSync(join(dir, "stopped"), "");
+    const events: string[] = [];
+    const fromEngine = lines((message) => events.push(JSON.parse(message).cmd));
+    const fake = Bun.listen({ unix: join(dir, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk), close() { events.push("close"); } } });
+    const env = { ...pinnedEnv(dir), FIGXIT_SOCK: join(dir, "e.sock"), FIGXIT_HELPER_SOCK: join(dir, "h.sock") };
+    const engine = Bun.spawn(command([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", dir]), { env, stdout: "pipe", stderr: "ignore" });
+    let socket: Socket | undefined;
+    const toShell = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") socket?.write(line("C", f[1]!, 5, COL, 120, 30, "") + "\n");
+    });
+    for (const stop = Date.now() + 15000; !socket && Date.now() < stop; await Bun.sleep(50)) {
+      socket = await Bun.connect({ unix: env.FIGXIT_SOCK, socket: { data: (_socket, chunk) => toShell(chunk) } }).catch(() => undefined);
+    }
+    socket?.write(line("H", process.pid, "", "", process.env.PATH ?? "", "") + "\n");
+    socket?.write(`L\n${line("E", 8, join(dir, "proj"), "make dep", "120 30")}\n`);
+    await until(() => (events.includes("show") ? true : undefined));
+    const after = () => (events.includes("close") ? events.slice(events.lastIndexOf("show")) : undefined);
+    const close = () => {
+      socket?.end();
+      engine.kill("SIGKILL");
+      fake.stop(true);
+      rmSync(dir, { recursive: true, force: true });
+    };
+    return { dir, engine, socket, events, after, close };
+  }
+
+  async function background(prefix: string) {
+    const spared = await spare((args) => ["/bin/sh", "-c", `${prefix}"$0" "$@" >/dev/null & echo $!; wait`, ...args]);
+    const pid = Number(new TextDecoder().decode((await (spared.engine.stdout as ReadableStream<Uint8Array>).getReader().read()).value));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return { ...spared, pid, alive };
+  }
+
+  for (const [name, stop] of [
+    ["SIGTERM", (engine, _socket) => engine.kill("SIGTERM")],
+    ["SIGINT", (engine, _socket) => engine.kill("SIGINT")],
+    ["a T line from a shell", (_engine, socket) => socket?.write("T\n")],
+  ] as [string, (engine: ReturnType<typeof Bun.spawn>, socket: Socket | undefined) => void][]) {
+    test(`${name} while the popup shows: the engine hides it, then exits`, async () => {
+      const { engine, socket, after, close } = await spare();
+      try {
+        stop(engine, socket);
+        expect(await Promise.race([engine.exited, Bun.sleep(8000).then(() => "still running")])).toBe(0);
+        expect(await until(after)).toEqual(["show", "hide", "close"]);
+      } finally {
+        close();
+      }
+    }, 20000);
+  }
+
+  test("an engine the helper started exits when the helper is gone, and hides the popup first", async () => {
+    const { engine, pid, alive, after, close } = await background("FIGXIT_PARENT=$$ ");
+    try {
+      expect(alive()).toBe(true);
+      engine.kill("SIGKILL");
+      expect(await until(() => (alive() ? undefined : "gone"))).toBe("gone");
+      expect(await until(after)).toEqual(["show", "hide", "close"]);
+    } finally {
+      if (pid > 0 && alive()) process.kill(pid, "SIGKILL");
+      close();
+    }
+  }, 20000);
+
+  test("an engine started in the background with SIGINT ignored, as the bridge starts it, keeps serving after SIGINT", async () => {
+    const { dir, socket, events, pid, alive, close } = await background("");
+    const shows = () => events.slice(events.indexOf("show"));
+    try {
+      process.kill(pid, "SIGINT");
+      for (const text of ["make de", "make d"]) {
+        const count = shows().length;
+        socket?.write(`${line("E", text.length, join(dir, "proj"), text, "120 30")}\n`);
+        await until(() => (shows().length > count ? true : undefined));
+      }
+      expect(shows()).toEqual(["show", "show", "show"]);
+      expect(alive()).toBe(true);
+    } finally {
+      if (pid > 0 && alive()) process.kill(pid, "SIGKILL");
+      close();
+    }
+  }, 20000);
+
   test("the shell's alias file completes an alias like its command", async () => {
     const file = join(work, "aliases", String(process.pid));
     writeFileSync(file, "m=make\nll=ls -l\n");

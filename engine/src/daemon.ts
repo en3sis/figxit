@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxGrid, tmuxOrigin, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
 import { Helper } from "./helper";
 import { History } from "./history";
@@ -20,6 +22,7 @@ const FOCUS_MAX_MS = 4000;
 const CURSOR_MS = 500;
 const LOADING_MS = 300;
 const ORIGIN_MS = 1000;
+const WATCH_MS = 2000;
 const ENTER_INSERTS = join(dirname(SOCK), "enter-inserts");
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const PROMPTS = join(dirname(SOCK), "extra-prompts");
@@ -145,6 +148,22 @@ function noteHistory() {
   try {
     writeFileSync(join(dirname(SOCK), "history"), `${history.source ?? ""}\n`);
   } catch {}
+}
+
+async function quit() {
+  await helper.notify({ cmd: "hide" });
+  process.exit(0);
+}
+
+function ignored(signal: number): boolean {
+  try {
+    const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
+    const { sigaction } = dlopen("libSystem.B.dylib", { sigaction: kinds }).symbols;
+    const action = new BigUint64Array(2);
+    return sigaction(signal, null, ptr(action)) === 0 && action[0] === 1n;
+  } catch {
+    return false;
+  }
 }
 
 function count(change: number) {
@@ -425,6 +444,9 @@ function onLine(s: Session, line: string) {
     case "N":
       hide(s);
       break;
+    case "T":
+      quit();
+      break;
   }
 }
 
@@ -434,7 +456,7 @@ export async function daemon() {
   try {
     const probe = await Bun.connect({ unix: SOCK, socket: { data() {} } });
     probe.end();
-    process.exit(0);
+    process.exit(3);
   } catch {}
   try {
     unlinkSync(SOCK);
@@ -444,6 +466,14 @@ export async function daemon() {
   chmodSync(SHELL_ALIASES, 0o700);
   sweepAliases();
   history.refresh(0);
+  process.on("SIGTERM", quit);
+  if (!ignored(constants.signals.SIGINT)) process.on("SIGINT", quit);
+  const parent = Number(process.env.FIGXIT_PARENT);
+  if (parent) {
+    setInterval(() => {
+      if (process.ppid !== parent) quit();
+    }, WATCH_MS);
+  }
   count(0);
   helper.notify({ cmd: "hide" });
 
