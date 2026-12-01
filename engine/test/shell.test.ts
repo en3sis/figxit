@@ -2576,6 +2576,10 @@ describe.skipIf(!bash)("bash reply reader", () => {
   test("says so when the end marker comes without a cursor reply", () => {
     expect(read(`${ESC}[?62c${END}`)).toEqual({ sent: "c|end", left: "" });
   });
+
+  test("keeps the keys typed before the reply, a leading c among them", () => {
+    expect(read(`cd${ESC}[?62c${PLAIN}${ESC}[12;34Re${END}`)).toEqual({ sent: "c|12|34|120|35|20|8|600|960", left: "cde" });
+  });
 });
 
 describe.skipIf(!bash)("bash with the bridge", () => {
@@ -2583,6 +2587,7 @@ describe.skipIf(!bash)("bash with the bridge", () => {
   const SEP = "\x1f";
   const AT = "5|12|120|35|20|8|600|960";
   const last = QUERY.endsWith(`${ESC}[5n`) ? `${ESC}[5n` : `${ESC}[6n`;
+  const got = (b: { lines: () => string[] }) => b.lines().filter((line) => line.startsWith("GOT "));
   const rc = join(work, "bridge.bash");
   writeFileSync(
     rc,
@@ -2827,6 +2832,117 @@ describe.skipIf(!bash)("bash with the bridge", () => {
         await b.query(2, (reply) => [600, reply.da1 + reply.cell + reply.cpr + reply.end]);
         await b.answer(2);
         expect(b.sent()).toEqual(["C|1", `C|2|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "keys typed after Enter, before and inside a late reply, reach the command in order, and the reply does not",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed(`read -r v; echo "GOT [$v]" >>"$FX_OUT"`);
+        await b.query(1, (reply) => [100, "ab", 200, reply.da1 + reply.cell + "c" + reply.cpr + "d\r" + reply.end]);
+        b.type("\r");
+        await b.until("command", () => got(b).length > 0);
+        expect(got(b)).toEqual(["GOT [abcd]"]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a paste typed after Enter and before a late reply reaches the next prompt as a paste",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("true");
+        await b.query(1, (reply) => [300, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        b.type("\r");
+        b.type(`${ESC}[200~p\rq${ESC}[201~`);
+        await b.until("prompt", () => b.prompts() === 2);
+        expect(await b.line()).toBe("LINE [p\\nq]");
+        expect(b.prompts()).toBe(2);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a paste over 1 KB typed after Enter and before a late reply is dropped whole, with no bell",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("true");
+        await b.query(1, (reply) => [300, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        const from = b.screen().length;
+        b.type("\r");
+        b.type(`${ESC}[200~${"x".repeat(2000)}${ESC}[201~`);
+        await b.until("prompt", () => b.prompts() === 2);
+        expect(await b.line()).toBe("LINE []");
+        expect(b.screen().slice(from)).not.toContain("\x07");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "keys typed after Enter are dropped when newer keys already wait, so they never come after them",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed(`read -r v; echo "GOT [$v]" >>"$FX_OUT"`);
+        await b.query(1, (reply) => [100, "ab", 200, reply.da1 + reply.cell + reply.cpr + reply.end + "zz\r"]);
+        b.type("\r");
+        await b.until("command", () => got(b).length > 0);
+        await b.until("prompt", () => b.prompts() === 2);
+        expect(await b.line()).toBe("LINE []");
+        expect(got(b)).toEqual(["GOT [zz]"]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "with a stopped bridge, Enter waits 0.1 s and then drops the keys typed after it, so they never come after newer keys",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed(`echo "PID [$_figxit_pid]" >>"$FX_OUT"`);
+        b.type("\r");
+        await b.until("prompt", () => b.prompts() === 2);
+        const pid = Number(/^PID \[(\d+)\]$/.exec(b.lines().find((line) => line.startsWith("PID ")) ?? "")?.[1]);
+        expect(pid).toBeGreaterThan(0);
+        await b.typed(`read -r v; echo "GOT [$v]" >>"$FX_OUT"`);
+        await b.query(1, (reply) => [100, "ab", 200, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        const enters = b.received().filter((line) => line === "X").length;
+        b.type("\r");
+        await b.until("Enter", () => b.received().filter((line) => line === "X").length > enters);
+        await Bun.sleep(30);
+        process.kill(pid, "SIGSTOP");
+        try {
+          await b.replied();
+          const replied = performance.now();
+          b.type("zz\r");
+          await b.until("command", () => got(b).length > 0);
+          expect(performance.now() - replied).toBeGreaterThan(90);
+        } finally {
+          process.kill(pid, "SIGCONT");
+        }
+        await b.until("prompt", () => b.prompts() === 3);
+        expect(await b.line()).toBe("LINE []");
+        expect(got(b)).toEqual(["GOT [zz]"]);
       } finally {
         await b.close();
       }
@@ -3798,6 +3914,27 @@ describe.skipIf(!bash)("bash readline commands", () => {
           await z.got(mark, "L");
         }
         expect(z.ran()).toEqual(["foo bar", "bar three/alpha"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "$_ holds the last argument of the previous command after an Esc right before a terminal reply",
+    async () => {
+      const z = await start({ env: { FX_MODE: "emacs" } });
+      try {
+        let mark = z.mark();
+        z.type("fx foo bar\r");
+        await z.got(mark, "L");
+        mark = z.mark();
+        z.type(`fx "$_"${ESC}${ESC}[?62;22c`);
+        await Bun.sleep(700);
+        z.type("\r");
+        await z.got(mark, "L");
+        expect(z.ran()).toEqual(["foo bar", "bar"]);
       } finally {
         await z.close();
       }

@@ -25,7 +25,7 @@ _figxit_read() {
   if [[ $got =~ $cpr ]]; then
     got=${BASH_REMATCH[1]}${BASH_REMATCH[4]} row=${BASH_REMATCH[2]} col=${BASH_REMATCH[3]}
   fi
-  [[ $got =~ ^(.*$'\e'\[\?)?[0-9\;]*c(.*)$ ]] && got=${BASH_REMATCH[2]}
+  [[ $got =~ ^(.*)$'\e'\[\?[0-9\;]*c(.*)$ ]] && got=${BASH_REMATCH[1]}${BASH_REMATCH[2]}
   while [[ $got =~ $size ]]; do
     if [[ ${BASH_REMATCH[2]} == 4 ]]; then
       size4="${BASH_REMATCH[3]}${_figxit_sep}${BASH_REMATCH[4]}"
