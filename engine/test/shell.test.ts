@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
+import { QUERY } from "../src/bridge";
 import { pinnedEnv } from "./env";
 
 const root = join(import.meta.dir, "../..");
@@ -1154,6 +1155,322 @@ describe.skipIf(!bash)("bash reply reader", () => {
   test("sends no position without a cursor reply", () => {
     expect(read(`${ESC}[?62cxy`)).toEqual({ sent: "c", left: "xy" });
   });
+
+  test("reads up to the end marker and keeps the keys typed between the cursor reply and the marker", () => {
+    expect(read(`${ESC}[?62c${PLAIN}${ESC}[12;34Rab${END}`)).toEqual({ sent: "c|12|34|120|35|20|8|600|960", left: "ab" });
+  });
+
+  test("says so when the end marker comes without a cursor reply", () => {
+    expect(read(`${ESC}[?62c${END}`)).toEqual({ sent: "c|end", left: "" });
+  });
+});
+
+describe.skipIf(!bash)("bash with the bridge", () => {
+  type Plan = (reply: { da1: string; cell: string; cpr: string; end: string }) => (string | number)[];
+  const SEP = "\x1f";
+  const AT = "5|12|120|35|20|8|600|960";
+  const last = QUERY.endsWith(`${ESC}[5n`) ? `${ESC}[5n` : `${ESC}[6n`;
+  const rc = join(work, "bridge.bash");
+  writeFileSync(
+    rc,
+    [
+      "PS1='> '",
+      "_fx_line() { local l=${READLINE_LINE//$'\\r'/'\\r'}; printf 'LINE [%s]\\n' \"${l//$'\\n'/'\\n'}\" >>\"$FX_OUT\"; }",
+      "bind -x '\"\\e[24~\": _fx_line'",
+      `source ${root}/shell/bash/figxit.bash`,
+      "",
+    ].join("\n"),
+  );
+
+  async function start() {
+    const dir = mkdtempSync("/tmp/fx-");
+    const sock = join(dir, "e.sock");
+    const out = join(dir, "out");
+    writeFileSync(out, "");
+    writeFileSync(join(dir, "stopped"), "");
+    const fromBridge: string[] = [];
+    let client: Socket | undefined;
+    let rest = "";
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        open: (socket) => void (client = socket),
+        data(_socket, chunk) {
+          const parts = (rest + chunk.toString("latin1")).split("\n");
+          rest = parts.pop()!;
+          fromBridge.push(...parts);
+        },
+      },
+    });
+    let screen = "";
+    let answered = 0;
+    let queries = 0;
+    const plans: Plan[] = [];
+    const late: Promise<void>[] = [];
+    const proc = Bun.spawn([bash!, "--rcfile", rc, "--noprofile", "-i"], {
+      cwd: dir,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: dir,
+        TERM: "xterm-256color",
+        LANG: "en_US.UTF-8",
+        INPUTRC: "/dev/null",
+        FIGXIT_SOCK: sock,
+        FIGXIT_HELPER_SOCK: join(dir, "h.sock"),
+        FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
+        FX_OUT: out,
+      },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data: (_terminal, data) => {
+          screen += Buffer.from(data).toString("latin1");
+          for (let end: number; (end = screen.indexOf(last, answered)) >= 0; ) {
+            const asked = screen.slice(screen.lastIndexOf(`${ESC}[c`, end), end + last.length);
+            answered = end + last.length;
+            const plan = plans[queries++] ?? ((reply) => [reply.da1 + reply.cell + reply.cpr + reply.end]);
+            const chunks = plan({ da1: `${ESC}[?62;22c`, cell: asked.includes(`${ESC}[14t`) ? PLAIN : "", cpr: `${ESC}[5;12R`, end: asked.includes(`${ESC}[5n`) ? END : "" });
+            late.push(
+              (async () => {
+                for (const chunk of chunks) {
+                  if (typeof chunk === "number") await Bun.sleep(chunk);
+                  else proc.terminal!.write(chunk);
+                }
+              })(),
+            );
+          }
+        },
+      },
+    });
+    const lines = () => readFileSync(out, "utf8").split("\n").filter(Boolean);
+    const until = async (what: string, ok: () => boolean, ms = 10000) => {
+      for (const stop = performance.now() + ms; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(fromBridge.slice(-6))} ${JSON.stringify(screen.slice(-300))}`);
+      }
+    };
+    const b = {
+      lines,
+      until,
+      screen: () => screen,
+      prompts: () => fromBridge.filter((line) => line === "L").length,
+      received: () => fromBridge.map((line) => line.replaceAll(SEP, "|")),
+      sent: () => b.received().filter((line) => line.startsWith("C|")),
+      type: (keys: string) => proc.terminal!.write(keys),
+      toShell: (line: string) => client!.write(`${line}\n`),
+      async typed(text: string) {
+        const from = screen.length;
+        b.type(text);
+        await until(`echo of ${text}`, () => screen.slice(from).includes(text));
+        await until(`edit with ${text}`, () => fromBridge.findLast((line) => line.startsWith("E"))?.includes(text) ?? false);
+      },
+      async query(seq: number, plan?: Plan) {
+        const asked = queries;
+        if (plan) plans[asked] = plan;
+        b.toShell(`Q${SEP}${seq}`);
+        await until(`query ${seq}`, () => queries > asked);
+      },
+      answer: (seq: number) => until(`answer to ${seq}`, () => b.sent().some((line) => line === `C|${seq}` || line.startsWith(`C|${seq}|`))),
+      replied: () => Promise.all(late),
+      async line() {
+        const count = lines().length;
+        b.type(`${ESC}[24~`);
+        await until("line", () => lines().slice(count).some((line) => line.startsWith("LINE ")));
+        return lines().slice(count).find((line) => line.startsWith("LINE "));
+      },
+      async close() {
+        await Promise.all(late);
+        proc.kill(9);
+        await proc.exited;
+        proc.terminal!.close();
+        server.stop(true);
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+    await until("bridge", () => b.prompts() > 0).catch(async (error) => {
+      await b.close();
+      throw error;
+    });
+    return b;
+  }
+
+  test(
+    "a reply that comes after the bridge stopped waiting types nothing, and the next prompt asks again",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [1300, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        await b.answer(1);
+        await b.replied();
+        expect(await b.line()).toBe("LINE [echo a]");
+        b.type("\r");
+        await b.until("prompt", () => b.prompts() === 2);
+        await b.typed("echo b");
+        await b.query(2);
+        await b.answer(2);
+        expect(b.sent()).toEqual(["C|1", `C|2|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a cursor position that comes 250 ms after the rest of the reply is read, not typed",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [reply.da1 + reply.cell, 250, reply.cpr + reply.end]);
+        await b.answer(1);
+        await b.replied();
+        expect(await b.line()).toBe("LINE [echo a]");
+        expect(b.sent()).toEqual([`C|1|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "an end marker that comes 250 ms after the cursor position types nothing",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [reply.da1 + reply.cell + reply.cpr, 250, reply.end]);
+        await b.answer(1);
+        await b.replied();
+        expect(await b.line()).toBe("LINE [echo a]");
+        expect(b.sent()).toEqual([`C|1|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Ctrl-C while the rest of a reply is on its way leaves the next line clean, and the next prompt asks again (bash 5.0 cancels the line only at the next key, which is lost)",
+    async () => {
+      const bash50 = Bun.spawnSync([bash!, "-c", "echo $BASH_VERSION"]).stdout.toString().startsWith("5.0.");
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [reply.da1 + reply.cell, 50, "\x03", 50, reply.cpr + reply.end]);
+        await b.replied();
+        if (bash50) {
+          await b.answer(1);
+          b.type("z");
+        }
+        await b.until("prompt", () => b.prompts() === 2);
+        await b.answer(1);
+        await b.typed("xy");
+        expect(await b.line()).toBe("LINE [xy]");
+        await b.query(2);
+        await b.answer(2);
+        expect(b.sent().at(-1)).toBe(`C|2|${AT}`);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a command that reads the terminal right after Enter does not get a reply that comes 300 ms late",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed(`read -rsp 'PW? ' pw; echo "PW [$pw]" >>"$FX_OUT"`);
+        await b.query(1, (reply) => [300, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        b.type("\r");
+        await b.replied();
+        await b.until("password prompt", () => b.screen().includes("PW? "));
+        b.type("secret\r");
+        await b.until("password", () => b.lines().some((line) => line.startsWith("PW ")));
+        expect(b.lines().filter((line) => line.startsWith("PW "))).toEqual(["PW [secret]"]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply that comes after Enter stopped waiting is not taken for the answer at the next prompt",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [900, reply.da1 + reply.cell + `${ESC}[9;9R` + reply.end]);
+        b.type("\r");
+        await b.until("prompt", () => b.prompts() === 2);
+        await b.typed("x");
+        await b.query(2, (reply) => [600, reply.da1 + reply.cell + reply.cpr + reply.end]);
+        await b.answer(2);
+        expect(b.sent()).toEqual(["C|1", `C|2|${AT}`]);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "keys typed inside a reply come back in order, whether the reply comes in one piece or in three",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [reply.da1 + "xRé" + reply.cell + reply.cpr + reply.end]);
+        await b.answer(1);
+        expect(await b.line()).toBe("LINE [echo axRé]");
+        await b.query(2, (reply) => [reply.da1, 10, "yz", 10, reply.cell + reply.cpr + reply.end]);
+        await b.answer(2);
+        expect(await b.line()).toBe("LINE [echo axRéyz]");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a paste typed inside a reply stays a paste, and its line break does not run the line",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        await b.query(1, (reply) => [reply.da1 + `${ESC}[200~b\rc${ESC}[201~` + reply.cell + reply.cpr + reply.end]);
+        await b.answer(1);
+        expect(await b.line()).toBe("LINE [echo ab\\nc]");
+        expect(b.prompts()).toBe(1);
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a reply nobody asked for types nothing, and a key typed 300 ms later still arrives",
+    async () => {
+      const b = await start();
+      try {
+        await b.typed("echo a");
+        b.type(`${ESC}[?2026;2$y`);
+        await Bun.sleep(300);
+        b.type("b");
+        expect(await b.line()).toBe("LINE [echo ab]");
+      } finally {
+        await b.close();
+      }
+    },
+    30000,
+  );
 });
 
 const ALIASES = new Map([
