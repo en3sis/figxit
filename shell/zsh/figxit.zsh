@@ -32,15 +32,16 @@ typeset -g _figxit_last= _figxit_cleared= _figxit_size= _figxit_cell= _figxit_as
 typeset -gF _figxit_asked_at=0 _figxit_wait=0.5
 typeset -gi _figxit_visible=0 _figxit_retry=0 _figxit_depth=0 _figxit_reports=1 _figxit_timed=0 _figxit_seen=0 _figxit_ends=0 _figxit_held=0 _figxit_stalled=0 _figxit_watching=0 _figxit_restore=0 _figxit_shown=0 _figxit_id=0 _figxit_isearch=0 _figxit_relaunch=0 _figxit_delay=3
 typeset -g _figxit_mirror
-typeset -gA _figxit_orig _figxit_base
+typeset -gA _figxit_wrapped
 typeset -gA _figxit_keys=(
-  '"^I"' figxit-tab
-  '"^M"' figxit-enter
-  '"^[[A"' figxit-up
-  '"^[OA"' figxit-up
-  '"^[[B"' figxit-down
-  '"^[OB"' figxit-down
-  '"^[^["' figxit-esc-esc
+  $'\t' figxit-tab
+  $'\r' figxit-enter
+  $'\e[A' figxit-up
+  $'\eOA' figxit-up
+  $'\e[B' figxit-down
+  $'\eOB' figxit-down
+  $'\e' figxit-esc
+  $'\e\e' figxit-esc-esc
 )
 
 () {

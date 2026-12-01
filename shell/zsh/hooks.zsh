@@ -1,6 +1,11 @@
+_figxit_editing() {
+  [[ $CONTEXT == start ]] && (( ! ZLE_RECURSIVE ))
+}
+
 _figxit_line_init() {
   _figxit_last= _figxit_typed= _figxit_cleared=
   _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
+  _figxit_editing || return 0
   _figxit_connect || return 0
   _figxit_bind
   _figxit_watch 1
@@ -10,6 +15,12 @@ _figxit_line_init() {
 _figxit_redraw() {
   (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
+  if ! _figxit_editing; then
+    { [[ -n $_figxit_last ]] || (( _figxit_visible )) } && _figxit_send N
+    _figxit_last= _figxit_visible=0
+    (( _figxit_watching )) && _figxit_watch 0
+    return 0
+  fi
   if [[ -z $_figxit_fd ]]; then
     _figxit_connect || return 0
     _figxit_bind
@@ -19,8 +30,8 @@ _figxit_redraw() {
     _figxit_send L || return 0
     _figxit_stalled=0
   fi
-  if (( $funcstack[(I)figxit-tab] )) || [[ $LASTWIDGET == (*complete*|menu-select|list-choices) ]] ||
-    { (( _figxit_held )) && [[ $BUFFER == "$_figxit_last" || $LASTWIDGET == (figxit-*|_figxit_*) ]] }; then
+  if (( $funcstack[(I)figxit-tab] )) || [[ $LASTWIDGET == (*complete*|menu-select|list-choices) && -z $_figxit_wrapped[$LASTWIDGET] ]] ||
+    { (( _figxit_held )) && [[ $BUFFER == "$_figxit_last" || $LASTWIDGET == (figxit-*|_figxit_*) || -n $_figxit_wrapped[$LASTWIDGET] ]] }; then
     _figxit_hold
     return 0
   fi
@@ -69,6 +80,10 @@ _figxit_watch() {
 }
 
 _figxit_line_finish() {
+  if [[ -n $_figxit_last ]] || (( _figxit_visible )) || { (( _figxit_stalled )) && _figxit_editing }; then
+    _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
+  fi
+  _figxit_last= _figxit_visible=0
   _figxit_watch 0
 }
 
@@ -79,7 +94,6 @@ _figxit_isearch_update() {
 _figxit_preexec() {
   local REPLY tty
   _figxit_visible=0
-  _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
   if (( _figxit_asked_at )); then
     tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
     _figxit_report drain
