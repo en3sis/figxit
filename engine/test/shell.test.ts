@@ -57,7 +57,7 @@ describe("zsh reply reader", () => {
       "repeat ${FX_RUNS:-1}; do",
       "  [[ -n $_figxit_asked ]] && _figxit_asked_at=$EPOCHREALTIME",
       "  began=$EPOCHREALTIME",
-      "  _figxit_report $FX_MODE",
+      "  if [[ $FX_MODE == ask ]]; then _figxit_report ask $_figxit_asked; else _figxit_report $FX_MODE; fi",
       '  print -r -- "LEFT [$REPLY] REPORTS $_figxit_reports STATUS $?"',
       '  print -r -- "TOOK $(( EPOCHREALTIME - began ))"',
       "  _figxit_asked=${_figxit_asked:-8}",
@@ -1332,6 +1332,35 @@ describe("zsh cursor query", () => {
         await z.until("next prompt", () => z.prompts() > prompts);
         expect(await z.line()).toEqual(["LINE [echo one", "echo two] REPORTS 1"]);
         expect(z.lines().filter((line) => line.startsWith("RAN "))).toEqual(["RAN preexec_functions+=(_figxit_preexec)", "RAN true"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "Ctrl-C right after zsh writes the query, before it reads, still ends the line with the reply kept off the next one",
+    async () => {
+      const z = await start();
+      try {
+        z.type(`zmodload zsh/zselect; print() { builtin print "$@"; [[ $* == *$'\\e[6n'* ]] && zselect -t 50 }\r`);
+        await z.until("print", () => z.lines().some((line) => line.startsWith("RAN zmodload")));
+        await z.typed("wc ");
+        await z.query(6);
+        const prompts = z.prompts();
+        let marks = z.marks();
+        z.engine("Q\x1f7");
+        await z.until("query 7", () => z.queries() > 1);
+        z.type("\x03");
+        await Bun.sleep(200);
+        z.type(reply(""));
+        await z.until("new prompt", () => {
+          for (; marks < z.marks(); marks++) z.type(END);
+          return z.prompts() > prompts;
+        });
+        await z.typed("xy");
+        expect(await z.line()).toEqual(["LINE [xy] REPORTS 1"]);
       } finally {
         await z.close();
       }
