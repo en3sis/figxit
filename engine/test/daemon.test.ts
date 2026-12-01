@@ -31,6 +31,7 @@ const SPECS = {
   pwo: '{ name: "pwo", options: [{ name: "-o", args: [null] }], args: [{ name: "file" }, { suggestions: ["five"] }] }',
   pwt: '{ name: "pwt", subcommands: [{ name: "ok" }], get options() { throw new Error("broken spec"); } }',
   pwl: '{ name: "pwl", args: { generators: [{ custom: async () => { await Bun.sleep(100); return [{ get name() { throw new Error("late failure"); } }]; } }] } }',
+  pwc: '{ name: "pwc", args: { generators: [{ trigger: { on: "change" }, custom: async (tokens) => { (await import("node:fs")).appendFileSync(process.env.HOME + "/passes", tokens.at(-1) + "\\n"); return [{ name: tokens.at(-1) + "z" }]; } }] } }',
 };
 
 async function start(work: string, fromEngine: (chunk: Uint8Array) => void = () => {}) {
@@ -148,6 +149,48 @@ describe("daemon", () => {
     expect(message?.items.map((item: any) => item.label)).toEqual(["deploy"]);
     expect([message?.grid.col, message?.caret]).toEqual([COL - 1 - 3, 3]);
     expect(await accept()).toBe(line("A", 3, "deploy "));
+  }, 20000);
+
+  test("twenty edits in one write: the generator runs once, for the last line", async () => {
+    const words = Array.from({ length: 20 }, (_, index) => "q".repeat(index + 1));
+    const passes = join(work, "passes");
+    const before = existsSync(passes) ? readFileSync(passes, "utf8").length : 0;
+    shell?.write("L\n");
+    const from = shown.length;
+    shell?.write(words.map((word) => `${line("E", 4 + word.length, cwd, `pwc ${word}`, "120 30")}\n`).join(""));
+    expect((await show(from))?.items.map((item: any) => item.label)).toEqual([`${words[19]}z`]);
+    expect(readFileSync(passes, "utf8").slice(before)).toBe(`${words[19]}\n`);
+  }, 20000);
+
+  test("a Tab between two edits in one write takes no row from the popup of the older line, and the last line still completes", async () => {
+    expect((await show(type("make d")))?.items.map((item: any) => item.label)).toEqual(["deploy", "dev"]);
+    const tab = replies.length;
+    const from = shown.length;
+    shell?.write(`${line("E", 7, cwd, "make de", "120 30")}\nA\n${line("E", 8, cwd, "make dep", "120 30")}\n`);
+    expect(await until(() => replies.slice(tab).find((reply) => reply.startsWith(`A${SEP}`)))).toBe(line("A", -1, ""));
+    expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["deploy"]);
+  }, 20000);
+
+  test("an edit that N hides in the same write runs no generator", async () => {
+    expect((await show(type("pwc v")))?.items.map((item: any) => item.label)).toEqual(["vz"]);
+    const from = shown.length;
+    shell?.write(`${line("E", 5, cwd, "pwc w", "120 30")}\nN\n`);
+    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect((await show(edit("pwc s")))?.items.map((item: any) => item.label)).toEqual(["sz"]);
+    const passes = readFileSync(join(work, "passes"), "utf8").split("\n");
+    expect(passes.slice(passes.indexOf("v"))).toEqual(["v", "s", ""]);
+  }, 20000);
+
+  test("two edits in one write while the popup is open: it stays open and lists the last line's rows once they load", async () => {
+    expect((await show(type("pwc m")))?.items.map((item: any) => item.label)).toEqual(["mz"]);
+    const from = shown.length;
+    shell?.write(`${line("E", 6, cwd, "pwc mn", "120 30")}\n${line("E", 7, cwd, "pwc mno", "120 30")}\n`);
+    const next = await until(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
+    expect({ cmd: next?.cmd, labels: next?.items?.map((item: any) => item.label) }).toEqual({ cmd: "show", labels: ["mnoz"] });
+    await Bun.sleep(500);
+    expect(shown.slice(from).filter((message) => message.cmd === "hide")).toEqual([]);
+    const passes = readFileSync(join(work, "passes"), "utf8").split("\n");
+    expect(passes.slice(passes.indexOf("m"))).toEqual(["m", "mno", ""]);
   }, 20000);
 
   test("an emoji before a space: the popup lists what comes next", async () => {

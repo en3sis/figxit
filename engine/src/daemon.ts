@@ -259,7 +259,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   const seq = ++s.seq;
   s.fresh = false;
   s.navigated = false;
-  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases));
+  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq);
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
@@ -343,7 +343,7 @@ function accept(s: Session, typedOnly: boolean, runs = false) {
   hide(s);
 }
 
-function onLine(s: Session, line: string) {
+function onLine(s: Session, line: string, latest: boolean) {
   const f = line.split(SEP);
   if ((f[0] === "E" || f[0] === "L") && active && active !== s) hide(active);
   switch (f[0]) {
@@ -378,7 +378,8 @@ function onLine(s: Session, line: string) {
       s.line = (f[3] ?? "").replaceAll("\x1e", "\n");
       s.cwd = f[2] ?? "";
       s.point = utf16Index(s.line, Number(f[1]) || 0);
-      run(s);
+      if (latest) run(s);
+      else s.fresh = false;
       break;
     case "K":
       navigate(s, f[1] ?? "down");
@@ -475,12 +476,12 @@ export async function daemon() {
       data(socket, chunk) {
         const s = socket.data;
         s.pending += s.decoder.decode(chunk, { stream: true });
-        let newline: number;
-        while ((newline = s.pending.indexOf("\n")) >= 0) {
-          const line = s.pending.slice(0, newline);
-          s.pending = s.pending.slice(newline + 1);
-          if (line) onLine(s, line);
-        }
+        const lines = s.pending.split("\n");
+        s.pending = lines.pop() ?? "";
+        const latest = lines.findLastIndex((line) => line.startsWith(`E${SEP}`));
+        lines.forEach((line, index) => {
+          if (line) onLine(s, line, index === latest);
+        });
       },
       close(socket) {
         const s = socket.data;
