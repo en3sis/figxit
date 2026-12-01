@@ -58,6 +58,7 @@ _figxit_apply() {
   local -a f
   f=("${(@ps:$_figxit_sep:)1}")
   [[ $f[1] == S ]] && _figxit_visible=$f[2]
+  [[ $1 == S${_figxit_sep}1 ]] && _figxit_shown=1
 }
 
 _figxit_drop() {

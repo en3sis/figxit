@@ -66,3 +66,10 @@ function _figxit_visible
     read visible <$_figxit_dir/state 2>/dev/null; or return 1
     test "$visible" = 1
 end
+
+function _figxit_shown
+    test -n "$_figxit_pid" -a $_figxit_lost -eq 0; or return 1
+    set -l shown
+    test -r $_figxit_dir/shown; and read shown <$_figxit_dir/shown; or return 1
+    test "$shown" = 1
+end

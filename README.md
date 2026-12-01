@@ -182,9 +182,11 @@ These need Accessibility, and the list stays hidden without it:
 
 To allow it, click **Allow…** in Figxit Setup or in Settings, then turn on Figxit in System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27). Figxit opens Setup the first time it finds one of these terminals without the permission, and `figxit doctor` shows the state.
 
-Figxit uses Accessibility to read the position and size of the focused text area, nothing else. It does not read the text, and it does not click or type. In editors built on Electron, like VS Code, it also turns on the accessibility tree the first time you type in the terminal, so the first list after the editor starts can be missing.
+Figxit uses Accessibility to read the position and size of the focused text area, and to notice when another one gets focus, nothing else. It does not read the text, and it does not click or type. In editors built on Electron, like VS Code, it also turns on the accessibility tree the first time you type in the terminal, so the first list after the editor starts can be missing.
 
 Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet.
+
+The list closes when you switch to another tab, split, or app, and comes back when you return, unless you closed it with Esc. To see these switches, Figxit asks the terminal for focus reports while you edit a line. Inside tmux, this needs `set -g focus-events on` in your tmux config.
 
 ### Zed and Herdr.app (experimental)
 
@@ -218,6 +220,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.
 - Outside tmux, the terminal must report its cursor position.
+- Warp: no list in Warp's own input editor, which replaces the shell's.
 - Values that need a live service, like `kubectl get`, show nothing if the service does not answer in 1.5 seconds.
 
 ## Privacy

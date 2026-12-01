@@ -32,6 +32,8 @@ set -g _figxit_turn 0
 set -g _figxit_retry 0
 set -g _figxit_bound 0
 set -g _figxit_lost 0
+set -g _figxit_restore 0
+set -g _figxit_watching 0
 set -g _figxit_plain 1
 test -n "$TMUX" -a -n "$TMUX_PANE"; and set _figxit_plain 0
 set -g _figxit_functions (bind --function-names)

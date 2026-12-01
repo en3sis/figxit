@@ -49,6 +49,7 @@ function _figxit_recalled
     _figxit_state
     set _figxit_last "$_figxit_cursor$_figxit_sep$_figxit_buffer"
     set _figxit_painted $_figxit_cursor
+    test -n "$_figxit_pid" -a -d "$_figxit_dir"; and echo 0 >$_figxit_dir/shown
     _figxit_send N
 end
 
@@ -62,6 +63,7 @@ function _figxit_move
 end
 
 function _figxit_esc
+    test -n "$_figxit_pid" -a -d "$_figxit_dir"; and echo 0 >$_figxit_dir/shown
     if _figxit_visible
         _figxit_send "K$_figxit_sep"esc
     else

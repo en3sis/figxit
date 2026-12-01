@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Socket } from "bun";
@@ -213,6 +213,1039 @@ describe("zsh reply reader", () => {
     const { sent, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, 400, `${ESC}[?62c${ESC}[5;12R`], { FX_MODE: "ask", FX_WAIT: "0.3", FX_RUNS: "2" });
     expect({ sent, ends }).toEqual({ sent: ["C|7|5|12|120|35|", "C|8|5|12|120|35|"], ends: "0" });
   });
+});
+
+describe("focus reports", () => {
+  let dir = "";
+  let proj = "";
+  let many = "";
+  let zdot = "";
+  let bashrc = "";
+  let engineSock = "";
+  let helperSock = "";
+  const ON = `${ESC}[?1004h`;
+  const OFF = `${ESC}[?1004l`;
+  const F12 = `${ESC}[24~`;
+  const F11 = `${ESC}[23~`;
+  const F10 = `${ESC}[21~`;
+  const F9 = `${ESC}[20~`;
+  const ANSWERS: Record<string, string> = { c: `${ESC}[?62;22c`, "14t": `${ESC}[4;600;960t`, "16t": `${ESC}[6;20;8t`, "6n": `${ESC}[5;12R`, "5n": END };
+  const helper: { cmd: string; items?: { label: string }[] }[] = [];
+  let daemon: ReturnType<typeof Bun.spawn> | undefined;
+  let listener: ReturnType<typeof Bun.listen> | undefined;
+  let link: Socket<unknown> | undefined;
+
+  async function serve() {
+    daemon?.kill();
+    rmSync(engineSock, { force: true });
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      HOME: dir,
+      FIGXIT_SOCK: engineSock,
+      FIGXIT_HELPER_SOCK: helperSock,
+      FIGXIT_ATUIN_DB: join(dir, "none.db"),
+      FIGXIT_EXTRAS_DIR: join(dir, "extras"),
+      FIGXIT_USER_ALIASES: join(dir, "user-aliases"),
+      FIGXIT_USER_SPECS: join(dir, "specs"),
+    };
+    delete env.FIGXIT_SPECS;
+    delete env.FIGXIT_APP;
+    daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
+    for (const stop = performance.now() + 15000; !existsSync(engineSock) && performance.now() < stop; ) await Bun.sleep(10);
+  }
+
+  beforeAll(async () => {
+    dir = mkdtempSync("/tmp/fx");
+    proj = join(dir, "proj");
+    many = join(dir, "many");
+    zdot = join(dir, "zdot");
+    bashrc = join(dir, "bashrc");
+    engineSock = join(dir, "e.sock");
+    helperSock = join(dir, "h.sock");
+    mkdirSync(proj);
+    mkdirSync(zdot);
+    mkdirSync(join(dir, "specs"));
+    for (const name of ["alpha/one", "alpha/two", "beta"]) mkdirSync(join(proj, name), { recursive: true });
+    mkdirSync(many);
+    for (let i = 1; i <= 120; i++) writeFileSync(join(many, `file${String(i).padStart(3, "0")}`), "");
+    writeFileSync(join(dir, "inputrc"), "set show-all-if-ambiguous on\n");
+    writeFileSync(join(dir, "stopped"), "");
+    for (const name of ["slowzsh", "slowbash", "slowfish"]) {
+      writeFileSync(
+        join(dir, "specs", `${name}.js`),
+        [
+          'import { existsSync, writeFileSync } from "node:fs";',
+          `const wait = async () => { writeFileSync("${dir}/${name}.started", ""); while (!existsSync("${dir}/${name}.release")) await Bun.sleep(10); writeFileSync("${dir}/${name}.done", ""); return [{ name: "one" }, { name: "two" }]; };`,
+          `export default { name: "${name}", args: { name: "item", generators: { custom: wait } } };`,
+          "",
+        ].join("\n"),
+      );
+    }
+    writeFileSync(
+      join(zdot, ".zshrc"),
+      [
+        "PS1='> '",
+        "[[ -n $FX_VI ]] && bindkey -v && bindkey -M viins '^R' history-incremental-search-backward",
+        "[[ -n $FX_HISTORY ]] && print -s -- $FX_HISTORY",
+        "[[ -n $FX_SLOW ]] && precmd() { sleep 0.05 }",
+        "if [[ -n $FX_MENU ]]; then zmodload zsh/complist; autoload -U compinit; compinit -u -D; zstyle ':completion:*' menu select; fi",
+        'if [[ -n $FX_SUDO ]]; then KEYTIMEOUT=30; _fx_sudo() { LBUFFER="sudo $LBUFFER" }; zle -N _fx_sudo; bindkey "\\e\\e" _fx_sudo; fi',
+        `source ${root}/shell/zsh/figxit.zsh`,
+        body("shell/zsh/connect.zsh", "_figxit_send").replace("_figxit_send()", "_fx_send()"),
+        'if [[ -n $FX_SENT ]]; then _figxit_send() { [[ $1 == E* ]] && print -r -- E >> $FX_SENT; [[ $1 == N* ]] && print -r -- "${1//$_figxit_sep/|}" >> $FX_SENT.hides; _fx_send "$@" }; fi',
+        "[[ -n $FX_BREAK ]] && bindkey -M isearch '\\e' send-break",
+        '_fx_state() { print -r -- "STATE visible=$_figxit_visible [$BUFFER] $CURSOR" >> $FX_OUT }',
+        '_fx_keymap() { print -r -- "STATE $KEYMAP [$BUFFER]" >> $FX_OUT }',
+        '_fx_owed() { [[ $_figxit_last == "$CURSOR$_figxit_sep$BUFFER" ]] && print -r -- "STATE sent" >> $FX_OUT || print -r -- "STATE owed" >> $FX_OUT }',
+        "zle -N _fx_state",
+        "zle -N _fx_keymap",
+        "zle -N _fx_owed",
+        "bindkey -M emacs '^[[24~' _fx_state",
+        "bindkey -M viins '^[[24~' _fx_state",
+        "bindkey -M vicmd '^[[24~' _fx_state",
+        "for _fx_map in emacs viins vicmd; do bindkey -M $_fx_map '^[[23~' _fx_keymap '^[[21~' _fx_owed; done",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      bashrc,
+      [
+        "PS1='> '",
+        `HISTFILE=${dir}/history`,
+        `source ${root}/shell/bash/figxit.bash`,
+        body("shell/bash/connect.bash", "_figxit_send").replace("_figxit_send()", "_fx_send()"),
+        'if [[ -n $FX_SENT ]]; then _figxit_send() { [[ $1 == E* ]] && echo E >> "$FX_SENT"; [[ $1 == N* ]] && echo "${1//$_figxit_sep/|}" >> "$FX_SENT.hides"; _fx_send "$@"; }; fi',
+        '[[ -n $FX_HISTORY ]] && history -s "$FX_HISTORY"',
+        '[[ $FX_PS0 == rc ]] && PS0=',
+        "[[ $FX_PS0 == text ]] && PS0='[ps0]'",
+        "[[ $FX_PS0 == prompt ]] && PROMPT_COMMAND+=$'\\nPS0='",
+        "[[ -n $FX_SLOW ]] && PS1='$(sleep 0.05)> '",
+        `_fx_state() { _figxit_drain; printf 'STATE visible=%s [%s] %s\\n' "$_figxit_visible" "$READLINE_LINE" "$READLINE_POINT" >> "$FX_OUT"; }`,
+        `bind -x '"\\e[24~": _fx_state'`,
+        '_fx_owed() { [[ $_figxit_last == "$READLINE_POINT$_figxit_sep$READLINE_LINE" ]] && echo "STATE sent" >> "$FX_OUT" || echo "STATE owed" >> "$FX_OUT"; }',
+        `bind -x '"\\e[21~": _fx_owed'`,
+        '_fx_pending() { read -t 0 -u "$_figxit_in" && echo "STATE pending" >> "$FX_OUT" || echo "STATE none" >> "$FX_OUT"; }',
+        `bind -x '"\\e[20~": _fx_pending'`,
+        `[[ -n $FX_SUDO ]] && { _fx_sudo() { READLINE_LINE="sudo $READLINE_LINE"; READLINE_POINT=\${#READLINE_LINE}; }; bind -x '"\\e\\e": _fx_sudo'; }`,
+        "",
+      ].join("\n"),
+    );
+    mkdirSync(join(dir, "config/fish"), { recursive: true });
+    writeFileSync(
+      join(dir, "config/fish/config.fish"),
+      [
+        "set -g fish_greeting",
+        "set -g fish_autosuggestion_enabled 0",
+        "function fish_prompt; test -n \"$FX_SLOW\"; and sleep 0.05; echo -n '> '; end",
+        'test -n "$FX_HISTORY"; and history append -- $FX_HISTORY',
+        `source ${root}/shell/fish/figxit.fish`,
+        'if test -n "$FX_SENT"; functions -c _figxit_send _fx_send; function _figxit_send; string match -q "E*" -- $argv[1]; and echo E >>$FX_SENT; string match -q "N*" -- $argv[1]; and string replace -a -- $_figxit_sep "|" $argv[1] >>$FX_SENT.hides; _fx_send $argv; end; end',
+        'function _fx_state; set -l visible 0; _figxit_visible; and set visible 1; echo "STATE visible=$visible ["(commandline)"] "(commandline -C) >>$FX_OUT; end',
+        "bind f12 _fx_state",
+        'function _fx_owed; if test "$_figxit_last" = (commandline -C)"$_figxit_sep$(commandline)"; echo "STATE sent" >>$FX_OUT; else; echo "STATE owed" >>$FX_OUT; end; end',
+        "bind f10 _fx_owed",
+        "",
+      ].join("\n"),
+    );
+    let pending = "";
+    listener = Bun.listen({
+      unix: helperSock,
+      socket: {
+        open(socket) {
+          link = socket;
+          pending = "";
+        },
+        data(_socket, chunk) {
+          pending += Buffer.from(chunk).toString();
+          for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) helper.push(JSON.parse(pending.slice(0, newline)));
+        },
+      },
+    });
+    await serve();
+  }, 20000);
+
+  beforeEach(async () => {
+    try {
+      (await Bun.connect({ unix: engineSock, socket: { data() {} } })).end();
+    } catch {
+      await serve();
+    }
+  }, 20000);
+
+  afterAll(() => {
+    daemon?.kill();
+    listener?.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const labels = (message: { items?: { label: string }[] } | undefined) => message?.items?.map((item) => item.label).join(" ");
+
+  async function until<T>(what: string, find: () => T | undefined, ms = 10000): Promise<T> {
+    for (const stop = performance.now() + ms; ; await Bun.sleep(10)) {
+      const found = find();
+      if (found !== undefined) return found;
+      if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(helper.slice(-6).map((message) => `${message.cmd} ${labels(message) ?? ""}`))}`);
+    }
+  }
+
+  const after = (from: number, cmd: string, list?: string) => until(`${cmd} ${list ?? ""}`, () => helper.slice(from).find((message) => message.cmd === cmd && (list === undefined || labels(message) === list)));
+  const shows = (from: number) => [...new Set(helper.slice(from).filter((message) => message.cmd === "show").map(labels))];
+  const hidden = () => link?.write(`{"event":"hidden"}\n`);
+
+  async function start(shell: string, env: Record<string, string> = {}, options: { inject?: boolean; enable?: string; cwd?: string } = {}) {
+    const log = join(dir, `state-${Math.random().toString(36).slice(2)}`);
+    writeFileSync(log, "");
+    writeFileSync(`${log}.sent`, "");
+    writeFileSync(`${log}.sent.hides`, "");
+    let out = "";
+    let scanned = 0;
+    let inject = options.inject ?? false;
+    const command = shell === "bash" ? [bash!, "--noprofile", "--rcfile", bashrc, "-i"] : shell === "fish" ? [fish!, "-i"] : ["zsh", "-d", "-i"];
+    const proc = Bun.spawn(command, {
+      cwd: options.cwd ?? proj,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: dir,
+        ZDOTDIR: zdot,
+        XDG_CONFIG_HOME: join(dir, "config"),
+        XDG_DATA_HOME: join(dir, "data"),
+        INPUTRC: "/dev/null",
+        FIGXIT_SOCK: engineSock,
+        FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
+        TERM: shell === "fish" ? "xterm" : "xterm-256color",
+        LANG: "en_US.UTF-8",
+        FX_OUT: log,
+        FX_SENT: `${log}.sent`,
+        ...env,
+      },
+      terminal: {
+        cols: 120,
+        rows: 35,
+        data(terminal, data) {
+          out += Buffer.from(data).toString("latin1");
+          let answer = "";
+          let end = scanned;
+          for (const query of out.slice(scanned).matchAll(/\x1b\[0?(c|14t|16t|6n|5n|\?1004h)/g)) {
+            if (query[1] === "?1004h") answer += options.enable ?? "";
+            else answer += ANSWERS[query[1]!];
+            if (inject && query[1] === "c") {
+              answer += `${ESC}[O`;
+              inject = false;
+            }
+            end = scanned + query.index! + query[0].length;
+          }
+          scanned = end;
+          if (answer) terminal.write(answer);
+        },
+      },
+    });
+    const states = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
+    const edits = () => readFileSync(`${log}.sent`, "utf8").split("\n").filter(Boolean).length;
+    const hides = () => readFileSync(`${log}.sent.hides`, "utf8").split("\n").filter(Boolean);
+    const reports = () => out.lastIndexOf(ON) > out.lastIndexOf(OFF);
+    const z = {
+      out: () => out,
+      edits,
+      hides,
+      reports,
+      type: (keys: string) => proc.terminal!.write(keys),
+      blur: () => reports() && proc.terminal!.write(`${ESC}[O`) > 0,
+      async focus() {
+        if (!reports()) return false;
+        const mark = out.length;
+        proc.terminal!.write(`${ESC}[I`);
+        if (shell === "bash") await until("redraw", () => (out.length > mark ? true : undefined));
+        return true;
+      },
+      async returnClosed(expected: string) {
+        const before = edits();
+        expect(await z.focus()).toBe(true);
+        await z.settle(expected);
+        expect({ last: await z.state(F10), edits: edits() - before }).toEqual({ last: "sent", edits: 0 });
+      },
+      async state(key = F12, ms = 10000) {
+        const before = states().length;
+        z.type(key);
+        return (await until("state", () => states()[before], ms)).replace(/^STATE /, "");
+      },
+      async settle(expected: string, key = F12) {
+        let state = await z.state(key);
+        for (const stop = performance.now() + 3000; state !== expected && performance.now() < stop; ) state = await z.state(key);
+        expect(state).toBe(expected);
+      },
+      close() {
+        proc.kill(9);
+        proc.terminal!.close();
+      },
+    };
+    await until("prompt", () => (out.includes("> ") ? true : undefined));
+    return z;
+  }
+
+  for (const shell of ["zsh", "bash", "fish"]) {
+    const skip = (shell === "bash" && !bash) || (shell === "fish" && !fish);
+    const product = shell === "fish" ? "(math 6 \\* 7)" : "$((6*7))";
+
+    test.skipIf(skip)(
+      `${shell}: switching to another tab closes the popup, and coming back shows it again`,
+      async () => {
+        const z = await start(shell);
+        try {
+          let from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          if (shell === "bash") await z.settle("pending", F9);
+          else await z.settle("visible=1 [cd ] 3");
+
+          from = helper.length;
+          const hides = z.hides().length;
+          expect(z.blur()).toBe(true);
+          await after(from, "hide");
+          expect(z.hides().slice(hides)).toEqual(["N|blur"]);
+          await z.settle("visible=0 [cd ] 3");
+
+          from = helper.length;
+          await z.focus();
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: a popup closed with Esc stays closed when its tab comes back, also after a return the terminal did not report`,
+      async () => {
+        const z = await start(shell);
+        try {
+          let from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+          from = helper.length;
+          z.type(ESC);
+          await after(from, "hide");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await z.returnClosed("visible=0 [cd ] 3");
+          z.type("a");
+          await after(from, "show", "alpha/");
+          expect(shows(from)).toEqual(["alpha/"]);
+
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await after(from, "hide");
+          z.type("\x15cd b");
+          await after(from, "show", "beta/");
+          await z.settle("visible=1 [cd b] 4");
+          from = helper.length;
+          z.type(ESC);
+          await after(from, "hide");
+          from = helper.length;
+          await z.returnClosed("visible=0 [cd b] 4");
+          z.type("\x15cd a");
+          await after(from, "show", "alpha/");
+          if (shell === "fish") expect(shows(from)).not.toContain("beta/");
+          else expect(shows(from)).toEqual(["alpha/"]);
+
+          await z.settle("visible=1 [cd a] 4");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await after(from, "hide");
+          await z.settle("visible=0 [cd a] 4");
+          z.type(ESC);
+          await Bun.sleep(300);
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await z.returnClosed("visible=0 [cd a] 4");
+          z.type("\x15cd b");
+          await after(from, "show", "beta/");
+          if (shell === "fish") expect(shows(from)).not.toContain("alpha/");
+          else expect(shows(from)).toEqual(["beta/"]);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: Esc right before a tab switch closes the popup and keeps the line, and the popup stays closed when the tab comes back`,
+      async () => {
+        const z = await start(shell);
+        try {
+          let from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+          from = helper.length;
+          z.type(`${ESC}${ESC}[O`);
+          await after(from, "hide");
+          from = helper.length;
+          await z.settle("visible=0 [cd ] 3");
+          await z.returnClosed("visible=0 [cd ] 3");
+          z.type("a");
+          await after(from, "show", "alpha/");
+          expect(shows(from)).toEqual(["alpha/"]);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: a result still pending at the switch is dropped and not shown on return`,
+      async () => {
+        const z = await start(shell);
+        try {
+          const from = helper.length;
+          z.type(`slow${shell} `);
+          if (shell === "fish") await z.state();
+          await until("generator", () => (existsSync(join(dir, `slow${shell}.started`)) ? true : undefined));
+          expect(z.blur()).toBe(true);
+          await z.focus();
+          await z.state();
+          writeFileSync(join(dir, `slow${shell}.release`), "");
+          await until("generator end", () => (existsSync(join(dir, `slow${shell}.done`)) ? true : undefined));
+          z.type("\x15cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          expect(shows(from)).toEqual(["../ alpha/ beta/"]);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: turns focus reports off before a command runs, and on again for the next line`,
+      async () => {
+        const z = await start(shell);
+        try {
+          let from = helper.length;
+          z.type(`echo start-${product}; cd `);
+          await after(from, "show", "../ alpha/ beta/");
+          await z.state();
+          const on = z.reports();
+          const mark = z.out().length;
+          z.type("\r");
+          await until("command output", () => (z.out().indexOf("start-42", mark) >= 0 ? true : undefined));
+          const off = z.out().indexOf(OFF, mark);
+          expect({ on, off: off >= 0 && off < z.out().indexOf("start-42", mark) }).toEqual({ on: true, off: true });
+          from = helper.length;
+          z.type("cd ");
+          await after(from, "show");
+          await until("reports on", () => (z.reports() ? true : undefined));
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: only the shell whose tab comes back shows its popup again, also after another tab showed and closed one`,
+      async () => {
+        const a = await start(shell);
+        let b: Awaited<ReturnType<typeof start>> | undefined;
+        try {
+          let from = helper.length;
+          a.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await a.settle("visible=1 [cd ] 3");
+          from = helper.length;
+          expect(a.blur()).toBe(true);
+          await after(from, "hide");
+
+          b = await start(shell, {}, { cwd: join(proj, "alpha") });
+          from = helper.length;
+          await b.focus();
+          b.type("cd ");
+          await after(from, "show", "../ one/ two/");
+          await b.settle("visible=1 [cd ] 3");
+          b.type(ESC);
+          await after(from, "hide");
+          expect(b.blur()).toBe(true);
+
+          from = helper.length;
+          await a.focus();
+          await after(from, "show", "../ alpha/ beta/");
+          await a.settle("visible=1 [cd ] 3");
+
+          from = helper.length;
+          await b.returnClosed("visible=0 [cd ] 3");
+          b.type("t");
+          await after(from, "show", "two/");
+          expect(shows(from)).not.toContain("../ one/ two/");
+        } finally {
+          a.close();
+          b?.close();
+        }
+      },
+      30000,
+    );
+
+    for (const [name, env, on] of [
+      ["Zed", { TERM_PROGRAM: "zed" }, true],
+      ["Terminal.app", { TERM_PROGRAM: "Apple_Terminal" }, true],
+      ["iTerm2", { TERM_PROGRAM: "iTerm.app" }, true],
+      ["Ghostty", { TERM_PROGRAM: "ghostty" }, true],
+      ["WezTerm", { TERM_PROGRAM: "WezTerm" }, true],
+      ["VS Code", { TERM_PROGRAM: "vscode" }, true],
+      ["Warp", { TERM_PROGRAM: "WarpTerminal" }, true],
+      ["kitty", { KITTY_WINDOW_ID: "1" }, true],
+      ["Alacritty", { ALACRITTY_WINDOW_ID: "1" }, true],
+      ["a dumb terminal", { TERM: "dumb" }, false],
+      ["GNU screen", { STY: "1.ttys000.host" }, false],
+    ] as [string, Record<string, string>, boolean][]) {
+      test.skipIf(skip)(
+        `${shell}: ${on ? "turns focus reports on" : "leaves focus reports off"} while a line is edited in ${name}`,
+        async () => {
+          const z = await start(shell, env);
+          try {
+            const sent = z.edits();
+            z.type(`echo ready-${product}`);
+            await until("edit", () => (z.edits() > sent ? true : undefined));
+            z.type("\r");
+            await until("command output", () => (z.out().includes("ready-42") ? true : undefined));
+            expect(z.out().includes(ON)).toBe(on);
+          } finally {
+            z.close();
+          }
+        },
+        30000,
+      );
+    }
+
+    test.skipIf(skip)(
+      `${shell}: a terminal that answers when focus reports turn on never gets its answer echoed on the screen, also with a slow prompt`,
+      async () => {
+        const got: Record<string, { on: boolean; echoed: boolean }> = {};
+        for (const answer of ["I", "O"]) {
+          const z = await start(shell, { FX_SLOW: "1" }, { enable: `${ESC}[${answer}` });
+          try {
+            for (let i = 0; i < 4; i++) {
+              const sent = z.edits();
+              z.type(`echo ready${i}-${product}`);
+              await until("typed line", () => (z.out().includes(`ready${i}-`) ? true : undefined));
+              await until("edit", () => (z.edits() > sent ? true : undefined));
+              await until("reports on", () => (z.reports() ? true : undefined));
+              if (i < 3) {
+                z.type("\r");
+                await until("command output", () => (z.out().includes(`ready${i}-42`) ? true : undefined));
+              }
+            }
+            got[answer] = { on: z.out().includes(ON), echoed: /\^\[\[[IO]/.test(z.out()) };
+          } finally {
+            z.close();
+          }
+        }
+        expect(got).toEqual({ I: { on: true, echoed: false }, O: { on: true, echoed: false } });
+      },
+      30000,
+    );
+
+    test.skipIf(skip || shell === "bash")(
+      `${shell}: a terminal that reports focus out when reports turn on still shows the first popup of the line`,
+      async () => {
+        const z = await start(shell, {}, { enable: `${ESC}[O` });
+        try {
+          await until("reports on", () => (z.reports() ? true : undefined));
+          const from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: a popup the helper hid before the switch was reported comes back on return, unless Esc closed it`,
+      async () => {
+        const z = await start(shell);
+        try {
+          let from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+          z.type("a");
+          await after(from, "show", "alpha/");
+          await z.settle("visible=1 [cd a] 4");
+          hidden();
+          await z.settle("visible=0 [cd a] 4");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await z.focus();
+          await after(from, "show", "alpha/");
+          await z.settle("visible=1 [cd a] 4");
+
+          z.type("\x15cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+          hidden();
+          await z.settle("visible=0 [cd ] 3");
+          from = helper.length;
+          z.type(ESC);
+          expect(z.blur()).toBe(true);
+          await z.returnClosed("visible=0 [cd ] 3");
+          z.type("b");
+          await after(from, "show", "beta/");
+          expect(shows(from)).toEqual(["beta/"]);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: a line recalled with Up after its popup closed gets no popup when its tab comes back`,
+      async () => {
+        const z = await start(shell, { FX_HISTORY: "cd b" });
+        try {
+          let from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          z.type("x");
+          await after(from, "hide");
+          await z.settle("visible=0 [cd x] 4");
+          z.type(shell === "fish" ? `\x15${ESC}[A` : `${ESC}[A`);
+          await z.settle("visible=0 [cd b] 4");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await z.returnClosed("visible=0 [cd b] 4");
+          z.type("\x15cd a");
+          await after(from, "show", "alpha/");
+          if (shell === "fish") expect(shows(from)).not.toContain("beta/");
+          else expect(shows(from)).toEqual(["alpha/"]);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: a line recalled with Up after a return the terminal did not report gets no popup when its tab comes back`,
+      async () => {
+        const z = await start(shell, { FX_HISTORY: "cd b" });
+        try {
+          let from = helper.length;
+          z.type("cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          await z.settle("visible=1 [cd ] 3");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await after(from, "hide");
+          await z.settle("visible=0 [cd ] 3");
+          z.type(`${ESC}[A`);
+          await z.settle("visible=0 [cd b] 4");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await z.returnClosed("visible=0 [cd b] 4");
+          z.type("\x15cd a");
+          await after(from, "show", "alpha/");
+          if (shell === "fish") expect(shows(from)).not.toContain("beta/");
+          else expect(shows(from)).toEqual(["alpha/"]);
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: Ctrl-D on an empty line turns focus reports off before the shell exits`,
+      async () => {
+        const z = await start(shell);
+        try {
+          z.type("x");
+          await until("reports on", () => (z.reports() ? true : undefined));
+          z.type("\x7f\x04");
+          await until("reports off", () => (z.reports() ? undefined : true));
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: a shell that runs one command with -c and exits writes nothing to the terminal`,
+      async () => {
+        const command = shell === "bash" ? [bash!, "--noprofile", "--rcfile", bashrc, "-i", "-c", "echo done"] : shell === "fish" ? [fish!, "-i", "-c", "echo done"] : ["zsh", "-d", "-i", "-c", "echo done"];
+        const env = { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), FIGXIT_SOCK: engineSock, TERM: "xterm-256color", LANG: "en_US.UTF-8" };
+        const run = Bun.spawn(command, { cwd: proj, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true });
+        await run.exited;
+        const err = await new Response(run.stderr).text();
+        expect({ out: await new Response(run.stdout).text(), tty: err.includes("/dev/tty") }).toEqual({ out: "done\n", tty: false });
+      },
+      30000,
+    );
+
+    test.skipIf(skip)(
+      `${shell}: an interactive shell without a terminal prints no error about /dev/tty`,
+      async () => {
+        const command = shell === "bash" ? [bash!, "--noprofile", "--rcfile", bashrc, "-i"] : shell === "fish" ? [fish!, "-i"] : ["zsh", "-d", "-i"];
+        const env = {
+          PATH: "/usr/bin:/bin",
+          HOME: dir,
+          ZDOTDIR: zdot,
+          XDG_CONFIG_HOME: join(dir, "config"),
+          XDG_DATA_HOME: join(dir, "data"),
+          FIGXIT_SOCK: engineSock,
+          FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
+          TERM: "xterm-256color",
+          LANG: "en_US.UTF-8",
+        };
+        const run = Bun.spawn(command, { cwd: proj, env, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
+        run.stdin.write("echo one\necho two\nexit\n");
+        run.stdin.end();
+        await run.exited;
+        const err = await new Response(run.stderr).text();
+        expect({ out: (await new Response(run.stdout).text()).match(/one|two/g), tty: err.includes("/dev/tty") }).toEqual({ out: ["one", "two"], tty: false });
+      },
+      30000,
+    );
+  }
+
+  for (const shell of ["zsh", "bash"]) {
+    test.skipIf(shell === "bash" && !bash)(
+      `${shell}: a switch while Tab asks whether to list every completion types nothing into the line and rings no bell`,
+      async () => {
+        const z = await start(shell, { INPUTRC: join(dir, "inputrc") }, { cwd: many });
+        try {
+          let from = helper.length;
+          z.type("ls file");
+          await after(from, "show");
+          await z.settle("visible=1 [ls file] 7");
+          hidden();
+          await z.settle("visible=0 [ls file] 7");
+          z.type("\t");
+          await until("question", () => (/do you wish to see all|Display all/.test(z.out()) ? true : undefined));
+          const mark = z.out().length;
+          const on = z.reports();
+          if (on) z.type(`${ESC}[O${ESC}[I`);
+          z.type("n");
+          expect({ on, state: await z.state(), bell: z.out().slice(mark).includes("\x07") }).toEqual({ on: false, state: "visible=0 [ls file] 7", bell: false });
+
+          from = helper.length;
+          z.type("1");
+          await after(from, "show");
+          await z.settle("visible=1 [ls file1] 8");
+          from = helper.length;
+          expect(z.blur()).toBe(true);
+          await after(from, "hide");
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test.skipIf(!bash)(
+    "bash: a Tab that bash completes itself closes a popup left open by an edit Figxit did not see",
+    async () => {
+      const z = await start("bash");
+      try {
+        const from = helper.length;
+        z.type("cd a");
+        await after(from, "show", "alpha/");
+        await z.settle("visible=1 [cd a] 4");
+        z.type("\x14\t");
+        await after(from, "hide");
+        await z.settle("visible=0 [cda ] 4");
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test.skipIf(!bash)(
+    "bash: Enter turns focus reports off before the command runs, and a PS0 from the rc file prints unchanged before the first command",
+    async () => {
+      const z = await start("bash", { FX_PS0: "text" });
+      try {
+        const from = helper.length;
+        z.type("echo start-$((6*7)); cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        const mark = z.out().length;
+        z.type("\r");
+        const at = await until("command output", () => (z.out().indexOf("start-42", mark) >= 0 ? z.out().indexOf("start-42", mark) : undefined));
+        expect({
+          on: z.out().lastIndexOf(ON, mark) >= 0,
+          off: z.out().lastIndexOf(ON, at) < z.out().lastIndexOf(OFF, at),
+          ps0: z.out().slice(mark, at).includes(`[ps0]${OFF}`),
+        }).toEqual({ on: true, off: true, ps0: true });
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test.skipIf(!bash)(
+    "bash: focus reports stay off for a line whose PS0 a later prompt command cleared, so its command never reads them",
+    async () => {
+      const z = await start("bash", { FX_PS0: "prompt" });
+      try {
+        const from = helper.length;
+        z.type("echo start-$((6*7)); cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        z.type("\x0f");
+        await until("command output", () => (z.out().includes("start-42") ? true : undefined));
+        expect(z.out().includes(ON)).toBe(false);
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  for (const [ps0, by] of [["rc", "a later rc line"]] as [string, string][]) {
+    test.skipIf(!bash)(
+      `bash: a command started with Ctrl-O after ${by} set PS0 never reads focus reports, and the next line turns them on again`,
+      async () => {
+        const z = await start("bash", { FX_PS0: ps0 });
+        try {
+          const from = helper.length;
+          z.type("echo start-$((6*7)); cd ");
+          await after(from, "show", "../ alpha/ beta/");
+          const mark = z.out().length;
+          z.type("\x0f");
+          const at = await until("command output", () => (z.out().indexOf("start-42", mark) >= 0 ? z.out().indexOf("start-42", mark) : undefined));
+          expect(z.out().lastIndexOf(ON, at) <= z.out().lastIndexOf(OFF, at)).toBe(true);
+          await until("next prompt", () => (z.out().indexOf("> ", at) >= 0 ? true : undefined));
+          const next = helper.length;
+          z.type("\x15cd ");
+          await after(next, "show");
+          await until("reports on", () => (z.reports() ? true : undefined));
+        } finally {
+          z.close();
+        }
+      },
+      30000,
+    );
+  }
+
+  test.skipIf(!bash)(
+    "bash: a command the user bound to Esc Esc with bind -x still runs",
+    async () => {
+      const z = await start("bash", { FX_SUDO: "1" });
+      try {
+        z.type("echo a");
+        await z.settle("visible=0 [echo a] 6");
+        z.type(ESC);
+        await Bun.sleep(10);
+        z.type(ESC);
+        await z.settle("visible=0 [sudo echo a] 11");
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "zsh: Ctrl-C while the popup shows closes it, and focus reports are on again at the next prompt",
+    async () => {
+      const z = await start("zsh");
+      try {
+        let from = helper.length;
+        z.type("cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        await z.state();
+        from = helper.length;
+        const sent = z.edits();
+        z.type("\x03");
+        await after(from, "hide");
+        from = helper.length;
+        await z.settle("visible=0 [] 0");
+        await until("edit of the new line", () => (z.edits() > sent ? true : undefined));
+        await until("reports on", () => (z.reports() ? true : undefined));
+        await z.returnClosed("visible=0 [] 0");
+        z.type("cd a");
+        await after(from, "show", "alpha/");
+        expect(shows(from)).toEqual(["alpha/"]);
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "zsh: a shell that first reaches the engine partway through a line closes its popup on a switch",
+    async () => {
+      const late = join(dir, "late.sock");
+      const z = await start("zsh", { FIGXIT_SOCK: late });
+      try {
+        Bun.spawnSync(["ln", "-s", engineSock, late]);
+        await Bun.sleep(3100);
+        expect(z.reports()).toBe(false);
+        let from = helper.length;
+        z.type("cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        await z.settle("visible=1 [cd ] 3");
+        from = helper.length;
+        expect(z.blur()).toBe(true);
+        await after(from, "hide");
+        await z.settle("visible=0 [cd ] 3");
+        await z.focus();
+        await after(from, "show", "../ alpha/ beta/");
+        await z.settle("visible=1 [cd ] 3");
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "zsh: with Esc Esc bound and a KEYTIMEOUT of 30, Esc followed by a tab switch stays an Esc",
+    async () => {
+      const z = await start("zsh", { FX_SUDO: "1" });
+      try {
+        let from = helper.length;
+        z.type("cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        await z.settle("visible=1 [cd ] 3");
+        z.type(`${ESC}${ESC}[O`);
+        await z.settle("visible=0 [cd ] 3");
+        from = helper.length;
+        await z.returnClosed("visible=0 [cd ] 3");
+        z.type("a");
+        await after(from, "show", "alpha/");
+        expect(shows(from)).toEqual(["alpha/"]);
+        await z.settle("visible=1 [cd a] 4");
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "zsh: a focus report inside a cursor reply is not typed into the line",
+    async () => {
+      const z = await start("zsh", {}, { inject: true });
+      try {
+        const from = helper.length;
+        z.type("cd ");
+        await until("cursor query", () => (z.out().includes(`${ESC}[6n`) ? true : undefined));
+        expect((await z.state()).replace(/^visible=\d /, "")).toBe("[cd ] 3");
+        await until("hidden popup", () => {
+          const cmds = helper.slice(from).map((message) => message.cmd);
+          return cmds.lastIndexOf("hide") >= cmds.lastIndexOf("show") ? true : undefined;
+        });
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "zsh: with complist loaded, a focus report keeps menu selection open",
+    async () => {
+      const z = await start("zsh", { FX_MENU: "1" });
+      try {
+        let from = helper.length;
+        z.type("cd ");
+        await after(from, "show", "../ alpha/ beta/");
+        await z.settle("visible=1 [cd ] 3");
+        from = helper.length;
+        z.type(ESC);
+        await after(from, "hide");
+        z.type("\t\t");
+        await until("menu", () => (z.out().includes(`${ESC}[7malpha/`) ? true : undefined));
+        z.type(`${ESC}[O`);
+        z.type(`${ESC}[I\t\r`);
+        await z.settle("visible=0 [cd beta/] 8");
+      } finally {
+        z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "zsh: a focus report rings no bell and changes nothing in any keymap",
+    async () => {
+      const O = `${ESC}[O`;
+      const cases: [string, Record<string, string>, string[], string][] = [
+        ["emacs", {}, ["abc", O, "d"], "[abcd] 4"],
+        ["viins", { FX_VI: "1" }, ["abc", O, "d"], "[abcd] 4"],
+        ["vicmd", { FX_VI: "1" }, ["abc def", ESC, O, "0"], "[abc def] 0"],
+        ["viopp", { FX_VI: "1" }, ["abc def", ESC, "0d", O, "w"], "[def] 0"],
+        ["visual", { FX_VI: "1" }, ["abc def", ESC, "0v", O, "ed"], "[ def] 0"],
+        ["isearch", { FX_HISTORY: "echo hello" }, ["\x12hel", O, "l"], "[echo hello] 5"],
+        ["command", {}, ["abc def", `${ESC}xbeginning-of-li`, O, "ne\r"], "[abc def] 0"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, keys] of cases) {
+        const z = await start("zsh", env);
+        try {
+          await z.state();
+          let mark = 0;
+          for (const key of keys) {
+            if (key === O) mark = z.out().length;
+            z.type(key);
+            if (key === ESC) await Bun.sleep(300);
+          }
+          const state = await z.state();
+          got[name] = `${z.out().slice(mark).includes("\x07") ? "bell " : ""}${state.replace(/^visible=\d /, "")}`;
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
+    },
+    60000,
+  );
+
+  test(
+    "zsh: Esc still finishes : and a Ctrl-R search in vi mode and waits for a Meta key in an emacs Ctrl-R search, also after a keymap switch, and an Esc the user bound there is kept",
+    async () => {
+      const cases: [string, Record<string, string>, string[], string[], string][] = [
+        ["vi: : then Esc", { FX_VI: "1" }, [], ["echo abc def", ESC, ":backward-kill-line", ESC], "vicmd [f]"],
+        ["vi: Ctrl-R, Esc, then x", { FX_VI: "1" }, [], ["\x12one", ESC, "x"], "main [echo xone two]"],
+        ["emacs: Ctrl-R, Esc, then b", {}, [], ["\x12one", ESC, "b"], "main [echo one two]"],
+        ["vi, then emacs: Ctrl-R, Esc, then b", { FX_VI: "1" }, ["bindkey -e"], ["\x12one", ESC, "b"], "main [echo one two]"],
+        ["emacs, then vi: Ctrl-R, Esc, then x", {}, ["bindkey -v; bindkey -M viins '^R' history-incremental-search-backward"], ["\x12one", ESC, "x"], "main [echo xone two]"],
+        ["vi, then emacs as Figxit is sourced again: Ctrl-R, Esc, then b", { FX_VI: "1" }, [`source ${root}/shell/zsh/figxit.zsh; bindkey -e`], ["\x12one", ESC, "b"], "main [echo one two]"],
+        ["emacs: the user's Esc", { FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main [xyz]"],
+        ["vi: the user's Esc", { FX_VI: "1", FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main [xyz]"],
+      ];
+      const got: Record<string, string> = {};
+      for (const [name, env, commands, keys] of cases) {
+        const z = await start("zsh", { FX_HISTORY: "echo one two", ...env });
+        try {
+          for (const command of commands) {
+            z.type(`${command}\r`);
+            await z.state();
+          }
+          for (const key of keys) {
+            z.type(key);
+            if (key === ESC) await Bun.sleep(300);
+          }
+          got[name] = await z.state(F11, 3000).catch(() => "still reading");
+        } finally {
+          z.close();
+        }
+      }
+      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , , expected]) => [name, expected])));
+    },
+    60000,
+  );
 });
 
 describe("zsh cursor query", () => {
@@ -931,7 +1964,7 @@ describe("zsh with an engine that stops reading", () => {
       terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
     });
     const shell = {
-      out: () => out,
+      out: () => out.replace(/\x1b\[\?1004[hl]/g, ""),
       received: () => received,
       lines: () => received.split("\n").slice(0, -1),
       connections: () => connections,
@@ -1260,5 +2293,46 @@ describe.skipIf(!fish)("fish key bindings", () => {
     ].join("\n");
     const out = Bun.spawnSync([fish!, "--no-config", "-c", script]).stdout.toString().trim().split("\n");
     expect(out).toEqual(["BIND '' self-insert _figxit_hook", "BIND ctrl-v fish_clipboard_paste _figxit_hook"]);
+  });
+});
+
+describe.skipIf(!fish)("fish shown flag", () => {
+  test("a missing shell folder gives no warning about the flag, and an existing one gets 0 written and 1 read back", () => {
+    const dir = mkdtempSync("/tmp/fx");
+    const folder = join(dir, "shell");
+    const run = (lines: string[]) => {
+      const done = Bun.spawnSync(
+        [
+          fish!,
+          "--no-config",
+          "-c",
+          [
+            `set -g _figxit_dir ${folder}`,
+            "set -g _figxit_pid $fish_pid; set -g _figxit_lost 0; set -g _figxit_bound 1; set -g _figxit_turn 0; set -g _figxit_restore 1; set -g _figxit_sep \\x1f",
+            ...["connect", "hooks", "keys"].map((name) => `source ${root}/shell/fish/${name}.fish`),
+            "function _figxit_send; end; function _figxit_open; end; function _figxit_aliases; end; function _figxit_watch; end",
+            "function _figxit_pass; end; function _figxit_hook; end; function _figxit_state; end",
+            ...lines,
+          ].join("\n"),
+        ],
+        { env: { PATH: "/usr/bin:/bin", HOME: dir, XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), LANG: "en_US.UTF-8" } },
+      );
+      return { out: done.stdout.toString().trim().split("\n"), warned: done.stderr.toString().includes(`${folder}/shown`) };
+    };
+    try {
+      const gone = run(["_figxit_shown; _figxit_prompt; _figxit_cancel; _figxit_recalled; _figxit_esc x; _figxit_blur; set _figxit_restore 1; _figxit_focus; echo done"]);
+      mkdirSync(folder);
+      const there = run([
+        "_figxit_shown; or echo none",
+        "_figxit_prompt; echo prompt (cat $_figxit_dir/shown)",
+        "echo 1 >$_figxit_dir/shown; _figxit_shown; and echo read",
+        "_figxit_cancel; echo cancel (cat $_figxit_dir/shown)",
+        "echo 1 >$_figxit_dir/shown; _figxit_recalled; echo recalled (cat $_figxit_dir/shown)",
+        "echo 1 >$_figxit_dir/shown; _figxit_esc x; echo esc (cat $_figxit_dir/shown)",
+      ]);
+      expect({ gone, there }).toEqual({ gone: { out: ["done"], warned: false }, there: { out: ["none", "prompt 0", "read", "cancel 0", "recalled 0", "esc 0"], warned: false } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
