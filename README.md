@@ -111,16 +111,16 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
    brew install --cask en3sis/tap/figxit
    ```
 
-2. Open Figxit. The setup window shows one line for your shell. Click **Add**, or add it yourself:
+2. Open Figxit. The setup window shows one line for your shell. Click **Set Up**, or add it yourself:
 
    ```bash
-   # zsh, in ~/.zshrc
+   # zsh, in ~/.zshrc ($ZDOTDIR/.zshrc if you set ZDOTDIR)
    eval "$('/Applications/Figxit.app/Contents/MacOS/figxit-engine' init zsh)"
 
-   # bash, in ~/.bashrc
+   # bash, in the first of ~/.bash_profile, ~/.bash_login and ~/.profile that you have (~/.bashrc if that file sources it), or in a new ~/.bash_profile
    eval "$('/Applications/Figxit.app/Contents/MacOS/figxit-engine' init bash)"
 
-   # fish, in ~/.config/fish/conf.d/figxit.fish
+   # fish, in ~/.config/fish/conf.d/figxit.fish ($XDG_CONFIG_HOME/fish/conf.d/figxit.fish if you set it)
    status is-interactive; and '/Applications/Figxit.app/Contents/MacOS/figxit-engine' init fish | source
    ```
 

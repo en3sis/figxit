@@ -43,7 +43,7 @@ try {
   }
 
   const init = run("init", "zsh");
-  check("init prints the app path", init.out.includes(`export FIGXIT_APP="${app}"`), init);
+  check("init prints the app path", init.out.includes(`export FIGXIT_APP='${app}'`), init);
   const loaded = Bun.spawnSync(["zsh", "-ic", `eval "$(${cli} init zsh)"; print -r -- "$FIGXIT_APP|$+widgets[figxit-tab]|$(figxit --version)"`], {
     env: { ...env, ZDOTDIR: work },
     stdout: "pipe",
