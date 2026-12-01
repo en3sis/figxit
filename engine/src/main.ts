@@ -384,6 +384,26 @@ function engineErrorRows(): [boolean, string, string][] {
   }
 }
 
+function stateRows(): [boolean, string, string][] {
+  const dir = dirname(ENGINE_SOCK);
+  let found = dir;
+  while (!existsSync(found)) found = dirname(found);
+  let writable = true;
+  try {
+    accessSync(found, constants.W_OK | constants.X_OK);
+  } catch {
+    writable = false;
+  }
+  const shown = (path: string) => path.replace(homedir(), "~");
+  const created = found === dir ? "" : ", created when Figxit starts";
+  const problem = found === dir ? `${shown(dir)} is not writable` : `${shown(dir)} can't be created, ${shown(found)} is not writable`;
+  const longest = Math.max(Buffer.byteLength(ENGINE_SOCK), Buffer.byteLength(HELPER_SOCK));
+  return [
+    [writable, "state folder", writable ? shown(dir) + created : problem],
+    [longest <= 103, "socket path", `${longest} bytes, macOS allows 103${longest <= 103 ? "" : ", so Figxit can't start"}`],
+  ];
+}
+
 async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const app = appPath();
   const specs = specsDir();
@@ -405,6 +425,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [await reachable(HELPER_SOCK), "popup helper", HELPER_SOCK],
     [await reachable(ENGINE_SOCK), "engine", ENGINE_SOCK],
     ...engineErrorRows(),
+    ...stateRows(),
     [specCount > 0, "completion specs", specs ? `${specCount} in ${specs}` : "not found"],
     ...userFileRows(),
     [atuin !== null, "atuin history", atuin ?? `not found in ${looked}, ranking is off`],

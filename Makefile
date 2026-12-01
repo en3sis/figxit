@@ -32,8 +32,8 @@ smoke: ## Build the app, then test the bundle and the figxit command
 	@SIGN_ID=- scripts/build.sh
 	cd engine && bun run test/bundle.ts
 
-stop: ## Stop the helper and the engine
-	@pkill -x figxit-helper; pkill -x figxit-engine; true
+stop: ## Stop the helper and the engine of dist/Figxit.app. The installed app keeps running
+	@pkill -f "^$(CURDIR)/dist/Figxit.app/Contents/MacOS/figxit-(helper|engine)( |$$)"; true
 
 clean: stop ## Remove the build output. Released versions in dist/Figxit-<version>/ stay
 	rm -rf dist/Figxit.app dist/Figxit.dmg dist/dmg dist/feed dist/specs helper/.build

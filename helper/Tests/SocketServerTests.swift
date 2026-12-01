@@ -17,7 +17,7 @@ final class SocketServerTests: XCTestCase {
 
     private func start(_ handler: @escaping (Data) -> Data?, closed: @escaping (Int32) -> Void = { _ in }) {
         server = SocketServer(path: path, handler: { line, _ in handler(line) }, closed: closed)
-        XCTAssertTrue(server.start())
+        XCTAssertEqual(server.start(), .listening)
         Self.servers.append(server)
     }
 

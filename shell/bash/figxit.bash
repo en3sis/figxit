@@ -23,6 +23,12 @@ fi
 
 _figxit_sep=$'\x1f'
 _figxit_sock=${FIGXIT_SOCK:-$HOME/.local/state/figxit/engine.sock}
+(
+  LC_ALL=C
+  (( ${#_figxit_sock} > 103 )) || exit 0
+  echo "figxit: the socket path $_figxit_sock is ${#_figxit_sock} bytes, macOS allows 103, so Figxit can't start" >&2
+  exit 1
+) || return 0
 _figxit_out= _figxit_in= _figxit_pid= _figxit_last= _figxit_cell= _figxit_pushed=
 _figxit_bound= _figxit_alias_state= _figxit_visible=0 _figxit_retry=0 _figxit_trap=1 _figxit_recall=0 _figxit_unwrapped= _figxit_ended= _figxit_id=0 _figxit_int=0 _figxit_late=0
 _figxit_run=()

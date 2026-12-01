@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
@@ -2532,6 +2532,151 @@ describe("zsh with the engine", () => {
       await z.stop();
     }
   }, 60000);
+});
+
+describe("zsh launching the app", () => {
+  const shim = join(work, "launch-bin");
+  const zdot = join(work, "launch-zdot");
+  mkdirSync(shim);
+  mkdirSync(zdot);
+  writeFileSync(join(shim, "open"), '#!/bin/sh\necho "start $*" >> "$OPEN_LOG"\nsleep 5\necho end >> "$OPEN_LOG"\n', { mode: 0o755 });
+  writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
+  let runs = 0;
+
+  async function until(done: () => boolean, ms = 10000) {
+    const stop = performance.now() + ms;
+    while (!done()) {
+      if (performance.now() > stop) return false;
+      await Bun.sleep(10);
+    }
+    return true;
+  }
+
+  async function launches(steps: (state: string) => string[], expected: number, prepare: (state: string) => void = () => {}, folder = "") {
+    const state = join(work, `launch${++runs}`);
+    const log = join(work, `launch${runs}.log`);
+    const script = join(work, `launch${runs}.zsh`);
+    mkdirSync(state);
+    prepare(state);
+    writeFileSync(
+      script,
+      [
+        `typeset -g _figxit_sock=${join(state, folder, "engine.sock")} _figxit_fd= FIGXIT_APP=${state}/Fake.app`,
+        "typeset -gi _figxit_retry=0 _figxit_relaunch=0 _figxit_delay=3 up=0",
+        "zsocket() { (( up )) && REPLY=7 }",
+        "zle() { : }",
+        "_figxit_send() { : }",
+        `open() { print -r -- $EPOCHSECONDS >> ${log} }`,
+        body("shell/zsh/connect.zsh", "_figxit_start"),
+        body("shell/zsh/connect.zsh", "_figxit_connect"),
+        ...steps(state),
+        "",
+      ].join("\n"),
+    );
+    Bun.spawnSync(["zsh", "-f", script]);
+    const times = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number).sort((a, b) => a - b) : []);
+    await until(() => times().length >= expected, 3000);
+    return times();
+  }
+
+  test("launches the app at most once in 3, 6, 12 s and so on up to 5 minutes, and again at once after a connection", async () => {
+    const times = await launches(
+      () => ["for EPOCHSECONDS in {0..1900}; do _figxit_connect; done", "up=1 EPOCHSECONDS=1902 _figxit_connect", "up=0 _figxit_fd=", "for EPOCHSECONDS in {1903..1910}; do _figxit_connect; done"],
+      15,
+    );
+    expect(times).toEqual([0, 3, 9, 21, 45, 93, 189, 381, 681, 981, 1281, 1581, 1881, 1903, 1906]);
+  });
+
+  test("does not launch the app while the stopped flag exists or the state folder or a folder above it can't be searched", async () => {
+    const steps = (undo: string) => ["for EPOCHSECONDS in {0..10}; do _figxit_connect; done", undo, "EPOCHSECONDS=12 _figxit_connect"];
+    const stopped = await launches((state) => steps(`rm ${state}/stopped`), 1, (state) => writeFileSync(join(state, "stopped"), ""));
+    expect(stopped).toEqual([12]);
+    const hidden = await launches((state) => steps(`chmod 700 ${state}`), 1, (state) => chmodSync(state, 0));
+    expect(hidden).toEqual([12]);
+    const above = await launches(
+      (state) => steps(`chmod 700 ${state}`),
+      1,
+      (state) => {
+        mkdirSync(join(state, "figxit"));
+        chmodSync(state, 0);
+      },
+      "figxit",
+    );
+    expect(above).toEqual([12]);
+  });
+
+  async function open(sock: string) {
+    const log = join(work, `open${++runs}.log`);
+    let out = "";
+    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+      cwd: work,
+      env: { PATH: `${shim}:/usr/bin:/bin`, HOME: work, ZDOTDIR: zdot, FIGXIT_SOCK: sock, FIGXIT_APP: join(work, "Fake.app"), OPEN_LOG: log, TERM: "xterm", LANG: "en_US.UTF-8" },
+      terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
+    });
+    return {
+      log: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
+      out: () => out,
+      write: (keys: string) => proc.terminal!.write(keys),
+      stop() {
+        proc.kill(9);
+        proc.terminal!.close();
+      },
+    };
+  }
+
+  test("launches the app in the background, so the prompt and typed keys do not wait for open", async () => {
+    const shell = await open(join(work, "none.sock"));
+    try {
+      expect(await until(() => shell.log().startsWith(`start -g ${join(work, "Fake.app")}`))).toBe(true);
+      expect(await until(() => shell.out().includes("> "))).toBe(true);
+      shell.write("echo up-$((6*7))\r");
+      expect(await until(() => shell.out().includes("up-42"))).toBe(true);
+      expect(shell.log()).not.toContain("end");
+    } finally {
+      shell.stop();
+    }
+  }, 30000);
+
+  test("does not connect or launch the app with a socket path over 103 bytes", async () => {
+    const shell = await open(`/tmp/${"x".repeat(98)}/e.sock`);
+    try {
+      expect(await until(() => shell.out().includes("> "))).toBe(true);
+      shell.write("echo long-$((6*7))\r");
+      expect(await until(() => shell.out().includes("long-42"))).toBe(true);
+      shell.write("echo long-$((6*8))\r");
+      expect(await until(() => shell.out().includes("long-48"))).toBe(true);
+      expect(shell.log()).toBe("");
+    } finally {
+      shell.stop();
+    }
+  }, 30000);
+});
+
+describe("a socket path over 103 bytes", () => {
+  const home = join(work, "long-home");
+  mkdirSync(home);
+
+  for (const [name, shell, flag, off] of [
+    ["zsh", "zsh", "-f", "(( $+functions[_figxit_connect] )) || echo off"],
+    ["bash", bash, "--norc", "declare -F _figxit_open >/dev/null || echo off"],
+    ["fish", fish, "--no-config", "functions -q _figxit_open; or echo off"],
+  ] as const) {
+    test.skipIf(!shell)(`${name} prints one line and stays off, and counts the path in bytes`, () => {
+      const run = (sock: string) => {
+        const result = Bun.spawnSync([shell!, flag, "-i", "-c", `source ${root}/shell/${name}/figxit.${name}; ${off}`], {
+          env: { PATH: "/usr/bin:/bin", HOME: home, LANG: "en_US.UTF-8", FIGXIT_SOCK: sock },
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        return { out: result.stdout.toString(), lines: result.stderr.toString().split("\n").filter((line) => line.startsWith("figxit:")) };
+      };
+      for (const sock of [`/tmp/${"x".repeat(98)}/e.sock`, `/tmp/${"é".repeat(49)}/e.sock`]) {
+        expect(run(sock)).toEqual({ out: "off\n", lines: [`figxit: the socket path ${sock} is 110 bytes, macOS allows 103, so Figxit can't start`] });
+      }
+      expect(run(`/tmp/${"x".repeat(91)}/e.sock`)).toEqual({ out: "", lines: [] });
+    }, 20000);
+  }
 });
 
 describe.skipIf(!bash)("bash reply reader", () => {

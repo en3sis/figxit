@@ -836,7 +836,7 @@ final class SetupWindow: NSObject {
     }
 }
 
-final class StatusController: NSObject, NSMenuDelegate {
+final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let engine: EngineSupervisor?
     private let setup = SetupWindow()
@@ -854,7 +854,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         self.engine = engine
         super.init()
         if engine != nil {
-            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         }
         item.isVisible = Install.showMenuBarIcon
         settingsWindow.onMenuBarVisibilityChanged = { [weak self] visible in
@@ -965,9 +965,14 @@ final class StatusController: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        Install.markStopped(true)
+    }
+
     @objc private func togglePause() {
         guard let engine = engine else { return }
         if engine.paused { engine.resume() } else { engine.stop() }
+        Install.markStopped(engine.paused)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refresh() }
     }
 
