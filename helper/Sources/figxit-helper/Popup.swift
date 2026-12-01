@@ -36,7 +36,7 @@ enum IconStore {
         var image: NSImage?
         if name.hasPrefix("sf:") {
             image = symbol(String(name.dropFirst(3)))
-        } else if name.hasPrefix("brand:"), let directory = directory,
+        } else if name.range(of: "^brand:[a-z0-9-]+$", options: .regularExpression) != nil, let directory = directory,
                   let svg = NSImage(contentsOf: directory.appendingPathComponent(String(name.dropFirst(6)) + ".svg")) {
             let scale = glyphBox / max(svg.size.width, svg.size.height, 1)
             svg.size = NSSize(width: (svg.size.width * scale).rounded(), height: (svg.size.height * scale).rounded())
