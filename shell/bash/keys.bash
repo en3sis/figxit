@@ -110,3 +110,8 @@ _figxit_modal() {
   _figxit_visible=0 _figxit_last=
   _figxit_send N
 }
+
+_figxit_digit() {
+  _figxit_count=$2
+  bind -m "$1" "\"\\C-x\\C-_y\": \"\\C-x\\C-_u$2\""
+}

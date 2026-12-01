@@ -41,14 +41,17 @@ _figxit_bind() {
       bind -m "$map" "\"\\C-x\\C-_s$key\": self-insert"
       if [[ $key == \\[23][0-7][0-7] || -n ${raw[$key]+x} ]]; then
         bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_h\""
+        bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_y\\C-x\\C-_s$key\\C-x\\C-_h\""
       else
         bind -m "$map" "\"$key\": \"\\C-x\\C-_s$key\\C-x\\C-_b\\C-x\\C-_p\""
+        bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_y\\C-x\\C-_s$key\\C-x\\C-_b\\C-x\\C-_p\""
         insert+=${key: -1}
       fi
     elif [[ $value == clear-screen || $value == clear-display ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
       bind -m "$map" "\"$key\": \"\\C-x\\C-_$name\\C-x\\C-_m\""
+      bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_y\\C-x\\C-_$name\\C-x\\C-_m\""
     elif [[ -n $wrap || $edit == *" $key "* ]]; then
       printf -v name 'f%02d' $(( id++ ))
       bind -m "$map" "\"\\C-x\\C-_$name\": $value"
@@ -58,6 +61,7 @@ _figxit_bind() {
         wrap="\\C-x\\C-_$name\\C-x\\C-_h"
       fi
       bind -m "$map" "\"$key\": \"$wrap\""
+      bind -m "$map" "\"\\C-x\\C-_w$key\": \"${wrap%"\\C-x\\C-_$name"*}\\C-x\\C-_y\\C-x\\C-_$name${wrap#*"\\C-x\\C-_$name"}\""
       if [[ $search == *" $key "* || $search == *" $value "* ]]; then
         plain+=" '\"$key\": $value'"
         wrapped+=" '\"$key\": \"$wrap\"'"
@@ -66,8 +70,18 @@ _figxit_bind() {
         _figxit_plain["$map-complete"]+=" '\"$key\": $value'"
         _figxit_wrapped["$map-complete"]+=" '\"$key\": \"$wrap\"'"
       fi
+    elif [[ $value == digit-argument && $key == *[0-9-] ]]; then
+      bind -m "$map" -x "\"\\C-x\\C-_t${key: -1}\": _figxit_digit $map ${key: -1} \"\$_\""
+      bind -m "$map" "\"$key\": \"\\C-x\\C-_t${key: -1}\\C-x\\C-_w\""
     fi
   done
+  for key in 0 1 2 3 4 5 6 7 8 9; do
+    bind -m "$map" -x "\"\\C-x\\C-_g$key\": _figxit_digit $map \"\$_figxit_count\"$key \"\$_\""
+    bind -m "$map" "\"\\C-x\\C-_w$key\": \"\\C-x\\C-_g$key\\C-x\\C-_w\""
+    bind -m "$map" "\"\\C-x\\C-_w\\e$key\": \"\\C-x\\C-_g$key\\C-x\\C-_w\""
+  done
+  bind -m "$map" '"\C-x\C-_w": "\C-x\C-_y"'
+  bind -m "$map" '"\C-x\C-_u": universal-argument'
   _figxit_plain["$map"]=$plain
   _figxit_wrapped["$map"]=$wrapped
   [[ -n ${macro[*]+x} ]] && insert=
@@ -111,9 +125,12 @@ _figxit_bind() {
     bind -m "$map" -x "\"\\C-x\\C-_1$name\": _figxit_$1 $name $2 \"\$_\""
     if [[ $1 == move ]]; then
       bind -m "$map" "\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\\C-x\\C-_h\""
+      value="\\C-x\\C-_1$name\\C-x\\C-_y\\C-x\\C-_2$name\\C-x\\C-_h"
     else
       bind -m "$map" "\"$key\": \"\\C-x\\C-_1$name\\C-x\\C-_2$name\""
+      value="\\C-x\\C-_1$name\\C-x\\C-_y\\C-x\\C-_2$name"
     fi
+    [[ -n ${command[$key]+x} && $BASH_VERSION == 5.[01].* ]] || bind -m "$map" "\"\\C-x\\C-_w$key\": \"$value\""
   done
 
   if [[ $map == emacs ]]; then
