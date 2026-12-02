@@ -272,10 +272,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func axChanged(_ name: String, _ element: AXUIElement) {
         guard let shown = shown else { return }
         if name == kAXFocusedUIElementChangedNotification as String, let focused = focused, !CFEqual(focused, element) {
-            return dismiss(shown.id)
+            // A switch between two windows of the terminal can pass focus through another element for a moment,
+            // so only a change that lasts hides the popup.
+            let id = shown.id
+            let app = AXUIElementCreateApplication(shown.terminal.pid)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusSettle) { [weak self] in
+                guard let self = self, self.shown?.id == id, let focused = self.focused else { return }
+                if let now = Geometry.axElement(app, kAXFocusedUIElementAttribute), CFEqual(now, focused) { return }
+                self.dismiss(id)
+            }
+            return
         }
         checkWindow()
     }
+
+    private static let focusSettle: TimeInterval = 0.1
 
     private func checkWindow() {
         guard let shown = shown else { return forget() }
