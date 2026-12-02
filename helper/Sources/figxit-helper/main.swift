@@ -60,7 +60,7 @@ final class EngineSupervisor {
         posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
         var environment = ProcessInfo.processInfo.environment
         environment["FIGXIT_PARENT"] = String(getpid())
-        let arguments = [url.path, "daemon"].map { strdup($0) } + [nil]
+        let arguments = [strdup(url.path), strdup("daemon"), nil]
         let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { (arguments + variables).forEach { free($0) } }
         var pid: pid_t = 0
