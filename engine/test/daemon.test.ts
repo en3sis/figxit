@@ -1347,6 +1347,67 @@ describe("a daemon that hits an error it does not handle", () => {
   }
 });
 
+describe("daemons that start at the same time", () => {
+  const spawn = (work: string) =>
+    Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon"], {
+      env: { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+
+  test("the one that loses the socket exits with status 3 and writes no engine error", async () => {
+    for (let round = 0; round < 6; round++) {
+      const work = mkdtempSync("/tmp/fx");
+      writeFileSync(join(work, "stopped"), "");
+      const daemons = [spawn(work), spawn(work)];
+      try {
+        await Promise.race([...daemons.map((daemon) => daemon.exited), Bun.sleep(5000)]);
+        await Bun.sleep(200);
+        expect(daemons.map((daemon) => daemon.exitCode).filter((code) => code !== null && code !== 3)).toEqual([]);
+        expect(existsSync(join(work, "engine-error"))).toBe(false);
+      } finally {
+        for (const daemon of daemons) daemon.kill();
+        rmSync(work, { recursive: true, force: true });
+      }
+    }
+  }, 60000);
+
+  test("a socket file left by an engine that was killed: the next engine replaces it and serves", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "stopped"), "");
+    const killed = Bun.spawn([process.execPath, "-e", `Bun.listen({ unix: ${JSON.stringify(join(work, "e.sock"))}, socket: { data() {} } }); setInterval(() => {}, 1000);`]);
+    expect(await until(() => (existsSync(join(work, "e.sock")) || undefined))).toBe(true);
+    killed.kill("SIGKILL");
+    await killed.exited;
+    const daemon = spawn(work);
+    try {
+      let connected = false;
+      for (const stop = Date.now() + 8000; !connected && Date.now() < stop; await Bun.sleep(50)) {
+        connected = await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } }).then((socket) => (socket.end(), true), () => false);
+      }
+      expect(connected).toBe(true);
+      expect(daemon.exitCode).toBeNull();
+    } finally {
+      daemon.kill();
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 20000);
+
+  test("a socket path it cannot listen on, with no engine behind it: the engine writes the failure to engine-error and exits with 1", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "stopped"), "");
+    mkdirSync(join(work, "e.sock"));
+    const daemon = spawn(work);
+    try {
+      expect(await Promise.race([daemon.exited, Bun.sleep(8000).then(() => "running")])).toBe(1);
+      expect(readFileSync(join(work, "engine-error"), "utf8")).toContain(join(work, "e.sock"));
+    } finally {
+      daemon.kill();
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 20000);
+});
+
 describe("a daemon that starts next to a folder named like an exited shell's pid", () => {
   test("starts, removes the other alias files of exited shells and completes a line", async () => {
     const work = mkdtempSync("/tmp/fx");

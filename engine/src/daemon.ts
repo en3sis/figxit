@@ -480,19 +480,28 @@ function fail(error: unknown) {
   process.exit(1);
 }
 
+async function answering(): Promise<boolean> {
+  try {
+    (await Bun.connect({ unix: SOCK, socket: { data() {} } })).end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function daemon() {
   process.on("unhandledRejection", fail);
   process.on("uncaughtException", fail);
   mkdirSync(dirname(SOCK), { recursive: true, mode: 0o700 });
   chmodSync(dirname(SOCK), 0o700);
-  try {
-    const probe = await Bun.connect({ unix: SOCK, socket: { data() {} } });
-    probe.end();
-    process.exit(3);
-  } catch {}
-  try {
-    unlinkSync(SOCK);
-  } catch {}
+  const leftover = existsSync(SOCK);
+  if (await answering()) process.exit(3);
+  // A socket file that appeared after the check belongs to another engine that is starting at the same time.
+  if (leftover) {
+    try {
+      unlinkSync(SOCK);
+    } catch {}
+  }
   try {
     unlinkSync(ENGINE_ERROR);
   } catch {}
@@ -510,7 +519,20 @@ export async function daemon() {
   }
   count(0);
   helper.notify({ cmd: "hide" });
+  try {
+    serve();
+    chmodSync(SOCK, 0o600);
+  } catch (error) {
+    // Another engine that started at the same time can take the socket first.
+    if (await answering()) process.exit(3);
+    throw error;
+  }
+  history.refresh(0);
+  setInterval(checkFocus, FOCUS_MS);
+  updateExtras();
+}
 
+function serve() {
   Bun.listen<Session>({
     unix: SOCK,
     socket: {
@@ -578,8 +600,4 @@ export async function daemon() {
       error() {},
     },
   });
-  chmodSync(SOCK, 0o600);
-  history.refresh(0);
-  setInterval(checkFocus, FOCUS_MS);
-  updateExtras();
 }
