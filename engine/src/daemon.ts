@@ -211,14 +211,15 @@ function follow(s: Session) {
   if (s.selected >= s.scroll + VISIBLE) s.scroll = s.selected - VISIBLE + 1;
 }
 
-function render(s: Session) {
+// A scroll redraws a list the helper has already shown, so Tab and Enter keep acting on it.
+function render(s: Session, scrolled = false) {
   if (typist !== s || !s.anchor || s.items.length === 0) return;
   follow(s);
   const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;
-  s.fresh = false;
+  if (!scrolled) s.fresh = false;
   helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
 }
 
@@ -375,7 +376,7 @@ function navigate(s: Session, direction: string) {
   const scroll = s.scroll;
   follow(s);
   if (s.anchor && s.scroll === scroll) helper.send({ cmd: "select", selected: s.selected - s.scroll });
-  else render(s);
+  else render(s, true);
 }
 
 function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = false) {

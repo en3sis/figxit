@@ -35,6 +35,7 @@ const SPECS = {
   pwl: '{ name: "pwl", args: { generators: [{ custom: async () => { await Bun.sleep(100); return [{ get name() { throw new Error("late failure"); } }]; } }] } }',
   pwm: '(() => { let runs = 0; return { name: "pwm", args: { generators: { cache: { strategy: "max-age", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }] : (await Bun.sleep(300), [{ name: "new-a" }])) } } }; })()',
   pwr: '(() => { let runs = 0; return { name: "pwr", args: { generators: { cache: { strategy: "stale-while-revalidate", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }, { name: "old-b" }] : (await Bun.sleep(300), [{ name: "new-a" }, { name: "new-b" }])) } } }; })()',
+  pws: '{ name: "pws", subcommands: Array.from({ length: 12 }, (_, i) => ({ name: `s${String(i + 1).padStart(2, "0")}` })) }',
   pwc: '{ name: "pwc", args: { generators: [{ trigger: { on: "change" }, custom: async (tokens) => { (await import("node:fs")).appendFileSync(process.env.HOME + "/passes", tokens.at(-1) + "\\n"); return [{ name: tokens.at(-1) + "z" }]; } }] } }',
 };
 
@@ -1045,6 +1046,13 @@ describe("daemon", () => {
     expect(await down()).toBeDefined();
     expect((await show(type("make ")))?.selected).toBe(-1);
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
+  }, 20000);
+
+  test("Downs in one write that scroll the popup each move one row, and Tab takes the row they reached", async () => {
+    const from = replies.length;
+    expect(labels(await show(type("pws ")))).toHaveLength(8);
+    await told(from, 1);
+    expect(await accept([...Array(10).fill(line("K", "down")), "A"].join("\n"))).toBe(line("A", 0, "s10 "));
   }, 20000);
 
   test("a spec that loads after a newer edit does not replace the newer list", async () => {
