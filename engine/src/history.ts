@@ -76,9 +76,12 @@ export class History {
   }
 
   refresh(minInterval = 2000, now = Date.now()) {
-    if (now - this.lastRefresh < minInterval) return;
-    this.lastRefresh = now;
+    const throttled = now - this.lastRefresh < minInterval;
+    if (throttled && (!this.db || this.pending.length === 0)) return;
     try {
+      // Atuin stores the exit code just after the command's prompt, so a row still running then is checked again at the next prompt, however soon it comes.
+      if (throttled) return this.db!.transaction(() => this.settle(now))();
+      this.lastRefresh = now;
       const path = this.path ?? atuinDb();
       const inode = path ? statSync(path, { throwIfNoEntry: false })?.ino : undefined;
       if (!path || inode === undefined) {
@@ -106,12 +109,9 @@ export class History {
     const rows = db.query(`select ${COLUMNS} from history where deleted_at is null and rowid > ? order by rowid`).all(this.last) as Row[];
     const { live } = db.query("select count(*) as live from history where deleted_at is null").get() as { live: number };
     if ((top?.id ?? null) !== this.top || live !== this.live + rows.length) return this.rebuild(now);
-    const settling = this.pending.map((row) => db.query(`select ${COLUMNS} from history where rowid = ?`).get(row) as Row | null);
-    this.pending = [];
-    for (const row of [...settling, ...rows]) {
-      if (!row) continue;
-      if (running(row, now)) this.pending.push(row.row);
-      else this.add(row.command, row.cwd, row.ms, row.exit);
+    this.settle(now);
+    for (const row of rows) {
+      this.take(row, now);
       if (this.entries.length > MAX_ENTRIES) return this.rebuild(now);
     }
     const newest = rows.at(-1);
@@ -120,6 +120,18 @@ export class History {
       this.top = newest.id;
     }
     this.live = live;
+  }
+
+  private settle(now: number) {
+    const query = this.db!.query(`select ${COLUMNS} from history where rowid = ? and deleted_at is null`);
+    const settling = this.pending.map((row) => query.get(row) as Row | null);
+    this.pending = [];
+    for (const row of settling) if (row) this.take(row, now);
+  }
+
+  private take(row: Row, now: number) {
+    if (running(row, now)) this.pending.push(row.row);
+    else this.add(row.command, row.cwd, row.ms, row.exit);
   }
 
   private rebuild(now: number) {
