@@ -28,9 +28,9 @@ final class HostTests: XCTestCase {
 
     private func target(pid: Int? = 4242, client: Int? = nil, seen: [Int: (window: Int?, floating: Bool)] = [:],
                         hosts: [pid_t: Terminal], trusted: Bool = true, frontmost: Terminal?, focused: pid_t?,
-                        windows list: [[String: Any]]? = nil) -> Result<Target, Refusal> {
+                        windows list: [[String: Any]]? = nil, focusedWindow: CGRect? = nil) -> Result<Target, Refusal> {
         Geometry.target(pid: pid, client: client, seen: seen, host: { hosts[$0] }, trusted: trusted,
-                        frontmost: { frontmost }, focused: { focused }, windows: { list ?? self.windows })
+                        frontmost: { frontmost }, focused: { focused }, windows: { list ?? self.windows }, focusedWindow: { _ in focusedWindow })
     }
 
     private func refusal(_ result: Result<Target, Refusal>) -> Refusal? {
@@ -273,6 +273,25 @@ final class HostTests: XCTestCase {
         let result = show(.success(Target(terminal: terminal, floating: false, window: nil)), caret: true, located: (placement, false))
         guard case .caret = result.shown else { return XCTFail("not at the caret") }
         XCTAssertEqual(result.located, [])
+    }
+
+    func testShowRightAfterASwitchToAnotherWindowOfTheTerminalIsPlacedOnTheWindowItReportsAsFocused() throws {
+        let left = CGRect(x: 80, y: 60, width: 900, height: 600)
+        let right = CGRect(x: 1000, y: 60, width: 900, height: 600)
+        let stale = [window(30, owner: 300, layer: 0, frame: left), window(31, owner: 300, layer: 0, frame: right)]
+        let found = try target(seen: [4242: (31, false)], hosts: [4242: terminal], frontmost: terminal, focused: nil, windows: stale, focusedWindow: right).get()
+        XCTAssertEqual(found.window?.id, 31)
+        XCTAssertEqual(found.window?.frame, right)
+        XCTAssertEqual(refusal(target(seen: [4242: (31, false)], hosts: [4242: terminal], trusted: false, frontmost: terminal, focused: nil,
+                                      windows: stale, focusedWindow: right)), .moved)
+    }
+
+    func testFocusedWindowFrameThatMatchesNoWindowLeavesTheFrontWindow() {
+        let list = [window(30, owner: 300, layer: 0, frame: CGRect(x: 80, y: 60, width: 900, height: 600)),
+                    window(31, owner: 300, layer: 0, frame: CGRect(x: 1000, y: 60, width: 900, height: 600))]
+        XCTAssertEqual(Geometry.window(in: list, pid: 300, layers: 0...0, focused: CGRect(x: 1000.5, y: 60, width: 900, height: 600.5))?.id, 31)
+        XCTAssertEqual(Geometry.window(in: list, pid: 300, layers: 0...0, focused: CGRect(x: 500, y: 60, width: 900, height: 600))?.id, 30)
+        XCTAssertEqual(Geometry.window(in: list, pid: 300, layers: 0...0, focused: CGRect(x: 1000, y: 60, width: 50, height: 50))?.id, 30)
     }
 
     func testWindowsAboveLayerZeroAreTakenOnlyWhenAsked() {

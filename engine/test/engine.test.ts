@@ -2011,6 +2011,20 @@ describe("atuin history", () => {
     expect([...history.nextTokens(["bashtool"], "/p", null, NOW).keys()].sort()).toEqual(["alpha", "beta"]);
   });
 
+  test("a command that was running at the last read is read at the next refresh however soon it comes, unless atuin deleted it", () => {
+    const { path, db, add } = atuinDatabase();
+    add("tool alpha", NOW - 60_000);
+    const history = new History(path);
+    history.refresh(2000, NOW);
+    add("tool beta", NOW, -1, -1);
+    add("tool gamma", NOW, -1, -1);
+    history.refresh(2000, NOW + 2500);
+    db.run("update history set exit = 0, duration = 5 where command like 'tool %'");
+    db.run("update history set deleted_at = 1 where command = 'tool gamma'");
+    history.refresh(2000, NOW + 2800);
+    expect([...history.nextTokens(["tool"], "/p", null, NOW).keys()].sort()).toEqual(["alpha", "beta"]);
+  });
+
   test("a new database path or a replaced database file is read without a restart", () => {
     const first = atuinDatabase();
     const second = atuinDatabase();

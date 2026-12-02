@@ -43,7 +43,7 @@ _figxit_report() {
   local got= tail= c row= col= seq= done= cpr= paste= part= int= tty= out=
   local -a match mbegin mend
   local -A size
-  local -F stop=$(( EPOCHREALTIME + _figxit_wait )) at
+  local -F stop=$(( EPOCHREALTIME + _figxit_wait )) hold=$(( EPOCHREALTIME + 4 * _figxit_wait )) at
   local -i n=0
   [[ -z $1$_figxit_asked ]] && (( ! _figxit_asked_at )) && stop=$(( EPOCHREALTIME + 0.05 ))
   if [[ $1 == ask ]]; then
@@ -55,10 +55,10 @@ _figxit_report() {
   # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
   # instead, and take new queries from the engine by hand.
   [[ $1 == ask && -n $_figxit_from && -r $TTY ]] && exec {tty}<$TTY
-  while (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask ]] && _figxit_cut }; do
+  while (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask ]] && { _figxit_cut || _figxit_holding } }; do
     [[ -n $tty ]] && _figxit_queued
     if ! _figxit_take; then
-      (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask && -z $int ]] && _figxit_inside } || break
+      (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask && -z $int ]] && { _figxit_inside || _figxit_holding } } || break
       continue
     fi
     [[ -n $done || $1 != drain && -n $cpr ]] && break
@@ -118,7 +118,7 @@ _figxit_report() {
   [[ -n $row$done ]] && _figxit_asked_at=0
   if [[ $1 == ask ]]; then
     for c in ${(s::)REPLY}; do
-      [[ $c == [\ -~] && $_figxit_bound != *$c* && $widgets[self-insert] == builtin && $ZLE_STATE != *overwrite* ]] || break
+      _figxit_plain $c || break
       (( ++n ))
     done
     _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
@@ -146,6 +146,21 @@ _figxit_cut() {
 
 _figxit_inside() {
   [[ -n $paste$part ]]
+}
+
+_figxit_plain() {
+  [[ $1 == [\ -~] && $_figxit_bound != *$1* && $widgets[self-insert] == builtin && $ZLE_STATE != *overwrite* ]]
+}
+
+# Keys from the first one that cannot go into the line wait for the end marker. Later keys
+# wait behind them for a while, or they would run first.
+_figxit_holding() {
+  [[ -z $int ]] && (( EPOCHREALTIME < hold )) || return 1
+  local c
+  for c in ${(s::)got}; do
+    _figxit_plain $c || return 0
+  done
+  return 1
 }
 
 _figxit_retype() {

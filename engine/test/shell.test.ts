@@ -1671,6 +1671,7 @@ describe("zsh cursor query", () => {
       "zle -N _fx_line",
       "bindkey '^[[?' figxit-report",
       "bindkey '^[[0n' figxit-report-end",
+      /^ *bindkey -M isearch .*$/m.exec(readFileSync(join(root, "shell/zsh/bind.zsh"), "utf8"))![0].trim(),
       "bindkey '^[[24~' _fx_line",
       "zle -N zle-line-init _figxit_line_init",
       "zle -N zle-line-pre-redraw _figxit_redraw",
@@ -2779,6 +2780,83 @@ describe("zsh cursor query", () => {
     await Bun.sleep(wait);
     z.type(reply(z.screen().slice(z.screen().lastIndexOf(`${ESC}[c`))));
   }
+
+  async function lateQuery(z: Awaited<ReturnType<typeof start>>, seq: number, typed = "", answered = true) {
+    for (const line of [": wcfoob", ": wcfoo", ": wcfxx"]) {
+      z.type(`${line}\r`);
+      await z.until(line, () => z.lines().includes(`RAN ${line}`));
+    }
+    await z.line();
+    const asked = z.queries();
+    z.engine(`Q\x1f${seq}`);
+    await z.until(`query ${seq}`, () => z.queries() > asked);
+    const query = z.screen().slice(z.screen().lastIndexOf(`${ESC}[c`));
+    z.type(typed);
+    if (answered) await z.until(`answer to ${seq}`, () => z.sent().includes(`SENT C|${seq}`));
+    else await Bun.sleep(700);
+    return query;
+  }
+
+  test(
+    "a reply that comes after zsh stopped waiting for it, during a Ctrl-R search, leaves the search open",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        const query = await lateQuery(z, 7);
+        const from = z.screen().length;
+        z.type("\x12wcf");
+        await z.until("search", () => z.screen().slice(from).includes("i-search:"));
+        z.type(reply(query));
+        await Bun.sleep(200);
+        z.type("oob");
+        expect(await z.line()).toEqual(["LINE [: wcfoob] REPORTS 0"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a Ctrl-R typed while zsh waits for a reply that comes after the wait starts a search that the reply leaves open",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        const query = await lateQuery(z, 7, "\x12");
+        const from = z.screen().length;
+        z.type(reply(query));
+        await z.until("search", () => z.screen().slice(from).includes("i-search:"));
+        await Bun.sleep(200);
+        z.type("wcfoob");
+        expect(await z.line()).toEqual(["LINE [: wcfoob] REPORTS 0"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
+
+  test(
+    "a Ctrl-R search typed while zsh waits for a reply, then letters typed after the wait, all reach the search in order before the late reply",
+    async () => {
+      const z = await start({ FX_WAIT: "0.5" });
+      try {
+        await z.query(6);
+        const query = await lateQuery(z, 7, "\x12wcf", false);
+        z.type("oo");
+        await Bun.sleep(300);
+        z.type(reply(query));
+        await Bun.sleep(200);
+        z.type("b");
+        expect(await z.line()).toEqual(["LINE [: wcfoob] REPORTS 1"]);
+      } finally {
+        await z.close();
+      }
+    },
+    30000,
+  );
 
   test(
     "in a Ctrl-R search with a match, a query asks nothing, and letters typed then go into the search",

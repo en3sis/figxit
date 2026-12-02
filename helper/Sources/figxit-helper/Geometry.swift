@@ -91,7 +91,7 @@ enum Geometry {
 
     static func target(pid: Int?, client: Int?, seen: [Int: (window: Int?, floating: Bool)], host: (pid_t) -> Terminal?,
                        trusted: Bool = AXIsProcessTrusted(), frontmost: () -> Terminal? = frontTerminal, focused: () -> pid_t? = focusedApp,
-                       windows: () -> [[String: Any]] = windowList) -> Result<Target, Refusal> {
+                       windows: () -> [[String: Any]] = windowList, focusedWindow: (pid_t) -> CGRect? = axWindowFrame) -> Result<Target, Refusal> {
         let front = frontmost()
         let terminal: Terminal
         var floating = false
@@ -109,7 +109,7 @@ enum Geometry {
         } else {
             return .failure(.behind)
         }
-        let window = window(in: windows(), pid: terminal.pid, layers: floating ? 0...Int.max : 0...0)
+        let window = window(in: windows(), pid: terminal.pid, layers: floating ? 0...Int.max : 0...0, focused: trusted ? focusedWindow(terminal.pid) : nil)
         if let last = pid.flatMap({ seen[$0] }), last.floating == floating, last.window != window?.id {
             return .failure(.moved)
         }
@@ -171,10 +171,13 @@ enum Geometry {
     }
 
     static func cgWindow(pid: pid_t, floating: Bool = false) -> (id: Int, frame: CGRect)? {
-        window(in: windowList(), pid: pid, layers: floating ? 0...Int.max : 0...0)
+        window(in: windowList(), pid: pid, layers: floating ? 0...Int.max : 0...0, focused: axWindowFrame(pid: pid))
     }
 
-    static func window(in list: [[String: Any]], pid: pid_t, layers: ClosedRange<Int>) -> (id: Int, frame: CGRect)? {
+    /// The window list orders windows front to back, but for a few milliseconds after a switch between two windows of
+    /// one app it still puts the old one first. The app's focused window, when Accessibility can read it, is current.
+    static func window(in list: [[String: Any]], pid: pid_t, layers: ClosedRange<Int>, focused: CGRect? = nil) -> (id: Int, frame: CGRect)? {
+        var first: (id: Int, frame: CGRect)?
         for info in list {
             guard let owner = info[kCGWindowOwnerPID as String] as? pid_t, owner == pid,
                   let layer = info[kCGWindowLayer as String] as? Int, layers.contains(layer),
@@ -183,9 +186,15 @@ enum Geometry {
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
                   rect.width > 100, rect.height > 100
             else { continue }
-            return (id, rect)
+            guard let focused = focused else { return (id, rect) }
+            if sameFrame(rect, focused) { return (id, rect) }
+            first = first ?? (id, rect)
         }
-        return nil
+        return first
+    }
+
+    private static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 && abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1
     }
 
     static func follow(_ current: (id: Int, frame: CGRect)?, window: Int?, frame: CGRect?, grid: Grid, terminal: Terminal,
@@ -283,6 +292,11 @@ enum Geometry {
 
     static func axWindow(pid: pid_t) -> AXUIElement? {
         axElement(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute)
+    }
+
+    static func axWindowFrame(pid: pid_t) -> CGRect? {
+        guard AXIsProcessTrusted(), let window = axWindow(pid: pid) else { return nil }
+        return axFrame(window)
     }
 
     static func axTree(_ root: AXUIElement, maxDepth: Int = 5, limit: Int = 60) -> [AXNode] {

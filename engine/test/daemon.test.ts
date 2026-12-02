@@ -35,6 +35,7 @@ const SPECS = {
   pwl: '{ name: "pwl", args: { generators: [{ custom: async () => { await Bun.sleep(100); return [{ get name() { throw new Error("late failure"); } }]; } }] } }',
   pwm: '(() => { let runs = 0; return { name: "pwm", args: { generators: { cache: { strategy: "max-age", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }] : (await Bun.sleep(300), [{ name: "new-a" }])) } } }; })()',
   pwr: '(() => { let runs = 0; return { name: "pwr", args: { generators: { cache: { strategy: "stale-while-revalidate", ttl: 1 }, custom: async () => (++runs === 1 ? [{ name: "old-a" }, { name: "old-b" }] : (await Bun.sleep(300), [{ name: "new-a" }, { name: "new-b" }])) } } }; })()',
+  pws: '{ name: "pws", subcommands: Array.from({ length: 12 }, (_, i) => ({ name: `s${String(i + 1).padStart(2, "0")}` })) }',
   pwc: '{ name: "pwc", args: { generators: [{ trigger: { on: "change" }, custom: async (tokens) => { (await import("node:fs")).appendFileSync(process.env.HOME + "/passes", tokens.at(-1) + "\\n"); return [{ name: tokens.at(-1) + "z" }]; } }] } }',
 };
 
@@ -1047,6 +1048,13 @@ describe("daemon", () => {
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
   }, 20000);
 
+  test("Downs in one write that scroll the popup each move one row, and Tab takes the row they reached", async () => {
+    const from = replies.length;
+    expect(labels(await show(type("pws ")))).toHaveLength(8);
+    await told(from, 1);
+    expect(await accept([...Array(10).fill(line("K", "down")), "A"].join("\n"))).toBe(line("A", 0, "s10 "));
+  }, 20000);
+
   test("a spec that loads after a newer edit does not replace the newer list", async () => {
     type("slow ");
     expect(labels(await show(edit("make ")))).toEqual(["build", "deploy", "dev"]);
@@ -1170,6 +1178,28 @@ describe("daemon", () => {
     expect(clients[0]).toBe(1111);
     expect(clients.at(-1)).toBe(2222);
     expect(readFileSync(alone, "utf8")).toBe("");
+  }, 20000);
+
+  test("a show in tmux names the client that shows the pane when the shell reports no cursor, as fish in tmux does", async () => {
+    const bin = join(work, "bin-no-cursor");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "tmux"), `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30 3333" ;;\nesac\n`);
+    chmodSync(join(bin, "tmux"), 0o755);
+    let socket: Socket | undefined;
+    const receive = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") socket?.write(`${line("C", f[1]!)}\n`);
+    });
+    const from = shown.length;
+    socket = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => receive(chunk) } });
+    try {
+      socket.write(`${line("H", 4343, join(work, "tmux.sock"), "%3", `${bin}:${join(work, "bin")}:${process.env.PATH ?? ""}`, "")}\nL\n${E("make d")}\n`);
+      const message = await until(() => shown.slice(from).find((message) => message.cmd === "show" && message.pid === 4343));
+      expect(message?.grid.row).toBe(4);
+      expect(message?.client).toBe(3333);
+    } finally {
+      socket.end();
+    }
   }, 20000);
 
   test("a list that loads after the popup closed still shows, and Tab takes its row", async () => {
@@ -1337,6 +1367,67 @@ describe("a daemon that hits an error it does not handle", () => {
       }
     }, 20000);
   }
+});
+
+describe("daemons that start at the same time", () => {
+  const spawn = (work: string) =>
+    Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon"], {
+      env: { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+
+  test("the one that loses the socket exits with status 3 and writes no engine error", async () => {
+    for (let round = 0; round < 6; round++) {
+      const work = mkdtempSync("/tmp/fx");
+      writeFileSync(join(work, "stopped"), "");
+      const daemons = [spawn(work), spawn(work)];
+      try {
+        await Promise.race([...daemons.map((daemon) => daemon.exited), Bun.sleep(5000)]);
+        await Bun.sleep(200);
+        expect(daemons.map((daemon) => daemon.exitCode).filter((code) => code !== null && code !== 3)).toEqual([]);
+        expect(existsSync(join(work, "engine-error"))).toBe(false);
+      } finally {
+        for (const daemon of daemons) daemon.kill();
+        rmSync(work, { recursive: true, force: true });
+      }
+    }
+  }, 60000);
+
+  test("a socket file left by an engine that was killed: the next engine replaces it and serves", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "stopped"), "");
+    const killed = Bun.spawn([process.execPath, "-e", `Bun.listen({ unix: ${JSON.stringify(join(work, "e.sock"))}, socket: { data() {} } }); setInterval(() => {}, 1000);`]);
+    expect(await until(() => (existsSync(join(work, "e.sock")) || undefined))).toBe(true);
+    killed.kill("SIGKILL");
+    await killed.exited;
+    const daemon = spawn(work);
+    try {
+      let connected = false;
+      for (const stop = Date.now() + 8000; !connected && Date.now() < stop; await Bun.sleep(50)) {
+        connected = await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } }).then((socket) => (socket.end(), true), () => false);
+      }
+      expect(connected).toBe(true);
+      expect(daemon.exitCode).toBeNull();
+    } finally {
+      daemon.kill();
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 20000);
+
+  test("a socket path it cannot listen on, with no engine behind it: the engine writes the failure to engine-error and exits with 1", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "stopped"), "");
+    mkdirSync(join(work, "e.sock"));
+    const daemon = spawn(work);
+    try {
+      expect(await Promise.race([daemon.exited, Bun.sleep(8000).then(() => "running")])).toBe(1);
+      expect(readFileSync(join(work, "engine-error"), "utf8")).toContain(join(work, "e.sock"));
+    } finally {
+      daemon.kill();
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 20000);
 });
 
 describe("a daemon that starts next to a folder named like an exited shell's pid", () => {

@@ -149,10 +149,10 @@ export async function tmuxQuery(target: TmuxTarget, format: string): Promise<str
   }
 }
 
-export async function tmuxGrid(target: TmuxTarget): Promise<Grid | null> {
+export async function tmuxPlace(target: TmuxTarget): Promise<{ grid: Grid; origin: Origin | null } | null> {
   const out = await tmuxQuery(target, FORMAT);
-  if (out === null) return null;
-  return parseTmux(out, termPad);
+  const grid = out === null ? null : parseTmux(out, termPad);
+  return grid && { grid, origin: parseOrigin(out!, termPad) };
 }
 
 export async function tmuxOrigin(target: TmuxTarget): Promise<Origin | null> {

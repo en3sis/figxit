@@ -91,6 +91,11 @@ _figxit_line_finish() {
 
 _figxit_isearch_update() {
   _figxit_isearch=2
+  case $KEYS in
+    ($'\e[?') figxit-report ;;
+    ($'\e[0n') figxit-report-end ;;
+  esac
+  return 0
 }
 
 _figxit_preexec() {
