@@ -64,6 +64,8 @@ _figxit_bind() {
     bindkey -M $map '^[[?' figxit-report
     bindkey -M $map '^[[0n' figxit-report-end
   done
+  # Any other widget would end an incremental search at a late reply. _figxit_isearch_update reads the rest.
+  bindkey -M isearch '^[[?' redisplay '^[[0n' redisplay
   for map in $keymaps; do
     [[ $map == .safe ]] || bindkey -M $map '^[[I' redisplay '^[[O' redisplay
   done

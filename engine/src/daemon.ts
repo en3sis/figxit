@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSy
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { herdrGrid, parseShell, placeInPane, termPad, tmuxGrid, tmuxOrigin, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
+import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
 import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
@@ -211,14 +211,15 @@ function follow(s: Session) {
   if (s.selected >= s.scroll + VISIBLE) s.scroll = s.selected - VISIBLE + 1;
 }
 
-function render(s: Session) {
+// A scroll redraws a list the helper has already shown, so Tab and Enter keep acting on it.
+function render(s: Session, scrolled = false) {
   if (typist !== s || !s.anchor || s.items.length === 0) return;
   follow(s);
   const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;
-  s.fresh = false;
+  if (!scrolled) s.fresh = false;
   helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
 }
 
@@ -248,21 +249,27 @@ function shellGrid(s: Session, seq: number): Promise<Grid | null> {
   });
 }
 
-async function tmuxSettled(s: Session, seq: number): Promise<Grid | null> {
-  await Bun.sleep(SETTLE_MS);
-  if (seq !== s.seq || !s.tmux) return null;
-  return tmuxGrid(s.tmux);
-}
-
-async function fetchOrigin(s: Session): Promise<Origin | null> {
-  if (!s.tmux) return null;
-  s.originAt = Date.now();
-  const origin = await tmuxOrigin(s.tmux);
+function adopt(s: Session, origin: Origin | null): Origin | null {
   if (origin && JSON.stringify(origin) !== JSON.stringify(s.origin)) {
     if (s.origin) s.anchorKey = null;
     s.origin = origin;
   }
   return origin;
+}
+
+async function tmuxSettled(s: Session, seq: number): Promise<Grid | null> {
+  await Bun.sleep(SETTLE_MS);
+  if (seq !== s.seq || !s.tmux) return null;
+  const place = await tmuxPlace(s.tmux);
+  if (!place) return null;
+  adopt(s, place.origin);
+  return place.grid;
+}
+
+async function fetchOrigin(s: Session): Promise<Origin | null> {
+  if (!s.tmux) return null;
+  s.originAt = Date.now();
+  return adopt(s, await tmuxOrigin(s.tmux));
 }
 
 async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
@@ -375,7 +382,7 @@ function navigate(s: Session, direction: string) {
   const scroll = s.scroll;
   follow(s);
   if (s.anchor && s.scroll === scroll) helper.send({ cmd: "select", selected: s.selected - s.scroll });
-  else render(s);
+  else render(s, true);
 }
 
 function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = false) {
@@ -479,19 +486,28 @@ function fail(error: unknown) {
   process.exit(1);
 }
 
+async function answering(): Promise<boolean> {
+  try {
+    (await Bun.connect({ unix: SOCK, socket: { data() {} } })).end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function daemon() {
   process.on("unhandledRejection", fail);
   process.on("uncaughtException", fail);
   mkdirSync(dirname(SOCK), { recursive: true, mode: 0o700 });
   chmodSync(dirname(SOCK), 0o700);
-  try {
-    const probe = await Bun.connect({ unix: SOCK, socket: { data() {} } });
-    probe.end();
-    process.exit(3);
-  } catch {}
-  try {
-    unlinkSync(SOCK);
-  } catch {}
+  const leftover = existsSync(SOCK);
+  if (await answering()) process.exit(3);
+  // A socket file that appeared after the check belongs to another engine that is starting at the same time.
+  if (leftover) {
+    try {
+      unlinkSync(SOCK);
+    } catch {}
+  }
   try {
     unlinkSync(ENGINE_ERROR);
   } catch {}
@@ -509,7 +525,20 @@ export async function daemon() {
   }
   count(0);
   helper.notify({ cmd: "hide" });
+  try {
+    serve();
+    chmodSync(SOCK, 0o600);
+  } catch (error) {
+    // Another engine that started at the same time can take the socket first.
+    if (await answering()) process.exit(3);
+    throw error;
+  }
+  history.refresh(0);
+  setInterval(checkFocus, FOCUS_MS);
+  updateExtras();
+}
 
+function serve() {
   Bun.listen<Session>({
     unix: SOCK,
     socket: {
@@ -577,8 +606,4 @@ export async function daemon() {
       error() {},
     },
   });
-  chmodSync(SOCK, 0o600);
-  history.refresh(0);
-  setInterval(checkFocus, FOCUS_MS);
-  updateExtras();
 }
