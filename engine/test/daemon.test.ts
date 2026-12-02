@@ -1180,6 +1180,28 @@ describe("daemon", () => {
     expect(readFileSync(alone, "utf8")).toBe("");
   }, 20000);
 
+  test("a show in tmux names the client that shows the pane when the shell reports no cursor, as fish in tmux does", async () => {
+    const bin = join(work, "bin-no-cursor");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "tmux"), `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30 3333" ;;\nesac\n`);
+    chmodSync(join(bin, "tmux"), 0o755);
+    let socket: Socket | undefined;
+    const receive = lines((reply) => {
+      const f = reply.split(SEP);
+      if (f[0] === "Q") socket?.write(`${line("C", f[1]!)}\n`);
+    });
+    const from = shown.length;
+    socket = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => receive(chunk) } });
+    try {
+      socket.write(`${line("H", 4343, join(work, "tmux.sock"), "%3", `${bin}:${join(work, "bin")}:${process.env.PATH ?? ""}`, "")}\nL\n${E("make d")}\n`);
+      const message = await until(() => shown.slice(from).find((message) => message.cmd === "show" && message.pid === 4343));
+      expect(message?.grid.row).toBe(4);
+      expect(message?.client).toBe(3333);
+    } finally {
+      socket.end();
+    }
+  }, 20000);
+
   test("a list that loads after the popup closed still shows, and Tab takes its row", async () => {
     expect((await show(type("z sl")))?.items.map((item: any) => item.label)).toEqual(["/tmp/alpha", "/tmp/alps"]);
     await until(() => (replies.at(-1) === line("S", 1) ? true : undefined));

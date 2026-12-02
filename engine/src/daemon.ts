@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSy
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { herdrGrid, parseShell, placeInPane, termPad, tmuxGrid, tmuxOrigin, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
+import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
 import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
@@ -249,21 +249,27 @@ function shellGrid(s: Session, seq: number): Promise<Grid | null> {
   });
 }
 
-async function tmuxSettled(s: Session, seq: number): Promise<Grid | null> {
-  await Bun.sleep(SETTLE_MS);
-  if (seq !== s.seq || !s.tmux) return null;
-  return tmuxGrid(s.tmux);
-}
-
-async function fetchOrigin(s: Session): Promise<Origin | null> {
-  if (!s.tmux) return null;
-  s.originAt = Date.now();
-  const origin = await tmuxOrigin(s.tmux);
+function adopt(s: Session, origin: Origin | null): Origin | null {
   if (origin && JSON.stringify(origin) !== JSON.stringify(s.origin)) {
     if (s.origin) s.anchorKey = null;
     s.origin = origin;
   }
   return origin;
+}
+
+async function tmuxSettled(s: Session, seq: number): Promise<Grid | null> {
+  await Bun.sleep(SETTLE_MS);
+  if (seq !== s.seq || !s.tmux) return null;
+  const place = await tmuxPlace(s.tmux);
+  if (!place) return null;
+  adopt(s, place.origin);
+  return place.grid;
+}
+
+async function fetchOrigin(s: Session): Promise<Origin | null> {
+  if (!s.tmux) return null;
+  s.originAt = Date.now();
+  return adopt(s, await tmuxOrigin(s.tmux));
 }
 
 async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
