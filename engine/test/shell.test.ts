@@ -483,9 +483,10 @@ describe("focus reports", () => {
     }
   }, 20000);
 
-  afterAll(() => {
+  afterAll(async () => {
     daemon?.kill();
     listener?.stop(true);
+    await daemon?.exited;
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -4829,9 +4830,12 @@ describe("bash and fish with the engine", () => {
       async stop() {
         daemon.kill();
         proc.kill(9);
-        await proc.exited;
+        await Promise.all([proc.exited, daemon.exited]);
         proc.terminal!.close();
         helper.stop(true);
+        // fish's bridge removes its folder in state once it sees the shell gone. Removing state at the same time can leave
+        // state behind.
+        await until("bridge exit", () => !existsSync(join(state, `shell-${proc.pid}`)));
         rmSync(state, { recursive: true, force: true });
       },
     };

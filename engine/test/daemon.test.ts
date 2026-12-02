@@ -187,12 +187,13 @@ describe("daemon", () => {
     shell?.write(line("H", process.pid, "", "", `${join(work, "bin")}:${process.env.PATH ?? ""}`, "") + "\n");
   }, 20000);
 
-  afterAll(() => {
+  afterAll(async () => {
     shell?.end();
     daemon?.kill();
     helper?.stop(true);
     release();
     extras?.stop(true);
+    await daemon?.exited;
     rmSync(work, { recursive: true, force: true });
   });
 
@@ -1363,6 +1364,7 @@ describe("a daemon that hits an error it does not handle", () => {
       } finally {
         shell?.end();
         daemon.kill();
+        await daemon.exited;
         rmSync(work, { recursive: true, force: true });
       }
     }, 20000);
@@ -1389,6 +1391,7 @@ describe("daemons that start at the same time", () => {
         expect(existsSync(join(work, "engine-error"))).toBe(false);
       } finally {
         for (const daemon of daemons) daemon.kill();
+        await Promise.all(daemons.map((daemon) => daemon.exited));
         rmSync(work, { recursive: true, force: true });
       }
     }
@@ -1411,6 +1414,7 @@ describe("daemons that start at the same time", () => {
       expect(daemon.exitCode).toBeNull();
     } finally {
       daemon.kill();
+      await daemon.exited;
       rmSync(work, { recursive: true, force: true });
     }
   }, 20000);
@@ -1425,6 +1429,7 @@ describe("daemons that start at the same time", () => {
       expect(readFileSync(join(work, "engine-error"), "utf8")).toContain(join(work, "e.sock"));
     } finally {
       daemon.kill();
+      await daemon.exited;
       rmSync(work, { recursive: true, force: true });
     }
   }, 20000);
@@ -1462,6 +1467,7 @@ describe("a daemon that starts next to a folder named like an exited shell's pid
       shell?.end();
       started.daemon.kill();
       helper.stop(true);
+      await started.daemon.exited;
       rmSync(work, { recursive: true, force: true });
     }
   }, 20000);
@@ -1494,6 +1500,7 @@ describe("a daemon that reads Ghostty's padding", () => {
       ghostty?.end();
       started.daemon.kill();
       helper.stop(true);
+      await started.daemon.exited;
       rmSync(work, { recursive: true, force: true });
     }
   }
@@ -1560,6 +1567,7 @@ describe("a daemon whose history is still loading", () => {
       shell?.end();
       started.daemon.kill();
       helper.stop(true);
+      await started.daemon.exited;
       rmSync(work, { recursive: true, force: true });
     }
   }, 30000);

@@ -849,7 +849,7 @@ describe("values from commands", () => {
   }
 
   test("a generator still running when its time is up starts no more commands", async () => {
-    const late = join(mkdtempSync(join(tmpdir(), "figxit-")), "late");
+    const late = join(temp(mkdtempSync(join(tmpdir(), "figxit-"))), "late");
     let asked: Promise<unknown> | undefined;
     registerSpec("slowfill", {
       name: "slowfill",
@@ -1892,7 +1892,7 @@ describe("specs", () => {
   });
 
   test("a spec name or versioned spec path with a . or .. segment loads nothing", async () => {
-    const extras = mkdtempSync(join(tmpdir(), "figxit-extras-"));
+    const extras = temp(mkdtempSync(join(tmpdir(), "figxit-extras-")));
     mkdirSync(join(extras, "aws"));
     writeFileSync(join(extras, "aws/sha256"), "0".repeat(64));
     mkdirSync(join(extras, "outside"));
@@ -1906,7 +1906,7 @@ describe("specs", () => {
       if (saved === undefined) delete process.env.FIGXIT_EXTRAS_DIR;
       else process.env.FIGXIT_EXTRAS_DIR = saved;
     }
-    const specs = mkdtempSync(join(tmpdir(), "figxit-versioned-"));
+    const specs = temp(mkdtempSync(join(tmpdir(), "figxit-versioned-")));
     mkdirSync(join(specs, "climb"));
     mkdirSync(join(specs, "other"));
     writeFileSync(join(specs, "climb/index.js"), 'export default async () => ({ versionedSpecPath: "climb/../other/1.0.0" });\n');
