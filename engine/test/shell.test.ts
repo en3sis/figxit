@@ -52,6 +52,9 @@ describe("zsh reply reader", () => {
       `source ${root}/shell/zsh/cursor.zsh`,
       '_figxit_retype() { print -r -- "RETYPE [$1]" }',
       "print -r -- READY",
+      // A run's time limit starts when the script calls the reader, so when a test starts with input, the script waits here
+      // until that input arrives.
+      "[[ -n $FX_GATE ]] && { zmodload zsh/zselect; zselect -t 100 -r 0 }",
       "local tail= c",
       "local -F began=$EPOCHREALTIME",
       "if [[ -n $FX_PLAIN ]]; then",
@@ -75,13 +78,16 @@ describe("zsh reply reader", () => {
   );
 
   const STATES: Record<string, string> = { "1": "on", "0": "paused", "-1": "off" };
+  // A chunk for read that waits until the script has finished one more run, so the chunks after it reach the next run.
+  const AFTER_RUN = Symbol("after run");
 
-  async function read(chunks: (string | number)[], env: Record<string, string> = {}) {
+  async function read(chunks: (string | number | typeof AFTER_RUN)[], env: Record<string, string> = {}) {
     let out = "";
-    const started = performance.now();
+    let started = performance.now();
     let answered = 0;
+    const gated = typeof chunks[0] === "string";
     const proc = Bun.spawn(["zsh", "-f", script], {
-      env: { ...process.env, ...env },
+      env: { ...process.env, FX_GATE: gated ? "1" : "", ...env },
       terminal: {
         cols: 120,
         rows: 35,
@@ -91,9 +97,21 @@ describe("zsh reply reader", () => {
         },
       },
     });
-    for (const stop = performance.now() + 10000; !out.includes("READY") && performance.now() < stop; ) await Bun.sleep(5);
+    const until = async (what: string, ok: () => boolean) => {
+      for (const stop = performance.now() + 10000; !ok(); await Bun.sleep(5)) {
+        if (performance.now() < stop) continue;
+        proc.kill();
+        throw new Error(`no ${what}: ${JSON.stringify(out.slice(-300))}`);
+      }
+    };
+    await until("READY", () => out.includes("READY"));
+    if (gated) started = performance.now();
+    let runs = 0;
     for (const chunk of chunks) {
-      if (typeof chunk === "number") await Bun.sleep(chunk);
+      if (chunk === AFTER_RUN) {
+        const done = ++runs;
+        await until(`run ${done}`, () => out.split("TOOK ").length > done);
+      } else if (typeof chunk === "number") await Bun.sleep(chunk);
       else proc.terminal!.write(chunk);
     }
     await proc.exited;
@@ -152,7 +170,7 @@ describe("zsh reply reader", () => {
   });
 
   test("pauses reports after a reply that comes too late, and a reply in time turns them back on", async () => {
-    const { sent, left } = await read(["62c", 250, `62c${ESC}[5;12R${END}`], { FX_WAIT: "0.2", FX_RUNS: "2", FX_SEEN: "1" });
+    const { sent, left } = await read(["62c", AFTER_RUN, `62c${ESC}[5;12R${END}`], { FX_RUNS: "2", FX_SEEN: "1" });
     expect({ sent, left }).toEqual({ sent: ["C|7", "C|8|5|12|120|35|"], left: [" paused", " on"] });
   });
 
@@ -241,7 +259,7 @@ describe("zsh reply reader", () => {
   });
 
   test("right after asking, reads a paste that pauses across the time limit to its end", async () => {
-    const { left, rest, typed } = await read(["ab", 100, `${ESC}[200~one`, 250, ` two${ESC}[201~`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    const { left, rest, typed } = await read(["ab", `${ESC}[200~one`, 400, ` two${ESC}[201~`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
     expect({ left, rest, typed }).toEqual({ left: ["ab paused"], rest: "", typed: `${ESC}[200~one two${ESC}[201~` });
   });
 
@@ -251,7 +269,7 @@ describe("zsh reply reader", () => {
   });
 
   test("right after asking, reads a reply that pauses across the time limit to its end, and stops waiting in place", async () => {
-    const { sent, left, rest, typed, seen } = await read([150, `${ESC}[?62c`, 250, `${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    const { sent, left, rest, typed, seen } = await read([`${ESC}[?62c`, 400, `${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
     expect({ sent, left, rest, typed, seen }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: END, typed: "", seen: "0" });
   });
 
@@ -284,19 +302,19 @@ describe("zsh reply reader", () => {
   });
 
   test("right after asking, Ctrl-C still reads a late reply and reports the interrupt", async () => {
-    const { sent, left, rest, status } = await read([50, "\x03", 400, `${ESC}[?62c${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    const { sent, left, rest, status } = await read([50, "\x03", 700, `${ESC}[?62c${ESC}[5;12R${END}`], { FX_MODE: "ask", FX_WAIT: "0.5", FX_SEEN: "1" });
     expect({ sent, left, rest, status }).toEqual({ sent: ["C|7|5|12|120|35|"], left: [" on"], rest: END, status: [1] });
   });
 
   test("right after asking, a second Ctrl-C ends the wait after the time limit", async () => {
-    const { sent, left, status, answered } = await read([50, "\x03", 300, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.2", FX_SEEN: "1" });
+    const { sent, left, status, answered } = await read([50, "\x03", 600, "\x03"], { FX_MODE: "ask", FX_WAIT: "0.5", FX_SEEN: "1" });
     expect({ sent, left, status }).toEqual({ sent: ["C|7"], left: [" on"], status: [1] });
-    expect(answered).toBeGreaterThan(550);
-    expect(answered).toBeLessThan(2000);
+    expect(answered).toBeGreaterThan(1150);
+    expect(answered).toBeLessThan(2600);
   });
 
   test("stops waiting for end markers after a reply without one", async () => {
-    const { sent, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, 400, `${ESC}[?62c${ESC}[5;12R`], { FX_MODE: "ask", FX_WAIT: "0.3", FX_RUNS: "2" });
+    const { sent, ends } = await read([`${ESC}[?62c${ESC}[5;12R`, AFTER_RUN, `${ESC}[?62c${ESC}[5;12R`], { FX_MODE: "ask", FX_WAIT: "0.3", FX_RUNS: "2" });
     expect({ sent, ends }).toEqual({ sent: ["C|7|5|12|120|35|", "C|8|5|12|120|35|"], ends: "0" });
   });
 });
@@ -767,7 +785,7 @@ describe("focus reports", () => {
     );
 
     for (const reader of [
-      { name: "M-? lists the completions", line: "cd ", key: `${ESC}?`, leave: "" },
+      { name: "M-? lists the completions", line: "cd ", key: `${ESC}?`, leave: "", list: "../ alpha/ beta/" },
       { name: "Ctrl-V waits for a key", line: "echo ", key: "\x16", leave: "x" },
     ]) {
       test.skipIf(skip || shell !== "bash")(
@@ -775,10 +793,13 @@ describe("focus reports", () => {
         async () => {
           const z = await start(shell);
           try {
+            const from = helper.length;
             let sent = z.edits();
             z.type(reader.line);
             await until("edit", () => (z.edits() > sent ? true : undefined));
             await until("reports on", () => (z.reports() ? true : undefined));
+            // The popup shows only once bash has read the cursor reply, so the reply cannot come after the key.
+            if (reader.list) await after(from, "show", reader.list);
             z.type(reader.key);
             await until("reports off", () => (z.reports() ? undefined : true));
             sent = z.edits();
@@ -2425,7 +2446,7 @@ describe("zsh cursor query", () => {
       try {
         await z.typed("wc ");
         await z.query(6);
-        await z.query(7, [100, "ab", 300, `${ESC}[?62;22c`, 300, `${ESC}[5;12R${END}`]);
+        await z.query(7, ["ab", `${ESC}[?62;22c`, 700, `${ESC}[5;12R${END}`]);
         expect(await z.line()).toEqual(["LINE [wc ab] REPORTS 1"]);
         z.engine("Q\x1f8");
         await z.until("query 8", () => z.queries() > 2);
@@ -6319,7 +6340,7 @@ describe.skipIf(!bash)("bash readline commands", () => {
         await z.got(mark, "L");
         mark = z.mark();
         z.type(`fx "$_"${ESC}${ESC}[?62;22c`);
-        await Bun.sleep(700);
+        await z.edit(mark, 'fx "$_"');
         z.type("\r");
         await z.got(mark, "L");
         expect(z.ran()).toEqual(["foo bar", "bar"]);
@@ -6984,12 +7005,13 @@ describe.skipIf(!fish)("fish cursor query", () => {
         f.type("a");
         expect(await f.line()).toEqual({ line: "a", cursor: 1 });
         f.play(async (write, bracketed) => {
-          write("\x03");
+          // The reply's first byte comes with Ctrl-C, so the bridge waits for the rest of a begun reply instead of giving up
+          // after 60 ms.
+          write(`\x03${ESC}`);
           await Bun.sleep(30);
-          for (const char of `${ESC}[0n${ESC}[3;5R`) {
-            write(char);
-            await Bun.sleep(2);
-          }
+          write(`[0n${ESC}[3;`);
+          await Bun.sleep(2);
+          write("5R");
           await Bun.sleep(15);
           write(bracketed() ? `${ESC}[200~echo one\recho two\r${ESC}[201~` : "echo one\recho two\r");
         });
