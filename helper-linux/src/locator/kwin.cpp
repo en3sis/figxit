@@ -2,7 +2,7 @@
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusReply>
 #include <QFile>
 #include <QJsonDocument>
@@ -11,10 +11,13 @@
 #include <cmath>
 
 static const QString kwinService = QStringLiteral("org.kde.KWin");
+static constexpr int timeoutMs = 1000;
 
-static QDBusInterface scripting()
+static QDBusMessage callScripting(const QString &method, const QVariantList &arguments = {})
 {
-    return QDBusInterface(kwinService, QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"));
+    QDBusMessage call = QDBusMessage::createMethodCall(kwinService, QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"), method);
+    call.setArguments(arguments);
+    return QDBusConnection::sessionBus().call(call, QDBus::Block, timeoutMs);
 }
 
 static QString writeScript(const QString &service, const QString &name)
@@ -37,7 +40,8 @@ KWinLocator::KWinLocator(QString name, QObject *parent)
 
 KWinLocator::~KWinLocator()
 {
-    if (m_loaded) scripting().call(QStringLiteral("unloadScript"), m_name);
+    if (m_loaded) callScripting(QStringLiteral("unloadScript"), {m_name});
+    if (!m_script.isEmpty()) QFile::remove(m_script);
 }
 
 bool KWinLocator::available()
@@ -50,15 +54,22 @@ bool KWinLocator::start()
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.registerObject(QStringLiteral("/Locator"), this, QDBusConnection::ExportScriptableSlots)) return false;
-    const QString path = writeScript(bus.baseService(), m_name);
-    if (path.isEmpty()) return false;
-    QDBusInterface kwin = scripting();
-    kwin.call(QStringLiteral("unloadScript"), m_name);
-    const QDBusReply<int> id = kwin.call(QStringLiteral("loadScript"), path, m_name);
+    const QDBusReply<QString> owner = bus.interface()->serviceOwner(kwinService);
+    if (!owner.isValid() || owner.value().isEmpty()) return false;
+    m_kwin = owner.value();
+    m_script = writeScript(bus.baseService(), m_name);
+    if (m_script.isEmpty()) return false;
+    callScripting(QStringLiteral("unloadScript"), {m_name});
+    const QDBusReply<int> id = callScripting(QStringLiteral("loadScript"), {m_script, m_name});
     if (!id.isValid() || id.value() < 0) return false;
     m_loaded = true;
-    kwin.call(QStringLiteral("start"));
+    callScripting(QStringLiteral("start"));
     return true;
+}
+
+bool KWinLocator::fromKWin() const
+{
+    return calledFromDBus() && message().service() == m_kwin;
 }
 
 std::optional<WindowInfo> KWinLocator::active() const
@@ -68,6 +79,7 @@ std::optional<WindowInfo> KWinLocator::active() const
 
 void KWinLocator::window(const QString &json)
 {
+    if (!fromKWin()) return;
     const QJsonObject object = QJsonDocument::fromJson(json.toUtf8()).object();
     WindowInfo info;
     info.id = object.value(QLatin1String("id")).toString();
@@ -86,7 +98,7 @@ void KWinLocator::window(const QString &json)
 
 void KWinLocator::noWindow()
 {
-    if (!m_active) return;
+    if (!fromKWin() || !m_active) return;
     m_active.reset();
     Q_EMIT changed();
 }
