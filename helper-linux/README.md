@@ -6,7 +6,7 @@ It is experimental and works on KDE Plasma 6.6 or later on Wayland only. Tested 
 
 ## Install
 
-You need [Bun](https://bun.sh), CMake, a C++20 compiler, rsync, Qt 6.5 or later, and LayerShellQt 6.6 or later, which comes with Plasma 6.6. CMake stops when LayerShellQt is missing or older. On Kubuntu:
+You need [Bun](https://bun.sh), CMake, a C++20 compiler, rsync, Qt 6.5 or later (with Qt Test to run the tests), and LayerShellQt 6.6 or later, which comes with Plasma 6.6. CMake stops when LayerShellQt is missing or older. On Kubuntu:
 
 ```bash
 sudo apt install cmake g++ rsync qt6-base-dev liblayershellqtinterface-dev
@@ -21,7 +21,7 @@ helper-linux/install.sh
 It installs to `~/.local/lib/figxit/Figxit.app`, with the same layout as the macOS app, and asks whether to add this line to `~/.bashrc`:
 
 ```bash
-eval "$("$HOME/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine" init bash)"
+[ -x "$HOME/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine" ] && eval "$("$HOME/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine" init bash)"
 ```
 
 Open a new terminal and type a command. The first prompt starts the helper as the systemd user service `figxit-helper`, and the helper starts the engine. Its log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit doctor` work as on macOS.

@@ -6,8 +6,12 @@ dest=${FIGXIT_PREFIX:-$HOME/.local/lib/figxit}/Figxit.app
 PATH="$HOME/.bun/bin:$PATH"
 
 build() {
-  if ! command -v bun >/dev/null; then
-    echo "install.sh: bun is needed to build the engine, see https://bun.sh" >&2
+  local tool missing=()
+  for tool in bun cmake rsync; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "install.sh: install ${missing[*]} first, see helper-linux/README.md" >&2
     exit 1
   fi
   local build=$root/helper-linux/build-release
@@ -42,7 +46,8 @@ install() {
 
 add_to_bashrc() {
   local rc=$HOME/.bashrc
-  local line="eval \"\$('$dest/Contents/MacOS/figxit-engine' init bash)\""
+  local engine="$dest/Contents/MacOS/figxit-engine"
+  local line="[ -x '$engine' ] && eval \"\$('$engine' init bash)\""
   if grep -qsF "$line" "$rc"; then
     echo "~/.bashrc already loads Figxit. Open a new terminal to use the new version."
     return
@@ -70,7 +75,7 @@ uninstall() {
   stop
   rm -rf "$dest"
   echo "removed $dest"
-  echo "Remove the line with figxit-engine from ~/.bashrc, if there is one."
+  echo "The line with figxit-engine in ~/.bashrc does nothing now. Remove it when you like."
 }
 
 case "${1:-}" in
