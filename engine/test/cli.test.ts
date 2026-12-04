@@ -73,6 +73,29 @@ test.skipIf(process.platform === "darwin")("on Linux the helper starts as a user
   }
 });
 
+test.skipIf(process.platform === "darwin")("on Linux a helper service that is still quitting is waited for, not started beside it", () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-launch-"));
+  try {
+    const app = join(work, "Figxit.app");
+    const helper = join(app, "Contents/MacOS/figxit-helper");
+    const bin = join(work, "bin");
+    mkdirSync(dirname(helper), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(helper, "", { mode: 0o755 });
+    writeFileSync(join(bin, "systemd-run"), '#!/bin/sh\necho run >> "$WORK/runs"\n[ -e "$WORK/b" ] && exit 0\n[ -e "$WORK/a" ] && : > "$WORK/b"\n: > "$WORK/a"\nexit 1\n', { mode: 0o755 });
+    writeFileSync(join(bin, "systemctl"), "#!/bin/sh\necho loaded\n", { mode: 0o755 });
+    writeFileSync(join(bin, "setsid"), '#!/bin/sh\necho started > "$WORK/setsid"\n', { mode: 0o755 });
+    const env = { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work };
+    const result = Bun.spawnSync([process.execPath, cli, "open"], { env, cwd: work, stdout: "pipe", stderr: "pipe" });
+
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(work, "runs"), "utf8")).toBe("run\nrun\nrun\n");
+    expect(existsSync(join(work, "setsid"))).toBe(false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("open asks a running app to show its icon and Settings instead of relaunching it", async () => {
   const work = mkdtempSync("/tmp/fx");
   const received: string[] = [];
