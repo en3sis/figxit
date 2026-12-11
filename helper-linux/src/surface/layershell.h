@@ -15,6 +15,7 @@ public:
     explicit LayerShellSurface(QWindow *window);
 
     void place(const QRect &rect, QScreen *screen) override;
+    QString desktop() const override { return QStringLiteral("kde"); }
 
 private:
     QWindow *m_window;

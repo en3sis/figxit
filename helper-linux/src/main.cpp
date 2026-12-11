@@ -167,6 +167,12 @@ int main(int argc, char **argv)
     const bool locating = hasArg("--locate");
     if (snapshotting) qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("QT_QPA_PLATFORMTHEME", "generic");
+    const QString bundledPlugins = qEnvironmentVariable("FIGXIT_QT_PLUGINS");
+    if (!bundledPlugins.isEmpty()) {
+        QCoreApplication::setLibraryPaths({bundledPlugins});
+        qunsetenv("FIGXIT_QT_PLUGINS");
+        qunsetenv("LD_LIBRARY_PATH");
+    }
 
     const QString socket = Server::defaultPath();
     if (!snapshotting && !locating && !lockInstance(socket)) {

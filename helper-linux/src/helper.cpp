@@ -107,7 +107,8 @@ Helper::Located Helper::locate(const Grid &grid, const WindowInfo &target)
 
 QByteArray Helper::probe(const std::optional<Grid> &grid)
 {
-    QJsonObject reply{{QStringLiteral("axTrusted"), m_focus != nullptr}, {QStringLiteral("placeable"), m_surface != nullptr}};
+    QJsonObject reply{{QStringLiteral("axTrusted"), m_focus != nullptr}, {QStringLiteral("placeable"), m_surface && m_surface->ready()}};
+    if (m_surface && !m_surface->desktop().isEmpty()) reply.insert(QStringLiteral("desktop"), m_surface->desktop());
     const std::optional<WindowInfo> window = m_locator ? m_locator->active() : std::nullopt;
     if (window) {
         reply.insert(QStringLiteral("app"), window->appId);

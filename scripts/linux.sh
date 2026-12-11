@@ -13,6 +13,7 @@ for platform in amd64 arm64; do
     set -euo pipefail
     rsync -a --exclude .git --exclude node_modules --exclude dist --exclude ".build" --exclude "build*/" /src/ /w/
     /w/helper-linux/install.sh --build
+    /w/helper-linux/bundle.sh /w/dist/linux/Figxit.app
     tar -C /w/dist/linux -czf "/out/figxit-linux-$(uname -m).tar.gz" Figxit.app'
 done
 

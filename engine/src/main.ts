@@ -303,7 +303,11 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const probe = fromApp ? null : await probeHelper();
   const access = probe ? Boolean(probe.axTrusted) : null;
   if (typeof probe?.placeable === "boolean") {
-    checks.push([probe.placeable, "desktop", probe.placeable ? "KDE Plasma" : "the list needs KDE Plasma 6.6 or later on Wayland, so it does not show on this desktop"]);
+    const gnome = probe.desktop === "gnome";
+    const missing = gnome
+      ? "the Figxit GNOME Shell extension is not loaded or is out of date. Log out and back in to load it"
+      : "the list needs KDE Plasma 6.6 or later or GNOME 50 on Wayland, so it does not show on this desktop";
+    checks.push([probe.placeable, "desktop", probe.placeable ? (gnome ? "GNOME" : "KDE Plasma") : missing]);
   }
   checks.push(...shellRows(json), [tmux !== null, "tmux", tmux ?? "optional"]);
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));

@@ -26,8 +26,8 @@ main() {
   esac
   command -v bash >/dev/null || fail "install bash first"
   case ${XDG_CURRENT_DESKTOP:-KDE} in
-    *KDE*) ;;
-    *) fail "Figxit needs KDE Plasma 6.6 or later on Wayland, and this desktop is $XDG_CURRENT_DESKTOP" ;;
+    *KDE* | *GNOME*) ;;
+    *) fail "Figxit works on KDE Plasma and GNOME, and this desktop is $XDG_CURRENT_DESKTOP" ;;
   esac
   name=figxit-linux-$arch.tar.gz
   tmp=$(mktemp -d)
@@ -40,10 +40,15 @@ main() {
   tar -xzf "$tmp/$name" -C "$tmp"
 
   app=$tmp/Figxit.app
-  missing=$(ldd -r "$app/Contents/MacOS/figxit-helper" 2>&1 | grep -E "not found|undefined symbol" || true)
+  helper=$app/Contents/MacOS/figxit-helper
+  if ldd -r "$helper" 2>&1 | grep -qE "not found|undefined symbol"; then
+    missing=$(LD_LIBRARY_PATH=$app/Contents/Frameworks ldd -r "$helper" 2>&1 | grep -E "not found|undefined symbol" || true)
+  else
+    missing=
+  fi
   if [ -n "$missing" ]; then
     echo "$missing" >&2
-    fail "this system is missing libraries the helper needs. Figxit needs KDE Plasma 6.6 or later, Qt 6.10 or later and LayerShellQt 6.6 or later"
+    fail "this system is missing libraries the helper needs"
   fi
 
   if (exec </dev/tty) 2>/dev/null; then

@@ -1,8 +1,11 @@
 #include "backends.h"
 #include "accessibility.h"
 #include "locator.h"
+#include "locator/gnome.h"
+#include "popup.h"
 #include "locator/kwin.h"
 #include "surface.h"
+#include "surface/gnome.h"
 #include "surface/layershell.h"
 
 #include <QGuiApplication>
@@ -25,6 +28,7 @@ struct LocatorBackend {
 
 const LocatorBackend locators[] = {
     {"kwin", &KWinLocator::available, &make<KWinLocator>},
+    {"gnome", &GnomeLocator::available, &make<GnomeLocator>},
 };
 
 }
@@ -45,18 +49,21 @@ std::unique_ptr<WindowLocator> startLocator(const QString &name)
     return nullptr;
 }
 
-std::unique_ptr<PopupSurface> makeSurface(QWindow *window)
+std::unique_ptr<PopupSurface> makeSurface(ListWindow *window)
 {
     const QString platform = QGuiApplication::platformName();
     if (!platform.startsWith(QLatin1String("wayland"))) {
         std::fprintf(stderr, "figxit-helper: no way to place the list on %s\n", qPrintable(platform));
         return nullptr;
     }
-    if (!KWinLocator::available()) {
-        std::fprintf(stderr, "figxit-helper: the list needs KDE Plasma, so it does not show on this desktop\n");
-        return nullptr;
+    if (KWinLocator::available()) return std::make_unique<LayerShellSurface>(window);
+    if (GnomeSurface::available()) {
+        auto surface = std::make_unique<GnomeSurface>(window);
+        if (!surface->ready()) std::fprintf(stderr, "figxit-helper: the Figxit GNOME Shell extension is not running, log out and back in to load it\n");
+        return surface;
     }
-    return std::make_unique<LayerShellSurface>(window);
+    std::fprintf(stderr, "figxit-helper: the list needs KDE Plasma or GNOME, so it does not show on this desktop\n");
+    return nullptr;
 }
 
 std::unique_ptr<FocusTracker> startFocus()

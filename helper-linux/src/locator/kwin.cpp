@@ -80,18 +80,8 @@ std::optional<WindowInfo> KWinLocator::active() const
 void KWinLocator::window(const QString &json)
 {
     if (!fromKWin()) return;
-    const QJsonObject object = QJsonDocument::fromJson(json.toUtf8()).object();
-    WindowInfo info;
-    info.id = object.value(QLatin1String("id")).toString();
-    info.pid = object.value(QLatin1String("pid")).toInteger();
-    info.appId = object.value(QLatin1String("appId")).toString();
-    info.client = QRect(std::lround(object.value(QLatin1String("x")).toDouble()),
-                        std::lround(object.value(QLatin1String("y")).toDouble()),
-                        std::lround(object.value(QLatin1String("width")).toDouble()),
-                        std::lround(object.value(QLatin1String("height")).toDouble()));
-    info.output = object.value(QLatin1String("output")).toString();
-    info.scale = object.value(QLatin1String("scale")).toDouble();
-    if (m_active == info) return;
+    const std::optional<WindowInfo> info = windowFromJson(json);
+    if (!info || m_active == info) return;
     m_active = info;
     Q_EMIT changed();
 }

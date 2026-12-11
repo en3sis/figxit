@@ -42,6 +42,7 @@ public:
     void setItems(const QList<Item> &items, const QString &note, int selected);
     void select(int index);
     void paint(QPainter &painter, const QSizeF &size, const QPalette &palette) const;
+    QImage render(const QSize &size, qreal ratio) const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;

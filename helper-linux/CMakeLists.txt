@@ -34,7 +34,9 @@ add_executable(figxit-helper
   src/engine.cpp
   src/backends.cpp
   src/accessibility.cpp
+  src/locator/gnome.cpp
   src/locator/kwin.cpp
+  src/surface/gnome.cpp
   src/surface/layershell.cpp
   src/settingswindow.cpp
   src/tray.cpp

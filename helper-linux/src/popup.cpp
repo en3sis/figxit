@@ -128,6 +128,16 @@ QRectF ListWindow::rowRect(int index, qreal width) const
     return QRectF(m_metrics.inset, m_metrics.inset + index * m_metrics.rowHeight, width - 2 * m_metrics.inset, m_metrics.rowHeight);
 }
 
+QImage ListWindow::render(const QSize &size, qreal ratio) const
+{
+    QImage image(QSize(std::ceil(size.width() * ratio), std::ceil(size.height() * ratio)), QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    paint(painter, size, m_colors);
+    return image;
+}
+
 void ListWindow::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
@@ -219,7 +229,7 @@ QRect Popup::show(const QList<Item> &items, const QString &note, int selected, c
         hide();
         return {};
     }
-    const bool opening = !m_window->isVisible();
+    const bool opening = !m_surface->visible(m_window);
     if (opening) {
         const Theme theme = m_preferences ? m_preferences->theme() : Theme::System;
         m_window->setLook(popupPalette(theme), m_preferences && m_preferences->compact() ? Metrics::compact() : Metrics());
@@ -230,16 +240,18 @@ QRect Popup::show(const QList<Item> &items, const QString &note, int selected, c
     m_window->setItems(items, note, selected < 0 ? -1 : std::min(selected, int(items.size()) - 1));
     const QRect rect = popupRect(placement, QSize(m_width, needed.height()), screen ? screen->geometry() : QRect());
     m_surface->place(rect, screen);
-    if (!m_window->isVisible()) m_window->show();
+    if (opening) m_surface->show(m_window);
     return rect;
 }
 
 void Popup::select(int index)
 {
     m_window->select(index);
+    if (m_surface) m_surface->redraw();
 }
 
 void Popup::hide()
 {
-    m_window->hide();
+    if (m_surface) m_surface->hide(m_window);
+    else m_window->hide();
 }

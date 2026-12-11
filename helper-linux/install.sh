@@ -27,6 +27,7 @@ build() {
     "$root/shell/" "$out/Contents/Resources/shell/"
   rsync -a --delete "$root/helper/Resources/icons/" "$out/Contents/Resources/icons/"
   rsync -a "$root/helper-linux/icons/" "$out/Contents/Resources/icons/"
+  rsync -a --delete "$root/helper-linux/gnome/" "$out/Contents/Resources/gnome/"
   cp "$root/helper-linux/install.sh" "$out/Contents/Resources/install.sh"
   echo "built $out"
 }
@@ -49,7 +50,52 @@ install() {
   mv "$dest.new" "$dest"
   echo "installed $dest"
   if [ -n "$running" ]; then "$dest/Contents/MacOS/figxit-engine" start; fi
+  add_gnome_extension
   add_to_bashrc
+}
+
+extension=figxit@figxit.com
+extensions=${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions
+
+add_gnome_extension() {
+  command -v gnome-shell >/dev/null || return 0
+  local source=$dest/Contents/Resources/gnome/$extension
+  [ -d "$source" ] || return 0
+  local changed=
+  if ! diff -rq "$source" "$extensions/$extension" >/dev/null 2>&1; then
+    mkdir -p "$extensions"
+    rm -rf "$extensions/$extension"
+    cp -a "$source" "$extensions/$extension"
+    changed=1
+  fi
+  local enabled
+  enabled=$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null) || return 0
+  case $enabled in
+    *"'$extension'"*) ;;
+    "@as []" | "[]") gsettings set org.gnome.shell enabled-extensions "['$extension']" ;;
+    *) gsettings set org.gnome.shell enabled-extensions "${enabled%]}, '$extension']" ;;
+  esac
+  case ${XDG_CURRENT_DESKTOP:-} in *GNOME*) ;; *) return 0 ;; esac
+  if [ -n "$changed" ] || ! gdbus call --session --dest org.gnome.Shell --object-path /org/figxit/Shell \
+    --method org.figxit.Shell.Version >/dev/null 2>&1; then
+    echo "Log out and back in once so GNOME loads the Figxit extension that shows the list."
+  fi
+}
+
+remove_gnome_extension() {
+  [ -d "$extensions/$extension" ] || return 0
+  rm -rf "$extensions/$extension"
+  echo "removed $extensions/$extension"
+  local enabled
+  enabled=$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null) || return 0
+  case $enabled in
+    *"'$extension'"*)
+      enabled=${enabled//", '$extension'"/}
+      enabled=${enabled//"'$extension', "/}
+      enabled=${enabled//"'$extension'"/}
+      gsettings set org.gnome.shell enabled-extensions "$enabled"
+      ;;
+  esac
 }
 
 add_to_bashrc() {
@@ -87,6 +133,7 @@ uninstall() {
   stop
   rm -rf "$dest"
   echo "removed $dest"
+  remove_gnome_extension
   autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/figxit.desktop"
   if [ -f "$autostart" ]; then
     rm -f "$autostart"

@@ -19,8 +19,23 @@ class FakeSurface : public PopupSurface
 {
 public:
     void place(const QRect &rect, QScreen *) override { places.append(rect); }
+    void show(QWindow *window) override
+    {
+        if (drawsItself) drawn = true;
+        else window->show();
+    }
+    void hide(QWindow *window) override
+    {
+        drawn = false;
+        window->hide();
+    }
+    bool visible(const QWindow *window) const override { return drawsItself ? drawn : window->isVisible(); }
+    void redraw() override { ++redraws; }
 
     QList<QRect> places;
+    bool drawsItself = false;
+    bool drawn = false;
+    int redraws = 0;
 };
 
 class FakeLocator : public WindowLocator
@@ -127,6 +142,20 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.at(0).topLeft(), QPoint(80, 122));
         QVERIFY(rig.window.isVisible());
         QCOMPARE(rig.hidden->count(), 0);
+    }
+
+    void surfaceThatDrawsTheListNeverShowsTheWindow()
+    {
+        Rig rig;
+        rig.surface->drawsItself = true;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        QVERIFY(rig.surface->drawn);
+        QVERIFY(!rig.window.isVisible());
+        QVERIFY(ok(rig.send(R"({"cmd":"select","index":1})")));
+        QCOMPARE(rig.surface->redraws, 1);
+        QVERIFY(ok(rig.send(R"({"cmd":"hide"})")));
+        QVERIFY(!rig.surface->drawn);
     }
 
     void noActiveWindowOpensNothing()
