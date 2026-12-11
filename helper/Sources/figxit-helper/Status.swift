@@ -89,7 +89,22 @@ enum Shell: String, CaseIterable {
 
     static func forget() {
         versions = [:]
-        zdotdirs = [:]
+        prepare()
+    }
+
+    private static let lookup = DispatchQueue(label: "figxit.zdotdir")
+
+    static func prepare(then done: @escaping () -> Void = {}) {
+        let home = NSHomeDirectory()
+        let environment = ProcessInfo.processInfo.environment
+        guard let zsh = Shell.zsh.path else { return done() }
+        lookup.async {
+            let found = zdotdir(zsh: zsh, home: home, environment: environment)
+            DispatchQueue.main.async {
+                zdotdirs[home] = found
+                done()
+            }
+        }
     }
 
     var version: String { path.map(Shell.version) ?? "" }

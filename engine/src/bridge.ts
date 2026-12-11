@@ -109,7 +109,7 @@ export function advance(fields: string[], width: number): string[] {
 export function splitTyped(typed: string): string[] {
   const split = [""];
   for (const [part, paste] of typed.matchAll(TYPED)) {
-    const key = KEYS[part];
+    const key = Object.hasOwn(KEYS, part) ? KEYS[part] : undefined;
     if (paste !== undefined) split.push("paste", paste.replace(/\n/g, "\r").replace(/(?![\t\r])[\x00-\x1f\x7f]/g, ""), "", "");
     else if (key) split.push(key, "");
     else if (!/[\x00-\x1f\x7f]/.test(part)) split[split.length - 1] += part;
@@ -132,7 +132,6 @@ export function current(lines: string[]): string[] {
   });
 }
 
-// Keys go back to the terminal only when nothing newer is waiting there.
 function handBack(ioctl: (fd: number, request: number, arg: Pointer) => number, fd: number, keys: Uint8Array): boolean {
   const count = new Int32Array(1);
   if (ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return false;

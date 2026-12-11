@@ -88,9 +88,6 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
     const text = read("reply");
     return text.startsWith(`${id}${SEP}`) ? text.slice(0, -1).split(SEP).slice(1) : undefined;
   };
-  // With rest, the terminal sends the first split bytes of its reply at once (its status answer by default) and the rest
-  // after rest ms, so the bridge waits for a reply that has begun. With hold, it answers only once the bridge has answered
-  // the key press.
   const ask = (id: number, keys: { before?: string; rest?: number; split?: number; hold?: boolean; after?: string; later?: string; paste?: string } = {}) => {
     typed = { before: keys.before ?? "", rest: keys.rest ?? 0, split: keys.split ?? 4, hold: keys.hold ?? false, after: keys.after ?? "", later: keys.later ?? "", paste: keys.paste ?? "" };
     send(line("p", id, 80, 24, 0));
@@ -521,7 +518,6 @@ describe("fish bridge on a terminal", () => {
         await bridge.start();
         const asked = performance.now();
         expect(await bridge.press(1, { hold: true, after: "z" })).toEqual(["", ""]);
-        // Well before the 500 ms the bridge waits once a reply has begun.
         expect(performance.now() - asked).toBeLessThan(500);
         expect(await position(bridge, 5)).toBe(line("C", 5));
         expect(await bridge.press(2)).toEqual(["", ""]);

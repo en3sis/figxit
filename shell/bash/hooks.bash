@@ -43,7 +43,6 @@ _figxit_burst() {
     if [[ $keys == '\033' ]]; then
       _figxit_held=1
       if ! read -t 0; then
-        # With the popup closed, emacs keeps a lone Esc as the Meta prefix of the next key.
         _figxit_drain
         [[ $1 != emacs || $_figxit_visible != 0 ]] && keys+='\C-x\C-_n'
       fi
@@ -68,7 +67,6 @@ _figxit_watch() {
   fi
 }
 
-# First in PROMPT_COMMAND: after Ctrl-C, reports are still on while the user's prompt commands run.
 _figxit_unwatch() {
   local status=$?
   _figxit_watch 0

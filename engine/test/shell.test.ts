@@ -52,8 +52,6 @@ describe("zsh reply reader", () => {
       `source ${root}/shell/zsh/cursor.zsh`,
       '_figxit_retype() { print -r -- "RETYPE [$1]" }',
       "print -r -- READY",
-      // A run's time limit starts when the script calls the reader, so when a test starts with input, the script waits here
-      // until that input arrives.
       "[[ -n $FX_GATE ]] && { zmodload zsh/zselect; zselect -t 100 -r 0 }",
       "local tail= c",
       "local -F began=$EPOCHREALTIME",
@@ -78,7 +76,6 @@ describe("zsh reply reader", () => {
   );
 
   const STATES: Record<string, string> = { "1": "on", "0": "paused", "-1": "off" };
-  // A chunk for read that waits until the script has finished one more run, so the chunks after it reach the next run.
   const AFTER_RUN = Symbol("after run");
 
   async function read(chunks: (string | number | typeof AFTER_RUN)[], env: Record<string, string> = {}) {
@@ -799,7 +796,6 @@ describe("focus reports", () => {
             z.type(reader.line);
             await until("edit", () => (z.edits() > sent ? true : undefined));
             await until("reports on", () => (z.reports() ? true : undefined));
-            // The popup shows only once bash has read the cursor reply, so the reply cannot come after the key.
             if (reader.list) await after(from, "show", reader.list);
             z.type(reader.key);
             await until("reports off", () => (z.reports() ? undefined : true));
@@ -4833,8 +4829,6 @@ describe("bash and fish with the engine", () => {
         await Promise.all([proc.exited, daemon.exited]);
         proc.terminal!.close();
         helper.stop(true);
-        // fish's bridge removes its folder in state once it sees the shell gone. Removing state at the same time can leave
-        // state behind.
         await until("bridge exit", () => !existsSync(join(state, `shell-${proc.pid}`)));
         rmSync(state, { recursive: true, force: true });
       },
@@ -7009,8 +7003,6 @@ describe.skipIf(!fish)("fish cursor query", () => {
         f.type("a");
         expect(await f.line()).toEqual({ line: "a", cursor: 1 });
         f.play(async (write, bracketed) => {
-          // The reply's first byte comes with Ctrl-C, so the bridge waits for the rest of a begun reply instead of giving up
-          // after 60 ms.
           write(`\x03${ESC}`);
           await Bun.sleep(30);
           write(`[0n${ESC}[3;`);

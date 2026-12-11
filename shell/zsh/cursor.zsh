@@ -152,8 +152,6 @@ _figxit_plain() {
   [[ $1 == [\ -~] && $_figxit_bound != *$1* && $widgets[self-insert] == builtin && $ZLE_STATE != *overwrite* ]]
 }
 
-# Keys from the first one that cannot go into the line wait for the end marker. Later keys
-# wait behind them for a while, or they would run first.
 _figxit_holding() {
   [[ -z $int ]] && (( EPOCHREALTIME < hold )) || return 1
   local c

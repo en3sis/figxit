@@ -211,7 +211,6 @@ function follow(s: Session) {
   if (s.selected >= s.scroll + VISIBLE) s.scroll = s.selected - VISIBLE + 1;
 }
 
-// A scroll redraws a list the helper has already shown, so Tab and Enter keep acting on it.
 function render(s: Session, scrolled = false) {
   if (typist !== s || !s.anchor || s.items.length === 0) return;
   follow(s);
@@ -502,7 +501,6 @@ export async function daemon() {
   chmodSync(dirname(SOCK), 0o700);
   const leftover = existsSync(SOCK);
   if (await answering()) process.exit(3);
-  // A socket file that appeared after the check belongs to another engine that is starting at the same time.
   if (leftover) {
     try {
       unlinkSync(SOCK);
@@ -529,7 +527,6 @@ export async function daemon() {
     serve();
     chmodSync(SOCK, 0o600);
   } catch (error) {
-    // Another engine that started at the same time can take the socket first.
     if (await answering()) process.exit(3);
     throw error;
   }
