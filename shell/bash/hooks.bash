@@ -33,6 +33,7 @@ _figxit_prompt() {
   _figxit_open || return 0
   _figxit_drain
   _figxit_aliases
+  _figxit_commands
   _figxit_send L
   return 0
 }

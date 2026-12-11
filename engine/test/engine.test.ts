@@ -788,6 +788,36 @@ describe("shell command aliases", () => {
   });
 });
 
+describe("a command that is not installed", () => {
+  registerSpec("fxmissing", { name: "fxmissing", subcommands: [{ name: "start" }, { name: "stop" }] });
+  const noteOf = async (buffer: string, installed?: (command: string) => boolean, aliases?: Aliases) => {
+    const result = await suggestAsync(buffer, buffer.length, "/", historyOf([]), NOW, aliases, installed);
+    const list = result.more ? await result.more : result.now;
+    return { note: list?.note, labels: list?.items.map((i) => i.label) ?? [] };
+  };
+
+  test("still lists its subcommands, with a note that it is not installed", async () => {
+    expect(await noteOf("fxmissing ", () => false)).toEqual({ note: "fxmissing is not installed", labels: ["start", "stop"] });
+    expect((await noteOf("fxmissing st", () => false)).note).toBe("fxmissing is not installed");
+    expect((await noteOf("fxmissing", () => false)).note).toBe("fxmissing is not installed");
+    expect((await noteOf("sudo fxmissing ", () => false)).note).toBe("fxmissing is not installed");
+  });
+
+  test("an alias names the command it stands for", async () => {
+    const aliases = new Map([["fm", "fxmissing"]]);
+    expect((await noteOf("fm ", (name) => name === "fm", aliases)).note).toBe("fxmissing is not installed");
+  });
+
+  test("no note when the command is installed, or when the shell has not said what is", async () => {
+    expect((await noteOf("fxmissing ", (name) => name === "fxmissing")).note).toBeUndefined();
+    expect((await noteOf("fxmissing ")).note).toBeUndefined();
+  });
+
+  test("no note on a list of command names", async () => {
+    expect((await noteOf("fxmis", () => false)).note).toBeUndefined();
+  });
+});
+
 describe("figxit specs", () => {
   const withPath = async (path: string, work: () => Promise<void>) => {
     const saved = process.env.PATH;

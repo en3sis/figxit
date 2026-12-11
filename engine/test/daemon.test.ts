@@ -100,6 +100,19 @@ describe("daemon", () => {
     return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
 
+  test("the list says when its command is not installed, once the shell has reported its commands", async () => {
+    const report = join(work, "aliases", `${process.pid}.commands`);
+    expect((await show(type("make ")))?.note).toBeUndefined();
+    writeFileSync(report, `${join(work, "empty")}\ncd\n`);
+    shell?.write("U\n");
+    expect((await show(type("make ")))?.note).toBe("make is not installed");
+    writeFileSync(report, `${join(work, "empty")}\nmake\n`);
+    shell?.write("U\n");
+    expect((await show(type("make ")))?.note).toBeUndefined();
+    rmSync(report);
+    shell?.write("U\n");
+  });
+
   test("an emoji before the word: the popup completes the word and Tab replaces only the word", async () => {
     const message = await show(type("echo 🎉 && make dep"));
     expect(message?.items.map((item: any) => item.label)).toEqual(["deploy"]);

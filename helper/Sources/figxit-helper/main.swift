@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private var status: StatusController?
     private let popup = PopupController()
-    private var shown: (pid: pid_t, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int)?
+    private var shown: (pid: pid_t, window: Int?, frame: CGRect?, grid: Grid, items: [Item], note: String?, selected: Int, caret: Int)?
     private let caret = CaretClient()
     private var watcher: Timer?
     private var observer: AXObserver?
@@ -202,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.shown?.frame = current?.frame
         if Caret.handles(terminal) { return placeAtCaret() }
         if let placement = Geometry.locate(grid: shown.grid, terminal: terminal, window: current?.frame).placement {
-            popup.show(items: shown.items, selected: shown.selected, placement: placement)
+            popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: placement)
         }
     }
 
@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
                 return
             }
-            self.popup.show(items: shown.items, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
+            self.popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
         }
     }
 
@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { return popup.hide() }
         if Caret.handles(terminal) { return placeAtCaret() }
         guard let placement = Geometry.placement(grid: shown.grid, terminal: terminal) else { return popup.hide() }
-        popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: placement)
     }
 
     private func handle(_ line: Data) -> Data? {
@@ -242,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let terminal = Geometry.frontTerminal()
             let window = terminal.flatMap { Geometry.cgWindow(pid: $0.pid) }
             if let terminal = terminal, Caret.handles(terminal) {
-                shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0)
+                shown = (terminal.pid, window?.id, window?.frame, grid, items, request.note, request.selected ?? 0, request.caret ?? 0)
                 watch()
                 placeAtCaret()
                 return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
@@ -255,10 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 server?.broadcast(Data(#"{"event":"hidden"}"#.utf8))
                 return try? encoder.encode(StatusReply(ok: false, error: "no terminal window", placement: nil))
             }
-            shown = (terminal.pid, window?.id, window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0)
+            shown = (terminal.pid, window?.id, window?.frame, grid, items, request.note, request.selected ?? 0, request.caret ?? 0)
             watch()
             observe(pid: terminal.pid)
-            popup.show(items: items, selected: request.selected ?? 0, placement: placement)
+            popup.show(items: items, note: request.note, selected: request.selected ?? 0, placement: placement)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: placement))
         case "select":
             guard let selected = request.selected, shown != nil else {
@@ -287,13 +287,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-func snapshot(itemsPath: String, outPath: String, dark: Bool, scale: CGFloat) -> Never {
+func snapshot(itemsPath: String, outPath: String, dark: Bool, scale: CGFloat, note: String?) -> Never {
     guard let data = FileManager.default.contents(atPath: itemsPath),
           let items = try? JSONDecoder().decode([Item].self, from: data)
     else { exit(2) }
-    let view = ListView(frame: NSRect(origin: .zero, size: ListView.size(for: items)))
+    let view = ListView(frame: NSRect(origin: .zero, size: ListView.size(for: items, note: note)))
     view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     view.items = items
+    view.note = note
     view.selected = 0
     view.background = dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)
     guard let rep = NSBitmapImageRep(
@@ -316,7 +317,8 @@ if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "snapshot" {
         itemsPath: CommandLine.arguments[2],
         outPath: CommandLine.arguments[3],
         dark: CommandLine.arguments.count > 4 && CommandLine.arguments[4] == "dark",
-        scale: CommandLine.arguments.count > 5 ? CGFloat(Double(CommandLine.arguments[5]) ?? 2) : 2
+        scale: CommandLine.arguments.count > 5 ? CGFloat(Double(CommandLine.arguments[5]) ?? 2) : 2,
+        note: CommandLine.arguments.count > 6 ? CommandLine.arguments[6] : nil
     )
 }
 if CommandLine.arguments.count >= 6, CommandLine.arguments[1] == "snapshot-scene" {

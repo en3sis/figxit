@@ -54,6 +54,7 @@ function _figxit_prompt --on-event fish_prompt
     set _figxit_painted 0
     _figxit_open; or return 0
     _figxit_aliases
+    _figxit_commands
     set _figxit_turn (math $_figxit_turn + 1)
     _figxit_send "L$_figxit_sep$_figxit_turn"
 end
