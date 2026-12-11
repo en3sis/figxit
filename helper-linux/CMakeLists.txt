@@ -8,12 +8,13 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Network DBus)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Network DBus Svg)
 find_package(Qt6 6.5 OPTIONAL_COMPONENTS Test)
 find_package(LayerShellQt 6.6 REQUIRED)
 
 add_library(figxit-core STATIC
   src/helper.cpp
+  src/icons.cpp
   src/popup.cpp
   src/placement.cpp
   src/protocol.cpp
@@ -23,7 +24,7 @@ add_library(figxit-core STATIC
   src/locator.h
 )
 target_compile_options(figxit-core PRIVATE -Wall -Wextra)
-target_link_libraries(figxit-core PUBLIC Qt6::Gui Qt6::DBus)
+target_link_libraries(figxit-core PUBLIC Qt6::Gui Qt6::DBus Qt6::Svg)
 
 add_executable(figxit-helper
   src/main.cpp
@@ -47,4 +48,8 @@ if(TARGET Qt6::Test)
   add_executable(helper_test tests/helper_test.cpp)
   target_link_libraries(helper_test PRIVATE figxit-core Qt6::Test)
   add_test(NAME helper COMMAND helper_test)
+  add_executable(icons_test tests/icons_test.cpp)
+  target_link_libraries(icons_test PRIVATE figxit-core Qt6::Test)
+  target_compile_definitions(icons_test PRIVATE FIGXIT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
+  add_test(NAME icons COMMAND icons_test)
 endif()

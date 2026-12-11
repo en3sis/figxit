@@ -1,3 +1,4 @@
+#include "icons.h"
 #include "popup.h"
 #include "surface.h"
 #include "theme.h"
@@ -19,6 +20,7 @@ static QColor tintColor(const QString &hex)
 }
 
 ListWindow::ListWindow()
+    : m_icons(iconDirectory())
 {
     QSurfaceFormat format = this->format();
     format.setAlphaBufferSize(8);
@@ -104,11 +106,17 @@ void ListWindow::paint(QPainter &painter, const QSizeF &size, const QPalette &pa
             painter.drawRoundedRect(row, m.rowRadius, m.rowRadius);
         }
 
-        if (!item.icon.isEmpty()) {
+        const QColor tint = tintColor(item.tint);
+        const qreal ratio = painter.device()->devicePixelRatioF();
+        const QImage glyph = iconGlyph(iconFile(m_icons, item.icon), wantsDarkGlyph(tint), ratio);
+        if (!glyph.isNull()) {
             const QRectF tile(row.left() + m.tileX, row.center().y() - m.tile / 2, m.tile, m.tile);
             painter.setPen(QPen(QColor(255, 255, 255, 46), 0.5));
-            painter.setBrush(tintColor(item.tint));
+            painter.setBrush(tint);
             painter.drawRoundedRect(tile, m.tileRadius, m.tileRadius);
+            const QSizeF size = glyph.deviceIndependentSize();
+            const QPointF at(std::round((tile.center().x() - size.width() / 2) * ratio) / ratio, std::round((tile.center().y() - size.height() / 2) * ratio) / ratio);
+            painter.drawImage(at, glyph);
         }
 
         const QColor labelColor = palette.color(active ? QPalette::HighlightedText : QPalette::WindowText);

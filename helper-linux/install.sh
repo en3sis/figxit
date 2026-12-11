@@ -25,6 +25,8 @@ build() {
   rsync -a --delete "$root/engine/node_modules/@withfig/autocomplete/build/" "$out/Contents/Resources/specs/"
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
     "$root/shell/" "$out/Contents/Resources/shell/"
+  rsync -a --delete "$root/helper/Resources/icons/" "$out/Contents/Resources/icons/"
+  rsync -a "$root/helper-linux/icons/" "$out/Contents/Resources/icons/"
   echo "built $out"
 }
 

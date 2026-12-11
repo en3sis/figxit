@@ -45,6 +45,7 @@ private:
     QRectF rowRect(int index, qreal width) const;
 
     Metrics m_metrics;
+    QString m_icons;
     QFont m_labelFont;
     QFont m_detailFont;
     QPalette m_colors;

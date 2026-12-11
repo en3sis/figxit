@@ -9,7 +9,7 @@ It is experimental and works on KDE Plasma 6.6 or later on Wayland only. Tested 
 You need [Bun](https://bun.sh), CMake, a C++20 compiler, rsync, Qt 6.5 or later (with Qt Test to run the tests), and LayerShellQt 6.6 or later, which comes with Plasma 6.6. CMake stops when LayerShellQt is missing or older. On Kubuntu:
 
 ```bash
-sudo apt install cmake g++ rsync qt6-base-dev liblayershellqtinterface-dev
+sudo apt install cmake g++ rsync qt6-base-dev qt6-svg-dev liblayershellqtinterface-dev
 ```
 
 Then build and install:
@@ -47,6 +47,7 @@ Also set `"editor.accessibilitySupport": "off"` in your settings, so VS Code doe
 - **The text area**: as on macOS without Accessibility, the shell's text area is taken to sit at the bottom of the window. That holds in Konsole with its menu bar and tab bar. For a terminal that fills only part of a window, like the one in VS Code, the helper follows keyboard focus over AT-SPI and walks up from the focused element to the first one larger than 100 by 100, as the macOS helper does. Chromium reports the web content in device pixels and the native view around it in logical pixels, so comparing the two gives the scale.
 - **The scale**: Qt reports 2 on an output scaled to 1.45, so the fractional scale comes from KWin.
 - **The colors** come from `kdeglobals`. Elsewhere they are Breeze's, light or dark as the desktop portal's `color-scheme` says. The helper runs with `QT_QPA_PLATFORMTHEME=generic`: the KDE platform theme takes a second or more to load and wants a config file of its own.
+- **The icons**: brand logos are the SVGs in `helper/Resources/icons`, as on macOS. In place of SF Symbols, `icons/sf` has one icon from [Phosphor](https://phosphoricons.com) (MIT, see `icons/sf/LICENSE`) for each `sf:` name the engine sends, named after it.
 - **The engine**: the helper starts `figxit-engine` from its own folder and starts it again when it stops, like `EngineSupervisor` in the macOS app.
 - **Starting**: `launchApp` in `engine/src/launch.ts` runs the helper as a systemd user service. Like an app that `open` starts on macOS, it gets the session's environment and not the shell's, and Ctrl-C in that shell does not reach it. Without systemd, it runs in a session of its own from `/`.
 
