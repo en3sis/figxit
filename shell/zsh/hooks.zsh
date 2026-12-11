@@ -70,8 +70,6 @@ _figxit_watch() {
   (( $1 == _figxit_watching )) && return 0
   _figxit_watching=$1
   if (( $1 )); then
-    # zle prints the second string when it stops reading a line, also on Ctrl-C, which skips
-    # zle-line-finish, and edit-command-line prints it before it starts the editor.
     [[ ${zle_bracketed_paste[2]-} == *$'\e[?1004l' ]] ||
       zle_bracketed_paste=("${zle_bracketed_paste[1]-}" "${zle_bracketed_paste[2]-}"$'\e[?1004l')
     print -n -- $'\e[?1004h' >/dev/tty

@@ -79,7 +79,6 @@ export class History {
     const throttled = now - this.lastRefresh < minInterval;
     if (throttled && (!this.db || this.pending.length === 0)) return;
     try {
-      // Atuin stores the exit code just after the command's prompt, so a row still running then is checked again at the next prompt, however soon it comes.
       if (throttled) return this.db!.transaction(() => this.settle(now))();
       this.lastRefresh = now;
       const path = this.path ?? atuinDb();

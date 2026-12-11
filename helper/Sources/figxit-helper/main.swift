@@ -176,8 +176,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 status?.showIconAndSettings()
             }
             if engine != nil {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                    self?.status?.showSetup(onlyIfNeeded: true)
+                Shell.prepare {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        self?.status?.showSetup(onlyIfNeeded: true)
+                    }
                 }
             }
         }
@@ -272,8 +274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func axChanged(_ name: String, _ element: AXUIElement) {
         guard let shown = shown else { return }
         if name == kAXFocusedUIElementChangedNotification as String, let focused = focused, !CFEqual(focused, element) {
-            // A switch between two windows of the terminal can pass focus through another element for a moment,
-            // so only a change that lasts hides the popup.
             let id = shown.id
             let app = AXUIElementCreateApplication(shown.terminal.pid)
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusSettle) { [weak self] in
@@ -338,8 +338,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dismiss(shown.id)
     }
 
-    /// Another app coming forward hides the popup. Its own terminal coming back draws nothing:
-    /// the popup returns only through its shell's focus in, so it never shows over another tab.
     static func hidesPopup(shown: pid_t?, activated: pid_t?) -> Bool {
         guard let shown = shown else { return false }
         return activated != shown

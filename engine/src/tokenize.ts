@@ -10,8 +10,6 @@ const SEPARATORS = new Set([";", "|", "&", "(", ")", "\n"]);
 const REDIRECT = /^(\d*(<<-|<<<|<<|<>|<&|<|>>?&?[|!]?)|&>>?[|!]?)/;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
 export const WRAPPERS = new Set(["sudo", "command", "noglob", "nocorrect", "time", "env", "nohup", "nice", "exec", "do", "then", "else", "elif", "if", "while", "until", "!", "{"]);
-// Options of the macOS and Linux versions. Only Linux has sudo -N, -r and -t (with their long forms)
-// and the long options of GNU env.
 const WRAPPER_OPTIONS = new Map([
   ["sudo", "ABbC:D:Eg:Hh:iklNnPp:R:r:SsT:t:U:u: askpass background bell chdir: chroot: close-from: command-timeout: group: host: list login no-update non-interactive other-user: preserve-env preserve-groups prompt: reset-timestamp role: set-home shell stdin type: user:"],
   ["time", "p"],

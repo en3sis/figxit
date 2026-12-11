@@ -174,8 +174,6 @@ enum Geometry {
         window(in: windowList(), pid: pid, layers: floating ? 0...Int.max : 0...0, focused: axWindowFrame(pid: pid))
     }
 
-    /// The window list orders windows front to back, but for a few milliseconds after a switch between two windows of
-    /// one app it still puts the old one first. The app's focused window, when Accessibility can read it, is current.
     static func window(in list: [[String: Any]], pid: pid_t, layers: ClosedRange<Int>, focused: CGRect? = nil) -> (id: Int, frame: CGRect)? {
         var first: (id: Int, frame: CGRect)?
         for info in list {
