@@ -148,18 +148,43 @@ final class ListView: NSView {
     var metrics = ListMetrics.current
 
     var items: [Item] = []
+    var note: String?
     var selected = 0
 
     override var isFlipped: Bool { true }
 
-    static func size(for items: [Item], metrics m: ListMetrics = .current) -> NSSize {
-        let widest = items.map { item -> CGFloat in
+    static func size(for items: [Item], note: String? = nil, metrics m: ListMetrics = .current) -> NSSize {
+        let rows = items.map { item -> CGFloat in
             let label = (item.label as NSString).size(withAttributes: [.font: m.labelFont]).width
             let detail = item.detail.map { ($0 as NSString).size(withAttributes: [.font: m.detailFont]).width + m.detailGap + 8 } ?? 0
             return label + detail
-        }.max() ?? 0
+        }
+        let footer = note.map { ($0 as NSString).size(withAttributes: [.font: m.detailFont]).width } ?? 0
+        let widest = (rows + [footer]).max() ?? 0
         let width = min(max(widest + 2 * m.inset + m.labelOffset + 14, m.minWidth), maxWidth)
-        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + 2 * m.inset)
+        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + 2 * m.inset + (note == nil ? 0 : footerHeight(m)))
+    }
+
+    static func footerHeight(_ m: ListMetrics) -> CGFloat {
+        (m.rowHeight * 0.85).rounded()
+    }
+
+    private func drawNote(_ text: String) {
+        let top = metrics.inset + CGFloat(items.count) * metrics.rowHeight + metrics.inset / 2
+        let height = Self.footerHeight(metrics)
+        NSColor.separatorColor.setFill()
+        NSRect(x: metrics.inset + 6, y: top, width: bounds.width - 2 * metrics.inset - 12, height: 0.5).fill()
+        let mid = top + metrics.inset / 2 + height / 2
+        let config = NSImage.SymbolConfiguration(pointSize: metrics.detailFont.pointSize, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [Self.detailColor]))
+        if let symbol = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+            let x = metrics.inset + metrics.tileX + (metrics.tile - symbol.size.width) / 2
+            symbol.draw(in: NSRect(x: x, y: mid - symbol.size.height / 2, width: symbol.size.width, height: symbol.size.height),
+                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let label = NSAttributedString(string: text, attributes: [.font: metrics.detailFont, .foregroundColor: Self.detailColor])
+        let size = label.size()
+        label.draw(at: NSPoint(x: metrics.inset + metrics.labelOffset, y: mid - size.height / 2))
     }
 
     private func drawIcon(_ item: Item, in row: NSRect) {
@@ -220,6 +245,7 @@ final class ListView: NSView {
                 detail.draw(at: NSPoint(x: x, y: row.midY - size.height / 2))
             }
         }
+        if let note = note { drawNote(note) }
     }
 }
 
@@ -273,14 +299,14 @@ final class PopupController {
         }
     }
 
-    func show(items: [Item], selected: Int, placement: Placement) {
+    func show(items: [Item], note: String?, selected: Int, placement: Placement) {
         guard !items.isEmpty else { return hide() }
         let opening = !panel.isVisible
         if opening {
             applyMetrics(.current)
             applyTheme(.current)
         }
-        let needed = ListView.size(for: items, metrics: list.metrics)
+        let needed = ListView.size(for: items, note: note, metrics: list.metrics)
         width = min(max(opening ? 0 : width, (needed.width / Self.widthStep).rounded(.up) * Self.widthStep), ListView.maxWidth)
         let size = NSSize(width: width, height: needed.height)
         let primary = Geometry.primaryHeight()
@@ -296,6 +322,7 @@ final class PopupController {
         if x < visible.minX { x = visible.minX }
 
         list.items = items
+        list.note = note
         list.selected = selected < 0 ? -1 : min(selected, items.count - 1)
         let frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: false) }

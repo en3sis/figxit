@@ -53,6 +53,7 @@ _figxit_precmd() {
   (( _figxit_timed )) || _figxit_keytimeout
   _figxit_connect && _figxit_bind
   _figxit_aliases
+  _figxit_commands
   return 0
 }
 

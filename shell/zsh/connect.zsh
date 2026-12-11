@@ -49,6 +49,16 @@ _figxit_aliases() {
   _figxit_send U && _figxit_alias_state=$list
 }
 
+_figxit_commands() {
+  [[ -n $_figxit_fd ]] || return 0
+  local file=${_figxit_sock:h}/aliases/$$.commands
+  local -a names=(${(o)${(k)functions:#(_*|*$'\n'*)}} ${(ok)builtins})
+  local list=$PATH$'\n'${(pj:\n:)names}
+  [[ $list == "$_figxit_command_state" || ! -d ${file:h} ]] && return 0
+  { print -r -- "$list" >| $file } 2>/dev/null || return 0
+  _figxit_send U && _figxit_command_state=$list
+}
+
 _figxit_connect() {
   [[ -n $_figxit_fd ]] && return 0
   (( EPOCHSECONDS < _figxit_retry )) && return 1

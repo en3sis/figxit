@@ -7,6 +7,11 @@ export interface Aliases {
   get(name: string): string | undefined;
 }
 
+export interface Commands {
+  path: string;
+  names: ReadonlySet<string>;
+}
+
 const PID = /^[1-9]\d*$/;
 const MAX_BYTES = 1 << 20;
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -93,6 +98,22 @@ export function shellAliases(pid: string): ReadonlyMap<string, string> {
   return stampOf(path, owned) ? read(path, parseAliases) : NONE;
 }
 
+export function shellCommands(pid: string): Commands | null {
+  if (!PID.test(pid)) return null;
+  const path = join(SHELL_ALIASES, `${pid}.commands`);
+  if (!stampOf(path, owned)) return null;
+  try {
+    const [first, ...names] = readFileSync(path, "utf8").split("\n");
+    return first ? { path: first, names: new Set(names.filter(Boolean)) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function installedIn(commands: Commands): (name: string) => boolean {
+  return (name) => commands.names.has(name) || Bun.which(name, { PATH: commands.path }) !== null;
+}
+
 export function userAliases(): ReadonlyMap<string, string> {
   const wanted = userAliasesFile();
   const path = existsSync(wanted) ? trustedPath(wanted) : null;
@@ -118,7 +139,8 @@ export function sweepAliases(): void {
     return;
   }
   for (const name of names) {
-    if (PID.test(name) && !running(Number(name))) rmSync(join(SHELL_ALIASES, name), { force: true });
+    const pid = name.endsWith(".commands") ? name.slice(0, -".commands".length) : name;
+    if (PID.test(pid) && !running(Number(pid))) rmSync(join(SHELL_ALIASES, name), { force: true });
   }
 }
 

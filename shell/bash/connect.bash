@@ -10,6 +10,15 @@ _figxit_aliases() {
   _figxit_send U && _figxit_alias_state=$list
 }
 
+_figxit_commands() {
+  [[ -n $_figxit_out ]] || return 0
+  local file=${_figxit_sock%/*}/aliases/$$.commands list
+  list=$PATH$'\n'$(compgen -A function -A builtin -X '_*')
+  [[ $list == "$_figxit_command_state" || ! -d ${file%/*} ]] && return 0
+  { printf '%s\n' "$list" >|"$file"; } 2>/dev/null || return 0
+  _figxit_send U && _figxit_command_state=$list
+}
+
 _figxit_close() {
   [[ -n $_figxit_out ]] || return 0
   exec {_figxit_out}>&- {_figxit_in}<&-

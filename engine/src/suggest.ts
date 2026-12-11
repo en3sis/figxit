@@ -12,6 +12,7 @@ export interface Suggestion {
   remove: number;
   tokenStart: number;
   lead?: number;
+  note?: string;
 }
 
 export interface Result {
@@ -68,6 +69,40 @@ export async function suggest(
   cwd: string,
   history: History,
   now = Date.now(),
+  aliases?: Aliases,
+  installed?: (command: string) => boolean,
+): Promise<Result> {
+  const result = await offer(buffer, cursor, cwd, history, now, aliases);
+  const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
+  if (!missing) return result;
+  const mark = (list: Suggestion | null): Suggestion | null =>
+    list && (missing.typed || list.lead === 1) ? { ...list, note: `${missing.name} is not installed` } : list;
+  return { now: mark(result.now), more: result.more ? result.more.then(mark) : null };
+}
+
+async function uninstalled(
+  buffer: string,
+  cursor: number,
+  aliases: Aliases | undefined,
+  installed: (command: string) => boolean,
+): Promise<{ name: string; typed: boolean } | null> {
+  const parsed = scan(buffer.slice(0, cursor));
+  if (parsed.quoted) return null;
+  const typed = commandWords(parsed.segments[parsed.segments.length - 1]!);
+  const words = typed.length > 0 ? typed : parsed.prefix ? [parsed.prefix] : [];
+  if (words.length === 0) return null;
+  const expanded = expandCommandWords(words, aliases);
+  const name = (await specOf(expanded[0])) ? expanded[0] : (await specOf(words[0])) ? words[0] : undefined;
+  if (!name || keyword(name) || installed(name)) return null;
+  return { name, typed: typed.length > 0 };
+}
+
+async function offer(
+  buffer: string,
+  cursor: number,
+  cwd: string,
+  history: History,
+  now: number,
   aliases?: Aliases,
 ): Promise<Result> {
   const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases), buffer, cursor, cwd, history, now, aliases);
