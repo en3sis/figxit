@@ -2,7 +2,7 @@
 
 # Figxit
 
-IDE autocomplete for your terminal on macOS. As you type in zsh, bash, or fish, Figxit lists subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
+IDE autocomplete for your terminal on macOS, with early support for Linux on KDE Plasma. As you type in zsh, bash, or fish, Figxit lists subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
 
 Free and open source. No account, no AI chat, no telemetry.
 
@@ -127,7 +127,7 @@ New versions install from the menu bar icon. If something looks off, run `figxit
 
 To hide the menu bar icon, turn off **Show in menu bar** in Settings. Run `figxit open` to show it again and open Settings.
 
-### Linux (experimental)
+### Linux (early support)
 
 On KDE Plasma 6.6 or later with Wayland, a helper written with Qt draws the list. Install it with:
 
@@ -223,7 +223,7 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 
 ## Limits
 
-- macOS, and KDE Plasma 6.6 or later on Wayland on Linux.
+- macOS, and KDE Plasma 6.6 or later on Wayland on Linux (early support).
 - Without Accessibility, the list stays hidden in split panes of the terminal app and in editor terminals.
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.

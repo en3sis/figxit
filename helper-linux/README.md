@@ -2,7 +2,7 @@
 
 The engine and the shell scripts run on Linux as they are. What is new is the helper that draws the list under the cursor. It is written with Qt 6 and speaks the same socket protocol as the Swift helper in `helper/`.
 
-It is experimental and works on KDE Plasma 6.6 or later on Wayland only. Tested on Kubuntu 26.04 (Plasma 6.6) with bash 5.3, in Konsole and in the VS Code terminal.
+Linux support is early. It works on KDE Plasma 6.6 or later on Wayland only. Tested on Kubuntu 26.04 (Plasma 6.6) with bash 5.3, in Konsole and in the VS Code terminal.
 
 ## Install
 
