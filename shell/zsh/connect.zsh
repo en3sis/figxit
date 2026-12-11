@@ -14,17 +14,25 @@ _figxit_send() {
   print -r -u $_figxit_fd -- $1 2>/dev/null || { _figxit_close; return 1 }
 }
 
+_figxit_launch() {
+  if [[ $OSTYPE == darwin* ]]; then
+    open -g $1 &>/dev/null
+  else
+    $1/Contents/MacOS/figxit-engine start &>/dev/null &!
+  fi
+}
+
 _figxit_start() {
   [[ -e ${_figxit_sock:h}/stopped ]] && return 0
   if [[ -n $FIGXIT_APP ]]; then
-    open -g $FIGXIT_APP &>/dev/null
+    _figxit_launch $FIGXIT_APP
     return 0
   fi
   [[ -n $FIGXIT_AUTOSTART ]] || return 0
   if [[ -n $FIGXIT_ENGINE ]]; then
     ${=FIGXIT_ENGINE} &>/dev/null &!
   elif [[ -d $FIGXIT_HOME/dist/Figxit.app ]]; then
-    open -g $FIGXIT_HOME/dist/Figxit.app &>/dev/null
+    _figxit_launch $FIGXIT_HOME/dist/Figxit.app
   fi
 }
 
@@ -39,6 +47,16 @@ _figxit_aliases() {
   [[ $list == "$_figxit_alias_state" || ! -d ${file:h} ]] && return 0
   { print -r -- "$list" >| $file } 2>/dev/null || return 0
   _figxit_send U && _figxit_alias_state=$list
+}
+
+_figxit_commands() {
+  [[ -n $_figxit_fd ]] || return 0
+  local file=${_figxit_sock:h}/aliases/$$.commands
+  local -a names=(${(o)${(k)functions:#(_*|*$'\n'*)}} ${(ok)builtins})
+  local list=$PATH$'\n'${(pj:\n:)names}
+  [[ $list == "$_figxit_command_state" || ! -d ${file:h} ]] && return 0
+  { print -r -- "$list" >| $file } 2>/dev/null || return 0
+  _figxit_send U && _figxit_command_state=$list
 }
 
 _figxit_connect() {

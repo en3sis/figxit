@@ -2,7 +2,7 @@
 
 # Figxit
 
-IDE autocomplete for your terminal on macOS. As you type in zsh, bash, or fish, Figxit lists subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
+IDE autocomplete for your terminal on macOS, with early support for Linux on KDE Plasma and GNOME. As you type in zsh, bash, or fish, Figxit lists subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
 
 Free and open source. No account, no AI chat, no telemetry.
 
@@ -132,6 +132,18 @@ New versions install from the menu bar icon. If something looks off, run `figxit
 
 To hide the menu bar icon, turn off **Show in menu bar** in Settings. Run `figxit open` to show it again and open Settings.
 
+### Linux (early support)
+
+On KDE Plasma 6.6 or later and GNOME 50, on Wayland, a helper written with Qt draws the list. Install it with:
+
+```bash
+curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
+```
+
+On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
+
+Tested on Kubuntu 26.04 in Plasma and GNOME sessions, with bash in Konsole, Ptyxis, and the VS Code terminal. zsh, fish, and other distributions are not tested yet. See [helper-linux/README.md](helper-linux/README.md) for the full list, updates, and building from source.
+
 ## Keys
 
 | Key | What it does |
@@ -212,13 +224,13 @@ flowchart LR
 
 - **Shell script** (`shell/`): sends the line to the engine after each key, without waiting. It waits only when you press Tab or Enter with the list open.
 - **Engine** (`engine/`): keeps the specs and your history in memory, builds the list, and ranks it. Values that need a command, like git branches, arrive a moment later, so the first rows are never slow.
-- **App** (`helper/`): a menu bar app that draws the list under the cursor without taking focus, and restarts the engine if it stops.
+- **App** (`helper/`): a menu bar app that draws the list under the cursor without taking focus, and restarts the engine if it stops. On Linux, `helper-linux/` does the same with Qt.
 
 Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/src/figxit/`.
 
 ## Limits
 
-- macOS only.
+- macOS, and on Linux KDE Plasma 6.6 or later and GNOME 50 on Wayland (early support).
 - Without Accessibility, the list stays hidden in split panes of the terminal app and in editor terminals.
 - The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
 - fish: the list is off in vi mode.

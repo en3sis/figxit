@@ -2,6 +2,7 @@ import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathS
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
+import { launchApp } from "./launch";
 import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
@@ -12,6 +13,7 @@ Usage:
   figxit open        Show the menu bar icon and open Settings
   figxit stop        Stop them
   figxit doctor      Check the installation
+  figxit update      Install the latest version on Linux. On macOS, the app updates itself
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
@@ -27,7 +29,7 @@ async function reachable(path: string): Promise<boolean> {
   }
 }
 
-async function accessibility(): Promise<boolean | null> {
+async function probeHelper(): Promise<Record<string, unknown> | null> {
   return new Promise((resolve) => {
     let reply = "";
     const timer = setTimeout(() => resolve(null), 300);
@@ -43,7 +45,7 @@ async function accessibility(): Promise<boolean | null> {
           clearTimeout(timer);
           socket.end();
           try {
-            resolve(Boolean(JSON.parse(reply).axTrusted));
+            resolve(JSON.parse(reply));
           } catch {
             resolve(null);
           }
@@ -57,6 +59,11 @@ async function accessibility(): Promise<boolean | null> {
 }
 
 function accessDetail(allowed: boolean, splitSeen: boolean): string {
+  if (process.platform !== "darwin") {
+    return allowed
+      ? 'AT-SPI is on, the popup works in editor terminals that show their text area to it (VS Code: "force-renderer-accessibility": true in ~/.vscode/argv.json)'
+      : "AT-SPI is off, the popup stays hidden in editor terminals, optional";
+  }
   if (allowed) return "allowed, the popup works in split panes (Cmd+D) and editor terminals";
   const hidden = "not allowed, the popup stays hidden in split panes (Cmd+D) and editor terminals";
   return splitSeen ? `${hidden}. One was used: open Figxit Setup and click Allow… on Panes and editors` : `${hidden}, optional`;
@@ -189,7 +196,7 @@ async function start(): Promise<number> {
     console.error("figxit start: Figxit.app was not found");
     return 1;
   }
-  Bun.spawnSync(["open", "-g", app]);
+  await launchApp(app);
   for (let attempt = 0; attempt < 30; attempt++) {
     await Bun.sleep(100);
     if (await reachable(HELPER_SOCK)) {
@@ -215,7 +222,7 @@ async function open(): Promise<number> {
     console.error("figxit open: Figxit.app was not found");
     return 1;
   }
-  return Bun.spawnSync(["open", app, "--args", "--show-menu-bar"]).exitCode;
+  return launchApp(app, { background: false, args: ["--show-menu-bar"] });
 }
 
 async function stop(): Promise<number> {
@@ -293,7 +300,15 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ],
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
-  const access = fromApp ? null : await accessibility();
+  const probe = fromApp ? null : await probeHelper();
+  const access = probe ? Boolean(probe.axTrusted) : null;
+  if (typeof probe?.placeable === "boolean") {
+    const gnome = probe.desktop === "gnome";
+    const missing = gnome
+      ? "the Figxit GNOME Shell extension is not loaded or is out of date. Log out and back in to load it"
+      : "the list needs KDE Plasma 6.6 or later or GNOME 50 on Wayland, so it does not show on this desktop";
+    checks.push([probe.placeable, "desktop", probe.placeable ? (gnome ? "GNOME" : "KDE Plasma") : missing]);
+  }
   checks.push(...shellRows(json), [tmux !== null, "tmux", tmux ?? "optional"]);
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
@@ -358,6 +373,8 @@ switch (command) {
     process.exit(await stop());
   case "extras":
     process.exit(await extrasCommand(process.argv.slice(3)));
+  case "update":
+    process.exit(await (await import("./update")).update(process.argv.slice(3)));
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":

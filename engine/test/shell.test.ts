@@ -1244,6 +1244,61 @@ describe.skipIf(!fish)("fish abbreviation list", () => {
   });
 });
 
+function commandRun(command: string[], script: (sock: string) => string[]) {
+  const dir = mkdtempSync(join(work, "commands-"));
+  mkdirSync(join(dir, "aliases"));
+  const run = Bun.spawnSync([...command, script(join(dir, "e.sock")).join("\n")]);
+  const files = readdirSync(join(dir, "aliases"));
+  const lines = files.length === 1 && files[0]!.endsWith(".commands") ? readFileSync(join(dir, "aliases", files[0]!), "utf8").split("\n") : [];
+  return { sent: run.stdout.toString().split("\n").filter(Boolean), path: lines[0], names: lines.slice(1) };
+}
+
+describe("shell command report", () => {
+  const expectReport = (got: ReturnType<typeof commandRun>) => {
+    expect({ sent: got.sent, path: got.path }).toEqual({ sent: ["U", "U"], path: "/fx/one:/fx/two" });
+    expect(got.names).toContain("fxtool");
+    expect(got.names).toContain("fxlater");
+    expect(got.names).toContain("cd");
+    expect(got.names).not.toContain("_fxprivate");
+  };
+
+  test("zsh writes its PATH, functions and builtins, and tells the engine only when they change", () => {
+    expectReport(
+      commandRun(["zsh", "-f", "-c"], (sock) => [
+        `_figxit_fd=1 _figxit_sock=${sock} _figxit_command_state=`,
+        '_figxit_send() { print -r -- "$1" }',
+        "fxtool() { :; }; _fxprivate() { :; }; PATH=/fx/one:/fx/two",
+        body("shell/zsh/connect.zsh", "_figxit_commands"),
+        "_figxit_commands; _figxit_commands; fxlater() { :; }; _figxit_commands",
+      ]),
+    );
+  });
+
+  test.skipIf(!bash)("bash writes its PATH, functions and builtins, and tells the engine only when they change", () => {
+    expectReport(
+      commandRun([bash!, "--norc", "-c"], (sock) => [
+        `_figxit_out=1 _figxit_sock=${sock} _figxit_command_state=`,
+        "_figxit_send() { printf '%s\\n' \"$1\"; }",
+        "fxtool() { :; }; _fxprivate() { :; }; PATH=/fx/one:/fx/two",
+        body("shell/bash/connect.bash", "_figxit_commands"),
+        "_figxit_commands; _figxit_commands; fxlater() { :; }; _figxit_commands",
+      ]),
+    );
+  });
+
+  test.skipIf(!fish)("fish writes its PATH, functions and builtins, and tells the engine only when they change", () => {
+    expectReport(
+      commandRun([fish!, "--no-config", "-c"], (sock) => [
+        `set -g _figxit_pid 1; set -g _figxit_lost 0; set -g _figxit_sock ${sock}; set -g _figxit_command_state`,
+        "function _figxit_send; printf '%s\\n' $argv[1]; end",
+        "function fxtool; end; function _fxprivate; end; set -g PATH /fx/one /fx/two",
+        readFileSync(join(root, "shell/fish/connect.fish"), "utf8").match(/^function _figxit_commands\n[\s\S]*?\nend$/m)![0],
+        "_figxit_commands; _figxit_commands; function fxlater; end; _figxit_commands",
+      ]),
+    );
+  });
+});
+
 describe.skipIf(!fish)("fish key bindings", () => {
   test("a preset key that fish can't read back doesn't replace the binding for typed letters", () => {
     const script = [
