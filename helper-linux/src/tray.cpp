@@ -8,7 +8,10 @@
 Tray::Tray(QObject *parent)
     : QObject(parent)
 {
+    m_update = m_menu.addAction(QString(), this, &Tray::updateRequested);
+    m_update->setVisible(false);
     m_menu.addAction(QStringLiteral("Settings…"), this, &Tray::settingsRequested);
+    m_menu.addAction(QStringLiteral("Check for Updates…"), this, &Tray::checkRequested);
     m_menu.addSeparator();
     m_menu.addAction(QStringLiteral("Quit Figxit"), this, &Tray::quitRequested);
     m_icon.setIcon(glyph(desktopPalette().color(QPalette::WindowText)));
@@ -17,6 +20,20 @@ Tray::Tray(QObject *parent)
     connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger) Q_EMIT settingsRequested();
     });
+    connect(&m_icon, &QSystemTrayIcon::messageClicked, this, [this] {
+        if (m_update->isVisible()) Q_EMIT updateRequested();
+    });
+}
+
+void Tray::offerUpdate(const QString &version)
+{
+    m_update->setText(QStringLiteral("Update to %1").arg(version));
+    m_update->setVisible(true);
+}
+
+void Tray::notify(const QString &title, const QString &text)
+{
+    m_icon.showMessage(title, text, glyph(desktopPalette().color(QPalette::WindowText)));
 }
 
 void Tray::setVisible(bool visible)

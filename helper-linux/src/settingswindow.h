@@ -34,4 +34,5 @@ private:
     QLabel m_access;
     QCheckBox m_tray;
     QCheckBox m_login;
+    QCheckBox m_updates;
 };

@@ -129,7 +129,13 @@ To hide the menu bar icon, turn off **Show in menu bar** in Settings. Run `figxi
 
 ### Linux (experimental)
 
-On KDE Plasma 6.6 or later with Wayland, a helper written with Qt draws the list. There is no download for it yet: build and install it from source with `helper-linux/install.sh`, see [helper-linux/README.md](helper-linux/README.md). Tested on Kubuntu 26.04 with bash, in Konsole and in the VS Code terminal.
+On KDE Plasma 6.6 or later with Wayland, a helper written with Qt draws the list. Install it with:
+
+```bash
+curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
+```
+
+See [helper-linux/README.md](helper-linux/README.md) for what it needs, updates, and building from source. Tested on Kubuntu 26.04 with bash, in Konsole and in the VS Code terminal.
 
 ## Keys
 

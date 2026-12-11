@@ -11,6 +11,7 @@
 #include "settingswindow.h"
 #include "theme.h"
 #include "tray.h"
+#include "updater.h"
 
 #include <QApplication>
 #include <QDir>
@@ -175,6 +176,7 @@ int main(int argc, char **argv)
 
     QApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("figxit-helper"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Figxit"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
     if (hasArg("--snapshot-settings")) return snapshotSettings(QGuiApplication::arguments());
     if (snapshotting) return snapshot(QGuiApplication::arguments());
@@ -193,12 +195,29 @@ int main(int argc, char **argv)
     });
     Preferences preferences;
     helper.setPreferences(&preferences);
+    const QString enginePath = QApplication::applicationDirPath() + QStringLiteral("/figxit-engine");
     Tray tray;
+    Updater updater(enginePath, &preferences);
+    QObject::connect(&updater, &Updater::found, &tray, [&tray](const QString &version) {
+        tray.offerUpdate(version);
+        tray.notify(QStringLiteral("Figxit %1 is available").arg(version), QStringLiteral("Click to update. Figxit restarts when it is done."));
+    });
+    QObject::connect(&updater, &Updater::upToDate, &tray, [&tray](bool manual) {
+        if (manual) tray.notify(QStringLiteral("Figxit is up to date"), QString());
+    });
+    QObject::connect(&updater, &Updater::failed, &tray, [&tray](bool manual) {
+        if (manual) tray.notify(QStringLiteral("Could not check for updates"), QStringLiteral("Run figxit update in a terminal to see why."));
+    });
+    QObject::connect(&tray, &Tray::checkRequested, &updater, [&updater] { updater.check(true); });
+    QObject::connect(&tray, &Tray::updateRequested, &updater, [&tray, &updater] {
+        if (!updater.install()) tray.notify(QStringLiteral("Could not start the update"), QStringLiteral("Run figxit update in a terminal."));
+    });
+    updater.start();
     std::unique_ptr<SettingsWindow> settings;
     const auto showSettings = [&] {
         if (!settings) {
             useDesktopLook(desktopPalette());
-            settings = std::make_unique<SettingsWindow>(&preferences, QApplication::applicationDirPath() + QStringLiteral("/figxit-engine"), helper.tracksFocus());
+            settings = std::make_unique<SettingsWindow>(&preferences, enginePath, helper.tracksFocus());
             QObject::connect(settings.get(), &SettingsWindow::trayChanged, &tray, &Tray::setVisible);
         }
         settings->reload();

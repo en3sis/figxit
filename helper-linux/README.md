@@ -6,6 +6,20 @@ It is experimental and works on KDE Plasma 6.6 or later on Wayland only. Tested 
 
 ## Install
 
+```bash
+curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
+```
+
+It downloads the build for your machine (x86_64 or aarch64), checks it against `SHA256SUMS`, and checks that the libraries the helper needs are installed. Then it installs Figxit as described below. The build needs glibc 2.34 or later, Qt 6.10 or later and LayerShellQt 6.6 or later. A Plasma 6.6 desktop has them, so there is nothing else to install.
+
+## Updates
+
+The helper checks for a new version once a day and shows a notification. Click it, or choose **Update to …** in the tray menu, to install it. Figxit restarts when it is done. To update from a terminal, run `figxit update`. Turn off the daily check in Settings.
+
+The update runs as the systemd user unit `figxit-update`, so its log is in `journalctl --user -u figxit-update`.
+
+## Build from source
+
 You need [Bun](https://bun.sh), CMake, a C++20 compiler, rsync, Qt 6.5 or later (with Qt Test to run the tests), and LayerShellQt 6.6 or later, which comes with Plasma 6.6. CMake stops when LayerShellQt is missing or older. On Kubuntu:
 
 ```bash
@@ -35,10 +49,17 @@ Open a new terminal and type a command. The first prompt starts the helper as th
 - **Accessibility (AT-SPI)**: shows whether the helper can follow focus, which the VS Code terminal needs.
 - **Show in system tray**: `figxit open` turns the icon back on.
 - **Start at login**: writes `~/.config/autostart/figxit.desktop`, which runs `figxit-engine start`. `install.sh --uninstall` removes it.
+- **Check for updates automatically**: once a day, from the latest GitHub release.
 
-The theme, compact and tray settings are kept in `~/.config/figxit/helper.conf`.
+The theme, compact, tray and update settings are kept in `~/.config/figxit/helper.conf`.
 
-`helper-linux/install.sh --build` only builds into `dist/linux`, and `helper-linux/install.sh --uninstall` stops Figxit and removes it.
+`helper-linux/install.sh --build` only builds into `dist/linux`, and `helper-linux/install.sh --uninstall` stops Figxit and removes it. Without the source, uninstall with the copy that comes with the app:
+
+```bash
+~/.local/lib/figxit/Figxit.app/Contents/Resources/install.sh --uninstall
+```
+
+`make linux` builds the release archives for both architectures in Docker, into `dist/linux-release`.
 
 The completions for aws, az, and gcloud are built in. The macOS app downloads them on demand, but their archives are made with the macOS tar.
 

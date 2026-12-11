@@ -79,6 +79,26 @@ void Preferences::setTray(bool tray)
     setValue(QStringLiteral("tray"), tray ? QStringLiteral("true") : QStringLiteral("false"));
 }
 
+bool Preferences::checksUpdates() const
+{
+    return value(QStringLiteral("updates"), QStringLiteral("true")) == QLatin1String("true");
+}
+
+void Preferences::setChecksUpdates(bool checks)
+{
+    setValue(QStringLiteral("updates"), checks ? QStringLiteral("true") : QStringLiteral("false"));
+}
+
+QDateTime Preferences::lastUpdateCheck() const
+{
+    return QDateTime::fromString(value(QStringLiteral("lastUpdateCheck"), QString()), Qt::ISODate);
+}
+
+void Preferences::setLastUpdateCheck(const QDateTime &when)
+{
+    setValue(QStringLiteral("lastUpdateCheck"), when.toUTC().toString(Qt::ISODate));
+}
+
 QString Preferences::enterFlag() const
 {
     return m_paths.state + QStringLiteral("/enter-inserts");

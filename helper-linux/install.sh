@@ -27,22 +27,28 @@ build() {
     "$root/shell/" "$out/Contents/Resources/shell/"
   rsync -a --delete "$root/helper/Resources/icons/" "$out/Contents/Resources/icons/"
   rsync -a "$root/helper-linux/icons/" "$out/Contents/Resources/icons/"
+  cp "$root/helper-linux/install.sh" "$out/Contents/Resources/install.sh"
   echo "built $out"
 }
 
 stop() {
+  local engine=$dest/Contents/MacOS/figxit-engine
+  if [ -x "$engine" ]; then "$engine" stop >/dev/null 2>&1 || true; fi
   pkill -x figxit-helper 2>/dev/null || true
-  pkill -x figxit-engine 2>/dev/null || true
+  pkill -f '/figxit-engine daemon$' 2>/dev/null || true
 }
 
 install() {
   mkdir -p "$(dirname "$dest")"
   rm -rf "$dest.new"
   cp -a "$out" "$dest.new"
+  local running=
+  if pgrep -x figxit-helper >/dev/null; then running=1; fi
   stop
   rm -rf "$dest"
   mv "$dest.new" "$dest"
   echo "installed $dest"
+  if [ -n "$running" ]; then "$dest/Contents/MacOS/figxit-engine" start; fi
   add_to_bashrc
 }
 
@@ -71,6 +77,10 @@ add_to_bashrc() {
       echo "  $line"
       ;;
   esac
+  case ${SHELL##*/} in
+    zsh) echo "For zsh, add this line to ~/.zshrc: eval \"\$('$engine' init zsh)\"" ;;
+    fish) echo "For fish, add this line to ~/.config/fish/config.fish: '$engine' init fish | source" ;;
+  esac
 }
 
 uninstall() {
@@ -91,9 +101,13 @@ case "${1:-}" in
     install
     ;;
   --build) build ;;
+  --app)
+    out=$(cd "${2:?Usage: install.sh --app path/to/Figxit.app}" && pwd -P)
+    install
+    ;;
   --uninstall) uninstall ;;
   *)
-    echo "Usage: install.sh [--build | --uninstall]" >&2
+    echo "Usage: install.sh [--build | --app Figxit.app | --uninstall]" >&2
     exit 1
     ;;
 esac

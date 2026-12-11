@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QString>
 
 enum class Theme { System, Light, Dark };
@@ -25,6 +26,10 @@ public:
     void setTray(bool tray);
     bool enterRuns() const;
     void setEnterRuns(bool runs);
+    bool checksUpdates() const;
+    void setChecksUpdates(bool checks);
+    QDateTime lastUpdateCheck() const;
+    void setLastUpdateCheck(const QDateTime &when);
     bool startsAtLogin() const;
     bool setStartsAtLogin(bool starts, const QString &engine);
 

@@ -30,6 +30,7 @@ private Q_SLOTS:
         QCOMPARE(fresh.theme(), Theme::System);
         QVERIFY(!fresh.compact());
         QVERIFY(fresh.tray());
+        QVERIFY(fresh.checksUpdates());
         fresh.setTheme(Theme::Dark);
         fresh.setCompact(true);
         fresh.setTray(false);

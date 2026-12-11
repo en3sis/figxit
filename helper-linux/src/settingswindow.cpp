@@ -11,7 +11,7 @@ SettingsWindow::SettingsWindow(Preferences *preferences, QString engine, bool ac
     : m_preferences(preferences)
     , m_engine(std::move(engine))
 {
-    setWindowTitle(QStringLiteral("Figxit Settings"));
+    setWindowTitle(QStringLiteral("Settings"));
     setWindowIcon(appIcon());
     setFixedWidth(560);
 
@@ -34,12 +34,14 @@ SettingsWindow::SettingsWindow(Preferences *preferences, QString engine, bool ac
     QVBoxLayout *app = section(QStringLiteral("App"), page);
     row(app, QStringLiteral("Show in system tray"), QStringLiteral("Run figxit open to show the tray icon again."), &m_tray);
     row(app, QStringLiteral("Start at login"), QStringLiteral("Start Figxit when you log in."), &m_login);
+    row(app, QStringLiteral("Check for updates automatically"), QStringLiteral("Once a day. Figxit asks before it installs an update."), &m_updates);
 
     connect(&m_enter, &QCheckBox::toggled, this, [this](bool on) { m_preferences->setEnterRuns(on); });
     connect(&m_theme, &QComboBox::currentIndexChanged, this, [this](int index) {
         m_preferences->setTheme(index == 1 ? Theme::Light : index == 2 ? Theme::Dark : Theme::System);
     });
     connect(&m_compact, &QCheckBox::toggled, this, [this](bool on) { m_preferences->setCompact(on); });
+    connect(&m_updates, &QCheckBox::toggled, this, [this](bool on) { m_preferences->setChecksUpdates(on); });
     connect(&m_tray, &QCheckBox::toggled, this, [this](bool on) {
         m_preferences->setTray(on);
         Q_EMIT trayChanged(on);
@@ -54,12 +56,13 @@ SettingsWindow::SettingsWindow(Preferences *preferences, QString engine, bool ac
 
 void SettingsWindow::reload()
 {
-    const QSignalBlocker enter(m_enter), theme(m_theme), compact(m_compact), tray(m_tray), login(m_login);
+    const QSignalBlocker enter(m_enter), theme(m_theme), compact(m_compact), tray(m_tray), login(m_login), updates(m_updates);
     m_enter.setChecked(m_preferences->enterRuns());
     m_theme.setCurrentIndex(m_preferences->theme() == Theme::Light ? 1 : m_preferences->theme() == Theme::Dark ? 2 : 0);
     m_compact.setChecked(m_preferences->compact());
     m_tray.setChecked(m_preferences->tray());
     m_login.setChecked(m_preferences->startsAtLogin());
+    m_updates.setChecked(m_preferences->checksUpdates());
 }
 
 QVBoxLayout *SettingsWindow::section(const QString &title, QVBoxLayout *page)

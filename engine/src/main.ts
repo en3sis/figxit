@@ -13,6 +13,7 @@ Usage:
   figxit open        Show the menu bar icon and open Settings
   figxit stop        Stop them
   figxit doctor      Check the installation
+  figxit update      Install the latest version on Linux. On macOS, the app updates itself
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
@@ -364,6 +365,8 @@ switch (command) {
     process.exit(await stop());
   case "extras":
     process.exit(await extrasCommand(process.argv.slice(3)));
+  case "update":
+    process.exit(await (await import("./update")).update(process.argv.slice(3)));
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":

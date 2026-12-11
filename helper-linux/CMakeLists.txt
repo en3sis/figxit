@@ -18,6 +18,7 @@ add_library(figxit-core STATIC
   src/popup.cpp
   src/placement.cpp
   src/preferences.cpp
+  src/updater.cpp
   src/protocol.cpp
   src/terminals.cpp
   src/theme.cpp
@@ -58,4 +59,7 @@ if(TARGET Qt6::Test)
   add_executable(preferences_test tests/preferences_test.cpp)
   target_link_libraries(preferences_test PRIVATE figxit-core Qt6::Test)
   add_test(NAME preferences COMMAND preferences_test)
+  add_executable(updater_test tests/updater_test.cpp)
+  target_link_libraries(updater_test PRIVATE figxit-core Qt6::Test)
+  add_test(NAME updater COMMAND updater_test)
 endif()
