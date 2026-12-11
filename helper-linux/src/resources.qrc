@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/">
     <file alias="kwin-locator.js">locator/kwin-locator.js</file>
+    <file alias="figxit.svg">../../helper/Resources/AppIconSquare.svg</file>
   </qresource>
 </RCC>

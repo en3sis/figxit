@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <memory>
 
@@ -182,6 +183,31 @@ private Q_SLOTS:
         moved.client.translate(10, 20);
         rig.locator->activate(moved);
         QCOMPARE(rig.surface->places.at(2).height(), rig.surface->places.at(1).height());
+    }
+
+    void openAsksForSettings()
+    {
+        Rig rig;
+        QSignalSpy opened(rig.helper.get(), &Helper::openRequested);
+        QVERIFY(ok(rig.send(R"({"cmd":"open"})")));
+        QCOMPARE(opened.count(), 1);
+    }
+
+    void compactListIsSmallerWhenItOpens()
+    {
+        QTemporaryDir dir;
+        Preferences preferences({dir.filePath(QStringLiteral("config")), dir.filePath(QStringLiteral("state")), dir.filePath(QStringLiteral("autostart"))});
+        Rig rig;
+        rig.helper->setPreferences(&preferences);
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        const QSize regular = rig.surface->places.at(0).size();
+        rig.send(R"({"cmd":"hide"})");
+        preferences.setCompact(true);
+        QVERIFY(ok(rig.send(showRequest)));
+        const QSize compact = rig.surface->places.at(1).size();
+        QVERIFY(compact.height() < regular.height());
+        QVERIFY(compact.width() <= regular.width());
     }
 
     void anotherActiveWindowClosesTheList()

@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Network DBus Svg)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Widgets Network DBus Svg)
 find_package(Qt6 6.5 OPTIONAL_COMPONENTS Test)
 find_package(LayerShellQt 6.6 REQUIRED)
 
@@ -17,6 +17,7 @@ add_library(figxit-core STATIC
   src/icons.cpp
   src/popup.cpp
   src/placement.cpp
+  src/preferences.cpp
   src/protocol.cpp
   src/terminals.cpp
   src/theme.cpp
@@ -34,11 +35,13 @@ add_executable(figxit-helper
   src/accessibility.cpp
   src/locator/kwin.cpp
   src/surface/layershell.cpp
+  src/settingswindow.cpp
+  src/tray.cpp
   src/resources.qrc
 )
 set_target_properties(figxit-helper PROPERTIES AUTORCC ON)
 target_compile_options(figxit-helper PRIVATE -Wall -Wextra)
-target_link_libraries(figxit-helper PRIVATE figxit-core Qt6::Network Qt6::DBus LayerShellQt::Interface)
+target_link_libraries(figxit-helper PRIVATE figxit-core Qt6::Widgets Qt6::Network Qt6::DBus LayerShellQt::Interface)
 
 if(TARGET Qt6::Test)
   enable_testing()
@@ -52,4 +55,7 @@ if(TARGET Qt6::Test)
   target_link_libraries(icons_test PRIVATE figxit-core Qt6::Test)
   target_compile_definitions(icons_test PRIVATE FIGXIT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
   add_test(NAME icons COMMAND icons_test)
+  add_executable(preferences_test tests/preferences_test.cpp)
+  target_link_libraries(preferences_test PRIVATE figxit-core Qt6::Test)
+  add_test(NAME preferences COMMAND preferences_test)
 endif()

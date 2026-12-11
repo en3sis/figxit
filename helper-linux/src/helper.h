@@ -30,10 +30,13 @@ public:
     Helper(ListWindow *window, Backends backends);
 
     QByteArray handle(const QByteArray &line);
+    void setPreferences(const Preferences *preferences);
+    bool tracksFocus() const;
 
 Q_SIGNALS:
     void hidden();
     void quitRequested();
+    void openRequested();
 
 private:
     struct Shown {

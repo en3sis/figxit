@@ -1,6 +1,7 @@
 #pragma once
 
 #include "placement.h"
+#include "preferences.h"
 #include "protocol.h"
 
 #include <QFont>
@@ -21,6 +22,10 @@ struct Metrics {
     qreal minWidth = 260;
     qreal detailGap = 16;
     qreal corner = 9;
+    int labelSize = 13;
+    int detailSize = 12;
+
+    static Metrics compact();
 };
 
 class ListWindow : public QRasterWindow
@@ -33,7 +38,7 @@ public:
     ListWindow();
 
     QSize sizeFor(const QList<Item> &items, const QString &note = {}) const;
-    void setColors(const QPalette &colors);
+    void setLook(const QPalette &colors, const Metrics &metrics);
     void setItems(const QList<Item> &items, const QString &note, int selected);
     void select(int index);
     void paint(QPainter &painter, const QSizeF &size, const QPalette &palette) const;
@@ -63,6 +68,8 @@ public:
 
     Popup(ListWindow *window, PopupSurface *surface);
 
+    void setPreferences(const Preferences *preferences);
+
     QRect show(const QList<Item> &items, const QString &note, int selected, const Placement &placement, QScreen *screen);
     void select(int index);
     void hide();
@@ -70,5 +77,6 @@ public:
 private:
     ListWindow *m_window;
     PopupSurface *m_surface;
+    const Preferences *m_preferences = nullptr;
     int m_width = 0;
 };

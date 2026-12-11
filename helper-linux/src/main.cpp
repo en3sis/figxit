@@ -7,8 +7,12 @@
 #include "protocol.h"
 #include "server.h"
 #include "surface.h"
+#include "preferences.h"
+#include "settingswindow.h"
 #include "theme.h"
+#include "tray.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -17,6 +21,8 @@
 #include <QPainter>
 #include <QScreen>
 #include <QSocketNotifier>
+#include <QStyle>
+#include <QStyleFactory>
 #include <QTimer>
 #include <csignal>
 #include <cstdio>
@@ -29,7 +35,7 @@ static int snapshot(const QStringList &args)
 {
     const qsizetype at = args.indexOf(QStringLiteral("--snapshot"));
     if (at + 2 >= args.size()) {
-        std::fprintf(stderr, "usage: figxit-helper --snapshot items.json out.png [--light | --dark] [--scale N] [--note TEXT]\n");
+        std::fprintf(stderr, "usage: figxit-helper --snapshot items.json out.png [--light | --dark] [--compact] [--scale N] [--note TEXT]\n");
         return 2;
     }
     QFile file(args.at(at + 1));
@@ -41,17 +47,44 @@ static int snapshot(const QStringList &args)
     const qsizetype noteAt = args.indexOf(QStringLiteral("--note"));
     const QString note = noteAt >= 0 && noteAt + 1 < args.size() ? args.at(noteAt + 1) : QString();
 
+    const bool dark = args.contains(QStringLiteral("--dark"));
+    const QPalette palette = dark || args.contains(QStringLiteral("--light")) ? breezePalette(dark) : desktopPalette();
     ListWindow list;
+    list.setLook(palette, args.contains(QStringLiteral("--compact")) ? Metrics::compact() : Metrics());
     list.setItems(items, note, 0);
     const QSize size = list.sizeFor(items, note);
     QImage image(size * scale, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(scale);
     image.fill(Qt::transparent);
     QPainter painter(&image);
-    const bool dark = args.contains(QStringLiteral("--dark"));
-    list.paint(painter, size, dark || args.contains(QStringLiteral("--light")) ? breezePalette(dark) : desktopPalette());
+    list.paint(painter, size, palette);
     painter.end();
     return image.save(args.at(at + 2)) ? 0 : 3;
+}
+
+static void useDesktopLook(const QPalette &palette)
+{
+    if (QStyle *breeze = QStyleFactory::create(QStringLiteral("Breeze"))) QApplication::setStyle(breeze);
+    else QApplication::setStyle(QStringLiteral("Fusion"));
+    QApplication::setPalette(palette);
+}
+
+static int snapshotSettings(const QStringList &args)
+{
+    const qsizetype at = args.indexOf(QStringLiteral("--snapshot-settings"));
+    if (at + 1 >= args.size()) {
+        std::fprintf(stderr, "usage: figxit-helper --snapshot-settings out.png [--light | --dark]\n");
+        return 2;
+    }
+    const bool dark = args.contains(QStringLiteral("--dark"));
+    useDesktopLook(dark || args.contains(QStringLiteral("--light")) ? breezePalette(dark) : desktopPalette());
+    Preferences preferences;
+    SettingsWindow window(&preferences, QString(), args.contains(QStringLiteral("--accessibility")));
+    window.adjustSize();
+    QPixmap pixmap(window.size() * 2);
+    pixmap.setDevicePixelRatio(2);
+    window.render(&pixmap);
+    return pixmap.save(args.at(at + 1)) ? 0 : 3;
 }
 
 static bool lockInstance(const QString &socket)
@@ -129,7 +162,7 @@ int main(int argc, char **argv)
             if (qstrcmp(argv[i], name) == 0) return true;
         return false;
     };
-    const bool snapshotting = hasArg("--snapshot");
+    const bool snapshotting = hasArg("--snapshot") || hasArg("--snapshot-settings");
     const bool locating = hasArg("--locate");
     if (snapshotting) qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("QT_QPA_PLATFORMTHEME", "generic");
@@ -140,9 +173,10 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("figxit-helper"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
+    if (hasArg("--snapshot-settings")) return snapshotSettings(QGuiApplication::arguments());
     if (snapshotting) return snapshot(QGuiApplication::arguments());
     quitOnSignals(app);
     if (locating) return locate();
@@ -157,6 +191,31 @@ int main(int argc, char **argv)
         markStopped(socket, true);
         QTimer::singleShot(0, qApp, &QCoreApplication::quit);
     });
+    Preferences preferences;
+    helper.setPreferences(&preferences);
+    Tray tray;
+    std::unique_ptr<SettingsWindow> settings;
+    const auto showSettings = [&] {
+        if (!settings) {
+            useDesktopLook(desktopPalette());
+            settings = std::make_unique<SettingsWindow>(&preferences, QApplication::applicationDirPath() + QStringLiteral("/figxit-engine"), helper.tracksFocus());
+            QObject::connect(settings.get(), &SettingsWindow::trayChanged, &tray, &Tray::setVisible);
+        }
+        settings->reload();
+        settings->show();
+        settings->raise();
+        settings->activateWindow();
+    };
+    const auto open = [&] {
+        preferences.setTray(true);
+        tray.setVisible(true);
+        showSettings();
+    };
+    QObject::connect(&helper, &Helper::openRequested, &app, open);
+    QObject::connect(&tray, &Tray::settingsRequested, &app, showSettings);
+    QObject::connect(&tray, &Tray::quitRequested, &helper, [&helper] { helper.handle(QByteArrayLiteral(R"({"cmd":"quit"})")); });
+    tray.setVisible(preferences.tray());
+    if (QApplication::arguments().contains(QStringLiteral("--show-menu-bar"))) open();
     if (!server.start()) {
         std::fprintf(stderr, "figxit-helper: cannot listen at %s\n", qPrintable(socket));
         return 1;

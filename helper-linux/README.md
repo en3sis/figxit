@@ -26,6 +26,18 @@ It installs to `~/.local/lib/figxit/Figxit.app`, with the same layout as the mac
 
 Open a new terminal and type a command. The first prompt starts the helper as the systemd user service `figxit-helper`, and the helper starts the engine. Its log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit doctor` work as on macOS.
 
+## Settings
+
+`figxit open`, or a click on the tray icon, opens Settings:
+
+- **Enter runs the highlighted row**: the same `~/.local/state/figxit/enter-inserts` flag the engine reads on macOS.
+- **Popup theme** (System, Light, Dark) and **Compact popup**: they apply the next time the list opens.
+- **Accessibility (AT-SPI)**: shows whether the helper can follow focus, which the VS Code terminal needs.
+- **Show in system tray**: `figxit open` turns the icon back on.
+- **Start at login**: writes `~/.config/autostart/figxit.desktop`, which runs `figxit-engine start`. `install.sh --uninstall` removes it.
+
+The theme, compact and tray settings are kept in `~/.config/figxit/helper.conf`.
+
 `helper-linux/install.sh --build` only builds into `dist/linux`, and `helper-linux/install.sh --uninstall` stops Figxit and removes it.
 
 The completions for aws, az, and gcloud are built in. The macOS app downloads them on demand, but their archives are made with the macOS tar.
@@ -77,7 +89,7 @@ cmake --build helper-linux/build
 ctest --test-dir helper-linux/build
 ```
 
-`placement_test` is a port of `GeometryTests.swift`. `helper_test` runs the helper with fake desktop parts on Qt's offscreen platform, so it needs no display.
+`placement_test` is a port of `GeometryTests.swift`. `helper_test` runs the helper with fake desktop parts on Qt's offscreen platform, so it needs no display. `--snapshot-settings out.png [--light | --dark]` renders the Settings window to a PNG.
 
 - `figxit-helper --locate` prints the active window each time KWin reports it.
 - `figxit-helper --snapshot items.json out.png [--light | --dark] [--scale N]` draws a list into a PNG.

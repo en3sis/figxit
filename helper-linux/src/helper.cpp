@@ -48,6 +48,16 @@ Helper::Helper(ListWindow *window, Backends backends)
     if (m_focus) connect(m_focus.get(), &FocusTracker::focusChanged, this, &Helper::focusChanged);
 }
 
+void Helper::setPreferences(const Preferences *preferences)
+{
+    m_popup.setPreferences(preferences);
+}
+
+bool Helper::tracksFocus() const
+{
+    return m_focus != nullptr;
+}
+
 QByteArray Helper::handle(const QByteArray &line)
 {
     const std::optional<Request> request = Request::parse(line);
@@ -71,7 +81,10 @@ QByteArray Helper::handle(const QByteArray &line)
         forget(false);
         return statusReply(true);
     }
-    if (cmd == QLatin1String("open")) return statusReply(true);
+    if (cmd == QLatin1String("open")) {
+        Q_EMIT openRequested();
+        return statusReply(true);
+    }
     if (cmd == QLatin1String("quit")) {
         forget(false);
         Q_EMIT quitRequested();

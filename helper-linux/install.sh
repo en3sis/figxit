@@ -77,6 +77,11 @@ uninstall() {
   stop
   rm -rf "$dest"
   echo "removed $dest"
+  autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/figxit.desktop"
+  if [ -f "$autostart" ]; then
+    rm -f "$autostart"
+    echo "removed $autostart"
+  fi
   echo "The line with figxit-engine in ~/.bashrc does nothing now. Remove it when you like."
 }
 

@@ -28,10 +28,27 @@ ListWindow::ListWindow()
     setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
 
     m_labelFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    m_labelFont.setPixelSize(13);
     m_labelFont.setWeight(QFont::Medium);
     m_detailFont = QGuiApplication::font();
-    m_detailFont.setPixelSize(12);
+    setLook(m_colors, m_metrics);
+}
+
+Metrics Metrics::compact()
+{
+    Metrics m;
+    m.rowHeight = 20;
+    m.inset = 3;
+    m.tile = 15;
+    m.tileRadius = 4;
+    m.tileX = 4;
+    m.labelOffset = 25;
+    m.rowRadius = 4;
+    m.minWidth = 180;
+    m.detailGap = 10;
+    m.corner = 8;
+    m.labelSize = 12;
+    m.detailSize = 11;
+    return m;
 }
 
 QSize ListWindow::sizeFor(const QList<Item> &items, const QString &note) const
@@ -82,9 +99,12 @@ void ListWindow::paintNote(QPainter &painter, const QSizeF &size, const QColor &
     painter.drawText(QRectF(x, mid - footerHeight() / 2, metrics.horizontalAdvance(text) + 1, footerHeight()), Qt::AlignVCenter | Qt::AlignLeft, text);
 }
 
-void ListWindow::setColors(const QPalette &colors)
+void ListWindow::setLook(const QPalette &colors, const Metrics &metrics)
 {
     m_colors = colors;
+    m_metrics = metrics;
+    m_labelFont.setPixelSize(metrics.labelSize);
+    m_detailFont.setPixelSize(metrics.detailSize);
     update();
 }
 
@@ -144,7 +164,7 @@ void ListWindow::paint(QPainter &painter, const QSizeF &size, const QPalette &pa
 
         const QColor tint = tintColor(item.tint);
         const qreal ratio = painter.device()->devicePixelRatioF();
-        const QImage glyph = iconGlyph(iconFile(m_icons, item.icon), wantsDarkGlyph(tint), ratio);
+        const QImage glyph = iconGlyph(iconFile(m_icons, item.icon), wantsDarkGlyph(tint), ratio, 13 * std::min(qreal(1), m.tile / 20));
         if (!glyph.isNull()) {
             const QRectF tile(row.left() + m.tileX, row.center().y() - m.tile / 2, m.tile, m.tile);
             painter.setPen(QPen(QColor(255, 255, 255, 46), 0.5));
@@ -188,6 +208,11 @@ Popup::Popup(ListWindow *window, PopupSurface *surface)
 {
 }
 
+void Popup::setPreferences(const Preferences *preferences)
+{
+    m_preferences = preferences;
+}
+
 QRect Popup::show(const QList<Item> &items, const QString &note, int selected, const Placement &placement, QScreen *screen)
 {
     if (items.isEmpty()) {
@@ -195,10 +220,13 @@ QRect Popup::show(const QList<Item> &items, const QString &note, int selected, c
         return {};
     }
     const bool opening = !m_window->isVisible();
+    if (opening) {
+        const Theme theme = m_preferences ? m_preferences->theme() : Theme::System;
+        m_window->setLook(popupPalette(theme), m_preferences && m_preferences->compact() ? Metrics::compact() : Metrics());
+    }
     const QSize needed = m_window->sizeFor(items, note);
     const int stepped = int(std::ceil(needed.width() / double(widthStep))) * widthStep;
     m_width = std::min(std::max(opening ? 0 : m_width, stepped), int(ListWindow::maxWidth));
-    if (opening) m_window->setColors(desktopPalette());
     m_window->setItems(items, note, selected < 0 ? -1 : std::min(selected, int(items.size()) - 1));
     const QRect rect = popupRect(placement, QSize(m_width, needed.height()), screen ? screen->geometry() : QRect());
     m_surface->place(rect, screen);
