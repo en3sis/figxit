@@ -37,6 +37,7 @@ _figxit_scan() {
 _figxit_bind() {
   local line key esc=figxit-esc map double=
   local -a lines=(${(f)"$(bindkey -lL main; bindkey -M main)"})
+  [[ "${(pj:\n:)lines}"$'\0'"${(kv)widgets}"$'\0'"$keymaps" == "$_figxit_bind_seen" ]] && return 0
   _figxit_scan "${(@)lines[2,-1]}"
   for line in $lines[2,-1]; do
     key=${(g:c:)${(Q)${line%% *}}}
@@ -72,6 +73,8 @@ _figxit_bind() {
   for map in main emacs viins vicmd; do
     bindkey -M $map '^[[I' figxit-focus '^[[O' figxit-focus
   done
+  lines=(${(f)"$(bindkey -lL main; bindkey -M main)"})
+  _figxit_bind_seen="${(pj:\n:)lines}"$'\0'"${(kv)widgets}"$'\0'"$keymaps"
 }
 
 _figxit_lone() {

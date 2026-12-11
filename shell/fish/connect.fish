@@ -50,6 +50,7 @@ end
 
 function _figxit_wait
     set -l stop
+    set -l limit
     set -l turn 0
     set -l line
     set -l held
@@ -65,8 +66,9 @@ function _figxit_wait
             set held $line
             set stop
         end
+        test -n "$limit"; or set limit (math $now + $argv[1] + 10000)
         test -n "$stop"; or set stop (math $now + $argv[1])
-        test $now -lt $stop; and command kill -0 $_figxit_pid 2>/dev/null; or break
+        test $now -lt $stop -a $now -lt $limit; and command kill -0 $_figxit_pid 2>/dev/null; or break
     end
     _figxit_send "d$_figxit_sep$_figxit_id"
     set _figxit_lost 1
