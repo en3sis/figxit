@@ -48,9 +48,15 @@ std::unique_ptr<WindowLocator> startLocator(const QString &name)
 std::unique_ptr<PopupSurface> makeSurface(QWindow *window)
 {
     const QString platform = QGuiApplication::platformName();
-    if (platform.startsWith(QLatin1String("wayland"))) return std::make_unique<LayerShellSurface>(window);
-    std::fprintf(stderr, "figxit-helper: no way to place the list on %s\n", qPrintable(platform));
-    return nullptr;
+    if (!platform.startsWith(QLatin1String("wayland"))) {
+        std::fprintf(stderr, "figxit-helper: no way to place the list on %s\n", qPrintable(platform));
+        return nullptr;
+    }
+    if (!KWinLocator::available()) {
+        std::fprintf(stderr, "figxit-helper: the list needs KDE Plasma, so it does not show on this desktop\n");
+        return nullptr;
+    }
+    return std::make_unique<LayerShellSurface>(window);
 }
 
 std::unique_ptr<FocusTracker> startFocus()

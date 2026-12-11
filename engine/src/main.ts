@@ -29,7 +29,7 @@ async function reachable(path: string): Promise<boolean> {
   }
 }
 
-async function accessibility(): Promise<boolean | null> {
+async function probeHelper(): Promise<Record<string, unknown> | null> {
   return new Promise((resolve) => {
     let reply = "";
     const timer = setTimeout(() => resolve(null), 300);
@@ -45,7 +45,7 @@ async function accessibility(): Promise<boolean | null> {
           clearTimeout(timer);
           socket.end();
           try {
-            resolve(Boolean(JSON.parse(reply).axTrusted));
+            resolve(JSON.parse(reply));
           } catch {
             resolve(null);
           }
@@ -300,7 +300,11 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ],
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
-  const access = fromApp ? null : await accessibility();
+  const probe = fromApp ? null : await probeHelper();
+  const access = probe ? Boolean(probe.axTrusted) : null;
+  if (typeof probe?.placeable === "boolean") {
+    checks.push([probe.placeable, "desktop", probe.placeable ? "KDE Plasma" : "the list needs KDE Plasma 6.6 or later on Wayland, so it does not show on this desktop"]);
+  }
   checks.push(...shellRows(json), [tmux !== null, "tmux", tmux ?? "optional"]);
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);

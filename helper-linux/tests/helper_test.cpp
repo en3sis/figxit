@@ -154,6 +154,7 @@ private Q_SLOTS:
         const QJsonObject reply = rig.send(showRequest);
         QCOMPARE(error(reply), QStringLiteral("no way to place the list on this desktop"));
         QCOMPARE(rig.hidden->count(), 1);
+        QCOMPARE(rig.send(R"({"cmd":"probe"})").value(QLatin1String("placeable")).toBool(), false);
     }
 
     void movedWindowPlacesTheListAgain()

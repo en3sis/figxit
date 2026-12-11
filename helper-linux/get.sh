@@ -25,6 +25,10 @@ main() {
     *) fail "there is no build for $(uname -m)" ;;
   esac
   command -v bash >/dev/null || fail "install bash first"
+  case ${XDG_CURRENT_DESKTOP:-KDE} in
+    *KDE*) ;;
+    *) fail "Figxit needs KDE Plasma 6.6 or later on Wayland, and this desktop is $XDG_CURRENT_DESKTOP" ;;
+  esac
   name=figxit-linux-$arch.tar.gz
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
