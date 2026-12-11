@@ -168,6 +168,22 @@ private Q_SLOTS:
         QCOMPARE(rig.hidden->count(), 0);
     }
 
+    void noteAddsAFooterThatStaysWhenTheWindowMoves()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        const int plain = rig.surface->places.at(0).height();
+        QByteArray noted = showRequest;
+        noted.replace(R"("selected":0})", R"("selected":0,"note":"nest is not installed"})");
+        QVERIFY(ok(rig.send(noted)));
+        QVERIFY(rig.surface->places.at(1).height() > plain);
+        WindowInfo moved = konsole;
+        moved.client.translate(10, 20);
+        rig.locator->activate(moved);
+        QCOMPARE(rig.surface->places.at(2).height(), rig.surface->places.at(1).height());
+    }
+
     void anotherActiveWindowClosesTheList()
     {
         Rig rig;

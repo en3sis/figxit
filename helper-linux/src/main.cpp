@@ -29,7 +29,7 @@ static int snapshot(const QStringList &args)
 {
     const qsizetype at = args.indexOf(QStringLiteral("--snapshot"));
     if (at + 2 >= args.size()) {
-        std::fprintf(stderr, "usage: figxit-helper --snapshot items.json out.png [--light | --dark] [--scale N]\n");
+        std::fprintf(stderr, "usage: figxit-helper --snapshot items.json out.png [--light | --dark] [--scale N] [--note TEXT]\n");
         return 2;
     }
     QFile file(args.at(at + 1));
@@ -38,9 +38,12 @@ static int snapshot(const QStringList &args)
     const qsizetype scaleAt = args.indexOf(QStringLiteral("--scale"));
     const qreal scale = scaleAt >= 0 && scaleAt + 1 < args.size() ? args.at(scaleAt + 1).toDouble() : 2;
 
+    const qsizetype noteAt = args.indexOf(QStringLiteral("--note"));
+    const QString note = noteAt >= 0 && noteAt + 1 < args.size() ? args.at(noteAt + 1) : QString();
+
     ListWindow list;
-    list.setItems(items, 0);
-    const QSize size = list.sizeFor(items);
+    list.setItems(items, note, 0);
+    const QSize size = list.sizeFor(items, note);
     QImage image(size * scale, QImage::Format_ARGB32_Premultiplied);
     image.setDevicePixelRatio(scale);
     image.fill(Qt::transparent);

@@ -56,6 +56,7 @@ std::optional<Request> Request::parse(const QByteArray &line)
     request.cmd = cmd.toString();
     if (object.value(QLatin1String("grid")).isObject()) request.grid = gridFrom(object.value(QLatin1String("grid")).toObject());
     if (object.value(QLatin1String("items")).isArray()) request.items = itemsFrom(object.value(QLatin1String("items")).toArray());
+    request.note = object.value(QLatin1String("note")).toString();
     request.selected = object.value(QLatin1String("selected")).toInt(0);
     request.caret = object.value(QLatin1String("caret")).toInt(0);
     return request;

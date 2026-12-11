@@ -32,9 +32,9 @@ public:
 
     ListWindow();
 
-    QSize sizeFor(const QList<Item> &items) const;
+    QSize sizeFor(const QList<Item> &items, const QString &note = {}) const;
     void setColors(const QPalette &colors);
-    void setItems(const QList<Item> &items, int selected);
+    void setItems(const QList<Item> &items, const QString &note, int selected);
     void select(int index);
     void paint(QPainter &painter, const QSizeF &size, const QPalette &palette) const;
 
@@ -43,6 +43,8 @@ protected:
 
 private:
     QRectF rowRect(int index, qreal width) const;
+    qreal footerHeight() const;
+    void paintNote(QPainter &painter, const QSizeF &size, const QColor &color) const;
 
     Metrics m_metrics;
     QString m_icons;
@@ -50,6 +52,7 @@ private:
     QFont m_detailFont;
     QPalette m_colors;
     QList<Item> m_items;
+    QString m_note;
     int m_selected = -1;
 };
 
@@ -60,7 +63,7 @@ public:
 
     Popup(ListWindow *window, PopupSurface *surface);
 
-    QRect show(const QList<Item> &items, int selected, const Placement &placement, QScreen *screen);
+    QRect show(const QList<Item> &items, const QString &note, int selected, const Placement &placement, QScreen *screen);
     void select(int index);
     void hide();
 

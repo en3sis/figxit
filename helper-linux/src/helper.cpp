@@ -55,7 +55,7 @@ QByteArray Helper::handle(const QByteArray &line)
     const QString &cmd = request->cmd;
     if (cmd == QLatin1String("show")) {
         if (!request->grid || !request->items) return statusReply(false, QStringLiteral("show needs grid and items"));
-        m_shown = Shown{m_locator ? m_locator->active() : std::nullopt, *request->grid, *request->items, request->selected, {}};
+        m_shown = Shown{m_locator ? m_locator->active() : std::nullopt, *request->grid, *request->items, request->note, request->selected, {}};
         const QString why = place();
         if (why.isEmpty()) return statusReply(true);
         forget(true);
@@ -114,7 +114,7 @@ QString Helper::place()
     if (!m_surface) return QStringLiteral("no way to place the list on this desktop");
     if (!m_shown->window) {
         if (m_locator) return QStringLiteral("no terminal window");
-        m_popup.show(m_shown->items, m_shown->selected, fixedPlacement(), nullptr);
+        m_popup.show(m_shown->items, m_shown->note, m_shown->selected, fixedPlacement(), nullptr);
         return {};
     }
     const WindowInfo &target = *m_shown->window;
@@ -133,7 +133,7 @@ QString Helper::place()
         if (debugging()) std::fprintf(stderr, " -> %s\n", fitted.split ? "split" : "no place");
         return fitted.split ? QStringLiteral("split pane") : QStringLiteral("no place for the list");
     }
-    const QRect rect = m_popup.show(m_shown->items, m_shown->selected, *fitted.placement, located.screen);
+    const QRect rect = m_popup.show(m_shown->items, m_shown->note, m_shown->selected, *fitted.placement, located.screen);
     if (debugging()) {
         const Placement &p = *fitted.placement;
         std::fprintf(stderr, " -> cell=%.2fx%.2f x=%.1f yTop=%.1f popup=%d,%d %dx%d\n", p.cellW, p.cellH, p.x, p.yTop, rect.x(), rect.y(), rect.width(),

@@ -40,6 +40,7 @@ private:
         std::optional<WindowInfo> window;
         Grid grid;
         QList<Item> items;
+        QString note;
         int selected = 0;
         QString focus;
     };

@@ -33,6 +33,7 @@ struct Request {
     QString cmd;
     std::optional<Grid> grid;
     std::optional<QList<Item>> items;
+    QString note;
     int selected = 0;
     int caret = 0;
 
