@@ -4032,7 +4032,9 @@ describe("zsh widgets that Figxit wraps", () => {
         expect(await z.state()).toBe("main 0 [ls xZ]");
         z.type("y");
         expect(await z.state()).toBe("main 0 [ls xZy]");
-        expect(z.lines().slice(from).filter((entry) => entry.startsWith(`E${SEP}`)).map((entry) => entry.split(SEP)[3])).toEqual(["ls xZy"]);
+        const edits = () => z.lines().slice(from).filter((entry) => entry.startsWith(`E${SEP}`)).map((entry) => entry.split(SEP)[3]);
+        await until("line after the key", () => (edits().length > 0 ? true : undefined));
+        expect(edits()).toEqual(["ls xZy"]);
       } finally {
         z.close();
       }
