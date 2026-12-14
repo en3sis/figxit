@@ -324,6 +324,14 @@ enum Geometry {
         }
     }
 
+    // Where the popup may go, in Cocoa coordinates: the screen's visible frame, plus the part of the
+    // screen the terminal itself covers. A full screen window hides the Dock and the menu bar, but
+    // visibleFrame still leaves room for them, so the popup was pushed away from the caret.
+    static func popupBounds(visible: CGRect, screen: CGRect, surface: CGRect) -> CGRect {
+        let covered = surface.intersection(screen)
+        return covered.isNull || covered.isEmpty ? visible : visible.union(covered)
+    }
+
     static func cellPoints(px: Double?, scale: CGFloat, estimate: CGFloat) -> CGFloat {
         guard let px = px, px > 0 else { return estimate }
         let scaled = CGFloat(px) / scale
