@@ -1247,7 +1247,7 @@ describe.skipIf(!fish)("fish abbreviation list", () => {
 function commandRun(command: string[], script: (sock: string) => string[]) {
   const dir = mkdtempSync(join(work, "commands-"));
   mkdirSync(join(dir, "aliases"));
-  const run = Bun.spawnSync([...command, script(join(dir, "e.sock")).join("\n")]);
+  const run = Bun.spawnSync([...command, script(join(dir, "e.sock")).join("\n")], { env: pinnedEnv(dir) });
   const files = readdirSync(join(dir, "aliases"));
   const lines = files.length === 1 && files[0]!.endsWith(".commands") ? readFileSync(join(dir, "aliases", files[0]!), "utf8").split("\n") : [];
   return { sent: run.stdout.toString().split("\n").filter(Boolean), path: lines[0], names: lines.slice(1) };
