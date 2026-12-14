@@ -47,6 +47,7 @@ interface Session {
   remove: number;
   width: number;
   lead: number;
+  anchorAt: number;
   visible: boolean;
   anchorKey: string | null;
   anchor: Grid | null;
@@ -82,6 +83,12 @@ export function utf16Index(text: string, chars: number): number {
 function pidOf(text: string): number | undefined {
   const pid = Number(text);
   return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+// The popup opens under the part of the word after its last slash: in `cd ~/code/app/sr` it sits under
+// `sr`, next to what is being completed, instead of under `~`.
+export function lastSegment(word: string): string {
+  return word.slice(word.lastIndexOf("/") + 1);
 }
 
 function prompts(): Record<string, number> {
@@ -225,9 +232,11 @@ function render(s: Session, scrolled = false) {
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
   const previous = keep && chosen(s, s.items[s.selected]) ? s.items[s.selected]?.label : undefined;
   const word = buffer.slice(cursor - result.remove, cursor);
+  const segment = lastSegment(word);
   s.items = result.items;
   s.remove = [...word].length;
-  s.width = Bun.stringWidth(word);
+  s.width = Bun.stringWidth(segment);
+  s.anchorAt = cursor - segment.length;
   s.lead = result.lead ?? 0;
   const index = previous === undefined ? -1 : result.items.findIndex((item) => item.label === previous);
   s.selected = Math.max(index, 0);
@@ -286,7 +295,7 @@ async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
 }
 
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
-  const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
+  const key = `${cwd}\n${s.size}\n${buffer.slice(0, Math.max(result.tokenStart, s.anchorAt))}`;
   if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
@@ -557,6 +566,7 @@ function serve() {
           remove: 0,
           width: 0,
           lead: 0,
+          anchorAt: 0,
           visible: false,
           anchorKey: null,
           anchor: null,

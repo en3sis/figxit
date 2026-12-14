@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
-import { utf16Index } from "../src/daemon";
+import { lastSegment, utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
 import { drain, send } from "./send";
 import { temp } from "./temp";
@@ -64,6 +64,19 @@ describe("the cursor from the shell", () => {
     expect(utf16Index("🎉ab", 99)).toBe(4);
     expect(utf16Index("🎉ab", -1)).toBe(0);
     expect(utf16Index("", 3)).toBe(0);
+  });
+});
+
+describe("where the popup opens", () => {
+  test("under the part of a path after its last slash", () => {
+    expect(lastSegment("~/Documents/wapi/pub")).toBe("pub");
+    expect(lastSegment("/usr/")).toBe("");
+    expect(lastSegment("src/日本")).toBe("日本");
+  });
+
+  test("under the whole word when it has no slash", () => {
+    expect(lastSegment("--force")).toBe("--force");
+    expect(lastSegment("")).toBe("");
   });
 });
 
@@ -285,6 +298,13 @@ describe("daemon", () => {
     expect(message?.items.map((item: any) => item.label)).toEqual(["deploy"]);
     expect([message?.grid.col, message?.caret]).toEqual([COL - 1 - 3, 3]);
     expect(await accept()).toBe(line("A", 3, "deploy "));
+  }, 20000);
+
+  test("a path: the popup opens under the part after the last slash, and Tab still replaces the whole word", async () => {
+    const message = await show(type("cat logs/ap"));
+    expect(message?.items[0]?.label).toBe("logs/api.1.gz");
+    expect([message?.grid.col, message?.caret]).toEqual([COL - 1 - 2, 2]);
+    expect(await accept()).toBe(line("A", 7, "logs/api.1.gz "));
   }, 20000);
 
   test("twenty edits in one write: the generator runs once, for the last line", async () => {
