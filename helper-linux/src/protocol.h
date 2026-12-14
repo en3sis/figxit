@@ -31,6 +31,8 @@ struct Item {
 
 struct Request {
     QString cmd;
+    int id = 0;
+    qint64 pid = 0;
     std::optional<Grid> grid;
     std::optional<QList<Item>> items;
     QString note;
@@ -38,9 +40,11 @@ struct Request {
     int caret = 0;
 
     static std::optional<Request> parse(const QByteArray &line);
+    static std::optional<int> idOf(const QByteArray &line);
 };
 
 QList<Item> parseItems(const QByteArray &json);
+QByteArray popupEvent(const QString &event, int id);
 QByteArray statusReply(bool ok, const QString &error = {});
 
 QJsonObject rectJson(const QRectF &rect);

@@ -20,6 +20,7 @@ export interface Origin {
   grid: Grid;
   cols: number;
   rows: number;
+  client?: number;
 }
 
 export interface TmuxTarget {
@@ -55,25 +56,32 @@ interface HerdrLayout {
 const HERDR_CONFIG = join(homedir(), ".config/herdr/config.toml");
 
 const FORMAT =
-  "#{pane_left} #{pane_top} #{cursor_x} #{cursor_y} #{client_width} #{client_height} #{client_cell_width} #{client_cell_height} #{status} #{status-position} #{client_termname} #{pane_width} #{pane_height}";
-const GHOSTTY = "/Applications/Ghostty.app/Contents/MacOS/ghostty";
+  "#{pane_left} #{pane_top} #{cursor_x} #{cursor_y} #{client_width} #{client_height} #{client_cell_width} #{client_cell_height} #{status} #{status-position} #{client_termname} #{pane_width} #{pane_height} #{client_pid}";
+const GHOSTTY = process.env.FIGXIT_GHOSTTY ?? "/Applications/Ghostty.app/Contents/MacOS/ghostty";
 
 let ghosttyPadding: { x: number; y: number } | null = null;
 
+async function readGhosttyPad() {
+  if (!existsSync(GHOSTTY)) return;
+  try {
+    const proc = Bun.spawn([GHOSTTY, "+show-config"], { stdout: "pipe", stderr: "ignore" });
+    const timer = setTimeout(() => proc.kill(9), 1000);
+    const out = await new Response(proc.stdout).text();
+    clearTimeout(timer);
+    const pad = { x: 2, y: 2 };
+    for (const line of out.split("\n")) {
+      const match = /^window-padding-([xy]) = (\d+)/.exec(line);
+      if (match) pad[match[1] as "x" | "y"] = Number(match[2]);
+    }
+    ghosttyPadding = pad;
+  } catch {}
+}
+
 function ghosttyPad(): { x: number; y: number } {
   if (ghosttyPadding) return ghosttyPadding;
-  const pad = { x: 2, y: 2 };
-  if (existsSync(GHOSTTY)) {
-    try {
-      const out = Bun.spawnSync([GHOSTTY, "+show-config"], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
-      for (const line of out.split("\n")) {
-        const match = /^window-padding-([xy]) = (\d+)/.exec(line);
-        if (match) pad[match[1] as "x" | "y"] = Number(match[2]);
-      }
-    } catch {}
-  }
-  ghosttyPadding = pad;
-  return pad;
+  ghosttyPadding = { x: 2, y: 2 };
+  readGhosttyPad();
+  return ghosttyPadding;
 }
 
 export function parseTmux(line: string, padFor: (term: string) => { x: number; y: number }): Grid | null {
@@ -95,9 +103,9 @@ export function parseTmux(line: string, padFor: (term: string) => { x: number; y
 export function parseOrigin(line: string, padFor: (term: string) => { x: number; y: number }): Origin | null {
   const grid = parseTmux(line, padFor);
   const f = line.replace(/\n$/, "").split(" ");
-  const [x, y, cols, rows] = [f[2], f[3], f[11], f[12]].map(Number);
+  const [x, y, cols, rows, client] = [f[2], f[3], f[11], f[12], f[13]].map(Number);
   if (!grid || ![x, y, cols, rows].every(Number.isInteger)) return null;
-  return { grid: { ...grid, col: grid.col - x!, row: grid.row - y! }, cols: cols!, rows: rows! };
+  return { grid: { ...grid, col: grid.col - x!, row: grid.row - y! }, cols: cols!, rows: rows!, client: Number.isSafeInteger(client) && client! > 0 ? client : undefined };
 }
 
 export function placeInPane(origin: Origin, cursor: Grid): Grid | null {
@@ -141,10 +149,10 @@ export async function tmuxQuery(target: TmuxTarget, format: string): Promise<str
   }
 }
 
-export async function tmuxGrid(target: TmuxTarget): Promise<Grid | null> {
+export async function tmuxPlace(target: TmuxTarget): Promise<{ grid: Grid; origin: Origin | null } | null> {
   const out = await tmuxQuery(target, FORMAT);
-  if (out === null) return null;
-  return parseTmux(out, termPad);
+  const grid = out === null ? null : parseTmux(out, termPad);
+  return grid && { grid, origin: parseOrigin(out!, termPad) };
 }
 
 export async function tmuxOrigin(target: TmuxTarget): Promise<Origin | null> {

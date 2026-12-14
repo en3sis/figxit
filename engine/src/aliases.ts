@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { SHELL_ALIASES, trusted, trustedPath, userAliasesFile } from "./paths";
-import { commandWords, scan } from "./tokenize";
+import { commandWords, scan, WRAPPERS } from "./tokenize";
 
 export interface Aliases {
   get(name: string): string | undefined;
@@ -140,7 +140,10 @@ export function sweepAliases(): void {
   }
   for (const name of names) {
     const pid = name.endsWith(".commands") ? name.slice(0, -".commands".length) : name;
-    if (PID.test(pid) && !running(Number(pid))) rmSync(join(SHELL_ALIASES, name), { force: true });
+    if (!PID.test(pid) || running(Number(pid))) continue;
+    try {
+      rmSync(join(SHELL_ALIASES, name), { force: true });
+    } catch {}
   }
 }
 
@@ -164,7 +167,7 @@ export function expandCommandWords(words: string[], aliases?: Aliases): string[]
     const expanded = wordsOf(target);
     if (!expanded) break;
     const next = commandWords([...expanded, ...current.slice(1)]);
-    if (next.length === 0) break;
+    if (next.length === 0 || WRAPPERS.has(next[0]!)) break;
     current = next;
   }
   return current;

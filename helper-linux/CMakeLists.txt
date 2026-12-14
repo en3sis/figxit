@@ -15,6 +15,7 @@ find_package(LayerShellQt 6.6 REQUIRED)
 add_library(figxit-core STATIC
   src/helper.cpp
   src/icons.cpp
+  src/owners.cpp
   src/popup.cpp
   src/placement.cpp
   src/preferences.cpp

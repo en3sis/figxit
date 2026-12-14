@@ -29,7 +29,11 @@ const DEFAULT_TTL = 3000;
 const SCRIPT_TIMEOUT = 1500;
 const CUSTOM_TIMEOUT = 2500;
 const ALIAS_TIMEOUT = 1000;
+const KILL_MS = 200;
+const MAX_OUTPUT = 2_000_000;
 const MAX_ENTRIES = 300;
+const MAX_ITEMS = 20_000;
+const MAX_CACHED = 50_000;
 const MAX_FILES = 300;
 const MAX_SCAN = 20000;
 const MIN_SCAN = 5000;
@@ -40,11 +44,37 @@ const INTERPRETERS = new Set([
 ]);
 const ESCAPE = /([ \\'"`$&|;()<>*?!#\[\]{}])/g;
 
-const cache = new Map<string, { at: number; value: unknown[] }>();
+const cache = new Map<string, { at: number; ttl: number; stale: boolean; value: unknown[] }>();
 const running = new Map<string, Promise<unknown[]>>();
 const aliasCache = new Map<string, { at: number; value: Promise<string[] | null> }>();
 const ids = new WeakMap<object, number>();
 let nextId = 1;
+let cached = 0;
+
+function stop(pid: number) {
+  const signal = (name: NodeJS.Signals) => {
+    try {
+      process.kill(-pid, name);
+    } catch {}
+  };
+  signal("SIGTERM");
+  setTimeout(() => signal("SIGKILL"), KILL_MS);
+}
+
+async function read(stream: ReadableStream<Uint8Array>, pid: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size >= MAX_OUTPUT) {
+      stop(pid);
+      const text = Buffer.concat(chunks).subarray(0, MAX_OUTPUT).toString();
+      return text.slice(0, text.lastIndexOf("\n") + 1);
+    }
+  }
+  return Buffer.concat(chunks).toString();
+}
 
 export async function execute(input: unknown, cwd: string, timeout = SCRIPT_TIMEOUT, plain = true): Promise<ExecResult> {
   const failed = { stdout: "", stderr: "", status: 1 };
@@ -67,14 +97,13 @@ export async function execute(input: unknown, cwd: string, timeout = SCRIPT_TIME
   if (!plain && (typeof input === "string" || INTERPRETERS.has(basename(cmd[0])))) return failed;
   try {
     cmd[0] = resolveCommand(cmd[0]);
-    const proc = Bun.spawn(cmd, { cwd, env: { ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    const timer = setTimeout(() => proc.kill(), timeout);
-    const [stdout, stderr, status] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(timer);
+    const proc = Bun.spawn(cmd, { cwd, env: { ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true });
+    const done = await limit(Promise.all([read(proc.stdout, proc.pid), read(proc.stderr, proc.pid), proc.exited]), timeout, null);
+    if (!done) {
+      stop(proc.pid);
+      return failed;
+    }
+    const [stdout, stderr, status] = done;
     return { stdout: stdout.trimEnd(), stderr: stderr.trimEnd(), status };
   } catch {
     return failed;
@@ -82,15 +111,21 @@ export async function execute(input: unknown, cwd: string, timeout = SCRIPT_TIME
 }
 
 function limit<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([work, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 async function run(generator: Spec, ctx: GenContext): Promise<unknown[]> {
   try {
     if (typeof generator.custom === "function") {
+      let cancelled = false;
+      const exec = (input: unknown) => (cancelled ? Promise.resolve({ stdout: "", stderr: "", status: 1 }) : execute(input, ctx.cwd, SCRIPT_TIMEOUT, ctx.plain));
       const result = await limit(
         Promise.resolve(
-          generator.custom(ctx.tokens, (input: unknown) => execute(input, ctx.cwd, SCRIPT_TIMEOUT, ctx.plain), {
+          generator.custom(ctx.tokens, exec, {
             currentWorkingDirectory: ctx.cwd,
             currentProcess: "zsh",
             sshPrefix: "",
@@ -102,6 +137,7 @@ async function run(generator: Spec, ctx: GenContext): Promise<unknown[]> {
         CUSTOM_TIMEOUT,
         [],
       );
+      cancelled = true;
       return Array.isArray(result) ? result : [];
     }
     const script = typeof generator.script === "function" ? generator.script(ctx.tokens) : generator.script;
@@ -159,24 +195,41 @@ export function queryHead(generator: Spec, prefix: string): string {
   }
 }
 
+function forget(key: string) {
+  const entry = cache.get(key);
+  if (!entry) return;
+  cached -= entry.value.length;
+  cache.delete(key);
+}
+
 export function lookup(generator: Spec, ctx: GenContext, now = Date.now()): Lookup {
   const key = keyOf(generator, ctx);
   const hit = cache.get(key);
   const ttl = typeof generator.cache?.ttl === "number" ? generator.cache.ttl : DEFAULT_TTL;
+  const stale = typeof generator.cache === "object" && generator.cache !== null && generator.cache.strategy !== "max-age";
   if (hit && now - hit.at < ttl) return { value: hit.value };
+  if (hit && !stale) forget(key);
 
   let refresh = running.get(key);
   if (!refresh) {
-    refresh = run(generator, ctx).then((value) => {
+    const started = Date.now();
+    refresh = run(generator, ctx).then((items) => {
+      const at = now + Date.now() - started;
+      const value = items.slice(0, MAX_ITEMS);
       running.delete(key);
-      cache.delete(key);
-      cache.set(key, { at: now, value });
-      if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
+      forget(key);
+      for (const [old, entry] of cache) if (!entry.stale && at - entry.at >= entry.ttl) forget(old);
+      cache.set(key, { at, ttl, stale, value });
+      cached += value.length;
+      for (const old of cache.keys()) {
+        if (cache.size <= MAX_ENTRIES && cached <= MAX_CACHED) break;
+        forget(old);
+      }
       return value;
     });
     running.set(key, refresh);
   }
-  return { value: hit?.value, refresh };
+  return { value: stale ? hit?.value : undefined, refresh };
 }
 
 function aliasWords(text: unknown): string[] | null {

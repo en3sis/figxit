@@ -61,13 +61,29 @@ bool Helper::tracksFocus() const
 QByteArray Helper::handle(const QByteArray &line)
 {
     const std::optional<Request> request = Request::parse(line);
-    if (!request) return statusReply(false, QStringLiteral("bad request"));
+    if (!request) {
+        if (const std::optional<int> id = Request::idOf(line)) {
+            forget(false);
+            Q_EMIT hidden(*id);
+        }
+        return statusReply(false, QStringLiteral("bad request"));
+    }
     const QString &cmd = request->cmd;
     if (cmd == QLatin1String("show")) {
         if (!request->grid || !request->items) return statusReply(false, QStringLiteral("show needs grid and items"));
-        m_shown = Shown{m_locator ? m_locator->active() : std::nullopt, *request->grid, *request->items, request->note, request->selected, {}};
+        const std::optional<WindowInfo> active = m_locator ? m_locator->active() : std::nullopt;
+        if (active) m_owners.saw(active->pid);
+        if (active && m_owners.elsewhere(request->pid, active->pid)) {
+            forget(false);
+            Q_EMIT hidden(request->id);
+            return statusReply(false, QStringLiteral("terminal not in front"));
+        }
+        m_shown = Shown{active, *request->grid, *request->items, request->note, request->selected, {}, request->id};
         const QString why = place();
-        if (why.isEmpty()) return statusReply(true);
+        if (why.isEmpty()) {
+            Q_EMIT shown(request->id);
+            return statusReply(true);
+        }
         forget(true);
         return statusReply(false, why);
     }
@@ -156,10 +172,16 @@ QString Helper::place()
     return {};
 }
 
+void Helper::engineStopped()
+{
+    if (m_shown) forget(true);
+}
+
 void Helper::windowChanged()
 {
-    if (!m_shown || !m_shown->window) return;
     const std::optional<WindowInfo> active = m_locator->active();
+    if (active) m_owners.saw(active->pid);
+    if (!m_shown || !m_shown->window) return;
     if (!active || active->id != m_shown->window->id) return forget(true);
     if (*active == *m_shown->window) return;
     m_shown->window = active;
@@ -173,7 +195,8 @@ void Helper::focusChanged()
 
 void Helper::forget(bool tellEngine)
 {
+    const int id = m_shown ? m_shown->id : 0;
     m_shown.reset();
     m_popup.hide();
-    if (tellEngine) Q_EMIT hidden();
+    if (tellEngine) Q_EMIT hidden(id);
 }

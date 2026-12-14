@@ -194,7 +194,8 @@ int main(int argc, char **argv)
     if (backends.surface && !backends.locator) std::fprintf(stderr, "figxit-helper: no window backend for this desktop, the list opens at a fixed place\n");
     Helper helper(&window, std::move(backends));
     Server server(socket, [&helper](const QByteArray &line) { return helper.handle(line); });
-    QObject::connect(&helper, &Helper::hidden, &server, [&server] { server.broadcast(QByteArrayLiteral(R"({"event":"hidden"})")); });
+    QObject::connect(&helper, &Helper::shown, &server, [&server](int id) { server.broadcast(popupEvent(QStringLiteral("shown"), id)); });
+    QObject::connect(&helper, &Helper::hidden, &server, [&server](int id) { server.broadcast(popupEvent(QStringLiteral("hidden"), id)); });
     QObject::connect(&helper, &Helper::quitRequested, &app, [&socket] {
         markStopped(socket, true);
         QTimer::singleShot(0, qApp, &QCoreApplication::quit);
@@ -249,6 +250,7 @@ int main(int argc, char **argv)
     const std::unique_ptr<EngineSupervisor> engine = EngineSupervisor::create();
     if (engine) {
         markStopped(socket, false);
+        QObject::connect(engine.get(), &EngineSupervisor::stopped, &helper, &Helper::engineStopped);
         engine->start();
     }
     return app.exec();

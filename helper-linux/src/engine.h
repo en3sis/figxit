@@ -19,6 +19,9 @@ public:
     void start();
     void stop();
 
+Q_SIGNALS:
+    void stopped();
+
 private:
     void exited();
 

@@ -2,6 +2,7 @@
 
 #include "focus.h"
 #include "locator.h"
+#include "owners.h"
 #include "placement.h"
 #include "popup.h"
 #include "protocol.h"
@@ -32,9 +33,11 @@ public:
     QByteArray handle(const QByteArray &line);
     void setPreferences(const Preferences *preferences);
     bool tracksFocus() const;
+    void engineStopped();
 
 Q_SIGNALS:
-    void hidden();
+    void shown(int id);
+    void hidden(int id);
     void quitRequested();
     void openRequested();
 
@@ -46,6 +49,7 @@ private:
         QString note;
         int selected = 0;
         QString focus;
+        int id = 0;
     };
 
     struct Located {
@@ -67,4 +71,5 @@ private:
     std::unique_ptr<FocusTracker> m_focus;
     Popup m_popup;
     std::optional<Shown> m_shown;
+    WindowOwners m_owners;
 };

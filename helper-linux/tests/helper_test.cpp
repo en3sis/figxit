@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <memory>
+#include <unistd.h>
 
 namespace
 {
@@ -142,6 +143,68 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.at(0).topLeft(), QPoint(80, 122));
         QVERIFY(rig.window.isVisible());
         QCOMPARE(rig.hidden->count(), 0);
+    }
+
+    void engineHearsWhichListWasShownAndWhichClosed()
+    {
+        Rig rig;
+        QSignalSpy shown(rig.helper.get(), &Helper::shown);
+        QByteArray request = showRequest;
+        request.replace(R"("cmd":"show")", R"("cmd":"show","id":7)");
+        rig.send(request);
+        QCOMPARE(shown.count(), 0);
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 7);
+
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(request)));
+        QCOMPARE(shown.takeFirst().at(0).toInt(), 7);
+        rig.locator->activate(std::nullopt);
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 7);
+    }
+
+    void listStaysClosedWhileAnotherAppIsInFront()
+    {
+        Rig rig;
+        WindowInfo terminal = konsole;
+        terminal.pid = getppid();
+        WindowInfo browser = konsole;
+        browser.id = QStringLiteral("w2");
+        browser.pid = 1 << 23;
+        QByteArray request = showRequest;
+        request.replace(R"("cmd":"show")", R"("cmd":"show","id":9,"pid":)" + QByteArray::number(getpid()));
+
+        rig.locator->activate(browser);
+        QVERIFY(ok(rig.send(request)));
+        rig.locator->activate(terminal);
+        rig.hidden->clear();
+        QVERIFY(ok(rig.send(request)));
+        rig.locator->activate(browser);
+        rig.hidden->clear();
+        QCOMPARE(error(rig.send(request)), QStringLiteral("terminal not in front"));
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 9);
+        QVERIFY(!rig.window.isVisible());
+    }
+
+    void listClosesWhenTheEngineStops()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        rig.helper->engineStopped();
+        QVERIFY(!rig.window.isVisible());
+        QCOMPARE(rig.hidden->count(), 1);
+    }
+
+    void gridOutOfRangeIsRefusedAndClosesTheList()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        QByteArray request = showRequest;
+        request.replace(R"("cmd":"show")", R"("cmd":"show","id":8)").replace(R"("cols":100)", R"("cols":0)");
+        QCOMPARE(error(rig.send(request)), QStringLiteral("bad request"));
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 8);
+        QVERIFY(!rig.window.isVisible());
     }
 
     void surfaceThatDrawsTheListNeverShowsTheWindow()
