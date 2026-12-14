@@ -1,16 +1,15 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { pinnedEnv } from "./env";
 
 const app = join(import.meta.dir, "../../dist/Figxit.app");
 const cli = join(app, "Contents/MacOS/figxit-engine");
 const work = mkdtempSync("/tmp/fxa-");
 const env = {
-  ...process.env,
+  ...pinnedEnv(work),
   FIGXIT_SOCK: join(work, "e.sock"),
   FIGXIT_HELPER_SOCK: join(work, "h.sock"),
 } as Record<string, string>;
-delete env.FIGXIT_APP;
-delete env.FIGXIT_SPECS;
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : " -> " + JSON.stringify(detail)}`);

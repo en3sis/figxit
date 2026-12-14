@@ -105,7 +105,12 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
 
 ## Install
 
-1. Download [Figxit.dmg](https://figxit.com/download/Figxit.dmg), open it, and move Figxit to Applications.
+1. Download [Figxit.dmg](https://figxit.com/download/Figxit.dmg), open it, and move Figxit to Applications. Or install it with Homebrew:
+
+   ```bash
+   brew install --cask en3sis/tap/figxit
+   ```
+
 2. Open Figxit. The setup window shows one line for your shell. Click **Add**, or add it yourself:
 
    ```bash

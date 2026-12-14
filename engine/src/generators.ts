@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { ICONS } from "./brands";
@@ -31,6 +31,9 @@ const CUSTOM_TIMEOUT = 2500;
 const ALIAS_TIMEOUT = 1000;
 const MAX_ENTRIES = 300;
 const MAX_FILES = 300;
+const MAX_SCAN = 20000;
+const MIN_SCAN = 5000;
+const SCAN_MS = 30;
 const INTERPRETERS = new Set([
   "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "env", "xargs", "sudo",
   "python", "python3", "node", "bun", "deno", "ruby", "perl", "php", "osascript", "awk", "sed",
@@ -212,36 +215,54 @@ export function escapePath(path: string): string {
   return home + path.slice(home.length).replace(ESCAPE, "\\$1");
 }
 
-export function fileCandidates(prefix: string, cwd: string, foldersOnly: boolean): Candidate[] {
+function absolute(path: string, cwd: string): string {
+  return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path.startsWith("/") ? path : join(cwd, path);
+}
+
+export function pathExists(path: string, cwd: string): boolean {
+  try {
+    lstatSync(absolute(path, cwd));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function fileCandidates(prefix: string, cwd: string, foldersOnly: boolean, score: (label: string, prefix: string) => number): Candidate[] {
   const slash = prefix.lastIndexOf("/");
   const dirPart = prefix.slice(0, slash + 1);
   const base = prefix.slice(slash + 1);
-  const dir = dirPart.startsWith("~/")
-    ? join(homedir(), dirPart.slice(2))
-    : dirPart.startsWith("/")
-      ? dirPart
-      : join(cwd, dirPart);
-  const out: Candidate[] = [];
+  const dir = absolute(dirPart, cwd);
+  const matches: [number, Dirent][] = [];
   try {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (out.length >= MAX_FILES) break;
+    const entries = readdirSync(dir, { withFileTypes: true }).slice(0, MAX_SCAN);
+    const stop = Date.now() + SCAN_MS;
+    for (let i = 0; i < entries.length; i++) {
+      if (i >= MIN_SCAN && Date.now() > stop) break;
+      const entry = entries[i]!;
       if (entry.name.startsWith(".") && (!base.startsWith(".") || base.length < 2)) continue;
-      let folder = entry.isDirectory();
-      if (entry.isSymbolicLink()) {
-        try {
-          folder = statSync(join(dir, entry.name)).isDirectory();
-        } catch {}
-      }
-      if (foldersOnly && !folder) continue;
-      const label = dirPart + entry.name + (folder ? "/" : "");
-      out.push({
-        label,
-        detail: folder ? "folder" : "file",
-        score: folder ? 0.65 : 0.6,
-        insert: escapePath(label) + (folder ? "" : " "),
-        ...(folder ? ICONS.folder : ICONS.file),
-      });
+      const match = score(entry.name, base);
+      if (match > 0) matches.push([match, entry]);
     }
   } catch {}
+  const out: Candidate[] = [];
+  for (const [, entry] of matches.sort((a, b) => b[0] - a[0])) {
+    if (out.length >= MAX_FILES) break;
+    let folder = entry.isDirectory();
+    if (entry.isSymbolicLink()) {
+      try {
+        folder = statSync(join(dir, entry.name)).isDirectory();
+      } catch {}
+    }
+    if (foldersOnly && !folder) continue;
+    const label = dirPart + entry.name + (folder ? "/" : "");
+    out.push({
+      label,
+      detail: folder ? "folder" : "file",
+      score: folder ? 0.65 : 0.6,
+      insert: escapePath(label) + (folder ? "" : " "),
+      ...(folder ? ICONS.folder : ICONS.file),
+    });
+  }
   return out;
 }

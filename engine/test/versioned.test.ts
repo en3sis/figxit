@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyVersions } from "../src/versioned";
+import { pinnedEnv } from "./env";
 
 const root = join(import.meta.dir, "..");
 const work = mkdtempSync(join(tmpdir(), "figxit-versioned-"));
@@ -28,12 +29,7 @@ for (let i = 0; i < 60 && later === first; i++) {
 console.log(JSON.stringify({ az, first, later }));
 `,
   );
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    PATH: `${work}:${process.env.PATH}`,
-    FIGXIT_USER_SPECS: join(work, "no-user-specs"),
-  };
-  delete env.FIGXIT_SPECS;
+  const env = { ...pinnedEnv(work), PATH: `${work}:${process.env.PATH}` };
   const run = Bun.spawn(["bun", join(work, "run.ts")], { env, stdout: "pipe" });
   result = JSON.parse(await new Response(run.stdout).text());
 });
