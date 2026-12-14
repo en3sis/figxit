@@ -336,7 +336,13 @@ final class PopupController {
         let size = NSSize(width: width, height: needed.height)
         let primary = Geometry.primaryHeight()
         let anchor = CGRect(x: placement.x, y: placement.yTop, width: 1, height: placement.yBelow - placement.yTop)
-        let visible = (Geometry.screen(containing: anchor) ?? NSScreen.main)?.visibleFrame ?? .zero
+        let screen = Geometry.screen(containing: anchor) ?? NSScreen.main
+        let surface = placement.surface
+        let visible = Geometry.popupBounds(
+            visible: screen?.visibleFrame ?? .zero,
+            screen: screen?.frame ?? .zero,
+            surface: CGRect(x: surface.x, y: Double(primary) - surface.y - surface.h, width: surface.w, height: surface.h)
+        )
         guard let frame = Self.frame(size: size, placement: placement, primary: primary, visible: visible) else { return hide() }
 
         list.items = items

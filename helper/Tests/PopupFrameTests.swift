@@ -37,6 +37,19 @@ final class PopupFrameTests: XCTestCase {
         }
     }
 
+    func testFullScreenTerminalWithTheDockOnTheLeftKeepsThePopupAtTheCursor() throws {
+        // Numbers measured in Terminal.app in full screen, with a 84 pt Dock on the left (#193).
+        let screen = NSRect(x: 0, y: 0, width: 1920, height: 1243)
+        let dockOnTheLeft = NSRect(x: 84, y: 0, width: 1836, height: 1205)
+        let placement = Placement(source: "ax", surface: Rect(CGRect(x: 0, y: 74, width: 1917, height: 1169)),
+                                  cellW: 7.07, cellH: 16.22, x: 49.5, yTop: 1225.8, yBelow: 1242)
+        let surface = CGRect(x: 0, y: 1243 - 74 - 1169, width: 1917, height: 1169)
+        let bounds = Geometry.popupBounds(visible: dockOnTheLeft, screen: screen, surface: surface)
+        let frame = try XCTUnwrap(PopupController.frame(size: size, placement: placement, primary: 1243, visible: bounds))
+        XCTAssertEqual(frame.minX, 49.5)
+        XCTAssertEqual(PopupController.frame(size: size, placement: placement, primary: 1243, visible: dockOnTheLeft)?.minX, 84)
+    }
+
     func testGridOutsideItsOwnSizeIsRejected() {
         for json in [
             #"{"cols":80,"rows":24,"col":3,"row":99999999999}"#,

@@ -273,4 +273,31 @@ final class GeometryTests: XCTestCase {
         guard case .hidden = follow(nil, locates: &locates) else { return XCTFail("not hidden") }
         XCTAssertEqual(locates, [])
     }
+
+    private let screenFrame = CGRect(x: 0, y: 0, width: 1920, height: 1243)
+    private let dockOnTheLeft = CGRect(x: 84, y: 0, width: 1836, height: 1205)
+
+    func testFullScreenTerminalLetsThePopupUseTheDockArea() {
+        let fullScreen = CGRect(x: 0, y: 0, width: 1920, height: 1169)
+        let bounds = Geometry.popupBounds(visible: dockOnTheLeft, screen: screenFrame, surface: fullScreen)
+        XCTAssertEqual(bounds.minX, 0)
+        XCTAssertEqual(bounds.minY, 0)
+    }
+
+    func testWindowInsideTheVisibleFrameKeepsIt() {
+        let window = CGRect(x: 702, y: 226, width: 580, height: 420)
+        XCTAssertEqual(Geometry.popupBounds(visible: dockOnTheLeft, screen: screenFrame, surface: window), dockOnTheLeft)
+    }
+
+    func testWindowPartlyOffScreenOnlyAddsTheOnScreenPart() {
+        let window = CGRect(x: -200, y: 100, width: 600, height: 400)
+        let bounds = Geometry.popupBounds(visible: dockOnTheLeft, screen: screenFrame, surface: window)
+        XCTAssertEqual(bounds.minX, 0)
+        XCTAssertEqual(bounds.maxX, dockOnTheLeft.maxX)
+    }
+
+    func testWindowOnAnotherScreenKeepsTheVisibleFrame() {
+        let elsewhere = CGRect(x: 2000, y: 0, width: 800, height: 600)
+        XCTAssertEqual(Geometry.popupBounds(visible: dockOnTheLeft, screen: screenFrame, surface: elsewhere), dockOnTheLeft)
+    }
 }
