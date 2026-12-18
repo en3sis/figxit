@@ -4614,7 +4614,10 @@ describe("zsh launching the app", () => {
   const zdot = join(work, "launch-zdot");
   mkdirSync(shim);
   mkdirSync(zdot);
-  writeFileSync(join(shim, "open"), '#!/bin/sh\necho "start $*" >> "$OPEN_LOG"\nsleep 5\necho end >> "$OPEN_LOG"\n', { mode: 0o755 });
+  const mac = process.platform === "darwin";
+  const launched = mac ? join(shim, "open") : join(work, "Fake.app/Contents/MacOS/figxit-engine");
+  mkdirSync(dirname(launched), { recursive: true });
+  writeFileSync(launched, '#!/bin/sh\necho "start $*" >> "$OPEN_LOG"\nsleep 5\necho end >> "$OPEN_LOG"\n', { mode: 0o755 });
   writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
   let runs = 0;
 
@@ -4638,6 +4641,8 @@ describe("zsh launching the app", () => {
       [
         `typeset -g _figxit_sock=${join(state, folder, "engine.sock")} _figxit_fd= FIGXIT_APP=${state}/Fake.app`,
         "typeset -gi _figxit_retry=0 _figxit_relaunch=0 _figxit_delay=3 up=0",
+        "OSTYPE=darwin",
+        body("shell/zsh/connect.zsh", "_figxit_launch"),
         "zsocket() { (( up )) && REPLY=7 }",
         "zle() { : }",
         "_figxit_send() { : }",
@@ -4702,7 +4707,7 @@ describe("zsh launching the app", () => {
   test("launches the app in the background, so the prompt and typed keys do not wait for open", async () => {
     const shell = await open(join(work, "none.sock"));
     try {
-      expect(await until(() => shell.log().startsWith(`start -g ${join(work, "Fake.app")}`))).toBe(true);
+      expect(await until(() => shell.log().startsWith(mac ? `start -g ${join(work, "Fake.app")}` : "start start"))).toBe(true);
       expect(await until(() => shell.out().includes("> "))).toBe(true);
       shell.write("echo up-$((6*7))\r");
       expect(await until(() => shell.out().includes("up-42"))).toBe(true);
