@@ -152,20 +152,26 @@ test.skipIf(process.platform !== "darwin")("doctor's bash hint names the file Se
   try {
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, "bin/bash"), "#!/bin/sh\necho 'GNU bash, version 5.2.0'\n", { mode: 0o755 });
-    const hint = () => {
-      const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app"], {
+    const preload = join(work, "login-shell.js");
+    writeFileSync(
+      preload,
+      'import { mock } from "bun:test";\nimport * as os from "node:os";\nconst real = { ...os };\nmock.module("node:os", () => ({ ...real, userInfo: (options) => ({ ...real.userInfo(options), shell: "/bin/zsh" }) }));\n',
+    );
+    const doctor = () => {
+      const result = Bun.spawnSync([process.execPath, "--preload", preload, cli, "doctor", "--app"], {
         env: { HOME: work, PATH: `${join(work, "bin")}:/usr/bin:/bin`, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
         stdout: "pipe", stderr: "pipe",
       });
-      return /not set up, add to (\S+): eval "\$\(figxit init bash\)"/.exec(result.stdout.toString())?.[1];
+      return result.stdout.toString();
     };
-    expect(hint()).toBe("~/.bash_profile");
+    const hint = (file: string) => `not set up, add to ${file}: eval "$(figxit init bash)"`;
+    expect(doctor()).toContain(hint("~/.bash_profile"));
     writeFileSync(join(work, ".profile"), "export EDITOR=vi\n");
-    expect(hint()).toBe("~/.profile");
+    expect(doctor()).toContain(hint("~/.profile"));
     writeFileSync(join(work, ".profile"), ". ~/.bashrc\n");
-    expect(hint()).toBe("~/.bashrc");
+    expect(doctor()).toContain(hint("~/.bashrc"));
     writeFileSync(join(work, ".bash_login"), "export PAGER=less\n");
-    expect(hint()).toBe("~/.bash_login");
+    expect(doctor()).toContain(hint("~/.bash_login"));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
