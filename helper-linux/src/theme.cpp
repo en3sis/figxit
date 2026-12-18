@@ -6,6 +6,7 @@
 #include <QDBusVariant>
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <optional>
 
 namespace
@@ -38,19 +39,45 @@ void askPortal(const QString &method = QStringLiteral("ReadOne"))
 
 }
 
+static QPalette paletteOf(const QColor &window, const QColor &windowText, const QColor &base, const QColor &text, const QColor &button, const QColor &buttonText,
+                          const QColor &highlight, const QColor &highlightedText)
+{
+    QPalette palette(button, window);
+    palette.setColor(QPalette::Window, window);
+    palette.setColor(QPalette::WindowText, windowText);
+    palette.setColor(QPalette::Base, base);
+    palette.setColor(QPalette::AlternateBase, window);
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::Button, button);
+    palette.setColor(QPalette::ButtonText, buttonText);
+    palette.setColor(QPalette::Highlight, highlight);
+    palette.setColor(QPalette::HighlightedText, highlightedText);
+    palette.setColor(QPalette::ToolTipBase, window);
+    palette.setColor(QPalette::ToolTipText, windowText);
+    QColor placeholder = text;
+    placeholder.setAlphaF(0.5);
+    palette.setColor(QPalette::PlaceholderText, placeholder);
+    for (const QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) {
+        QColor disabled = palette.color(role);
+        disabled.setAlphaF(0.4);
+        palette.setColor(QPalette::Disabled, role, disabled);
+    }
+    return palette;
+}
+
 QPalette breezePalette(bool dark)
 {
-    QPalette palette;
-    palette.setColor(QPalette::Window, dark ? QColor(32, 35, 38) : QColor(239, 240, 241));
-    palette.setColor(QPalette::WindowText, dark ? QColor(252, 252, 252) : QColor(35, 38, 41));
-    palette.setColor(QPalette::Highlight, QColor(61, 174, 233));
-    palette.setColor(QPalette::HighlightedText, QColor(252, 252, 252));
-    return palette;
+    if (dark)
+        return paletteOf(QColor(32, 35, 38), QColor(252, 252, 252), QColor(20, 22, 24), QColor(252, 252, 252), QColor(41, 44, 48), QColor(252, 252, 252),
+                         QColor(61, 174, 233), QColor(252, 252, 252));
+    return paletteOf(QColor(239, 240, 241), QColor(35, 38, 41), QColor(255, 255, 255), QColor(35, 38, 41), QColor(252, 252, 252), QColor(35, 38, 41),
+                     QColor(61, 174, 233), QColor(252, 252, 252));
 }
 
 QPalette paletteFromKdeGlobals(const QString &text)
 {
-    QPalette palette = breezePalette(false);
+    const QPalette base = breezePalette(false);
+    QHash<QString, QColor> colors;
     QString section;
     for (const QString &raw : text.split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
@@ -62,14 +89,21 @@ QPalette paletteFromKdeGlobals(const QString &text)
         if (equals < 0) continue;
         const QStringList rgb = line.mid(equals + 1).split(QLatin1Char(','));
         if (rgb.size() < 3) continue;
-        const QColor color(rgb.at(0).trimmed().toInt(), rgb.at(1).trimmed().toInt(), rgb.at(2).trimmed().toInt());
-        const QString key = section + line.left(equals).trimmed();
-        if (key == QLatin1String("[Colors:Window]BackgroundNormal")) palette.setColor(QPalette::Window, color);
-        else if (key == QLatin1String("[Colors:Window]ForegroundNormal")) palette.setColor(QPalette::WindowText, color);
-        else if (key == QLatin1String("[Colors:Selection]BackgroundNormal")) palette.setColor(QPalette::Highlight, color);
-        else if (key == QLatin1String("[Colors:Selection]ForegroundNormal")) palette.setColor(QPalette::HighlightedText, color);
+        colors.insert(section + line.left(equals).trimmed(), QColor(rgb.at(0).trimmed().toInt(), rgb.at(1).trimmed().toInt(), rgb.at(2).trimmed().toInt()));
     }
-    return palette;
+    const auto pick = [&colors, &base](const char *key, QPalette::ColorRole role) { return colors.value(QLatin1String(key), base.color(role)); };
+    const QColor window = pick("[Colors:Window]BackgroundNormal", QPalette::Window);
+    const QColor windowText = pick("[Colors:Window]ForegroundNormal", QPalette::WindowText);
+    return paletteOf(window, windowText, colors.value(QStringLiteral("[Colors:View]BackgroundNormal"), window.lighter(110)),
+                     colors.value(QStringLiteral("[Colors:View]ForegroundNormal"), windowText), colors.value(QStringLiteral("[Colors:Button]BackgroundNormal"), window),
+                     colors.value(QStringLiteral("[Colors:Button]ForegroundNormal"), windowText), pick("[Colors:Selection]BackgroundNormal", QPalette::Highlight),
+                     pick("[Colors:Selection]ForegroundNormal", QPalette::HighlightedText));
+}
+
+QPalette popupPalette(Theme theme)
+{
+    if (theme == Theme::System) return desktopPalette();
+    return breezePalette(theme == Theme::Dark);
 }
 
 QPalette desktopPalette()

@@ -56,6 +56,7 @@ struct Request: Decodable {
     let client: Int?
     let grid: Grid?
     let items: [Item]?
+    let note: String?
     let selected: Int?
     let caret: Int?
 }

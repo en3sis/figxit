@@ -2,6 +2,7 @@
 
 #include "focus.h"
 #include "locator.h"
+#include "owners.h"
 #include "placement.h"
 #include "popup.h"
 #include "protocol.h"
@@ -30,18 +31,25 @@ public:
     Helper(ListWindow *window, Backends backends);
 
     QByteArray handle(const QByteArray &line);
+    void setPreferences(const Preferences *preferences);
+    bool tracksFocus() const;
+    void engineStopped();
 
 Q_SIGNALS:
-    void hidden();
+    void shown(int id);
+    void hidden(int id);
     void quitRequested();
+    void openRequested();
 
 private:
     struct Shown {
         std::optional<WindowInfo> window;
         Grid grid;
         QList<Item> items;
+        QString note;
         int selected = 0;
         QString focus;
+        int id = 0;
     };
 
     struct Located {
@@ -63,4 +71,5 @@ private:
     std::unique_ptr<FocusTracker> m_focus;
     Popup m_popup;
     std::optional<Shown> m_shown;
+    WindowOwners m_owners;
 };

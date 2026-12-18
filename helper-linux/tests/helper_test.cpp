@@ -8,8 +8,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <memory>
+#include <unistd.h>
 
 namespace
 {
@@ -18,8 +20,23 @@ class FakeSurface : public PopupSurface
 {
 public:
     void place(const QRect &rect, QScreen *) override { places.append(rect); }
+    void show(QWindow *window) override
+    {
+        if (drawsItself) drawn = true;
+        else window->show();
+    }
+    void hide(QWindow *window) override
+    {
+        drawn = false;
+        window->hide();
+    }
+    bool visible(const QWindow *window) const override { return drawsItself ? drawn : window->isVisible(); }
+    void redraw() override { ++redraws; }
 
     QList<QRect> places;
+    bool drawsItself = false;
+    bool drawn = false;
+    int redraws = 0;
 };
 
 class FakeLocator : public WindowLocator
@@ -128,6 +145,82 @@ private Q_SLOTS:
         QCOMPARE(rig.hidden->count(), 0);
     }
 
+    void engineHearsWhichListWasShownAndWhichClosed()
+    {
+        Rig rig;
+        QSignalSpy shown(rig.helper.get(), &Helper::shown);
+        QByteArray request = showRequest;
+        request.replace(R"("cmd":"show")", R"("cmd":"show","id":7)");
+        rig.send(request);
+        QCOMPARE(shown.count(), 0);
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 7);
+
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(request)));
+        QCOMPARE(shown.takeFirst().at(0).toInt(), 7);
+        rig.locator->activate(std::nullopt);
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 7);
+    }
+
+    void listStaysClosedWhileAnotherAppIsInFront()
+    {
+        Rig rig;
+        WindowInfo terminal = konsole;
+        terminal.pid = getppid();
+        WindowInfo browser = konsole;
+        browser.id = QStringLiteral("w2");
+        browser.pid = 1 << 23;
+        QByteArray request = showRequest;
+        request.replace(R"("cmd":"show")", R"("cmd":"show","id":9,"pid":)" + QByteArray::number(getpid()));
+
+        rig.locator->activate(browser);
+        QVERIFY(ok(rig.send(request)));
+        rig.locator->activate(terminal);
+        rig.hidden->clear();
+        QVERIFY(ok(rig.send(request)));
+        rig.locator->activate(browser);
+        rig.hidden->clear();
+        QCOMPARE(error(rig.send(request)), QStringLiteral("terminal not in front"));
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 9);
+        QVERIFY(!rig.window.isVisible());
+    }
+
+    void listClosesWhenTheEngineStops()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        rig.helper->engineStopped();
+        QVERIFY(!rig.window.isVisible());
+        QCOMPARE(rig.hidden->count(), 1);
+    }
+
+    void gridOutOfRangeIsRefusedAndClosesTheList()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        QByteArray request = showRequest;
+        request.replace(R"("cmd":"show")", R"("cmd":"show","id":8)").replace(R"("cols":100)", R"("cols":0)");
+        QCOMPARE(error(rig.send(request)), QStringLiteral("bad request"));
+        QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 8);
+        QVERIFY(!rig.window.isVisible());
+    }
+
+    void surfaceThatDrawsTheListNeverShowsTheWindow()
+    {
+        Rig rig;
+        rig.surface->drawsItself = true;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        QVERIFY(rig.surface->drawn);
+        QVERIFY(!rig.window.isVisible());
+        QVERIFY(ok(rig.send(R"({"cmd":"select","index":1})")));
+        QCOMPARE(rig.surface->redraws, 1);
+        QVERIFY(ok(rig.send(R"({"cmd":"hide"})")));
+        QVERIFY(!rig.surface->drawn);
+    }
+
     void noActiveWindowOpensNothing()
     {
         Rig rig;
@@ -153,6 +246,7 @@ private Q_SLOTS:
         const QJsonObject reply = rig.send(showRequest);
         QCOMPARE(error(reply), QStringLiteral("no way to place the list on this desktop"));
         QCOMPARE(rig.hidden->count(), 1);
+        QCOMPARE(rig.send(R"({"cmd":"probe"})").value(QLatin1String("placeable")).toBool(), false);
     }
 
     void movedWindowPlacesTheListAgain()
@@ -166,6 +260,47 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.size(), 2);
         QCOMPARE(rig.surface->places.at(1).topLeft(), QPoint(90, 142));
         QCOMPARE(rig.hidden->count(), 0);
+    }
+
+    void noteAddsAFooterThatStaysWhenTheWindowMoves()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        const int plain = rig.surface->places.at(0).height();
+        QByteArray noted = showRequest;
+        noted.replace(R"("selected":0})", R"("selected":0,"note":"nest is not installed"})");
+        QVERIFY(ok(rig.send(noted)));
+        QVERIFY(rig.surface->places.at(1).height() > plain);
+        WindowInfo moved = konsole;
+        moved.client.translate(10, 20);
+        rig.locator->activate(moved);
+        QCOMPARE(rig.surface->places.at(2).height(), rig.surface->places.at(1).height());
+    }
+
+    void openAsksForSettings()
+    {
+        Rig rig;
+        QSignalSpy opened(rig.helper.get(), &Helper::openRequested);
+        QVERIFY(ok(rig.send(R"({"cmd":"open"})")));
+        QCOMPARE(opened.count(), 1);
+    }
+
+    void compactListIsSmallerWhenItOpens()
+    {
+        QTemporaryDir dir;
+        Preferences preferences({dir.filePath(QStringLiteral("config")), dir.filePath(QStringLiteral("state")), dir.filePath(QStringLiteral("autostart"))});
+        Rig rig;
+        rig.helper->setPreferences(&preferences);
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        const QSize regular = rig.surface->places.at(0).size();
+        rig.send(R"({"cmd":"hide"})");
+        preferences.setCompact(true);
+        QVERIFY(ok(rig.send(showRequest)));
+        const QSize compact = rig.surface->places.at(1).size();
+        QVERIFY(compact.height() < regular.height());
+        QVERIFY(compact.width() <= regular.width());
     }
 
     void anotherActiveWindowClosesTheList()

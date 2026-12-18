@@ -16,7 +16,7 @@ describe("socket writer", () => {
     const out = writer(peer!);
     out.write("x".repeat(1 << 20));
     expect(closed).toBe(false);
-    out.write("x".repeat(16384));
+    out.write("x".repeat(1 << 20));
     expect(closed).toBe(true);
     reader.end();
     server.stop(true);

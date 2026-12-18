@@ -1,6 +1,7 @@
 #pragma once
 
 #include "placement.h"
+#include "preferences.h"
 #include "protocol.h"
 
 #include <QFont>
@@ -21,6 +22,10 @@ struct Metrics {
     qreal minWidth = 260;
     qreal detailGap = 16;
     qreal corner = 9;
+    int labelSize = 13;
+    int detailSize = 12;
+
+    static Metrics compact();
 };
 
 class ListWindow : public QRasterWindow
@@ -32,23 +37,28 @@ public:
 
     ListWindow();
 
-    QSize sizeFor(const QList<Item> &items) const;
-    void setColors(const QPalette &colors);
-    void setItems(const QList<Item> &items, int selected);
+    QSize sizeFor(const QList<Item> &items, const QString &note = {}) const;
+    void setLook(const QPalette &colors, const Metrics &metrics);
+    void setItems(const QList<Item> &items, const QString &note, int selected);
     void select(int index);
     void paint(QPainter &painter, const QSizeF &size, const QPalette &palette) const;
+    QImage render(const QSize &size, qreal ratio) const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     QRectF rowRect(int index, qreal width) const;
+    qreal footerHeight() const;
+    void paintNote(QPainter &painter, const QSizeF &size, const QColor &color) const;
 
     Metrics m_metrics;
+    QString m_icons;
     QFont m_labelFont;
     QFont m_detailFont;
     QPalette m_colors;
     QList<Item> m_items;
+    QString m_note;
     int m_selected = -1;
 };
 
@@ -59,12 +69,15 @@ public:
 
     Popup(ListWindow *window, PopupSurface *surface);
 
-    QRect show(const QList<Item> &items, int selected, const Placement &placement, QScreen *screen);
+    void setPreferences(const Preferences *preferences);
+
+    QRect show(const QList<Item> &items, const QString &note, int selected, const Placement &placement, QScreen *screen);
     void select(int index);
     void hide();
 
 private:
     ListWindow *m_window;
     PopupSurface *m_surface;
+    const Preferences *m_preferences = nullptr;
     int m_width = 0;
 };

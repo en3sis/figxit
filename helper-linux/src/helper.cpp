@@ -48,16 +48,42 @@ Helper::Helper(ListWindow *window, Backends backends)
     if (m_focus) connect(m_focus.get(), &FocusTracker::focusChanged, this, &Helper::focusChanged);
 }
 
+void Helper::setPreferences(const Preferences *preferences)
+{
+    m_popup.setPreferences(preferences);
+}
+
+bool Helper::tracksFocus() const
+{
+    return m_focus != nullptr;
+}
+
 QByteArray Helper::handle(const QByteArray &line)
 {
     const std::optional<Request> request = Request::parse(line);
-    if (!request) return statusReply(false, QStringLiteral("bad request"));
+    if (!request) {
+        if (const std::optional<int> id = Request::idOf(line)) {
+            forget(false);
+            Q_EMIT hidden(*id);
+        }
+        return statusReply(false, QStringLiteral("bad request"));
+    }
     const QString &cmd = request->cmd;
     if (cmd == QLatin1String("show")) {
         if (!request->grid || !request->items) return statusReply(false, QStringLiteral("show needs grid and items"));
-        m_shown = Shown{m_locator ? m_locator->active() : std::nullopt, *request->grid, *request->items, request->selected, {}};
+        const std::optional<WindowInfo> active = m_locator ? m_locator->active() : std::nullopt;
+        if (active) m_owners.saw(active->pid);
+        if (active && m_owners.elsewhere(request->pid, active->pid)) {
+            forget(false);
+            Q_EMIT hidden(request->id);
+            return statusReply(false, QStringLiteral("terminal not in front"));
+        }
+        m_shown = Shown{active, *request->grid, *request->items, request->note, request->selected, {}, request->id};
         const QString why = place();
-        if (why.isEmpty()) return statusReply(true);
+        if (why.isEmpty()) {
+            Q_EMIT shown(request->id);
+            return statusReply(true);
+        }
         forget(true);
         return statusReply(false, why);
     }
@@ -71,7 +97,10 @@ QByteArray Helper::handle(const QByteArray &line)
         forget(false);
         return statusReply(true);
     }
-    if (cmd == QLatin1String("open")) return statusReply(true);
+    if (cmd == QLatin1String("open")) {
+        Q_EMIT openRequested();
+        return statusReply(true);
+    }
     if (cmd == QLatin1String("quit")) {
         forget(false);
         Q_EMIT quitRequested();
@@ -94,7 +123,8 @@ Helper::Located Helper::locate(const Grid &grid, const WindowInfo &target)
 
 QByteArray Helper::probe(const std::optional<Grid> &grid)
 {
-    QJsonObject reply{{QStringLiteral("axTrusted"), m_focus != nullptr}};
+    QJsonObject reply{{QStringLiteral("axTrusted"), m_focus != nullptr}, {QStringLiteral("placeable"), m_surface && m_surface->ready()}};
+    if (m_surface && !m_surface->desktop().isEmpty()) reply.insert(QStringLiteral("desktop"), m_surface->desktop());
     const std::optional<WindowInfo> window = m_locator ? m_locator->active() : std::nullopt;
     if (window) {
         reply.insert(QStringLiteral("app"), window->appId);
@@ -114,7 +144,7 @@ QString Helper::place()
     if (!m_surface) return QStringLiteral("no way to place the list on this desktop");
     if (!m_shown->window) {
         if (m_locator) return QStringLiteral("no terminal window");
-        m_popup.show(m_shown->items, m_shown->selected, fixedPlacement(), nullptr);
+        m_popup.show(m_shown->items, m_shown->note, m_shown->selected, fixedPlacement(), nullptr);
         return {};
     }
     const WindowInfo &target = *m_shown->window;
@@ -133,7 +163,7 @@ QString Helper::place()
         if (debugging()) std::fprintf(stderr, " -> %s\n", fitted.split ? "split" : "no place");
         return fitted.split ? QStringLiteral("split pane") : QStringLiteral("no place for the list");
     }
-    const QRect rect = m_popup.show(m_shown->items, m_shown->selected, *fitted.placement, located.screen);
+    const QRect rect = m_popup.show(m_shown->items, m_shown->note, m_shown->selected, *fitted.placement, located.screen);
     if (debugging()) {
         const Placement &p = *fitted.placement;
         std::fprintf(stderr, " -> cell=%.2fx%.2f x=%.1f yTop=%.1f popup=%d,%d %dx%d\n", p.cellW, p.cellH, p.x, p.yTop, rect.x(), rect.y(), rect.width(),
@@ -142,10 +172,16 @@ QString Helper::place()
     return {};
 }
 
+void Helper::engineStopped()
+{
+    if (m_shown) forget(true);
+}
+
 void Helper::windowChanged()
 {
-    if (!m_shown || !m_shown->window) return;
     const std::optional<WindowInfo> active = m_locator->active();
+    if (active) m_owners.saw(active->pid);
+    if (!m_shown || !m_shown->window) return;
     if (!active || active->id != m_shown->window->id) return forget(true);
     if (*active == *m_shown->window) return;
     m_shown->window = active;
@@ -159,7 +195,8 @@ void Helper::focusChanged()
 
 void Helper::forget(bool tellEngine)
 {
+    const int id = m_shown ? m_shown->id : 0;
     m_shown.reset();
     m_popup.hide();
-    if (tellEngine) Q_EMIT hidden();
+    if (tellEngine) Q_EMIT hidden(id);
 }

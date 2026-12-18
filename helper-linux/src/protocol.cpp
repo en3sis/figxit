@@ -4,11 +4,20 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRectF>
+#include <cmath>
 
 static std::optional<double> number(const QJsonObject &object, const char *key)
 {
     const QJsonValue value = object.value(QLatin1String(key));
     return value.isDouble() ? std::optional(value.toDouble()) : std::nullopt;
+}
+
+static bool valid(const Grid &grid)
+{
+    const auto within = [](int value, int low, int high) { return value >= low && value <= high; };
+    const auto size = [](double value) { return std::isfinite(value) && value >= 0; };
+    return within(grid.cols, 1, 10000) && within(grid.rows, 1, 10000) && within(grid.col, 0, grid.cols) && within(grid.row, 0, grid.rows)
+        && size(grid.cellPxW.value_or(0)) && size(grid.cellPxH.value_or(0)) && size(grid.padX) && size(grid.padY);
 }
 
 static Grid gridFrom(const QJsonObject &object)
@@ -54,16 +63,31 @@ std::optional<Request> Request::parse(const QByteArray &line)
 
     Request request;
     request.cmd = cmd.toString();
+    request.id = object.value(QLatin1String("id")).toInt(0);
+    request.pid = object.value(QLatin1String("client")).toInteger(object.value(QLatin1String("pid")).toInteger());
     if (object.value(QLatin1String("grid")).isObject()) request.grid = gridFrom(object.value(QLatin1String("grid")).toObject());
+    if (request.grid && !valid(*request.grid)) return std::nullopt;
     if (object.value(QLatin1String("items")).isArray()) request.items = itemsFrom(object.value(QLatin1String("items")).toArray());
+    request.note = object.value(QLatin1String("note")).toString();
     request.selected = object.value(QLatin1String("selected")).toInt(0);
     request.caret = object.value(QLatin1String("caret")).toInt(0);
     return request;
 }
 
+std::optional<int> Request::idOf(const QByteArray &line)
+{
+    const QJsonValue id = QJsonDocument::fromJson(line).object().value(QLatin1String("id"));
+    return id.isDouble() ? std::optional(id.toInt()) : std::nullopt;
+}
+
 QList<Item> parseItems(const QByteArray &json)
 {
     return itemsFrom(QJsonDocument::fromJson(json).array());
+}
+
+QByteArray popupEvent(const QString &event, int id)
+{
+    return QJsonDocument(QJsonObject{{QStringLiteral("event"), event}, {QStringLiteral("id"), id}}).toJson(QJsonDocument::Compact);
 }
 
 QByteArray statusReply(bool ok, const QString &error)

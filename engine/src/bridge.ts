@@ -1,7 +1,8 @@
 import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { launchApp } from "./launch";
+import { canonical, FIONREAD, LIBC, openIoctl, TIOCSTI, type Ioctl } from "./libc";
 import { ENGINE_SOCK } from "./paths";
 import { writer, type Writer } from "./socket";
 
@@ -18,9 +19,6 @@ const PASTE_MS = 2000;
 const PASTE_LIMIT = 1 << 22;
 const ROTATE = 65536;
 const FOLLOW_TURNS = 50;
-const FIONREAD = 0x4004667f;
-const TIOCSTI = 0x80017472;
-const ICANON = 0x100n;
 const SIGTTIN = 21;
 const SIGTTOU = 22;
 const SIG_IGN = 1n;
@@ -133,7 +131,7 @@ export function current(lines: string[]): string[] {
   });
 }
 
-function handBack(ioctl: (fd: number, request: number, arg: Pointer) => number, fd: number, keys: Uint8Array): boolean {
+function handBack(ioctl: Ioctl, fd: number, keys: Uint8Array): boolean {
   const count = new Int32Array(1);
   if (ioctl(fd, FIONREAD, ptr(count)) !== 0 || count[0]) return false;
   const byte = new Uint8Array(1);
@@ -146,14 +144,8 @@ function handBack(ioctl: (fd: number, request: number, arg: Pointer) => number, 
 
 export function retype(keys: Uint8Array): boolean {
   try {
-    const { __ioctl, tcgetattr } = dlopen("libSystem.B.dylib", {
-      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-      tcgetattr: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
-    }).symbols;
     const fd = openSync("/dev/tty", "r");
-    const mode = new BigUint64Array(9);
-    if (tcgetattr(fd, ptr(mode)) !== 0 || mode[3]! & ICANON) return false;
-    return handBack(__ioctl, fd, keys);
+    return !canonical(fd) && handBack(openIoctl(), fd, keys);
   } catch {
     return false;
   }
@@ -329,13 +321,13 @@ export function launcher(sock: string, env: Record<string, string | undefined>, 
 
 function system() {
   try {
-    return dlopen("libSystem.B.dylib", {
+    const { symbols } = dlopen(LIBC, {
       select: { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
       signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
       tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
       getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
-      __ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-    }).symbols;
+    });
+    return { ...symbols, ioctl: openIoctl() };
   } catch {
     return null;
   }
@@ -397,7 +389,7 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
   function retype(keys: Buffer, until: number) {
     if (!calls || keys.length > MAX_INPUT || Date.now() >= until) return;
     const fd = source();
-    if (fd !== null) handBack(calls.__ioctl, fd, keys);
+    if (fd !== null) handBack(calls.ioctl, fd, keys);
   }
 
   function locate(cols: string, lines: string, hold: () => void): Located {

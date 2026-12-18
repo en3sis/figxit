@@ -60,7 +60,9 @@ void Server::read(QLocalSocket *socket)
         buffer.remove(0, newline + 1);
         if (line.trimmed().isEmpty()) continue;
         const QByteArray reply = m_handler(line);
-        if (!reply.isEmpty()) socket->write(reply + '\n');
+        if (reply.isEmpty()) continue;
+        socket->write(reply + '\n');
+        socket->flush();
     }
     if (m_pending.contains(socket)) m_pending.insert(socket, buffer);
 }

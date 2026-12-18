@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private var status: StatusController?
     private let popup = PopupController()
-    private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, items: [Item], selected: Int, caret: Int, id: Int)?
+    private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, items: [Item], note: String?, selected: Int, caret: Int, id: Int)?
     private var seen: [Int: (window: Int?, floating: Bool)] = [:]
     private var hosts: [pid_t: Terminal?] = [:]
     private let caret: CaretClient
@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .kept: break
         case .hidden: dismiss(shown.id)
         case .caret: placeAtCaret()
-        case .placed(let placement): popup.show(items: shown.items, selected: shown.selected, placement: placement)
+        case .placed(let placement): popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: placement)
         }
     }
 
@@ -327,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         caret.ask { [weak self] rect in
             guard let self = self, let shown = self.shown, shown.id == id else { return }
             guard let rect = rect, Geometry.frontTerminal()?.pid == shown.terminal.pid else { return self.dismiss(id) }
-            self.popup.show(items: shown.items, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
+            self.popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
             self.report("shown", id)
         }
     }
@@ -368,14 +368,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 target = found
                 placement = placed
             }
-            shown = (target.terminal, target.floating, target.window?.id, target.window?.frame, grid, items, request.selected ?? 0, request.caret ?? 0, id)
+            shown = (target.terminal, target.floating, target.window?.id, target.window?.frame, grid, items, request.note, request.selected ?? 0, request.caret ?? 0, id)
             watch()
             guard let placement = placement else {
                 placeAtCaret()
                 return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
             }
             observe(pid: target.terminal.pid)
-            popup.show(items: items, selected: request.selected ?? 0, placement: placement)
+            popup.show(items: items, note: request.note, selected: request.selected ?? 0, placement: placement)
             report("shown", id)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: placement))
         case "select":
@@ -411,13 +411,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-func snapshot(itemsPath: String, outPath: String, dark: Bool, scale: CGFloat) -> Never {
+func snapshot(itemsPath: String, outPath: String, dark: Bool, scale: CGFloat, note: String?) -> Never {
     guard let data = FileManager.default.contents(atPath: itemsPath),
           let items = try? JSONDecoder().decode([Item].self, from: data)
     else { exit(2) }
-    let view = ListView(frame: NSRect(origin: .zero, size: ListView.size(for: items)))
+    let view = ListView(frame: NSRect(origin: .zero, size: ListView.size(for: items, note: note)))
     view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     view.items = items
+    view.note = note
     view.selected = 0
     view.background = dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)
     guard let rep = NSBitmapImageRep(
@@ -440,7 +441,8 @@ if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "snapshot" {
         itemsPath: CommandLine.arguments[2],
         outPath: CommandLine.arguments[3],
         dark: CommandLine.arguments.count > 4 && CommandLine.arguments[4] == "dark",
-        scale: CommandLine.arguments.count > 5 ? CGFloat(Double(CommandLine.arguments[5]) ?? 2) : 2
+        scale: CommandLine.arguments.count > 5 ? CGFloat(Double(CommandLine.arguments[5]) ?? 2) : 2,
+        note: CommandLine.arguments.count > 6 ? CommandLine.arguments[6] : nil
     )
 }
 if CommandLine.arguments.count >= 6, CommandLine.arguments[1] == "snapshot-scene" {

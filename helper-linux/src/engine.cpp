@@ -5,6 +5,8 @@
 #include <QTimer>
 #include <cmath>
 
+constexpr int duplicate = 3;
+
 std::unique_ptr<EngineSupervisor> EngineSupervisor::create()
 {
     if (qEnvironmentVariableIsSet("FIGXIT_NO_ENGINE")) return nullptr;
@@ -19,6 +21,9 @@ EngineSupervisor::EngineSupervisor(QString program)
 {
     m_process.setProgram(m_program);
     m_process.setArguments({QStringLiteral("daemon")});
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("FIGXIT_PARENT"), QString::number(QCoreApplication::applicationPid()));
+    m_process.setProcessEnvironment(environment);
     m_process.setStandardInputFile(QProcess::nullDevice());
     m_process.setStandardOutputFile(QProcess::nullDevice());
     m_process.setStandardErrorFile(QProcess::nullDevice());
@@ -43,6 +48,7 @@ void EngineSupervisor::start()
 void EngineSupervisor::exited()
 {
     if (m_stopping) return;
+    if (m_process.exitCode() != duplicate) Q_EMIT stopped();
     m_failures = m_started.isValid() && m_started.elapsed() < 5000 ? m_failures + 1 : 0;
     if (m_failures >= 5) return;
     QTimer::singleShot(int(500 * std::pow(2, m_failures)), this, [this] {

@@ -102,6 +102,7 @@ _figxit_prompt() {
   [[ ${TERM-} == dumb || -n ${STY-} || ${PS0-} == *$'\e[?1004l' ]] || PS0+=$'\e[?1004l'
   _figxit_drain
   _figxit_aliases
+  _figxit_commands
   _figxit_send L
   return 0
 }

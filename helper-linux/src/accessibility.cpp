@@ -69,9 +69,9 @@ qint64 AccessibleFocus::pidOf(const QString &service)
                                                                            QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetConnectionUnixProcessID"))
                                                 << service,
                                             QDBus::Block, timeoutMs);
-    const qint64 value = pid.isValid() ? pid.value() : 0;
-    m_pids.insert(service, value);
-    return value;
+    if (!pid.isValid()) return 0;
+    m_pids.insert(service, pid.value());
+    return pid.value();
 }
 
 std::optional<QRectF> AccessibleFocus::extents(const Node &node)

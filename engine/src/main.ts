@@ -13,6 +13,7 @@ Usage:
   figxit open        Show the menu bar icon and open Settings
   figxit stop        Stop them
   figxit doctor      Check the installation
+  figxit update      Install the latest version on Linux. On macOS, the app updates itself
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
@@ -28,7 +29,7 @@ async function reachable(path: string): Promise<boolean> {
   }
 }
 
-async function accessibility(): Promise<boolean | null> {
+async function probeHelper(): Promise<Record<string, unknown> | null> {
   return new Promise((resolve) => {
     let reply = "";
     const timer = setTimeout(() => resolve(null), 300);
@@ -44,15 +45,14 @@ async function accessibility(): Promise<boolean | null> {
           while ((newline = reply.indexOf("\n")) >= 0) {
             const line = reply.slice(0, newline);
             reply = reply.slice(newline + 1);
-            let trusted: boolean | null = null;
+            let probe: Record<string, unknown> | null = null;
             try {
-              const message = JSON.parse(line);
-              if (message.event !== undefined) continue;
-              trusted = Boolean(message.axTrusted);
+              probe = JSON.parse(line);
             } catch {}
+            if (probe?.event !== undefined) continue;
             clearTimeout(timer);
             socket.end();
-            return resolve(trusted);
+            return resolve(probe);
           }
         },
       },
@@ -123,7 +123,7 @@ function rcDir(name: string): string {
 }
 
 function setupFile(name: string): string {
-  if (name !== "bash") return join(rcDir(name), RC[name]![0]!);
+  if (name !== "bash" || process.platform !== "darwin") return join(rcDir(name), RC[name]![0]!);
   const logins = [".bash_profile", ".bash_login", ".profile"].map((rc) => join(homedir(), rc));
   const login = logins.find((file) => existsSync(file));
   if (!login) return logins[0]!;
@@ -329,14 +329,18 @@ async function gone(path: string): Promise<boolean> {
   return false;
 }
 
+function byHand(name: string): string {
+  return process.platform === "darwin" ? `Quit ${name} in Activity Monitor.` : `Run pkill -f ${name} to quit it.`;
+}
+
 async function stop(): Promise<number> {
   const helper = await quitHelper();
   if (helper === false) {
-    console.error("figxit stop: the popup helper did not answer. Quit figxit-helper in Activity Monitor.");
+    console.error(`figxit stop: the popup helper did not answer. ${byHand("figxit-helper")}`);
     return 1;
   }
   if (helper && !(await gone(HELPER_SOCK))) {
-    console.error("figxit stop: the popup helper is still running. Quit figxit-helper in Activity Monitor.");
+    console.error(`figxit stop: the popup helper is still running. ${byHand("figxit-helper")}`);
     return 1;
   }
   if (await reachable(ENGINE_SOCK)) {
@@ -347,7 +351,7 @@ async function stop(): Promise<number> {
       engine.end();
     } catch {}
     if (!(await gone(ENGINE_SOCK))) {
-      console.error("figxit stop: the engine is still running. Quit figxit-engine in Activity Monitor.");
+      console.error(`figxit stop: the engine is still running. ${byHand("figxit-engine")}`);
       return 1;
     }
   } else if (helper === null) {
@@ -446,7 +450,15 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ],
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
-  const access = fromApp ? null : await accessibility();
+  const probe = fromApp ? null : await probeHelper();
+  const access = probe ? Boolean(probe.axTrusted) : null;
+  if (typeof probe?.placeable === "boolean") {
+    const gnome = probe.desktop === "gnome";
+    const missing = gnome
+      ? "the Figxit GNOME Shell extension is not loaded or is out of date. Log out and back in to load it"
+      : "the list needs KDE Plasma 6.6 or later or GNOME 50 on Wayland, so it does not show on this desktop";
+    checks.push([probe.placeable, "desktop", probe.placeable ? (gnome ? "GNOME" : "KDE Plasma") : missing]);
+  }
   checks.push(...shellRows(json), [tmux !== null, "tmux", tmux ?? "optional"]);
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
@@ -513,6 +525,8 @@ switch (command) {
     process.exit(await stop());
   case "extras":
     process.exit(await extrasCommand(process.argv.slice(3)));
+  case "update":
+    process.exit(await (await import("./update")).update(process.argv.slice(3)));
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":

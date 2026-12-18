@@ -1,12 +1,12 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
-import { dlopen, FFIType, ptr } from "bun:ffi";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
 import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
-import { aliasesFor, shellAliases, sweepAliases } from "./aliases";
+import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
+import { ignored } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
@@ -62,6 +62,8 @@ interface Session {
   prompted: string | null;
   pid: string;
   aliases: ReadonlyMap<string, string>;
+  commands: Commands | null;
+  note: string | undefined;
 }
 
 const history = new History();
@@ -164,17 +166,6 @@ async function quit() {
   process.exit(0);
 }
 
-function ignored(signal: number): boolean {
-  try {
-    const kinds = { args: [FFIType.i32, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } as const;
-    const { sigaction } = dlopen("libSystem.B.dylib", { sigaction: kinds }).symbols;
-    const action = new BigUint64Array(2);
-    return sigaction(signal, null, ptr(action)) === 0 && action[0] === 1n;
-  } catch {
-    return false;
-  }
-}
-
 function count(change: number) {
   shells += change;
   try {
@@ -219,7 +210,7 @@ function render(s: Session, scrolled = false) {
   s.showId = ++shows;
   s.showSeq = s.seq;
   if (!scrolled) s.fresh = false;
-  helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
+  helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
 }
 
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
@@ -229,6 +220,7 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
   s.lead = result.lead ?? 0;
+  s.note = result.note;
   const index = previous === undefined ? -1 : result.items.findIndex((item) => item.label === previous);
   s.selected = Math.max(index, 0);
   s.scroll = 0;
@@ -305,7 +297,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   const seq = ++s.seq;
   s.fresh = false;
   s.navigated = false;
-  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq);
+  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined);
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
@@ -427,9 +419,11 @@ function onLine(s: Session, line: string, latest: boolean) {
       s.herdr = s.term === "herdr" && f[6] && f[7] ? { pane: f[6], socket: f[7], bin: f[8] || "herdr" } : null;
       s.pid = f[1] ?? "";
       s.aliases = shellAliases(s.pid);
+      s.commands = shellCommands(s.pid);
       break;
     case "U":
       s.aliases = shellAliases(s.pid);
+      s.commands = shellCommands(s.pid);
       break;
     case "C":
       if (Number(f[1]) === s.seq) s.cursor?.(parseShell(f.slice(2), termPad(s.term)));
@@ -572,6 +566,8 @@ function serve() {
           prompted: null,
           pid: "",
           aliases: new Map(),
+          commands: null,
+          note: undefined,
         };
       },
       data(socket, chunk) {

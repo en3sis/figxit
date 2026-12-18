@@ -1,0 +1,8 @@
+{
+  "uuid": "figxit@figxit.com",
+  "name": "Figxit",
+  "description": "Shows the Figxit completion list under the cursor in the terminal. Installed and updated by Figxit.",
+  "url": "https://github.com/en3sis/figxit",
+  "shell-version": ["50"],
+  "version-name": "1"
+}
