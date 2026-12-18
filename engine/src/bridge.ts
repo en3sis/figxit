@@ -1,6 +1,7 @@
 import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
+import { launchApp } from "./launch";
 import { ENGINE_SOCK } from "./paths";
 import { writer, type Writer } from "./socket";
 
@@ -305,7 +306,7 @@ function stopped(dir: string): boolean {
   }
 }
 
-export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void) {
+export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void, open = (app: string) => spawn(["open", "-g", app])) {
   let at = 0;
   let wait = RETRY_MS;
   return {
@@ -314,10 +315,10 @@ export function launcher(sock: string, env: Record<string, string | undefined>, 
       at = now + wait;
       wait = Math.min(wait * 2, LAUNCH_MS);
       const home = env.FIGXIT_HOME;
-      if (env.FIGXIT_APP) spawn(["open", "-g", env.FIGXIT_APP]);
+      if (env.FIGXIT_APP) open(env.FIGXIT_APP);
       else if (!env.FIGXIT_AUTOSTART) return;
       else if (env.FIGXIT_ENGINE) spawn(["sh", "-c", `${env.FIGXIT_ENGINE} >/dev/null 2>&1 &`]);
-      else if (home && existsSync(join(home, "dist/Figxit.app"))) spawn(["open", "-g", join(home, "dist/Figxit.app")]);
+      else if (home && existsSync(join(home, "dist/Figxit.app"))) open(join(home, "dist/Figxit.app"));
     },
     connected() {
       at = 0;
@@ -551,7 +552,7 @@ export async function bridge(args: string[]) {
   const calls = system();
   for (const signal of [SIGTTIN, SIGTTOU]) calls?.signal(signal, SIG_IGN);
   const tty = terminal(dir ? 0 : parent, calls);
-  const app = launcher(ENGINE_SOCK, process.env, (command) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
+  const app = launcher(ENGINE_SOCK, process.env, (command) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }), (path) => void launchApp(path));
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
