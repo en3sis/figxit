@@ -1,9 +1,9 @@
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
-import { escapePath, fileCandidates, lookup, queryHead, type GenContext, type Lookup } from "./generators";
+import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
-import { commandIcon, emit, list, loadSpec, locate, toCandidate, type Emitted, type Spec } from "./specs";
+import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";
 
@@ -19,6 +19,11 @@ export interface Result {
   more: Promise<Suggestion | null> | null;
 }
 
+interface Password {
+  option: string;
+  values?: string;
+}
+
 const MAX_ITEMS = 40;
 const MAX_TOKEN = 48;
 const UNSAFE = /['"`$\\*?<>!{}\[\]]/;
@@ -26,19 +31,92 @@ const SHELL = /['"`$\\*?<>!{}\[\];&|()\n]/;
 const BARE = /[\s#]/;
 const OPTION_VALUE = /^(--?[^\s=]+)=/;
 const SECRET =
-  /(key|token|secret|passwd|password|pass|pwd|pw|auth|bearer|credential)s?(?![a-z])[\w.-]*[=:]|:\/\/[^\/@\s]+:[^@\s]+@|^(gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|eyJ)|^[A-Za-z0-9+_=-]{32,}$/i;
-const SECRET_FLAG = /^(-[pua]|--?(password|passwd|pass|token|secret|key|apikey|api-key|auth|bearer|user))$/i;
+  /(key|token|secret|passwd|password|pass|pwd|pw|auth|bearer|credential)s?(?![a-z])[\w.-]*[=:]|:\/\/[^\/@\s]+:[^@\s]+@|^-u[^\s:]+:.|^(gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|eyJ)|^[A-Za-z0-9+_=-]{32,}$/i;
+const SECRET_FLAG = /^(-[pua]|--?(password|passwd|passphrase|pass|token|secret|key|apikey|api-key|auth|bearer|user))$/i;
+const SECRET_ARG = /pass|secret|token/i;
+const PASSWORDS: Record<string, Password> = {
+  "7z": { option: "-p" },
+  mariadb: { option: "-p", values: "DPSehu" },
+  "mariadb-admin": { option: "-p", values: "PSchiuw" },
+  "mariadb-dump": { option: "-p", values: "DPSThjruw" },
+  mysqladmin: { option: "-p", values: "PSchiuw" },
+  mysqldump: { option: "-p", values: "DPSThjruw" },
+  sshpass: { option: "-p", values: "Pdf" },
+  zip: { option: "-P" },
+};
 
-export function secretLike(token: string, previous?: string): boolean {
-  return SECRET.test(token) || (previous !== undefined && SECRET_FLAG.test(previous));
+function passwordOf(command: string | undefined): Password | undefined {
+  return command !== undefined && Object.hasOwn(PASSWORDS, command) ? PASSWORDS[command] : undefined;
+}
+
+function takesSecret(path: Spec[], command: string | undefined, option: string): boolean {
+  if (passwordOf(command)?.option === option) return true;
+  return nodes(findOption(path, option)?.args).some((arg) => SECRET_ARG.test(arg.name ?? ""));
+}
+
+function takesValue(path: Spec[], command: string | undefined, letter: string): boolean {
+  const option = findOption(path, `-${letter}`);
+  if (option) return nodes(option.args).length > 0;
+  const values = passwordOf(command)?.values;
+  return values === undefined || values.includes(letter);
+}
+
+function secretCheck(previous: string | undefined, path: Spec[], command: string | undefined): (token: string) => boolean {
+  const letters = new Map<string, "secret" | "value" | "flag">();
+  const letterOf = (letter: string) => {
+    let kind = letters.get(letter);
+    if (kind === undefined) {
+      kind = takesSecret(path, command, `-${letter}`) ? "secret" : takesValue(path, command, letter) ? "value" : "flag";
+      letters.set(letter, kind);
+    }
+    return kind;
+  };
+  const secretEnd = (word: string) => {
+    if (!/^-[^-]/.test(word)) return -1;
+    for (let i = 1; i < word.length; i++) {
+      const kind = letterOf(word[i]!);
+      if (kind === "secret") return i + 1;
+      if (kind === "value") return -1;
+    }
+    return -1;
+  };
+  let afterSecret: boolean | undefined;
+  return (token) => {
+    if (SECRET.test(token)) return true;
+    afterSecret ??=
+      previous !== undefined && (SECRET_FLAG.test(previous) || takesSecret(path, command, previous) || secretEnd(previous) === previous.length);
+    if (afterSecret) return true;
+    const end = secretEnd(token);
+    return end > 0 && end < token.length;
+  };
+}
+
+export function secretLike(token: string, previous?: string, path: Spec[] = [], command?: string): boolean {
+  return secretCheck(previous, path, command)(token);
 }
 const EMPTY: Result = { now: null, more: null };
+const FOLDS: Record<string, string> = {
+  "\u00b5": "μ", "ß": "ss", "ŉ": "ʼn", "ſ": "s", "\u0345": "ι", "ς": "σ", "ϐ": "β", "ϑ": "θ", "ϕ": "φ", "ϖ": "π", "ϰ": "κ", "ϱ": "ρ", "ϵ": "ε",
+  "և": "եւ", "ᲀ": "в", "ᲁ": "д", "ᲂ": "о", "ᲃ": "с", "ᲄ": "т", "ᲅ": "т", "ᲆ": "ъ", "ᲇ": "ѣ", "ᲈ": "ꙋ", "ẚ": "aʾ",
+  "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st", "ﬓ": "մն", "ﬔ": "մե", "ﬕ": "մի", "ﬖ": "վն", "ﬗ": "մխ",
+};
+const UNFOLDED = new RegExp(`[${Object.keys(FOLDS).join("")}]`, "g");
+const DECOMPOSE = /[\u1e9b\u1f80-\u1fff]/;
+const ASCII = /^[\x00-\x7f]*$/;
+
+function fold(name: string): string {
+  if (ASCII.test(name)) return name.toLowerCase();
+  const lower = name.normalize("NFC").toLowerCase();
+  return (DECOMPOSE.test(lower) ? lower.normalize("NFD") : lower).replace(UNFOLDED, (c) => FOLDS[c]!).normalize("NFC");
+}
 
 export function matchScore(label: string, prefix: string): number {
   if (prefix === "") return 1;
-  const a = label.toLowerCase();
-  const b = prefix.toLowerCase();
-  if (a.startsWith(b)) return label.startsWith(prefix) ? 1 : 0.9;
+  const name = label.normalize("NFC");
+  const typed = prefix.normalize("NFC");
+  const a = fold(name);
+  const b = fold(typed);
+  if (a.startsWith(b)) return name.startsWith(typed) ? 1 : 0.9;
   const coverage = b.length / a.length;
   if (a.includes(b)) return 0.4 + 0.1 * coverage;
   let index = 0;
@@ -69,12 +147,13 @@ export async function suggest(
   history: History,
   now = Date.now(),
   aliases?: Aliases,
+  stale = () => false,
 ): Promise<Result> {
-  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases), buffer, cursor, cwd, history, now, aliases);
+  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale), buffer, cursor, cwd, history, now, aliases, stale);
   const head = buffer.slice(0, cursor);
   if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || !(await loadSpec(head))) return base;
 
-  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases);
+  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale);
   const ahead = (list: Suggestion | null): Suggestion | null => {
     const rows = (list?.items ?? [])
       .filter((item) => item.pick && !item.run && !item.label.startsWith("-"))
@@ -101,6 +180,7 @@ async function inside(
   history: History,
   now: number,
   aliases?: Aliases,
+  stale = () => false,
 ): Promise<Result> {
   const named = (list: Suggestion | null): number => {
     if (!list) return -1;
@@ -112,7 +192,7 @@ async function inside(
   const merge = async (list: Suggestion | null, wait: boolean): Promise<Suggestion | null> => {
     const at = named(list);
     if (!list || at < 0) return list;
-    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases);
+    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale);
     const found = await next;
     const inner = (wait && found.more ? await found.more : null) ?? found.now;
     if (!inner) return list;
@@ -138,14 +218,15 @@ async function complete(
   history: History,
   now: number,
   aliases?: Aliases,
+  stale = () => false,
 ): Promise<Result> {
   const after = buffer[cursor];
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
 
   const parsed = scan(buffer.slice(0, cursor));
-  if (parsed.quoted) return EMPTY;
-  const words = commandWords(parsed.segments[parsed.segments.length - 1]!);
+  if (parsed.quoted || parsed.comment) return EMPTY;
   const prefix = parsed.prefix;
+  const words = commandWords([...parsed.segments[parsed.segments.length - 1]!, prefix]).slice(0, -1);
   const depth = words.length;
   if (depth === 0 && prefix === "") return EMPTY;
   if (UNSAFE.test(prefix)) return EMPTY;
@@ -156,7 +237,7 @@ async function complete(
   const effectiveWords = typedSpec ? words : expanded;
   const command = effectiveWords[0];
   const spec = expandedSpec ?? typedSpec;
-  const project = projectCandidates(effectiveWords, prefix, cwd, spec !== null);
+  const project = projectCandidates(effectiveWords, prefix, cwd);
   // `--opt=value`: complete the value as the option's argument, then put `--opt=` back in front.
   const equals = spec ? OPTION_VALUE.exec(prefix) : null;
   const optionHead = equals?.[0] ?? "";
@@ -164,19 +245,21 @@ async function complete(
   const valueWords = equals ? [...effectiveWords, equals[1]!] : effectiveWords;
   let position = spec ? await locate(spec, valueWords, cwd) : null;
   if (equals) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
-  const generated = list<Spec>(position?.arg?.generators).some((generator) => !generator.template);
+  const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
-  const stats = history.nextTokens(words, cwd, repoRoot(cwd), now);
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
+  if (stale()) return EMPTY;
+  const stats = history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
+  const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);
 
   const files: Candidate[] = [];
   const slots: { found: Lookup; head: string; filtered: boolean }[] = [];
   if (emitted && !project.authoritative) {
     if (emitted.templates.size > 0) {
-      files.push(...fileCandidates(valuePrefix, cwd, !emitted.templates.has("filepaths")));
+      files.push(...fileCandidates(valuePrefix, cwd, !emitted.templates.has("filepaths"), matchScore));
     }
     if (project.candidates.length === 0) {
       const plain = ![...valueWords, valuePrefix].some((word) => SHELL.test(word) || BARE.test(word));
@@ -239,7 +322,7 @@ async function complete(
       if (claimed.has(token) || project.authoritative) continue;
       if (covered && stat.local === 0) continue;
       if (token.length > MAX_TOKEN || SHELL.test(token) || BARE.test(token)) continue;
-      if (secretLike(token, words[depth - 1])) continue;
+      if (secret(token)) continue;
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;
       if (pathLike(token) && stat.local === 0) continue;
       if (depth === 0 && (stat.count < 2 || RESERVED.has(token))) continue;
@@ -253,9 +336,11 @@ async function complete(
     }
 
     let exact: Candidate | undefined;
+    const word = prefix.normalize("NFC");
+    const folded = fold(prefix);
     if (prefix !== "") {
       for (const candidate of merged.values()) {
-        if (candidate.label === prefix || candidate.aliases?.includes(prefix)) {
+        if (candidate.label.normalize("NFC") === word || candidate.aliases?.includes(prefix)) {
           exact = candidate;
           break;
         }
@@ -276,19 +361,24 @@ async function complete(
 
     let items: Candidate[] = [];
     let prefixed = false;
+    const dashes = prefix === "-" || prefix === "--";
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
       if (candidate === exact) continue;
-      if (depth === 0 && candidate.label !== prefix && candidate.label.toLowerCase() === prefix.toLowerCase()) continue;
+      if (depth === 0 && candidate.label !== prefix && fold(candidate.label) === folded) continue;
       if (candidate.insert === undefined && (candidate.label === prefix || UNSAFE.test(candidate.label))) continue;
       let match = candidate.matched ? 1 : matchScore(candidate.label, prefix);
       for (const name of candidate.aliases ?? []) match = Math.max(match, matchScore(name, prefix));
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
       const item = { ...candidate, score: candidate.score * match };
       if (match >= 0.9) prefixed = true;
+      if (match < 0.9 || dashes) item.pick = item.likely = false;
       matches.set(item, match);
       items.push(item);
     }
+    const own = [folded, `${folded}/`];
+    const sibling = (item: Candidate) => (item.icon === ICONS.folder.icon || item.icon === ICONS.file.icon) && !own.includes(fold(item.label));
+    if (!exact && valuePrefix !== "" && items.some(sibling) && pathExists(valuePrefix, cwd)) exact = { label: prefix, detail: "", score: 0 };
     if (prefix !== "" && (prefixed || exact)) items = items.filter((item) => matches.get(item)! >= 0.9);
     if (items.length === 0 && (!exact || held || here)) return null;
 

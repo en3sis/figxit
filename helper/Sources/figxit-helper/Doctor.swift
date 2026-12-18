@@ -12,6 +12,9 @@ final class DoctorWindow: NSObject {
         "app bundle": ("sf:app.fill", "5E5CE6"),
         "popup helper": ("sf:macwindow", "3A3A3C"),
         "engine": ("sf:bolt.fill", "3A3A3C"),
+        "engine error": ("sf:bolt.slash.fill", "3A3A3C"),
+        "state folder": ("sf:folder.fill", "3A3A3C"),
+        "socket path": ("sf:ruler", "3A3A3C"),
         "completion specs": ("sf:list.bullet", "64748B"),
         "user specs": ("sf:curlybraces", "64748B"),
         "user aliases": ("sf:doc.plaintext", "64748B"),
@@ -74,7 +77,7 @@ final class DoctorWindow: NSObject {
             let access = AXIsProcessTrusted()
             let seen = Install.splitSeen
             found.append(DoctorRow(level: access ? "ok" : seen ? "bad" : "off", name: "accessibility",
-                                   detail: access ? "Allowed. The popup works in split panes and editor terminals."
+                                   detail: access ? "Allowed. The popup works in split panes, and in VS Code and Cursor once their setting is on."
                                        : seen ? "Not allowed. The popup stays hidden in split panes and editors. Allow it in Setup."
                                        : Access.detail))
         }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { ICONS } from "./brands";
 import { CAUTION, cautious, verbIcon } from "./verbs";
 
 export interface Candidate {
@@ -34,13 +34,12 @@ const MAX_DETAIL = 64;
 const MAKE_ELSEWHERE = /^(-C|-f|--directory|--file|--makefile)/;
 const MAKE_VALUE = /^-[jlokIW]$/;
 const CAUTION_TAG = /^\[(prod|production|danger|caution)\]\s*/i;
-const BRANCH_COMMANDS = new Set(["checkout", "switch", "merge", "rebase", "cherry-pick"]);
+const ROOT_MISS_MS = 5000;
 const SCRIPT_RUNNERS: Record<string, number[]> = { npm: [2], pnpm: [1, 2], yarn: [1, 2], bun: [1, 2] };
 
 const fileCache = new Map<string, { mtime: number; value: Candidate[] }>();
 const makeCache = new Map<string, { files: Map<string, number>; value: Candidate[] }>();
-const rootCache = new Map<string, string | null>();
-const branchCache = new Map<string, { at: number; value: Candidate[] }>();
+const rootCache = new Map<string, { root: string | null; at: number }>();
 
 function cached(path: string, build: (text: string) => Candidate[]): Candidate[] {
   try {
@@ -153,12 +152,13 @@ export function parseScripts(text: string): Candidate[] {
   }
 }
 
-export function repoRoot(cwd: string): string | null {
+export function repoRoot(cwd: string, now = Date.now()): string | null {
   const hit = rootCache.get(cwd);
-  if (hit !== undefined) return hit;
+  if (hit && (hit.root !== null || now - hit.at < ROOT_MISS_MS)) return hit.root;
+  const top = dirname(homedir());
   let dir = cwd;
   let root: string | null = null;
-  for (;;) {
+  while (dir !== top) {
     if (existsSync(join(dir, ".git"))) {
       root = dir;
       break;
@@ -167,34 +167,11 @@ export function repoRoot(cwd: string): string | null {
     if (parent === dir) break;
     dir = parent;
   }
-  if (root) rootCache.set(cwd, root);
+  rootCache.set(cwd, { root, at: now });
   return root;
 }
 
-function branches(cwd: string): Candidate[] {
-  const root = repoRoot(cwd);
-  if (!root) return [];
-  const hit = branchCache.get(root);
-  if (hit && Date.now() - hit.at < 3000) return hit.value;
-  let value: Candidate[] = [];
-  try {
-    const result = Bun.spawnSync(
-      ["git", "for-each-ref", "--sort=-committerdate", "--count=60", "--format=%(refname:short)", "refs/heads"],
-      { cwd: root, stdout: "pipe", stderr: "ignore" },
-    );
-    const names = result.stdout.toString().split("\n").filter(Boolean);
-    value = names.map((label, index) => ({
-      label,
-      detail: "branch",
-      score: 1 + (names.length - index) / names.length,
-      ...ICONS.branch,
-    }));
-  } catch {}
-  branchCache.set(root, { at: Date.now(), value });
-  return value;
-}
-
-export function projectCandidates(words: string[], prefix: string, cwd: string, hasSpec = false): SourceResult {
+export function projectCandidates(words: string[], prefix: string, cwd: string): SourceResult {
   const command = words[0];
   const depth = words.length;
   const none = { candidates: [], authoritative: false };
@@ -211,15 +188,11 @@ export function projectCandidates(words: string[], prefix: string, cwd: string, 
     return none;
   }
 
-  const runner = SCRIPT_RUNNERS[command];
+  const runner = Object.hasOwn(SCRIPT_RUNNERS, command) ? SCRIPT_RUNNERS[command] : undefined;
   if (runner && runner.includes(depth) && (depth === 1 || words[1] === "run" || words[1] === "run-script")) {
     const path = join(cwd, "package.json");
     if (!existsSync(path)) return none;
     return { candidates: cached(path, parseScripts), authoritative: depth === 2 };
-  }
-
-  if (!hasSpec && command === "git" && depth === 2 && BRANCH_COMMANDS.has(words[1]!)) {
-    return { candidates: branches(cwd), authoritative: true };
   }
 
   return none;
