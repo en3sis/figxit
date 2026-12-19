@@ -256,7 +256,7 @@ Figxit runs on your Mac. It reads your shell history and the files in the curren
 
 Figxit makes two kinds of network requests of its own, both to figxit.com:
 
-- The daily update check, which reads one file. I count those checks and the app downloads by version and date, with no IP address and no identifier. You can turn the check off in Settings.
+- The daily update check, which reads one file. I count those checks and the app downloads by version and date, with no IP address and no identifier. You can turn the check off with `figxit config set updates off`.
 - Extra completions, only the ones you download. When an app update changes one you have, the engine downloads the new version.
 
 To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings. A few specs look things up online on their own while you type:
@@ -290,7 +290,7 @@ You need [Bun](https://bun.sh) and the Xcode command line tools.
 
 ## Credits
 
-Completion specs from [withfig/autocomplete](https://github.com/withfig/autocomplete) (MIT). Tool icons from [Simple Icons](https://simpleicons.org) (CC0), and the logos belong to their owners. Updates by [Sparkle](https://sparkle-project.org) (MIT).
+Completion specs from [withfig/autocomplete](https://github.com/withfig/autocomplete) (MIT). Tool icons from [Simple Icons](https://simpleicons.org) (CC0), and the logos belong to their owners.
 
 Figxit is not affiliated with Fig, Amazon, or Kiro.
 

@@ -6,7 +6,7 @@ BUMP ?= patch
 export SIGN_ID NOTARY_PROFILE
 
 .DEFAULT_GOAL := help
-.PHONY: help dev shell vm test e2e smoke stop clean build dmg linux
+.PHONY: help dev shell vm test e2e smoke stop clean build dmg mac linux
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(filter-out .env,$(MAKEFILE_LIST))
@@ -51,6 +51,9 @@ build: ## Build dist/Figxit.app. Signed with SIGN_ID from .env, or ad hoc
 
 dmg: build ## Build dist/Figxit.dmg with the drag-to-Applications window
 	@scripts/dmg.sh
+
+mac: build ## Build dist/mac-release: figxit-macos.tar.gz, which figxit update installs, and its SHA256SUMS line
+	@scripts/mac.sh
 
 linux: ## Build the Linux archives and SHA256SUMS in dist/linux-release, with Docker
 	@scripts/linux.sh

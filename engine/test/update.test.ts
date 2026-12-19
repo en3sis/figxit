@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, newer, notice, readState, updateDetail, upgradeCommand } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, MAC_ARCHIVE, newer, notice, readState, replaceApp, updateDetail, upgradeCommand } from "../src/update";
 
 describe("update", () => {
   test("compares versions by number", () => {
@@ -74,9 +74,10 @@ describe("update checks", () => {
     expect(await run("--check")).toBe("99.0.0\n");
   });
 
-  test.skipIf(process.platform !== "darwin")("on macOS, update points to the latest GitHub release", async () => {
-    const out = await new Response(Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "update"], { env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_SOCK: join(work, "e.sock") }, stdout: "pipe" }).stdout).text();
-    expect(out).toBe("Figxit 99.0.0 is out. Download the latest release from https://github.com/en3sis/figxit/releases/latest\n");
+  test.skipIf(process.platform !== "darwin")("on macOS, update from a source checkout says to run the installed app", async () => {
+    const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "update"], { env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_SOCK: join(work, "e.sock") }, stdout: "pipe", stderr: "pipe" });
+    expect(await new Response(run.stderr).text()).toBe("figxit update: run it from the installed Figxit.app\n");
+    expect(await run.exited).toBe(1);
   });
 
   test("auto installs only an install of its own on Linux, and tries each version once", () => {
@@ -123,8 +124,76 @@ describe("how Figxit was installed", () => {
     expect(install("/home/linuxbrew/.linuxbrew/bin/figxit-engine", true)).toBe("brew");
     expect(install("/usr/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine", true)).toBe("package");
     expect(install("/usr/local/lib/figxit/figxit-engine", true)).toBe("own");
-    expect(install("/home/me/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine", true)).toBe("own");
+    expect(install("/home/me/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine", true, [])).toBe("own");
+    expect(install("/Applications/Figxit.app/Contents/MacOS/figxit-engine", true, [])).toBe("own");
+    expect(install("/Applications/Figxit.app/Contents/MacOS/figxit-engine", true, [tmpdir()])).toBe("cask");
+    expect(upgradeCommand("cask")).toBe("figxit update");
     expect(install("/opt/homebrew/bin/bun", false)).toBe("source");
     expect(upgradeCommand("brew")).toBe("brew upgrade figxit");
+  });
+});
+
+describe.skipIf(process.platform !== "darwin")("updating the Mac app", () => {
+  let work = "";
+  let files: Record<string, string> = {};
+  const server = Bun.serve({ port: 0, fetch: (request) => {
+    const body = files[new URL(request.url).pathname.slice(1)];
+    return body === undefined ? new Response("", { status: 404 }) : new Response(Bun.file(body));
+  } });
+  const base = `http://localhost:${server.port}`;
+  afterAll(() => server.stop(true));
+  beforeEach(() => {
+    work = mkdtempSync(join(tmpdir(), "figxit-mac-update-"));
+  });
+  afterEach(() => rmSync(work, { recursive: true, force: true }));
+
+  function bundle(dir: string, release: string, signed = true): string {
+    const app = join(dir, "Figxit.app");
+    mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
+    mkdirSync(join(app, "Contents/Resources"), { recursive: true });
+    copyFileSync("/usr/bin/true", join(app, "Contents/MacOS/figxit"));
+    writeFileSync(join(app, "Contents/Resources/release"), release);
+    writeFileSync(join(app, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>figxit</string><key>CFBundleIdentifier</key><string>dev.figxit.test</string></dict></plist>`);
+    if (signed) Bun.spawnSync(["codesign", "--force", "--sign", "-", app]);
+    else Bun.spawnSync(["codesign", "--remove-signature", join(app, "Contents/MacOS/figxit")]);
+    return app;
+  }
+
+  function publish(release: string, signed = true, sums?: string) {
+    const dir = join(work, `published-${release}`);
+    mkdirSync(dir);
+    bundle(dir, release, signed);
+    Bun.spawnSync(["tar", "-czf", MAC_ARCHIVE, "Figxit.app"], { cwd: dir, env: { ...process.env, COPYFILE_DISABLE: "1" } });
+    const archive = join(dir, MAC_ARCHIVE);
+    const listed = join(dir, "SHA256SUMS");
+    writeFileSync(listed, sums ?? `${new Bun.CryptoHasher("sha256").update(readFileSync(archive)).digest("hex")}  ${MAC_ARCHIVE}\n`);
+    files = { [MAC_ARCHIVE]: archive, SHA256SUMS: listed };
+  }
+
+  test("replaces the installed app with the signed release and leaves nothing behind", async () => {
+    const installed = join(work, "Applications");
+    const app = bundle(installed, "old");
+    publish("new");
+    await replaceApp(app, base);
+    expect(readFileSync(join(app, "Contents/Resources/release"), "utf8")).toBe("new");
+    expect(readdirSync(installed)).toEqual(["Figxit.app"]);
+  });
+
+  test("keeps the installed app when the download does not match SHA256SUMS or is not signed", async () => {
+    const installed = join(work, "Applications");
+    const app = bundle(installed, "old");
+    publish("tampered", true, `${"0".repeat(64)}  ${MAC_ARCHIVE}\n`);
+    await expect(replaceApp(app, base)).rejects.toThrow("does not match SHA256SUMS");
+    publish("unsigned", false);
+    await expect(replaceApp(app, base)).rejects.toThrow("is not signed");
+    expect(readFileSync(join(app, "Contents/Resources/release"), "utf8")).toBe("old");
+    expect(readdirSync(installed)).toEqual(["Figxit.app"]);
+  });
+
+  test("a release with no Mac archive says where to download Figxit", async () => {
+    const app = bundle(join(work, "Applications"), "old");
+    files = {};
+    await expect(replaceApp(app, base)).rejects.toThrow("Download Figxit from https://github.com/en3sis/figxit/releases/latest");
+    expect(existsSync(app)).toBe(true);
   });
 });

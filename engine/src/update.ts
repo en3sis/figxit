@@ -1,15 +1,18 @@
-import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import { settings } from "./config";
-import { ENGINE_SOCK, selfPath } from "./paths";
+import { restart } from "./lifecycle";
+import { bundlePath, ENGINE_SOCK, selfPath } from "./paths";
 
+export const MAC_ARCHIVE = "figxit-macos.tar.gz";
+export const CASKROOMS = ["/opt/homebrew/Caskroom/figxit", "/usr/local/Caskroom/figxit"];
 export const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 export const DAY = 24 * 60 * 60 * 1000;
 const VERSION = /^\d+\.\d+\.\d+$/;
 
-export type Install = "own" | "source" | "brew" | "package";
+export type Install = "own" | "source" | "brew" | "cask" | "package";
 
 export interface UpdateState {
   checked?: number;
@@ -50,10 +53,11 @@ export function releaseBase(): string {
   return process.env.FIGXIT_BASE_URL ?? RELEASES;
 }
 
-export function install(path = selfPath(), compiled = Bun.main.startsWith("/$bunfs/")): Install {
+export function install(path = selfPath(), compiled = Bun.main.startsWith("/$bunfs/"), caskrooms = CASKROOMS): Install {
   if (!compiled) return "source";
   if (/\/Cellar\/|^\/opt\/homebrew\/|^\/home\/linuxbrew\/\.linuxbrew\//.test(path)) return "brew";
   if (path.startsWith("/usr/") && !path.startsWith("/usr/local/")) return "package";
+  if (path.includes(".app/Contents/MacOS/") && caskrooms.some((room) => existsSync(room))) return "cask";
   return "own";
 }
 
@@ -145,8 +149,65 @@ export function updateDetail(mode: string, state: UpdateState, now: number): str
   return `${mode}, ${last}${found}`;
 }
 
-function manualStep(latest: string): string {
-  return `Figxit ${latest} is out. Download the latest release from https://github.com/en3sis/figxit/releases/latest`;
+function sha256(data: string | Uint8Array): string {
+  return new Bun.CryptoHasher("sha256").update(data).digest("hex");
+}
+
+function listed(sums: string, data: string | Uint8Array, name: string): boolean {
+  return sums.split("\n").includes(`${sha256(data)}  ${name}`);
+}
+
+function codesign(args: string[]): { ok: boolean; text: string } {
+  const run = Bun.spawnSync(["codesign", ...args], { stdout: "pipe", stderr: "pipe" });
+  return { ok: run.exitCode === 0, text: `${run.stdout.toString()}${run.stderr.toString()}` };
+}
+
+function team(app: string): string | null {
+  const shown = codesign(["-dv", "--verbose=2", app]);
+  return shown.ok ? (/^TeamIdentifier=(.+)$/m.exec(shown.text)?.[1] ?? null) : null;
+}
+
+export async function replaceApp(app: string, base: string): Promise<void> {
+  const response = await fetch(`${base}/${MAC_ARCHIVE}`, { signal: AbortSignal.timeout(300_000) });
+  if (response.status === 404) throw new Error(`this release has no ${MAC_ARCHIVE}. Download Figxit from https://github.com/en3sis/figxit/releases/latest`);
+  if (!response.ok) throw new Error(`could not download ${base}/${MAC_ARCHIVE} (${response.status})`);
+  const [archive, sums] = await Promise.all([response.bytes(), download(`${base}/SHA256SUMS`)]);
+  if (!listed(sums, archive, MAC_ARCHIVE)) throw new Error(`${MAC_ARCHIVE} does not match SHA256SUMS`);
+  const staging = mkdtempSync(join(dirname(app), ".figxit-update-"));
+  try {
+    writeFileSync(join(staging, MAC_ARCHIVE), archive);
+    const unpacked = Bun.spawnSync(["tar", "-xzf", MAC_ARCHIVE], { cwd: staging, stderr: "pipe" });
+    const fresh = join(staging, "Figxit.app");
+    if (unpacked.exitCode !== 0 || !existsSync(fresh)) throw new Error(`${MAC_ARCHIVE} holds no Figxit.app`);
+    if (!codesign(["--verify", "--deep", "--strict", fresh]).ok) throw new Error("the downloaded Figxit.app is not signed");
+    const expected = team(app);
+    if (team(fresh) !== expected) throw new Error("the downloaded Figxit.app is signed by someone else than the installed one");
+    const old = join(staging, "old.app");
+    renameSync(app, old);
+    try {
+      renameSync(fresh, app);
+    } catch (error) {
+      renameSync(old, app);
+      throw error;
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+async function updateMac(latest: string, base: string): Promise<number> {
+  const app = bundlePath();
+  if (!app) throw new Error("run it from the installed Figxit.app");
+  console.log(`Updating Figxit ${version} to ${latest}`);
+  await replaceApp(app, base);
+  writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
+  const problem = await restart();
+  if (problem) {
+    console.error(`figxit update: updated, but ${problem}`);
+    return 1;
+  }
+  console.log(`Figxit ${latest} is installed. Open a new terminal to use it.`);
+  return 0;
 }
 
 export async function update(args: string[]): Promise<number> {
@@ -166,14 +227,11 @@ export async function update(args: string[]): Promise<number> {
       console.log(`Figxit ${latest} is out: ${upgradeCommand(kind)}`);
       return 0;
     }
-    if (process.platform === "darwin") {
-      console.log(manualStep(latest));
-      return 0;
-    }
+    if (kind === "cask") return await Bun.spawn(["brew", "upgrade", "--cask", "figxit"], { stdio: ["inherit", "inherit", "inherit"] }).exited;
+    if (process.platform === "darwin") return await updateMac(latest, base);
     console.log(`Updating Figxit ${version} to ${latest}`);
     const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
-    const digest = new Bun.CryptoHasher("sha256").update(script).digest("hex");
-    if (!sums.split("\n").includes(`${digest}  get.sh`)) throw new Error("get.sh does not match SHA256SUMS");
+    if (!listed(sums, script, "get.sh")) throw new Error("get.sh does not match SHA256SUMS");
     const dir = mkdtempSync(join(tmpdir(), "figxit-update-"));
     try {
       writeFileSync(join(dir, "get.sh"), script);

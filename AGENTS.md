@@ -72,7 +72,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/doctor.ts` | `figxit doctor` |
 | `engine/src/setup.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply, and its step-by-step prompt |
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
-| `engine/src/update.ts` | `figxit update` and the daily check |
+| `engine/src/update.ts` | `figxit update` (on macOS it replaces Figxit.app with the signed `figxit-macos.tar.gz` of the release) and the daily check |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
 | `engine/src/bridge.ts` | The bash bridge |
@@ -102,6 +102,7 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 - `make e2e` runs `engine/test/e2e.ts` for zsh, bash and fish, with and without tmux.
 - To test the inline list end to end in tmux: `cd engine && FIGXIT_E2E_SHELL=zsh bun run test/inline-e2e.ts`, or set `FIGXIT_E2E_SHELL=bash`.
 - `make smoke` builds the app, then tests the bundle and the `figxit` command.
+- `make mac` builds `dist/mac-release`: `figxit-macos.tar.gz`, which `figxit update` installs on macOS, and its SHA256SUMS line. A release publishes one SHA256SUMS with the Linux and macOS lines.
 - Linux helper:
   - `cmake -S helper-linux -B helper-linux/build`
   - `cmake --build helper-linux/build`

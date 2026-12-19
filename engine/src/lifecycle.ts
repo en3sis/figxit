@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { settings } from "./config";
 import { launchApp } from "./launch";
@@ -101,31 +101,32 @@ function byHand(name: string): string {
   return process.platform === "darwin" ? `Quit ${name} in Activity Monitor.` : `Run pkill -f ${name} to quit it.`;
 }
 
-export async function stop(): Promise<number> {
+async function quitAll(): Promise<{ problem: string | null; ran: boolean }> {
   const helper = await quitHelper();
-  if (helper === false) {
-    console.error(`figxit stop: the popup helper did not answer. ${byHand("figxit-helper")}`);
+  if (helper === false) return { problem: `the popup helper did not answer. ${byHand("figxit-helper")}`, ran: true };
+  if (helper && !(await gone(HELPER_SOCK))) return { problem: `the popup helper is still running. ${byHand("figxit-helper")}`, ran: true };
+  if (!(await reachable(ENGINE_SOCK))) return { problem: null, ran: helper === true };
+  try {
+    const engine = await Bun.connect({ unix: ENGINE_SOCK, socket: { data() {} } });
+    engine.write("T\n");
+    engine.end();
+  } catch {}
+  if (!(await gone(ENGINE_SOCK))) return { problem: `the engine is still running. ${byHand("figxit-engine")}`, ran: true };
+  return { problem: null, ran: true };
+}
+
+export async function restart(): Promise<string | null> {
+  return (await quitAll()).problem;
+}
+
+export async function stop(): Promise<number> {
+  mkdirSync(dirname(ENGINE_SOCK), { recursive: true });
+  writeFileSync(join(dirname(ENGINE_SOCK), "stopped"), "");
+  const { problem, ran } = await quitAll();
+  if (problem) {
+    console.error(`figxit stop: ${problem}`);
     return 1;
   }
-  if (helper && !(await gone(HELPER_SOCK))) {
-    console.error(`figxit stop: the popup helper is still running. ${byHand("figxit-helper")}`);
-    return 1;
-  }
-  if (await reachable(ENGINE_SOCK)) {
-    try {
-      writeFileSync(join(dirname(HELPER_SOCK), "stopped"), "");
-      const engine = await Bun.connect({ unix: ENGINE_SOCK, socket: { data() {} } });
-      engine.write("T\n");
-      engine.end();
-    } catch {}
-    if (!(await gone(ENGINE_SOCK))) {
-      console.error(`figxit stop: the engine is still running. ${byHand("figxit-engine")}`);
-      return 1;
-    }
-  } else if (helper === null) {
-    console.log("figxit is not running");
-    return 0;
-  }
-  console.log("figxit stopped");
+  console.log(ran ? "figxit stopped" : "figxit is not running");
   return 0;
 }
