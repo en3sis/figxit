@@ -91,7 +91,7 @@ const PAD = 2;
 const GAP = "  ";
 const BAR = ["▌", "|"];
 const RULE = ["─", "-"];
-const GUTTER = 2;
+const GUTTER = 0;
 
 const keyGroups = (look: Look, caution: boolean): [string, string][] => [
   [look.icons === "ascii" ? "Up/Down" : "↑↓", "move"],
@@ -217,9 +217,10 @@ export function rowText(row: Row, selected: boolean, look: Look, labelWidth: num
 }
 
 export function headingText(row: Row, look: Look, width: number, indent: number): string {
-  const back = sgr(look.layout === "gutter" ? "" : look.palette.panel);
+  const gutter = look.layout === "gutter";
+  const back = sgr(gutter ? "" : look.palette.panel);
   const title = clip(plain(row.label), Math.max(0, width - indent), look.icons === "ascii");
-  return `${back}${" ".repeat(indent)}${sgr(look.palette.heading)}${title}${fill(back, width - indent - Bun.stringWidth(title))}`;
+  return `${back}${" ".repeat(indent)}${sgr(gutter ? ["1", look.palette.accent].filter(Boolean).join(";") : look.palette.heading)}${title}${fill(back, width - indent - Bun.stringWidth(title))}`;
 }
 
 function fill(back: string, room: number): string {
@@ -273,7 +274,7 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const entries = visible.filter((row) => !row.heading);
   const labelWidth = Math.min(Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label)))), Math.max(8, Math.floor(width / 2)));
   const gutter = look.layout === "gutter";
-  const indent = (gutter ? GUTTER + 2 : PAD) + Bun.stringWidth(glyph(entries[0]?.icon, look.icons)) + 1;
+  const indent = gutter ? GUTTER : PAD + Bun.stringWidth(glyph(entries[0]?.icon, look.icons)) + 1;
   const out = visible.map((row, at) => (row.heading ? headingText(row, look, width, indent) : rowText(row, at === selected, look, labelWidth, width, place.typed)));
   if (look.hints) {
     const caution = visible[selected]?.tint === CAUTION;

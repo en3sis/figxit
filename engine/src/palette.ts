@@ -57,6 +57,10 @@ function mix(from: string, to: string, amount: number): string {
   return `#${a.map((part, at) => Math.round(part + (b[at]! - part) * amount).toString(16).padStart(2, "0")).join("")}`;
 }
 
+export function tinted(background: string, accent: string): string {
+  return mix(background, accent, luminance(background) > 0.5 ? 0.1 : 0.2);
+}
+
 export function readable(muted: string, text: string, back: string): string {
   for (let amount = 0; amount <= 1; amount += 0.1) {
     const candidate = mix(muted, text, amount);
@@ -93,14 +97,15 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
     panel: paint(panel, 48, depth),
     accent: paint(colors.accent ?? colors.blue, 38, depth) || brand(depth).accent,
     heading: paint(colors.bright_foreground ?? colors.foreground, 38, depth) || "1",
-    band: paint(colors.lighter_background ?? colors.selection, 48, depth),
+    band: colors.background ? paint(tinted(colors.background, colors.accent ?? colors.blue ?? BLUE), 48, depth) : "",
   };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {
   if (depth === "basic") return { select: "44;37", text: "", dim: "2", danger: "31", panel: "", accent: "34", heading: "1", band: "" };
-  const band = background ? paint(PANEL[background], 48, depth) : "";
-  return { select: `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`, text: "", dim: "2", danger: "31", panel: tint ? band : "", accent: paint(BLUE, 38, depth), heading: "1", band };
+  const panel = tint && background ? paint(PANEL[background], 48, depth) : "";
+  const band = background ? paint(tinted(background === "light" ? WHITE : PANEL.dark, BLUE), 48, depth) : "";
+  return { select: `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`, text: "", dim: "2", danger: "31", panel, accent: paint(BLUE, 38, depth), heading: "1", band };
 }
 
 export function plainPalette(): Palette {
