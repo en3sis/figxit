@@ -232,16 +232,11 @@ int main(int argc, char **argv)
         settings->raise();
         settings->activateWindow();
     };
-    const auto open = [&] {
-        preferences.setTray(true);
-        tray.setVisible(true);
-        showSettings();
-    };
-    QObject::connect(&helper, &Helper::openRequested, &app, open);
+    QObject::connect(&helper, &Helper::openRequested, &app, showSettings);
     QObject::connect(&tray, &Tray::settingsRequested, &app, showSettings);
     QObject::connect(&tray, &Tray::quitRequested, &helper, [&helper] { helper.handle(QByteArrayLiteral(R"({"cmd":"quit"})")); });
     tray.setVisible(preferences.tray());
-    if (QApplication::arguments().contains(QStringLiteral("--show-menu-bar"))) open();
+    if (QApplication::arguments().contains(QStringLiteral("--show-menu-bar"))) showSettings();
     if (!server.start()) {
         std::fprintf(stderr, "figxit-helper: cannot listen at %s\n", qPrintable(socket));
         return 1;

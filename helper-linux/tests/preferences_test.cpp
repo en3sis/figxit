@@ -29,15 +29,15 @@ private Q_SLOTS:
         Preferences fresh(paths());
         QCOMPARE(fresh.theme(), Theme::System);
         QVERIFY(!fresh.compact());
-        QVERIFY(fresh.tray());
+        QVERIFY(!fresh.tray());
         QVERIFY(fresh.checksUpdates());
         fresh.setTheme(Theme::Dark);
         fresh.setCompact(true);
-        fresh.setTray(false);
+        fresh.setTray(true);
         Preferences again(paths());
         QCOMPARE(again.theme(), Theme::Dark);
         QVERIFY(again.compact());
-        QVERIFY(!again.tray());
+        QVERIFY(again.tray());
     }
 
     void enterUsesTheFlagFileTheEngineReads()

@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] == nil {
             status = StatusController(engine: engine)
             if CommandLine.arguments.contains("--show-menu-bar") {
-                status?.showIconAndSettings()
+                status?.showSettings()
             }
             if engine != nil {
                 Shell.prepare {
@@ -392,7 +392,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "probe":
             return try? encoder.encode(Geometry.probe(grid: request.grid))
         case "open":
-            status?.showIconAndSettings()
+            status?.showSettings()
+            return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
+        case "access":
+            Access.request()
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
         case "input":
             caret.input = client

@@ -2,7 +2,7 @@ import XCTest
 @testable import figxit_helper
 
 final class MenuBarSettingsTests: XCTestCase {
-    func testIconDefaultsToVisibleAndRemembersBothChoices() throws {
+    func testIconDefaultsToHiddenAndRemembersBothChoices() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let standard = Install.defaults
@@ -11,10 +11,10 @@ final class MenuBarSettingsTests: XCTestCase {
             Install.defaults = standard
             try? FileManager.default.removeItem(at: dir)
         }
-        XCTAssertTrue(Install.showMenuBarIcon)
-        Install.showMenuBarIcon = false
         XCTAssertFalse(Install.showMenuBarIcon)
         Install.showMenuBarIcon = true
         XCTAssertTrue(Install.showMenuBarIcon)
+        Install.showMenuBarIcon = false
+        XCTAssertFalse(Install.showMenuBarIcon)
     }
 }

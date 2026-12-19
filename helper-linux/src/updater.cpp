@@ -54,7 +54,9 @@ void Updater::check(bool manual)
         Q_EMIT failed(manual);
     });
     QTimer::singleShot(std::chrono::seconds(60), m_process, &QProcess::kill);
-    m_process->start(m_engine, {QStringLiteral("update"), QStringLiteral("--check")});
+    QStringList arguments{QStringLiteral("update"), QStringLiteral("--check")};
+    if (!manual) arguments << QStringLiteral("--scheduled");
+    m_process->start(m_engine, arguments);
 }
 
 bool Updater::install()

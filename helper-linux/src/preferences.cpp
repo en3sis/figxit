@@ -71,7 +71,7 @@ void Preferences::setCompact(bool compact)
 
 bool Preferences::tray() const
 {
-    return value(QStringLiteral("tray"), QStringLiteral("true")) == QLatin1String("true");
+    return value(QStringLiteral("tray"), QStringLiteral("false")) == QLatin1String("true");
 }
 
 void Preferences::setTray(bool tray)

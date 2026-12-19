@@ -252,7 +252,7 @@ enum Install {
     static var defaults = UserDefaults.standard
 
     static var showMenuBarIcon: Bool {
-        get { defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true }
+        get { defaults.object(forKey: "showMenuBarIcon") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "showMenuBarIcon") }
     }
 
@@ -926,9 +926,7 @@ final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
         }
     }
 
-    func showIconAndSettings() {
-        Install.showMenuBarIcon = true
-        item.isVisible = true
+    func showSettings() {
         settings()
     }
 
