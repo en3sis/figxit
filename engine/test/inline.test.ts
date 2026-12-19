@@ -180,7 +180,7 @@ describe("the inline list", () => {
 
   test("old rows are cleared before drawing, so the last cell of the bottom row keeps the panel", () => {
     const text = frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, palette: brand("true", "light", true) });
-    expect(text.indexOf("\x1b[J")).toBeLessThan(text.indexOf("checkout"));
+    expect(text.indexOf("\x1b[J")).toBeLessThan(text.indexOf("Switch branches"));
     expect(text.lastIndexOf("\x1b[J")).toBe(text.indexOf("\x1b[J"));
     expect(text).toEndWith("\x1b[K\x1b[0m\x1b8\x1b[?7h");
   });
