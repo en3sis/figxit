@@ -601,7 +601,7 @@ describe("daemon", () => {
 
   test("after a command name, the popup starts one cell right of the cursor", async () => {
     const message = await show(type("make"));
-    expect(message?.items[0]?.label).toBe("make");
+    expect(message?.items[0]?.label).toBe("build");
     expect([message?.grid.col, message?.caret]).toEqual([COL, -1]);
   }, 20000);
 
@@ -1083,11 +1083,13 @@ describe("daemon", () => {
     }
   }, 20000);
 
-  test("Enter refuses a row nobody chose, and the Run row", async () => {
+  test("Enter refuses a row nobody chose, and on a complete command Enter runs it and Tab adds a space", async () => {
     expect((await show(type("make ")))?.selected).toBe(-1);
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
-    expect((await show(type("make")))?.items[0]?.icon).toBe("sf:return");
+    expect((await show(type("make")))?.selected).toBe(-1);
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
+    expect((await show(type("make")))?.selected).toBe(-1);
+    expect(await accept()).toBe(line("A", 0, " "));
   }, 20000);
 
   test("Tab sent with the next edit, before its list is shown, is refused", async () => {

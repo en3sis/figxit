@@ -83,6 +83,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `history.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking, history |
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
+| `docs/design/matching.md` | Which rows match what you typed, their order, and the list on a complete command |
 | `engine/src/geometry.ts`, `helper.ts`, `launch.ts` | Popup placement (tmux, herdr, terminal reports), the helper client, launching the app |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
 | `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
@@ -158,6 +159,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 - Lean code: no abstraction with one caller, and no dead options.
 - Product copy is plain and concrete, with no em dashes, no filler and no slogans.
 - Any change to how the inline list looks follows `docs/design/inline-list.md`. A change to the design updates that file in the same commit.
+- Any change to which rows show, or their order, follows `docs/design/matching.md`, and updates it in the same commit.
 - Tests: keep a test only if it guards real behaviour, can fail, has a plain name, and is not a duplicate. Name tests by what the user sees, not by protocol letters or internals.
 - Commits are small, signed, and have a short one-line message. No `Co-Authored-By` or "Generated with" lines.
 - Keep abuse limits, cost thresholds and probe results out of committed files.

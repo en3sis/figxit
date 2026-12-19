@@ -59,6 +59,7 @@ interface Session {
   remove: number;
   width: number;
   lead: number;
+  whole: boolean;
   visible: boolean;
   anchorKey: string | null;
   anchor: Grid | null;
@@ -216,7 +217,7 @@ function hide(s: Session) {
 }
 
 function chosen(s: Session, item: Candidate | undefined): boolean {
-  return item !== undefined && Boolean(item.run || item.likely || (item.pick && s.remove > 0) || s.navigated);
+  return item !== undefined && (s.navigated || (!s.whole && Boolean(item.run || item.likely || (item.pick && s.remove > 0))));
 }
 
 function follow(s: Session) {
@@ -376,6 +377,7 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
   s.lead = result.lead ?? 0;
+  s.whole = result.whole === true;
   s.note = result.note;
   const index = previous === undefined ? -1 : s.items.findIndex((item) => item.label === previous);
   s.selected = Math.max(index, 0);
@@ -548,7 +550,7 @@ function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = f
     startDownload(s, item.download);
     return;
   }
-  if (item.run) {
+  if (item.run || (s.whole && !s.navigated)) {
     s.socket.write(`${head}${SEP}0${SEP} \n`);
     hide(s);
     return;
@@ -715,6 +717,7 @@ function newSession(socket: Writer): Session {
     remove: 0,
     width: 0,
     lead: 0,
+    whole: false,
     visible: false,
     anchorKey: null,
     anchor: null,

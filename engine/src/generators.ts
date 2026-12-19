@@ -328,7 +328,7 @@ export function fileCandidates(prefix: string, cwd: string, foldersOnly: boolean
     out.push({
       label,
       detail: "",
-      score: folder ? 0.65 : 0.6,
+      score: folder ? 0.6 : 0.65,
       insert: escapePath(label) + (folder ? "" : " "),
       ...(folder ? ICONS.folder : ICONS.file),
     });

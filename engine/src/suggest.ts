@@ -14,6 +14,7 @@ export interface Suggestion {
   tokenStart: number;
   lead?: number;
   note?: string;
+  whole?: boolean;
 }
 
 export interface Result {
@@ -27,6 +28,8 @@ interface Password {
 }
 
 const MAX_ITEMS = 40;
+const SUBSTRING = 0.4;
+const WORD_START = /[-_./ ]/;
 const MAX_TOKEN = 48;
 const UNSAFE = /['"`$\\*?<>!{}\[\]]/;
 const SHELL = /['"`$\\*?<>!{}\[\];&|()\n]/;
@@ -120,7 +123,9 @@ export function matchScore(label: string, prefix: string): number {
   const b = fold(typed);
   if (a.startsWith(b)) return name.startsWith(typed) ? 1 : 0.9;
   const coverage = b.length / a.length;
-  if (a.includes(b)) return 0.4 + 0.1 * coverage;
+  const at = a.indexOf(b);
+  if (at > 0 && WORD_START.test(a[at - 1]!)) return 0.6 + 0.1 * coverage;
+  if (at >= 0) return SUBSTRING + 0.1 * coverage;
   let index = 0;
   for (const c of a) {
     if (c === b[index]) index++;
@@ -187,7 +192,7 @@ export async function suggest(
   installed?: (command: string) => boolean,
   folder?: (command: string) => string,
 ): Promise<Result> {
-  const offered = await offer(buffer, cursor, cwd, history, now, aliases, stale, folder);
+  const offered = await offer(buffer, cursor, cwd, history, now, aliases, stale, folder, installed);
   const adds = (list: Suggestion | null): Suggestion | null => (list?.items.some((item) => !item.run) ? list : null);
   const result = { now: adds(offered.now), more: offered.more ? offered.more.then(adds) : null };
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
@@ -223,27 +228,25 @@ async function offer(
   aliases?: Aliases,
   stale = () => false,
   folder?: (command: string) => string,
+  installed?: (command: string) => boolean,
 ): Promise<Result> {
-  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, folder), buffer, cursor, cwd, history, now, aliases, stale, folder);
+  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, folder, installed), buffer, cursor, cwd, history, now, aliases, stale, folder, installed);
   const head = buffer.slice(0, cursor);
   if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || !(await loadSpec(head))) return base;
 
-  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale, folder);
-  const ahead = (list: Suggestion | null): Suggestion | null => {
-    const rows = (list?.items ?? [])
-      .filter((item) => item.pick && !item.run && !item.label.startsWith("-"))
-      .filter((item) => item.icon !== ICONS.folder.icon && item.icon !== ICONS.file.icon)
-      .map((item) => ({ ...item, insert: ` ${item.insert ?? `${item.label} `}` }));
-    if (rows.length === 0) return null;
-    const run: Candidate = { label: head, detail: "run as typed", score: 0, icon: "sf:return", tint: "3A3A3C", run: true };
-    return { items: [run, ...rows].slice(0, MAX_ITEMS), remove: 0, tokenStart: cursor, lead: 1 };
+  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale, folder, installed);
+  const join = (own: Suggestion | null, list: Suggestion | null): Suggestion | null => {
+    const rows = (list?.items ?? []).filter((item) => item.pick && !item.run && !item.label.startsWith("-"));
+    if (rows.length === 0) return own;
+    const after = (lead: string) => rows.map((item) => ({ ...item, insert: `${lead} ${item.insert ?? `${item.label} `}` }));
+    if (!own || own.items.length === 0) return { items: after("").slice(0, MAX_ITEMS), remove: 0, tokenStart: cursor, lead: 1, whole: true };
+    return { items: [...own.items, ...after(head)].slice(0, MAX_ITEMS), remove: own.remove, tokenStart: own.tokenStart, whole: true };
   };
-  const first = ahead(next.now);
-  if (first) return { now: first, more: next.more ? next.more.then((list) => ahead(list) ?? first) : null };
-  if (!next.more) return base;
+  const first = join(base.now, next.now);
+  if (!base.more && !next.more) return { now: first, more: null };
   return {
-    now: base.now,
-    more: next.more.then(async (list) => ahead(list) ?? (base.more ? await base.more : base.now)),
+    now: first,
+    more: Promise.all([base.more ?? base.now, next.more ?? next.now]).then(([own, list]) => join(own, list) ?? first),
   };
 }
 
@@ -257,6 +260,7 @@ async function inside(
   aliases?: Aliases,
   stale = () => false,
   folder?: (command: string) => string,
+  installed?: (command: string) => boolean,
 ): Promise<Result> {
   const named = (list: Suggestion | null): number => {
     if (!list) return -1;
@@ -268,14 +272,12 @@ async function inside(
   const merge = async (list: Suggestion | null, wait: boolean): Promise<Suggestion | null> => {
     const at = named(list);
     if (!list || at < 0) return list;
-    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale, folder);
+    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale, folder, installed);
     const found = await next;
     const inner = (wait && found.more ? await found.more : null) ?? found.now;
     if (!inner) return list;
-    const rest = list.items.filter((item, index) => index !== at && !item.run);
-    const runs = inner.items.filter((item) => item.run);
-    const below = inner.items.filter((item) => !item.run);
-    return { ...list, items: [...runs, ...rest, ...below].slice(0, MAX_ITEMS) };
+    const rest = list.items.filter((_, index) => index !== at);
+    return { ...list, items: [...rest, ...inner.items].slice(0, MAX_ITEMS), whole: list.whole || inner.whole };
   };
   const first = await merge(base.now, false);
   if (base.more) return { now: first, more: base.more.then((list) => merge(list, true)) };
@@ -296,6 +298,7 @@ async function complete(
   aliases?: Aliases,
   stale = () => false,
   folder?: (command: string) => string,
+  installed?: (command: string) => boolean,
 ): Promise<Result> {
   const after = buffer[cursor];
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
@@ -404,7 +407,8 @@ async function complete(
       if (secret(token)) continue;
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;
       if (pathLike(token) && stat.local === 0) continue;
-      if (depth === 0 && (stat.count < 2 || RESERVED.has(token))) continue;
+      if (depth === 0 && (stat.count < 2 || RESERVED.has(token) || matchScore(token, prefix) < 0.9)) continue;
+      if (depth === 0 && installed && !installed(token) && !aliases?.get(token)) continue;
       const twin = depth === 0 ? twinOf(merged, token) : undefined;
       if (twin) {
         twin.score += stat.score;
@@ -463,12 +467,19 @@ async function complete(
     const own = [folded, `${folded}/`];
     const sibling = (item: Candidate) => (item.icon === ICONS.folder.icon || item.icon === ICONS.file.icon) && !own.includes(fold(item.label));
     if (!exact && valuePrefix !== "" && items.some(sibling) && pathExists(valuePrefix, cwd)) exact = { label: prefix, detail: "", score: 0 };
-    if (prefix !== "" && (prefixed || exact)) items = items.filter((item) => matches.get(item)! >= 0.9);
-    if (items.length === 0 && (!exact || held || here)) return null;
+    if (prefix !== "") {
+      const best = prefixed || exact ? 0.9 : [...matches.values()].some((match) => match >= SUBSTRING) ? SUBSTRING : 0;
+      items = items.filter((item) => matches.get(item)! >= best);
+    }
+    if (items.length === 0) return null;
 
-    items.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
-    if (exact && !held) items.unshift({ label: prefix, detail: "run as typed", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
-    return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
+    const tier = (item: Candidate) => {
+      const match = matches.get(item)!;
+      return match >= 1 ? 0 : match >= 0.9 ? 1 : match >= SUBSTRING ? 2 : 3;
+    };
+    const shorter = (a: Candidate, b: Candidate) => (depth === 0 ? a.label.length - b.label.length : 0);
+    items.sort((a, b) => tier(a) - tier(b) || b.score - a.score || shorter(a, b) || a.label.localeCompare(b.label));
+    return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart, whole: Boolean(exact && !held) || undefined };
   };
 
   const tagged = (items: unknown[], slot: { head: string; filtered: boolean }) =>
