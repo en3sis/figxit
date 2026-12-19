@@ -571,6 +571,14 @@ describe("the same at every width", () => {
     }
   });
 
+  test("the short footer names enter insert on a production row", () => {
+    const rows = [{ label: "release", detail: "Publish", tint: CAUTION }, { label: "stage", detail: "Stage" }];
+    const footer = (selected: number) => strip(listOf(rows, selected, { palette: brand("true"), cols: 50, rows: 10 }).at(-1)!);
+    expect(footer(0)).toBe("   FIGXIT   1/2   tab · enter insert · esc");
+    expect(footer(1)).toBe("   FIGXIT   2/2   tab · enter · esc");
+    expect(listOf(rows, 0, { palette: brand("true", "light", true), cols: 50, rows: 10 }).find((line) => line.includes("FIGXIT"))).toContain(`\x1b[1menter\x1b[0m\x1b[48;2;243;244;248m\x1b[38;2;108;112;122m insert`);
+  });
+
   test("the count counts rows only: the last of five reads 5/5", () => {
     const five = GROUPED.slice(0, 5);
     const footer = listOf(five, 4, { palette: brand("true"), cols: 80, rows: 10 }).map(strip).find((line) => line.includes("FIGXIT"))!;

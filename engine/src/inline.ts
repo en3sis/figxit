@@ -189,10 +189,11 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   const dot = seg(` ${DOT[look.icons === "ascii" ? 1 : 0]} `, colors.faint, panel);
   const groups = keyGroups(look, caution);
   const keyTone = join("1", colors.text);
+  const short = groups.slice(1).map(([key, action]): [string, string] => [key, key === "enter" && caution ? action : ""]);
   const count = counter(place);
   const forms: [string, number][] = [
     [groups.map(([key, action]) => `${seg(key, keyTone, panel)}${seg(` ${action}`, colors.dim, panel)}`).join(dot), groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + 1 + action.length, 0) + (groups.length - 1) * 3],
-    [groups.slice(1).map(([key]) => seg(key, keyTone, panel)).join(dot), groups.slice(1).reduce((sum, [key]) => sum + key.length, 0) + (groups.length - 2) * 3],
+    [short.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot), short.reduce((sum, [key, action]) => sum + key.length + (action ? 1 + action.length : 0), 0) + (short.length - 1) * 3],
   ];
   const lead = LEFT + BADGE.length + 2 + count.length;
   const [hints, size] = forms.find(([, size]) => lead + GAP + size <= width - EDGE) ?? ["", 0];
