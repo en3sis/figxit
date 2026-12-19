@@ -85,10 +85,10 @@ _figxit_apply() {
   fi
   if [[ $f[1] == P ]]; then
     _figxit_inline=1
-    _figxit_paint "$f[2]$_figxit_sep$f[3]" $f[4]
+    _figxit_paint "$f[2]$_figxit_sep$f[3]" $f[4] "$f[5]" "$f[6]"
     return
   fi
-  [[ $1 == S${_figxit_sep}0 ]] && _figxit_erase
+  [[ $1 == S${_figxit_sep}0 ]] && _figxit_erase restore
   [[ $1 == S${_figxit_sep}1 ]] && (( _figxit_inline )) && return
   [[ $f[1] == S ]] && _figxit_visible=$f[2] && _figxit_lone $_figxit_visible
   [[ $1 == S${_figxit_sep}1 ]] && _figxit_shown=1
@@ -115,7 +115,7 @@ _figxit_recv() {
   (( _figxit_stalled )) && zle _figxit_redraw "${last[@]}"
   if [[ $line == Q$_figxit_sep* ]]; then
     zle _figxit_ask "${last[@]}" -- ${line#*$_figxit_sep}
-  elif [[ $line == P$_figxit_sep* ]]; then
+  elif [[ $line == P$_figxit_sep* || $line == S${_figxit_sep}0 ]]; then
     zle _figxit_draw "${last[@]}" -- $line
   else
     _figxit_apply $line
@@ -124,6 +124,7 @@ _figxit_recv() {
 
 _figxit_paint() {
   [[ $1 == "$CURSOR$_figxit_sep$BUFFER" && -n $2 && $BUFFER != *$'\n'* ]] && _figxit_editing && (( CURSOR == $#BUFFER && ! _figxit_held && ! _figxit_stale )) || return 0
+  _figxit_preview "$3" "$4"
   print -rn -- $2 >/dev/tty
   _figxit_drawn=1 _figxit_dw=${(m)#BUFFER} _figxit_shown=1
   (( _figxit_visible )) || { _figxit_visible=1; _figxit_lone 1 }
@@ -133,7 +134,44 @@ _figxit_draw() {
   _figxit_apply $1
 }
 
+_figxit_preview() {
+  [[ -n $WIDGET ]] || return 0
+  local text=$1 room=$(( COLUMNS - (_figxit_pw + ${(m)#BUFFER}) % COLUMNS - 1 ))
+  while (( $#text && ${(m)#text} > room )); do text=${text[1,-2]}; done
+  [[ $text == "$_figxit_post" && $POSTDISPLAY == "$_figxit_post" ]] && return 0
+  if [[ -z $text ]]; then
+    [[ -n $_figxit_post ]] && _figxit_unpreview && zle -R
+    return 0
+  fi
+  [[ -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] || _figxit_saved=$POSTDISPLAY
+  _figxit_unlight
+  POSTDISPLAY=$text _figxit_post=$text
+  _figxit_hl=${2:-fg=8}
+  is-at-least 5.9 && _figxit_hl+=" memo=figxit"
+  region_highlight+=("$#BUFFER $(( $#BUFFER + $#text )) $_figxit_hl")
+  zle -R
+}
+
+_figxit_unlight() {
+  [[ -n $_figxit_hl ]] || return 0
+  local -a kept
+  local h
+  for h in $region_highlight; do
+    [[ ${h#* * } == "$_figxit_hl" ]] && (( ${${(s: :)h}[2]} - ${${(s: :)h}[1]} == $#_figxit_post )) || kept+=("$h")
+  done
+  region_highlight=("${kept[@]}")
+  _figxit_hl=
+}
+
+_figxit_unpreview() {
+  [[ -n $WIDGET && -n $_figxit_post ]] || return 0
+  [[ $POSTDISPLAY == "$_figxit_post" ]] && POSTDISPLAY=${${1:+$_figxit_saved}:-}
+  _figxit_unlight
+  _figxit_post= _figxit_saved=
+}
+
 _figxit_erase() {
+  _figxit_unpreview $1
   (( _figxit_drawn )) || return 0
   _figxit_drawn=0
   print -rn -- $'\e7\e[1B\r\e[J\e8' >/dev/tty

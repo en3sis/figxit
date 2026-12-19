@@ -8462,3 +8462,93 @@ describe.skipIf(!fish)("fish bridge restart", () => {
     }
   }, 20000);
 });
+
+describe("zsh preview after the cursor", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "preview");
+  const zdot = join(dir, "zdot");
+  const dump = join(dir, "dump");
+  const memo = Bun.spawnSync(["zsh", "-fc", "autoload is-at-least; is-at-least 5.9 && print -n ' memo=figxit'"]).stdout.toString();
+  mkdirSync(zdot, { recursive: true });
+  writeFileSync(
+    join(zdot, ".zshrc"),
+    [
+      "PS1='> '",
+      `source ${root}/shell/zsh/figxit.zsh`,
+      `_dump() { print -r -- "POST [$POSTDISPLAY] HL [$region_highlight]" >>${dump} }`,
+      "_auto() { POSTDISPLAY=' auto' }",
+      "zle -N _dump; zle -N _auto",
+      "bindkey '^G' _dump; bindkey '^B' _auto",
+      "",
+    ].join("\n"),
+  );
+
+  test("shows the rest of the selected name in the muted color, puts back the autosuggestion on close, and clears it when the line changes", async () => {
+    let client: Socket | undefined;
+    let received = "";
+    let out = "";
+    const sock = join(dir, "e.sock");
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        open(socket) {
+          client = socket;
+        },
+        data(_socket, chunk) {
+          received += Buffer.from(chunk).toString();
+        },
+      },
+    });
+    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+      cwd: dir,
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_UI: "inline", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+      terminal: {
+        cols: 80,
+        rows: 24,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString();
+          out += text;
+          if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[5;12R`);
+        },
+      },
+    });
+    const until = async (what: string, ok: () => boolean) => {
+      for (const stop = performance.now() + 10000 * SCALE; !ok(); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(out.slice(-300))}`);
+      }
+    };
+    const dumped = async () => {
+      const before = existsSync(dump) ? readFileSync(dump, "utf8").length : 0;
+      proc.terminal!.write("\x07");
+      await until("dump", () => existsSync(dump) && readFileSync(dump, "utf8").length > before);
+      return readFileSync(dump, "utf8").slice(before).trim();
+    };
+    const paint = async (preview: string) => {
+      const from = out.length;
+      client!.write(`P${SEP}7${SEP}make re${SEP}${ESC}7${ESC}[1B\rLIST${ESC}8${SEP}${preview}${SEP}fg=#6c707a\n`);
+      await until("list", () => out.slice(from).includes("LIST"));
+    };
+    try {
+      await until("prompt", () => out.includes("> ") && client !== undefined);
+      for (const key of "make re") proc.terminal!.write(key);
+      await until("line", () => received.includes(`${SEP}make re${SEP}`));
+      proc.terminal!.write("\x02");
+      await Bun.sleep(100);
+      await paint("lease");
+      expect(out).toContain(`${ESC}[38;2;108;112;122ml`);
+      expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
+      client!.write(`S${SEP}0\n`);
+      await Bun.sleep(200);
+      expect(await dumped()).toBe("POST [ auto] HL []");
+      await paint("lease");
+      expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
+      proc.terminal!.write("l");
+      await until("next line", () => received.includes(`${SEP}make rel${SEP}`));
+      expect(await dumped()).toBe("POST [] HL []");
+    } finally {
+      proc.kill(9);
+      proc.terminal!.close();
+      server.stop(true);
+    }
+  });
+});

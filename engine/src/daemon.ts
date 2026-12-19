@@ -7,7 +7,7 @@ import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { settings } from "./config";
-import { capacity, frame, grouped, windowed } from "./inline";
+import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inline";
 import { ignored } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent } from "./palette";
@@ -263,7 +263,8 @@ function drawInline(s: Session) {
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
   const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note, typed: s.typed }, shape);
   if (!text) return hide(s);
-  s.socket.write(`P${SEP}${s.edit}${SEP}${text}\n`);
+  const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
+  s.socket.write(`P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`);
   setVisible(s, true);
   s.fresh = s.showSeq === s.seq;
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, capacity, frame, grouped, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, capacity, frame, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
 import { chooseUi, hintsFrom, look } from "../src/render";
 import { parseConfig, setSetting } from "../src/config";
@@ -295,6 +295,14 @@ describe("figxit config", () => {
     } finally {
       rmSync(fresh, { recursive: true, force: true });
     }
+  });
+
+  test("config list shows preview, on by default, and set preview off is kept", () => {
+    expect(run("list").out).toMatch(/^preview = on +default$/m);
+    expect(run("set", "preview", "off").code).toBe(0);
+    expect(run("get", "preview").out).toBe("off");
+    expect(run("set", "preview", "maybe").code).not.toBe(0);
+    expect(run("set", "preview", "on").code).toBe(0);
   });
 
   test("a bad value is refused and changes nothing", () => {
@@ -606,5 +614,28 @@ describe("group headers", () => {
     for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
     const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
     expect([screen.text(1), screen.text(2), screen.text(3)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(48), "▌ ➤ release", "▌ ➤ stage"]);
+  });
+});
+
+describe("the preview after the cursor", () => {
+  test("is the rest of the selected name when it starts with the typed word", () => {
+    expect(preview({ label: "release" }, "re")).toBe("lease");
+    expect(preview({ label: "checkout", insert: "checkout " }, "ch")).toBe("eckout");
+    expect(preview({ label: "release" }, "")).toBe("release");
+  });
+
+  test("is empty for a fuzzy match, a whole name, a run row or a download row", () => {
+    expect(preview({ label: "release" }, "rl")).toBe("");
+    expect(preview({ label: "release" }, "release")).toBe("");
+    expect(preview({ label: "rerun", run: true }, "re")).toBe("");
+    expect(preview({ label: "redis", download: "redis" }, "re")).toBe("");
+    expect(preview(undefined, "re")).toBe("");
+  });
+
+  test("uses the muted color of the theme, and fg=8 without one", () => {
+    expect(previewStyle(brand("true", "light", true).dim)).toBe("fg=#6c707a");
+    expect(previewStyle(brand("256", "dark", true).dim)).toBe(`fg=${nearest256("#8a8f99")}`);
+    expect(previewStyle(brand("basic").dim)).toBe("fg=8");
+    expect(previewStyle(palette("terminal", "true", () => null, "dark", true).dim)).toBe("fg=8");
   });
 });

@@ -55,6 +55,7 @@ _figxit_redraw() {
   fi
   local state="$CURSOR$_figxit_sep$BUFFER"
   [[ $state == "$_figxit_last" ]] && return 0
+  _figxit_unpreview
   _figxit_last=$state _figxit_restore=0 _figxit_cleared=
   local line="E${_figxit_sep}${CURSOR}${_figxit_sep}${PWD}${_figxit_sep}${BUFFER//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
   (( $#line * 4 < 2048 )) || () { setopt localoptions nomultibyte; (( $#1 < 2048 )) } "$line" || line=N

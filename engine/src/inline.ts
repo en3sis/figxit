@@ -262,3 +262,18 @@ export function frame(lines: Row[], selected: number, place: Place, look: Look):
   const n = rows.length;
   return `${ESC}[?7l${`${ESC}D`.repeat(n)}${ESC}[${n}A${ESC}7${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}[J${ESC}8${ESC}[?7h`;
 }
+
+export function preview(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): string {
+  if (!item || item.run || item.download) return "";
+  const text = [...plain((item.insert ?? item.label).trimEnd())];
+  const typed = [...word];
+  if (text.length <= typed.length || text.slice(0, typed.length).join("") !== word) return "";
+  return text.slice(typed.length).join("");
+}
+
+export function previewStyle(dim: string): string {
+  const parts = dim.split(";").map(Number);
+  if (parts[0] === 38 && parts[1] === 2) return `fg=#${parts.slice(2, 5).map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+  if (parts[0] === 38 && parts[1] === 5) return `fg=${parts[2]}`;
+  return "fg=8";
+}
