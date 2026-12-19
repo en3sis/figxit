@@ -31,10 +31,10 @@ export function basicTerminal(term: string): boolean {
   return term === "linux" || term === "dumb" || term === "" || /^(vt\d|ansi|cons\d)/.test(term);
 }
 
-export function popupBlocked(hints: Hints, platform: string): string | null {
+function popupBlocked(hints: Hints, platform: string, forced: boolean): string | null {
   if (platform === "darwin") return null;
   if (hints.ssh) return "this session is over SSH";
-  if (hints.term === "linux") return "this is the Linux console";
+  if (hints.term === "linux" && !(forced && hints.display)) return "this is the Linux console";
   if (!hints.display) return "this session has no graphical desktop";
   return null;
 }
@@ -45,7 +45,7 @@ export function chooseUi(hints: Hints, configured: Setting, platform = process.p
   const wanted = (fromEnv ? hints.ui : configured.value) as Ui;
   const why = fromEnv ? "set by FIGXIT_UI" : configured.source === "default" ? "the default" : sourceText(configured);
   if (wanted === "inline") return { ui: wanted, reason: why };
-  const blocked = fromEnv ? (platform !== "darwin" && (hints.ssh || !hints.display) ? popupBlocked(hints, platform) : null) : popupBlocked(hints, platform);
+  const blocked = popupBlocked(hints, platform, fromEnv);
   if (blocked) return { ui: "inline", reason: `IDE-style is ${why}, but ${blocked}` };
   return { ui: "popup", reason: why };
 }

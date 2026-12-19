@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { settings, setSetting, userConfig, valid } from "./config";
 import { accent, palette } from "./palette";
-import { depth } from "./render";
+import { depth } from "./ui";
 
 export interface Deps {
   names: string[];

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { settings } from "./config";
 import { launchApp } from "./launch";
 import { appPath, ENGINE_SOCK, HELPER_SOCK } from "./paths";
-import { chooseUi, envHints } from "./render";
+import { chooseUi, envHints } from "./ui";
 import { reachable, request } from "./socket";
 
 export function sessionUi() {

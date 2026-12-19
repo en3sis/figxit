@@ -12,7 +12,7 @@ import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { parseHello, SEP } from "./protocol";
-import { chooseUi, depth, hintsFrom, look, type Hints } from "./render";
+import { chooseUi, depth, hintsFrom, look, type Hints } from "./ui";
 import { check, install, notice, readState, startAutoUpdate, type UpdateState } from "./update";
 import { reachable, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";

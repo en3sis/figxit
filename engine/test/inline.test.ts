@@ -5,7 +5,7 @@ import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 import { body, capacity, frame, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
-import { chooseUi, hintsFrom, look } from "../src/render";
+import { chooseUi, hintsFrom, look } from "../src/ui";
 import { parseConfig, setSetting } from "../src/config";
 import { parseMakefile } from "../src/sources";
 import { CAUTION } from "../src/verbs";

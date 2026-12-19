@@ -16,7 +16,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 
 - **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (it reads atuin when present) and decides what to show. The same binary is the `figxit` CLI.
 - **Shell integration** (`shell/zsh`, `shell/bash`, `shell/fish`). Each shell sends what you type and asks for cursor positions, binds Tab, Enter, Up, Down and Esc while a list is open, and applies the row you accept. Bash and fish reach the engine through a `bridge` process (`figxit-engine bridge`); zsh connects directly.
-- **Inline renderer** (`engine/src/inline.ts`, `palette.ts`, `render.ts`). Its look is specified in [`docs/design/inline-list.md`](docs/design/inline-list.md). The engine builds the whole frame as escape sequences and sends it in a `P` line. zsh prints it to the tty, and in bash the bridge draws it. Fish has no inline list yet: fish sessions always use the popup.
+- **Inline renderer** (`engine/src/inline.ts`, `palette.ts`, `ui.ts`). Its look is specified in [`docs/design/inline-list.md`](docs/design/inline-list.md). The engine builds the whole frame as escape sequences and sends it in a `P` line. zsh prints it to the tty, and in bash the bridge draws it. Fish has no inline list yet: fish sessions always use the popup.
 - **Popup helpers.** Only IDE-style needs one. Each listens on `~/.local/state/figxit/helper.sock`:
   - macOS: `helper/` (Swift, `figxit-helper`, uses Accessibility);
   - Linux: `helper-linux/` (Qt 6, layer-shell on KDE Plasma and Hyprland, a Shell extension on GNOME).
@@ -65,7 +65,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
 | `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `history.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking, history |
-| `engine/src/inline.ts`, `palette.ts`, `render.ts` | The inline list: frames, colors and themes, choosing inline or popup |
+| `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
 | `engine/src/geometry.ts`, `helper.ts`, `launch.ts` | Popup placement (tmux, herdr, terminal reports), the helper client, launching the app |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
