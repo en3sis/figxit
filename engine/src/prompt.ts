@@ -43,7 +43,7 @@ export function parseKeys(text: string): string[] {
 export function lookNow(color: boolean): Look {
   const theme = settings().theme.value;
   const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
-  const colors = palette(theme, level);
+  const colors = palette({ theme, depth: level });
   return { accent: accent(theme, level), select: colors.select, dim: colors.dim, color };
 }
 

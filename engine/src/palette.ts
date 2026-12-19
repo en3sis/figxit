@@ -157,7 +157,14 @@ export function accent(theme: string, depth: Depth, omarchy: () => Record<string
   return color ? `1;${color}` : "1";
 }
 
-export function palette(theme: string, depth: Depth, omarchy: () => Record<string, string> | null = omarchyColors, background: Background = "", tint = false): Palette {
+interface PaletteOptions {
+  theme: string;
+  depth: Depth;
+  background?: Background;
+  tint?: boolean;
+}
+
+export function palette({ theme, depth, background = "", tint = false }: PaletteOptions, omarchy: () => Record<string, string> | null = omarchyColors): Palette {
   if (theme === "terminal") return plainPalette(depth, background, tint);
   if (theme !== "en3sis" && depth !== "basic") {
     const colors = omarchy();

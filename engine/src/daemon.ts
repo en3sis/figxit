@@ -249,7 +249,7 @@ function announce(s: Session) {
   s.noticeShown = found.key;
   const all = settings();
   const level = depth(s.hints.term, s.hints.colorterm);
-  const dim = palette(all.theme.value, level, undefined, "", all.panel.value === "tint").dim;
+  const dim = palette({ theme: all.theme.value, depth: level, tint: all.panel.value === "tint" }).dim;
   const bright = accent(all.theme.value, level);
   const sgr = (codes: string, text: string) => (codes ? `\x1b[${codes}m${text}\x1b[0m` : text);
   s.socket.write(`M${SEP}${sgr(dim, found.before)}${sgr(bright, found.version)}${sgr(dim, found.after)}\n`);
