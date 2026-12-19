@@ -262,8 +262,12 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
   };
 }
 
-const BRANCHES = new Set(["branch", "local branch", "current branch", "remote branch"]);
-const KINDS = new Set(["branch", "local branch", "folder", "file", "command", "history", "best match"]);
+const BRANCHES: Record<string, Icon> = { branch: ICONS.branch, "local branch": ICONS.branch, "current branch": ICONS.current, "remote branch": ICONS.remote, remote: ICONS.remote };
+const KINDS = new Set([...Object.keys(BRANCHES), "tag", "folder", "file", "command", "history", "best match"]);
+
+function kindOf(item: Spec): string {
+  return typeof item.description === "string" ? item.description.trim().toLowerCase() : "";
+}
 
 function detailOf(item: Spec): string {
   const text = typeof item.description === "string" ? item.description.split("\n")[0]!.trim() : "";
@@ -276,7 +280,7 @@ function hintIcon(item: Spec, fallback: Icon): Icon {
   if (item.type === "file") return ICONS.file;
   if (item.icon === ICONS.jump.icon) return ICONS.jump;
   if (item.icon === ICONS.best.icon) return ICONS.best;
-  if (typeof item.description === "string" && BRANCHES.has(item.description.trim().toLowerCase())) return ICONS.branch;
+  if (Object.hasOwn(BRANCHES, kindOf(item))) return BRANCHES[kindOf(item)]!;
   const hint = typeof item.icon === "string" ? item.icon : "";
   if (hint.includes("type=git")) return ICONS.branch;
   if (hint.includes("\u{1F3F7}")) return ICONS.tag;
@@ -300,9 +304,10 @@ export function toCandidate(
   const aliases = namesOf(node);
   if (aliases.length === 0 || node.hidden || node.deprecated) return null;
   const name = kind === "subcommand" ? pickName(aliases, prefix) : aliases[0]!;
+  if (kindOf(node) === "remote branch" && /(^|\/)HEAD$/.test(name)) return null;
   const label = typeof node.displayName === "string" && node.displayName ? node.displayName : name;
   if (typeof node.type === "string" && node.type !== "arg" && node.type !== "special") kind = node.type;
-  const priority = typeof node.priority === "number" ? node.priority : 50;
+  const priority = kindOf(node) === "current branch" ? 1 : typeof node.priority === "number" ? node.priority : 50;
   const candidate: Candidate = {
     label,
     detail: detailOf(node),

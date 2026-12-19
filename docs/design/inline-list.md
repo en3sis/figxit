@@ -30,7 +30,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 - **Description:** starts 3 columns after the name column and runs to 2 columns before the panel edge. A cut description always ends in `…`, at every width. With fewer than 12 columns left, no row shows a description.
 - **Long names:** a name wider than the row space is cut. A path keeps its last folder whole and as many folders before it as fit, and loses its start: `~/Doc…/Projects/figxit`. A last folder that alone does not fit is cut in the middle. Other names end in `…`.
 - **When it opens:** only when at least one row adds something to the line. A fully typed command such as `exec zsh` or `git status`, whose only row would be the typed line, opens no list and no preview.
-- **Icon:** says what the row is. The description holds only real information (a spec description, a binary's folder) and is blank otherwise: no `folder`, `file`, `command`, `history`, `branch` or `Best match` text. The typed-line row reads `run as typed`.
+- **Icon:** says what the row is. The description holds only real information (a spec description, a binary's folder) and is blank otherwise: no `folder`, `file`, `command`, `history`, `Branch`, `Remote branch`, `Current branch`, `Remote`, `Tag` or `Best match` text. The typed-line row reads `run as typed`.
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
 - **Footer:** 2 spaces, the ` FIGXIT ` badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys in bold ink, actions muted and never bold. The keys follow the icon set, so the footer has the same weight as the rows. With `nerd` they are Nerd keyboard glyphs (`U+F0DC` up and down, `U+F0312` tab, `U+F0311` return, `U+F12B7` esc), 2 spaces apart. With `unicode` and `ascii` they are words (`↑↓`, `tab`, `enter`, `esc`, and `Up/Down` in ascii) with a faint `·` between hints, because Unicode has no heavy tab or esc symbol. When the full hints don't fit, it shows `tab · enter · esc` (the three glyphs in Nerd mode) with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. On very narrow terminals no hints.
@@ -72,7 +72,11 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 | file | its type, else `U+F15B` file | `▮` | `-` |
 | `z` best match | `U+F140` bullseye | `◉` | `o` |
 | history | `U+F1DA` history | `◕` | `h` |
-| branch | `U+F126` fork | `➦` | `*` |
+| local branch | `U+F126` fork | `➦` | `*` |
+| remote branch, remote | `U+F0C2` cloud | `☁` | `@` |
+| current branch | `U+F058` check | `✔` | `+` |
+
+Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote branch has the same name) and put the current branch last, since checking it out does nothing.
 
 - **File types (Nerd):** `engine/src/filetypes.json` maps file names, then extensions (`main.ts`, `notes.final.md` tries `final.md`, then `md`) to a glyph. The map comes from nvim-web-devicons (MIT), limited to glyphs in Nerd Fonts 3.2.1 so older patched fonts draw them too.
 - **Well-known folders (Nerd):** Documents, Downloads, Music, Pictures, Movies, Videos, Projects, Desktop, Applications, Library, Public, `.git`, `.github`, `.config`, `.Trash` and `node_modules`, matched by the last path segment, in `ls` and `z` lists alike.

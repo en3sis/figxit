@@ -161,6 +161,21 @@ function twinOf(merged: Map<string, Candidate>, token: string): Candidate | unde
   return undefined;
 }
 
+const locals = new Map<string, { at: number; names: Set<string> }>();
+
+export function localBranches(cwd: string, now: number): Set<string> {
+  const hit = locals.get(cwd);
+  if (hit && now - hit.at < 10_000) return hit.names;
+  let names = new Set<string>();
+  try {
+    const out = Bun.spawnSync(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads"], { cwd, stdout: "pipe", stderr: "ignore", timeout: 1000 });
+    if (out.exitCode === 0) names = new Set(out.stdout.toString().split("\n").filter(Boolean));
+  } catch {}
+  if (locals.size > 50) locals.clear();
+  locals.set(cwd, { at: now, names });
+  return names;
+}
+
 export async function suggest(
   buffer: string,
   cursor: number,
@@ -334,7 +349,9 @@ async function complete(
   const assemble = (dynamic: { item: unknown; head: string; filtered: boolean }[]): Suggestion | null => {
     const merged = new Map<string, Candidate>();
     const add = (candidate: Candidate | null) => {
-      if (candidate && !merged.has(candidate.label)) merged.set(candidate.label, { ...candidate });
+      if (!candidate) return;
+      const twin = merged.get(candidate.label);
+      if (!twin || (twin.icon === ICONS.remote.icon && candidate.icon === ICONS.branch.icon)) merged.set(candidate.label, { ...candidate });
     };
     const pick = (candidate: Candidate) => add({ ...candidate, pick: true });
     const pickValue = (candidate: Candidate) => pick(withHead(candidate, optionHead));
@@ -343,6 +360,7 @@ async function complete(
     for (const { item, head, filtered } of dynamic) {
       const candidate = toCandidate(item as never, brand, "suggestion");
       if (!candidate) continue;
+      if (candidate.icon === ICONS.remote.icon && localBranches(cwd, now).has(candidate.label)) Object.assign(candidate, ICONS.branch);
       if (filtered) candidate.matched = true;
       if (candidate.icon === ICONS.folder.icon || candidate.icon === ICONS.file.icon) {
         const dotted = candidate.label.startsWith(".") && !candidate.label.startsWith("../");

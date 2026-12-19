@@ -1122,6 +1122,31 @@ describe("aliases", () => {
     expect(await suggest("gitish figxit-test-sw ", 22, tmpdir(), historyOf([]), NOW)).toBeNull();
   });
 
+  test("branch rows show an icon per kind and no kind words, drop origin/HEAD, keep one row per name and put the current branch last", async () => {
+    const repo = temp(mkdtempSync(join(tmpdir(), "figxit-git-")));
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: pinnedEnv(repo), stdout: "ignore", stderr: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "one");
+    git("branch", "feature");
+    git("checkout", "-q", "-b", "work");
+    const rows = [
+      { name: "work", description: "Current branch", icon: "fig://icon?type=git", priority: 75 },
+      { name: "main", description: "Remote branch", icon: "fig://icon?type=git", priority: 75 },
+      { name: "HEAD", description: "Remote branch", icon: "fig://icon?type=git", priority: 75 },
+      { name: "only-remote", description: "Remote branch", icon: "fig://icon?type=git", priority: 75 },
+      { name: "feature", description: "Branch", icon: "fig://icon?type=git", priority: 75 },
+      { name: "main", description: "Branch", icon: "fig://icon?type=git", priority: 75 },
+    ];
+    registerSpec("vcsb", { name: "vcsb", subcommands: [{ name: "checkout", args: { name: "branch", generators: { script: ["true"], postProcess: () => rows } } }] });
+    const items = (await suggest("vcsb checkout ", 14, repo, historyOf([]), NOW))!.items;
+    expect(items.map((item) => [item.label, item.icon, item.detail])).toEqual([
+      ["feature", ICONS.branch.icon, ""],
+      ["main", ICONS.branch.icon, ""],
+      ["only-remote", ICONS.remote.icon, ""],
+      ["work", ICONS.current.icon, ""],
+    ]);
+  });
+
   test("an alias given as text needs no command", async () => {
     registerSpec("fixed", {
       name: "fixed",
