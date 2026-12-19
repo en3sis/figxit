@@ -322,7 +322,7 @@ describe("daemon", () => {
     expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["deploy"]);
   }, 20000);
 
-  test("an edit that N hides in the same write runs no generator", async () => {
+  test("an edit followed by a hide in the same write runs no generator", async () => {
     expect((await show(type("pwc v")))?.items.map((item: any) => item.label)).toEqual(["vz"]);
     const from = shown.length;
     shell?.write(`${line("E", 5, cwd, "pwc w", "120 30")}\nN\n`);
@@ -445,7 +445,7 @@ describe("daemon", () => {
     }
   }, 20000);
 
-  test("a download prompt count that is not an object still offers the download", async () => {
+  test("a broken extra-prompts file still offers the download", async () => {
     writeFileSync(join(work, "extra-prompts"), "null\n");
     const message = await show(type("aws "));
     expect(message?.items[0]?.label).toBe("Download aws completions");
@@ -712,7 +712,7 @@ describe("daemon", () => {
     }
   }, 20000);
 
-  test("a shell that pauses reading gets every S and A line whole when it reads again", async () => {
+  test("a shell that pauses reading gets every show and accept reply whole when it reads again", async () => {
     const got: string[] = [];
     const receive = lines((reply) => {
       const f = reply.split(SEP);

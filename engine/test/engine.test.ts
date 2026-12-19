@@ -727,7 +727,7 @@ describe("suggest", () => {
 });
 
 describe("project targets", () => {
-  test("make lists targets one time", async () => {
+  test("make lists its targets after -j flags, and nothing after a target", async () => {
     const cwd = project({ Makefile: "build:\ndev:\n" });
     const first = (await suggest("make ", 5, cwd, historyOf([]), NOW))!;
     expect(first.items.map((i) => i.label)).toEqual(["build", "dev"]);
@@ -2704,7 +2704,7 @@ describe("a group of short flags", () => {
 
   const labels = async (buffer: string, cwd = "/a") => ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => i.label);
 
-  test("a flag whose args list holds only null takes no value in a group: nulgrp -ox lists the values of -x", async () => {
+  test("a flag that takes no value, in a group, leaves the value to the next flag: nulgrp -ox lists the values of -x", async () => {
     expect(await labels("nulgrp -ox ")).toEqual(["xval"]);
     expect(await labels("nulgrp -o ")).toEqual(["here"]);
   });
@@ -2765,7 +2765,7 @@ describe("a group of short flags", () => {
     expect((await labels("scan -name x -")).sort()).toEqual(["-a", "-e", "-m", "-n"]);
   });
 
-  test("a spec with flagsArePosixNoncompliant keeps the word whole, also in subcommands that set no directives of their own", async () => {
+  test("a spec that turns off flag grouping keeps -abc whole, also in subcommands with no settings of their own", async () => {
     expect(await labels("seek -name ")).toEqual(["notes"]);
     expect(await labels("seek -an ")).toEqual(["deep", "here", "loose"]);
     expect(await labels("seek deep -an ")).toEqual(["here"]);

@@ -453,7 +453,7 @@ test("stop with a helper that quits and takes the engine with it: says figxit st
   }
 }, 20000);
 
-test("stop with an engine but no helper: writes the stopped flag and stops the engine with a T line", async () => {
+test("stop with an engine but no helper: writes the stopped flag and and tells the engine to quit", async () => {
   const work = mkdtempSync("/tmp/fx");
   const { engine, received } = fakeEngine(work, true);
   try {

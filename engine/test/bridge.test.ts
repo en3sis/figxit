@@ -1162,7 +1162,7 @@ describe("fish bridge", () => {
     }
   }, 20000);
 
-  test("types no keys into the terminal for a t line, so the next lookup finds none waiting and asks", async () => {
+  test("types no keys into the terminal for a typed-keys request, so the next lookup finds none waiting and asks", async () => {
     const fish = bareBridge();
     try {
       await fish.start();

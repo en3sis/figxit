@@ -1542,7 +1542,7 @@ describe("focus reports", () => {
 });
 
 describe("the popup flag", () => {
-  test("zsh: S lines set it, also while a cursor report reads them, and a new line and a command clear it", () => {
+  test("zsh: a show from the engine sets the popup flag, also while a cursor report reads them, and a new line and a command clear it", () => {
     const script = [
       "typeset -g _figxit_sep=$'\\x1f' _figxit_asked= _figxit_next= _figxit_from=",
       "typeset -gi _figxit_visible=0",
@@ -1566,7 +1566,7 @@ describe("the popup flag", () => {
     expect(out).toEqual(["S1 1", "S0 0", "queued 1 9", "queued 0", "line 0", "command 0"]);
   });
 
-  test.skipIf(!bash)("bash: S lines set it, and the prompt clears it", () => {
+  test.skipIf(!bash)("bash: a show from the engine sets the popup flag, and the prompt clears it", () => {
     const script = [
       "_figxit_sep=$'\\x1f' _figxit_bound=' emacs' _figxit_visible=0",
       body("shell/bash/connect.bash", "_figxit_apply"),
@@ -4082,7 +4082,7 @@ describe("zsh widgets that Figxit wraps", () => {
   );
 
   test(
-    "each command sends the engine one X, also a command that goes on over a continuation line and an exit",
+    "each command tells the engine once that it ran, also a command that goes on over a continuation line and an exit",
     async () => {
       const z = await start();
       try {
@@ -4301,7 +4301,7 @@ describe("zsh with an engine that stops reading", () => {
     }
   }, 60000);
 
-  test("sends L before it answers the first cursor question after the engine reads again", async () => {
+  test("sends the new-prompt notice before its first cursor answer once the engine reads again", async () => {
     const shell = await start(true);
     try {
       shell.engine().write(`Q${SEP}1\n`);
@@ -5813,7 +5813,7 @@ describe.skipIf(!bash)("bash readline commands", () => {
     { name: "Ctrl-X Ctrl-E", lines: [["fx 1", "\x18\x05"]], editor: true, ran: "edited", sent: ["X"] },
   ]) {
     test(
-      `${run.name} sends X once for each line it ends`,
+      `${run.name} tells the engine once for each line it ends`,
       async () => {
         const z = await start({ env: { FX_MODE: run.mode ?? "emacs" } });
         try {
@@ -8314,7 +8314,7 @@ describe.skipIf(!fish)("fish shown flag", () => {
   });
 });
 
-describe("terminal name in H", () => {
+describe("terminal name in the shell's hello", () => {
   const NAMES = [
     { TERM_PROGRAM: "", KITTY_WINDOW_ID: "1", ALACRITTY_WINDOW_ID: "" },
     { TERM_PROGRAM: "", KITTY_WINDOW_ID: "", ALACRITTY_WINDOW_ID: "1" },
