@@ -247,7 +247,7 @@ function screen(io: Io) {
   };
 }
 
-interface Step {
+interface Question {
   step: number;
   total: number;
   question: string;
@@ -260,7 +260,7 @@ interface Step {
 
 type Answer = { cursor: number; picked: Set<number> } | "cancel" | "interrupt";
 
-async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, step: Step, cursor: number, picked: Set<number>): Promise<Answer> {
+async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, step: Question, cursor: number, picked: Set<number>): Promise<Answer> {
   const wide = Math.max(...step.options.map((option) => option.text.length)) + (step.multi ? 6 : 2);
   for (;;) {
     const lines: Segment[][] = [
