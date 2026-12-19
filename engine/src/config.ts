@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
@@ -125,6 +125,7 @@ export function setSetting(key: Key, value: string): string | null {
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, lines.join("\n") + "\n");
+    if (key === "enter") rmSync(enterFlag(), { force: true });
     return null;
   } catch (error) {
     return `can't write ${path}: ${(error as Error).message}`;

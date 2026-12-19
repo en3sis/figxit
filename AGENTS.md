@@ -59,7 +59,8 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `aliases/` (one file per shell pid);
   - `engine-error` (the last crash);
   - `updates.json` and `update.log`;
-  - `enter-inserts`, written by the macOS Settings window.
+  - `enter-inserts`, written by the old macOS Settings window;
+  - `style-asked`, when the prompt last asked an old app's user to run `figxit setup`.
 - **Socket path limit.** Socket paths over 103 bytes are refused on both platforms (`SOCKET_PATH_MAX`).
 
 ## Where things live
@@ -115,9 +116,9 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 
 | Key | Values (default first) | Meaning |
 |---|---|---|
-| `ui` | `inline`, `popup` | Style of the list. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app defaults to `popup`. On Linux, popup falls back to inline over SSH, on the console and with no display |
+| `ui` | `inline`, `popup` | Style of the list. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `popup` until `figxit setup` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
 | `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
-| `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. The macOS Settings window can also set `insert` |
+| `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. The macOS Settings window sets it with `figxit config set enter`. An `enter-inserts` flag from the old app counts as `insert` until setup moves it into the config |
 | `icons` | `auto`, `unicode`, `nerd`, `ascii` | Row icons and footer keys. `auto` is `nerd` when a Nerd Font is available (Ghostty, kitty or WezTerm, also as the tmux client, or a Nerd Font installed on this machine; over SSH only the terminal counts), `ascii` on basic terminals, else `unicode`. `figxit setup` asks, and `--icons` sets it. Setting `nerd` with no font found prints how to install one |
 | `hints` | `on`, `off` | Key hints under the inline list |
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |

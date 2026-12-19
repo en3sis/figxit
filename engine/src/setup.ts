@@ -48,7 +48,7 @@ export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|p
 
 With no options, figxit setup asks which shells load figxit and how the list looks.
   --shell   Shells to set up, comma separated. Default: your login shell
-  --ui      inline (default) or popup, the IDE-style list
+  --ui      inline or popup, the IDE-style list. Default: the style in use now
   --icons   nerd, unicode or ascii. Default: nerd when a Nerd Font is found, else unicode
   --yes     Apply without asking. Needed when input is not a terminal`;
 
@@ -96,6 +96,7 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
     return { action: "add", file: shell.file, text, shell: shell.name };
   });
   changes.push(setting("ui", ui));
+  if (settings().enter.source === "helper") changes.push(setting("enter", "insert"));
   if (icons) changes.push(setting("icons", icons));
   if (ui === "popup") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
@@ -311,7 +312,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   }
   const login = deps.loginShell();
   const wanted = flags.shells ?? [login];
-  const ui = flags.ui ?? "inline";
+  const ui = flags.ui ?? settings().ui.value;
   const command = figxitCommand(deps.which("figxit"));
   const missing = unresolved(command, deps);
   if (missing) {

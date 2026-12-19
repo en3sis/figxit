@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
@@ -13,7 +13,7 @@ import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { parseHello, SEP } from "./protocol";
 import { chooseUi, depth, hintsFrom, look, type Hints } from "./ui";
-import { check, install, notice, readState, startAutoUpdate, type UpdateState } from "./update";
+import { check, DAY, install, notice, readState, startAutoUpdate, type Notice, type UpdateState } from "./update";
 import { reachable, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
@@ -237,18 +237,30 @@ function fallBack(s: Session): boolean {
 let updates: UpdateState = {};
 const installed = install();
 const HOUR = 60 * 60 * 1000;
+const ONBOARDING = join(dirname(ENGINE_SOCK), "style-asked");
 
 async function checkUpdates() {
   updates = await check(Date.now());
   startAutoUpdate(updates, installed);
 }
 
+function chooseStyle(now: number): Notice | null {
+  if (settings().ui.source !== "earlier") return null;
+  const shown = statSync(ONBOARDING, { throwIfNoEntry: false })?.mtimeMs;
+  if (shown !== undefined && now - shown < DAY && now >= shown) return null;
+  try {
+    writeFileSync(ONBOARDING, "");
+  } catch {}
+  return { key: "choose style", version: "figxit setup", before: "Figxit can now show the list under the prompt. Run ", after: " to choose it or keep IDE-style." };
+}
+
 function announce(s: Session) {
-  if (!s.hints?.inline || settings().updates.value === "off") return;
-  const found = notice(updates, installed, Date.now());
+  if (!s.hints?.inline) return;
+  const all = settings();
+  const now = Date.now();
+  const found = (all.updates.value === "off" ? null : notice(updates, installed, now)) ?? chooseStyle(now);
   if (!found || s.noticeShown === found.key) return;
   s.noticeShown = found.key;
-  const all = settings();
   const level = depth(s.hints.term, s.hints.colorterm);
   const dim = palette({ theme: all.theme.value, depth: level, tint: all.panel.value === "tint" }).dim;
   const bright = accent(all.theme.value, level);

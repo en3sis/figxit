@@ -41,6 +41,18 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   if (fish) expect(readFileSync(join(work, "config/fish/conf.d/figxit.fish"), "utf8")).toBe("status is-interactive; and figxit init fish | source\n");
 });
 
+test.skipIf(process.platform !== "darwin")("--yes keeps IDE-style for someone who used the Figxit app before, and moves Enter from its Settings into the config", async () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
+  writeFileSync(join(work, "earlier.plist"), "");
+  writeFileSync(join(work, "enter-inserts"), "");
+  const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (socket) => void socket.write("{}\n") } });
+  const result = run(work, ["--shell", "zsh", "--yes"], true, { FIGXIT_EARLIER_APP: join(work, "earlier.plist") });
+  helper.stop(true);
+  expect(result.code).toBe(0);
+  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = popup\nenter = insert\n");
+  expect(existsSync(join(work, "enter-inserts"))).toBe(false);
+});
+
 test("a second run keeps the lines that are already there", () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
   run(work, ["--shell", "zsh", "--yes"]);

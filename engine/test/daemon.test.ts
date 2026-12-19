@@ -1629,6 +1629,44 @@ describe("a daemon whose history is still loading", () => {
   }, 30000);
 });
 
+describe.skipIf(process.platform !== "darwin")("a daemon for someone who used the Figxit app before and has not chosen a style", () => {
+  test("one shell a day is told to run figxit setup, and none once the style is in the config", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "earlier.plist"), "");
+    const got: string[] = [];
+    const started = await start(work, lines((reply) => got.push(reply)), { FIGXIT_EARLIER_APP: join(work, "earlier.plist") });
+    const other: string[] = [];
+    const toOther = lines((reply) => other.push(reply));
+    const second = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
+    const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");
+    try {
+      started.shell!.write(`${hello}\nL\n`);
+      const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
+      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}Figxit can now show the list under the prompt. Run figxit setup to choose it or keep IDE-style.`);
+      second.write(`${hello}\nL\n`);
+      started.shell!.write("L\n");
+      await Bun.sleep(300);
+      expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);
+      expect(other.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
+      rmSync(join(work, "style-asked"));
+      writeFileSync(join(work, "figxit-config"), "ui = popup\n");
+      const third: string[] = [];
+      const toThird = lines((reply) => third.push(reply));
+      const late = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toThird(chunk) } });
+      late.write(`${hello}\nL\n`);
+      await Bun.sleep(300);
+      late.end();
+      expect(third.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
+    } finally {
+      second.end();
+      started.shell?.end();
+      started.daemon.kill();
+      await started.daemon.exited;
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 30000);
+});
+
 describe("a daemon that knows of a newer version", () => {
   test("each inline shell gets one notice per version before its next prompt, and a popup-only shell gets none", async () => {
     const work = mkdtempSync("/tmp/fx");

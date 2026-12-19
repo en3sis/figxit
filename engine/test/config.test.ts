@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configCommand } from "../src/config";
 import { pinnedEnv } from "./env";
@@ -39,6 +39,14 @@ describe("figxit config keys", () => {
     writeFileSync(join(work, "config"), "");
     writeFileSync(join(work, "enter-inserts"), "");
     expect(run("list").out).toMatch(/^enter = insert +set in Figxit Settings$/m);
+  });
+
+  test("setting enter writes it to the config and drops the flag the old Settings window wrote", () => {
+    writeFileSync(join(work, "config"), "");
+    writeFileSync(join(work, "enter-inserts"), "");
+    expect(run("set", "enter", "run").code).toBe(0);
+    expect(existsSync(join(work, "enter-inserts"))).toBe(false);
+    expect(run("list").out).toMatch(/^enter = run +set in ~\/config$/m);
   });
 });
 
