@@ -140,18 +140,23 @@ export class History {
     const kept: Entry[] = [];
     const counts = new Map<string, number>();
     this.pending = [];
-    for (const row of db.query(`select ${COLUMNS} from history where deleted_at is null order by timestamp desc`).iterate() as IterableIterator<Row>) {
-      if (running(row, now)) {
-        this.pending.push(row.row);
-        continue;
+    const scan = db.prepare(`select ${COLUMNS} from history where deleted_at is null order by timestamp desc`);
+    try {
+      for (const row of scan.iterate() as IterableIterator<Row>) {
+        if (running(row, now)) {
+          this.pending.push(row.row);
+          continue;
+        }
+        for (const entry of segments(row.command, row.cwd, row.ms, row.exit)) {
+          const count = counts.get(entry.words[0]!) ?? 0;
+          if (count === KEEP_PER_COMMAND) continue;
+          counts.set(entry.words[0]!, count + 1);
+          kept.push(entry);
+        }
+        if (kept.length >= KEEP_ENTRIES) break;
       }
-      for (const entry of segments(row.command, row.cwd, row.ms, row.exit)) {
-        const count = counts.get(entry.words[0]!) ?? 0;
-        if (count === KEEP_PER_COMMAND) continue;
-        counts.set(entry.words[0]!, count + 1);
-        kept.push(entry);
-      }
-      if (kept.length >= KEEP_ENTRIES) break;
+    } finally {
+      scan.finalize();
     }
     this.clear();
     for (const entry of kept.slice(0, KEEP_ENTRIES).reverse()) this.push(entry);
