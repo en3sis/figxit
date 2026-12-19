@@ -338,7 +338,7 @@ test("help and completions expose the open command", () => {
   const result = Bun.spawnSync([process.execPath, cli, "--help"], { stdout: "pipe", stderr: "pipe" });
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toContain("figxit open");
-  expect(figxit.subcommands?.some((command) => command.name === "open")).toBe(true);
+  expect(figxit.subcommands?.some((command: { name: unknown }) => command.name === "open")).toBe(true);
 });
 
 test("doctor reads Accessibility from the probe reply, not from a popup event that comes first", async () => {

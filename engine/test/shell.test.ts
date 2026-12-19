@@ -1148,7 +1148,7 @@ describe("focus reports", () => {
 
   for (const shell of ["zsh", "bash"]) {
     const skip = shell === "bash" && !bash;
-    const precmd = shell === "bash" ? { PROMPT_COMMAND: `printf '<precmd%s>' "$?"` } : { FX_PRECMD: "1" };
+    const precmd: Record<string, string> = shell === "bash" ? { PROMPT_COMMAND: `printf '<precmd%s>' "$?"` } : { FX_PRECMD: "1" };
 
     test.skipIf(skip)(
       `${shell}: Ctrl-C turns focus reports off before the prompt commands run, and they still see the exit status`,
