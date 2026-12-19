@@ -27,7 +27,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
         <── inline frames, accept replies ──        <── shown / hidden events ──
 ```
 
-- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (atuin when present, else the zsh, bash and fish history files) and decides what to show. The same binary is the `figxit` CLI.
+- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks the commands you ran from its own history store (`docs/design/history.md`; atuin and the shells' history files are only imported once) and decides what to show. The same binary is the `figxit` CLI.
 - **Shell integration** (`shell/zsh`, `shell/bash`, `shell/fish`). Each shell sends what you type and asks for cursor positions, binds Tab, Enter, Up, Down and Esc while a list is open, and applies the row you accept. Bash and fish reach the engine through a `bridge` process (`figxit-engine bridge`); zsh connects directly.
 - **Inline renderer** (`engine/src/inline.ts`, `palette.ts`, `ui.ts`). Its look is specified in [`docs/design/inline-list.md`](docs/design/inline-list.md). The engine builds the whole frame as escape sequences and sends it in a `P` line. zsh prints it to the tty, and in bash the bridge draws it. Fish has no inline list yet: fish sessions always use the popup.
 - **Popup helpers.** Only IDE-style needs one. Each listens on `~/.local/state/figxit/helper.sock`:
@@ -41,6 +41,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `K` key (up, down, esc);
     - `A` accept with Tab, `R` accept with Enter;
     - `X` line ran, `N` hide;
+    - `G` command started (shell, cwd, line), `D` command done (exit status), for the history;
     - `C` cursor reply;
     - `U` aliases or commands changed;
     - `V` exported variables changed (generators run with them);
@@ -59,6 +60,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `shells` (count of connected shells);
   - `aliases/` (one file per shell pid);
   - `engine-error` (the last crash);
+  - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
   - `updates.json` and `update.log`;
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
   - `style-asked` and `access-asked`, when the prompt last asked an old app's user to run `figxit setup`, and an IDE-style user to allow Accessibility.
@@ -80,7 +82,8 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
-| `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `history.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking, history |
+| `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking |
+| `engine/src/history/` | The history store, import, secret filter, ranking index and `figxit history` |
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
 | `docs/design/matching.md` | Which rows match what you typed, their order, and the list on a complete command |
@@ -128,6 +131,8 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background, through the same path as `figxit update` |
 | `panel` | `tint`, `none` | Tinted background behind the inline list |
 | `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
+| `history` | `on`, `off` | Record the commands you run. `off` keeps what is stored and still ranks from it |
+| `history-ignore` | patterns, comma separated | Lines never stored. `*` matches anything; without `*` a pattern matches any line containing it |
 
 The macOS helper reads these from the same files:
 
@@ -140,7 +145,7 @@ The macOS helper reads these from the same files:
 
 On a Mac that ran the old app, the engine moves the app's theme, compact, Electron and Zed settings and the Enter flag into the config once.
 
-Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_APP`.
+Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_HISTORY_DB`, `FIGXIT_ATUIN_DB`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_APP`.
 
 ## CLI conventions
 

@@ -46,7 +46,7 @@ The whole line is dropped, not redacted, when:
   - a known token shape: `ghp_`, `github_pat_`, `glpat-`, `sk-`, `xox?-`, `AKIA`, a JWT;
   - an assignment or `export` of a name like `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASS*`, `*AUTH*`, `*CREDENTIAL*`;
   - a password on the command line: `--password=x`, `--token x`, `-p` for mysql and similar, `sshpass -p`, `curl -u user:pass`, an `Authorization:` header, a URL with `user:pass@`;
-- it matches the `history-ignore` setting: patterns separated by commas, where `*` matches anything, for example `history-ignore = vault *, pass *`.
+- it matches the `history-ignore` setting: patterns separated by commas, where `*` matches anything and a pattern without `*` matches any line containing it, for example `history-ignore = vault *, pass *`.
 
 The same rules apply to imported lines.
 

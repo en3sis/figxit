@@ -2,7 +2,6 @@ process.env.FIGXIT_SPECS = "off";
 process.env.FIGXIT_USER_SPECS = "/nonexistent/figxit-user-specs";
 process.env.FIGXIT_USER_ALIASES = "/nonexistent/figxit-user-aliases";
 
-import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -17,7 +16,7 @@ import { execute, expandAlias, fileCandidates, lookup, shellEnv, type GenContext
 import { parseEnv } from "../src/protocol";
 import { aliasesFor, expandCommandWords, folderIn, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
-import { commandWords, scan } from "../src/tokenize";
+import { commandWords, historySegments, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
 import { verbOf } from "../src/verbs";
 import { pinnedEnv } from "./env";
@@ -37,8 +36,12 @@ async function suggest(buffer: string, cursor: number, cwd: string, history: His
   return result.more ? await result.more : result.now;
 }
 
+function recorded(lines: string[]): string[][] {
+  return lines.flatMap(historySegments);
+}
+
 function historyOf(rows: [string, string, number?, number?][]): History {
-  const history = new History("/nonexistent");
+  const history = new History();
   for (const [command, cwd, ageDays = 1, exit = 0] of rows) history.add(command, cwd, NOW - ageDays * DAY, exit);
   return history;
 }
@@ -134,8 +137,7 @@ describe("reading the line", () => {
   });
 
   test("history records no command for arithmetic in $(( )), but does for a subshell in $( )", () => {
-    const history = historyOf([["echo $((count + 1))", "/"], ["n=$(( $(wc -l < f) + 1 ))", "/"], ["echo $((1+", "/"], ["echo $( (cd a; pwd) )", "/"]]);
-    expect(history.entries.map((entry) => entry.words)).toEqual([["echo", "$((count + 1))"], ["wc", "-l"], ["cd", "a"], ["pwd"], ["echo", "$( (cd a; pwd) )"]]);
+    expect(recorded(["echo $((count + 1))", "n=$(( $(wc -l < f) + 1 ))", "echo $((1+", "echo $( (cd a; pwd) )"])).toEqual([["echo", "$((count + 1))"], ["wc", "-l"], ["cd", "a"], ["pwd"], ["echo", "$( (cd a; pwd) )"]]);
   });
 
   test("zsh's >! forms and a heredoc operator on its own are redirections", () => {
@@ -166,8 +168,7 @@ describe("reading the line", () => {
     expect(commandWords(["nice", "-n"])).toEqual(["nice", "-n"]);
     expect(commandWords(["FOO=1", "sudo", "-E", "env", "-i"])).toEqual(["env", "-i"]);
     expect(commandWords(["time"])).toEqual(["time"]);
-    const history = historyOf([["sudo -i", "/"], ["env -u HOME", "/"]]);
-    expect(history.entries.map((entry) => entry.words)).toEqual([["sudo", "-i"], ["env", "-u", "HOME"]]);
+    expect(recorded(["sudo -i", "env -u HOME"])).toEqual([["sudo", "-i"], ["env", "-u", "HOME"]]);
   });
 
   test("long sudo options are skipped with their values", () => {
@@ -200,8 +201,7 @@ describe("reading the line", () => {
   });
 
   test("history records no command for an arithmetic command or a for (( )) loop", () => {
-    const history = historyOf([["(( i++ ))", "/"], ["for (( i = 0; i < 3; i++ )); do echo $i; done", "/"], ["if (( n > 1 )); then make; fi", "/"]]);
-    expect(history.entries.map((entry) => entry.words)).toEqual([["for"], ["echo", "$i"], ["done"], ["make"], ["fi"]]);
+    expect(recorded(["(( i++ ))", "for (( i = 0; i < 3; i++ )); do echo $i; done", "if (( n > 1 )); then make; fi"])).toEqual([["for"], ["echo", "$i"], ["done"], ["make"], ["fi"]]);
   });
 
   test("an unquoted # at the start of a word starts a comment until the end of the line", () => {
@@ -215,8 +215,7 @@ describe("reading the line", () => {
   });
 
   test("history leaves out a comment", () => {
-    const history = historyOf([["git push # deploy now", "/"]]);
-    expect(history.entries.map((entry) => entry.words)).toEqual([["git", "push"]]);
+    expect(recorded(["git push # deploy now"])).toEqual([["git", "push"]]);
   });
 
   test("a # right after a parenthesis or inside arithmetic starts no comment, as in zsh's (#i) glob flag", () => {
@@ -245,8 +244,7 @@ describe("reading the line", () => {
   });
 
   test("history records no command from an array assignment, but does from a $( ) inside it", () => {
-    const history = historyOf([["arr=(a b c)", "/"], ["arr+=(d)", "/"], ["files=($(ls -1)); make", "/"]]);
-    expect(history.entries.map((entry) => entry.words)).toEqual([["ls", "-1"], ["make"]]);
+    expect(recorded(["arr=(a b c)", "arr+=(d)", "files=($(ls -1)); make"])).toEqual([["ls", "-1"], ["make"]]);
   });
 
 });
@@ -1135,7 +1133,7 @@ console.log(JSON.stringify([${code}, Date.now()]));
         `
 import { History } from "${root}/src/history";
 import { suggest } from "${root}/src/suggest";
-for (const line of ["yarn create acme", "degit acme/", "deno upgrade --version ", "mgnl search acme@"]) await (await suggest(line, line.length, "${work}", new History("/nonexistent"))).more;
+for (const line of ["yarn create acme", "degit acme/", "deno upgrade --version ", "mgnl search acme@"]) await (await suggest(line, line.length, "${work}", new History())).more;
 `,
       );
       const proxy = "http://127.0.0.1:9";
@@ -2105,21 +2103,6 @@ describe("specs", () => {
 });
 
 describe("atuin history", () => {
-  const root = mkdtempSync(join(tmpdir(), "figxit-atuin-"));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-  function atuinDatabase(path = join(mkdtempSync(join(root, "db-")), "history.db")) {
-    const db = new Database(path);
-    db.run("pragma journal_mode = wal");
-    db.run(
-      "create table history (id text primary key, timestamp integer not null, duration integer not null, exit integer not null, command text not null, cwd text not null, session text not null, hostname text not null, deleted_at integer, unique(timestamp, cwd, command))",
-    );
-    let rows = 0;
-    const add = (command: string, ms: number, exit = 0, duration = 1, cwd = "/p") =>
-      db.run("insert into history values (?, ?, ?, ?, ?, ?, 's', 'h:u', null)", [`row-${rows++}`, BigInt(ms) * 1_000_000n, duration, exit, command, cwd]);
-    return { path, db, add };
-  }
-
   test("the database is found where atuin keeps it", () => {
     const home = temp(mkdtempSync(join(tmpdir(), "figxit-home-")));
     const make = (path: string, body = "") => {
@@ -2139,145 +2122,6 @@ describe("atuin history", () => {
     );
     expect(atuinDb({ FIGXIT_ATUIN_DB: join(home, "missing.db") }, home)).toBeNull();
   });
-
-  test("rows deleted in atuin leave the list at the next refresh", () => {
-    const { path, db, add } = atuinDatabase();
-    add("deployctl status", NOW - 3 * DAY);
-    add("deployctl rollout --force-all", NOW - 2 * DAY);
-    add("deployctl deploy", NOW - DAY);
-    const history = new History(path);
-    const words = () => [...history.nextTokens(["deployctl"], "/p", null, NOW).keys()].sort();
-    history.refresh(0, NOW);
-    expect(words()).toEqual(["deploy", "rollout", "status"]);
-    db.run("delete from history where command = 'deployctl rollout --force-all'");
-    history.refresh(0, NOW + 3000);
-    expect(words()).toEqual(["deploy", "status"]);
-    db.run("delete from history where command = 'deployctl deploy'");
-    add("deployctl upgrade", NOW);
-    history.refresh(0, NOW + 6000);
-    expect(words()).toEqual(["status", "upgrade"]);
-    db.run("update history set deleted_at = 1 where command = 'deployctl status'");
-    history.refresh(0, NOW + 9000);
-    expect(words()).toEqual(["upgrade"]);
-  });
-
-  test("the exit code atuin writes when a command ends sets the row's weight", () => {
-    const { path, db, add } = atuinDatabase();
-    add("tool alpha", NOW - 60_000);
-    add("tool beta", NOW - 50_000, -1, -1);
-    add("tool gamma", NOW - 40_000, -1, -1);
-    add("oldtool imported", NOW - 400 * DAY, -1, -1);
-    const history = new History(path);
-    history.refresh(0, NOW);
-    db.run("update history set exit = 1, duration = 5 where command = 'tool beta'");
-    db.run("update history set exit = 127, duration = 5 where command = 'tool gamma'");
-    history.refresh(0, NOW + 3000);
-    const stats = history.nextTokens(["tool"], "/p", null, NOW);
-    expect([...stats.keys()].sort()).toEqual(["alpha", "beta"]);
-    expect(stats.get("beta")!.score / stats.get("alpha")!.score).toBeCloseTo(0.6, 2);
-    expect([...history.nextTokens(["oldtool"], "/p", null, NOW).keys()]).toEqual(["imported"]);
-  });
-
-  test("rows that atuin adds with an older or the same timestamp are read", () => {
-    const { path, add } = atuinDatabase();
-    add("make build", NOW - DAY);
-    const history = new History(path);
-    history.refresh(0, NOW);
-    add("make imported", NOW - 400 * DAY, -1, 0);
-    add("make same-ms", NOW - DAY);
-    history.refresh(0, NOW + 3000);
-    expect([...history.nextTokens(["make"], "/p", null, NOW).keys()].sort()).toEqual(["build", "imported", "same-ms"]);
-  });
-
-  test("rows that atuin imports without a timestamp are read at once, a running command waits for its exit code", () => {
-    const { path, add } = atuinDatabase();
-    add("bashtool alpha", NOW, -1, -1, "unknown");
-    const history = new History(path);
-    history.refresh(0, NOW);
-    add("bashtool beta", NOW + 1000, -1, -1, "unknown");
-    add("bashtool gamma", NOW + 1000, -1, -1);
-    history.refresh(0, NOW + 3000);
-    expect([...history.nextTokens(["bashtool"], "/p", null, NOW).keys()].sort()).toEqual(["alpha", "beta"]);
-  });
-
-  test("a command that was running at the last read is read at the next refresh however soon it comes, unless atuin deleted it", () => {
-    const { path, db, add } = atuinDatabase();
-    add("tool alpha", NOW - 60_000);
-    const history = new History(path);
-    history.refresh(2000, NOW);
-    add("tool beta", NOW, -1, -1);
-    add("tool gamma", NOW, -1, -1);
-    history.refresh(2000, NOW + 2500);
-    db.run("update history set exit = 0, duration = 5 where command like 'tool %'");
-    db.run("update history set deleted_at = 1 where command = 'tool gamma'");
-    history.refresh(2000, NOW + 2800);
-    expect([...history.nextTokens(["tool"], "/p", null, NOW).keys()].sort()).toEqual(["alpha", "beta"]);
-  });
-
-  test("a new database path or a replaced database file is read without a restart", () => {
-    const first = atuinDatabase();
-    const second = atuinDatabase();
-    first.add("kubectl get pods", NOW - DAY);
-    second.add("kubectl logs web", NOW - DAY);
-    const saved = process.env.FIGXIT_ATUIN_DB;
-    try {
-      process.env.FIGXIT_ATUIN_DB = first.path;
-      const history = new History();
-      const verbs = () => [...history.nextTokens(["kubectl"], "/p", null, NOW).keys()];
-      history.refresh(0, NOW);
-      expect(verbs()).toEqual(["get"]);
-      process.env.FIGXIT_ATUIN_DB = second.path;
-      history.refresh(0, NOW + 3000);
-      expect(verbs()).toEqual(["logs"]);
-      expect(history.source).toBe(second.path);
-      second.db.close();
-      for (const suffix of ["", "-wal", "-shm"]) rmSync(second.path + suffix, { force: true });
-      atuinDatabase(second.path).add("kubectl describe node", NOW - DAY);
-      history.refresh(0, NOW + 6000);
-      expect(verbs()).toEqual(["describe"]);
-    } finally {
-      if (saved === undefined) delete process.env.FIGXIT_ATUIN_DB;
-      else process.env.FIGXIT_ATUIN_DB = saved;
-    }
-  });
-
-  test("a database larger than the cap keeps the newest rows, at most 5,000 per command, and older rows read later push out none", () => {
-    const { path, db, add } = atuinDatabase();
-    const insert = db.prepare("insert into history values (?, ?, 1, 0, ?, '/p', 's', 'h:u', null)");
-    let id = 0;
-    const rows = (count: number, row: (i: number) => [string, number]) =>
-      db.transaction(() => {
-        for (let i = 0; i < count; i++) {
-          const [command, ms] = row(i);
-          insert.run(`bulk-${id++}`, BigInt(ms) * 1_000_000n, command);
-        }
-      })();
-    rows(56_000, (i) => [i < 50_000 ? `old${i % 25} a${i}` : `git c${i}`, NOW - (56_000 - i) * 1000]);
-    const history = new History(path);
-    const words = (command: string) => history.nextTokens([command], "/p", null, NOW);
-    history.refresh(0, NOW);
-    expect(history.entries.length).toBe(50_000);
-    expect(words("git").size).toBe(5_000);
-    expect(words("git").has("c51000")).toBe(true);
-    expect(words("git").has("c50999")).toBe(false);
-    expect(words("old0").has("a5000")).toBe(true);
-    expect(words("old0").has("a4975")).toBe(false);
-    rows(2_000, (i) => [`synced s${i}`, NOW - 1000 * DAY + i]);
-    add("git c56000", NOW);
-    history.refresh(0, NOW + 3000);
-    expect(history.entries.length).toBe(52_001);
-    expect(words("synced").size).toBe(2_000);
-    expect(words("git").size).toBe(5_001);
-    expect(words("git").has("c51000")).toBe(true);
-    rows(9_000, (i) => [`fresh f${i}`, NOW - 9_000 + i]);
-    history.refresh(0, NOW + 6000);
-    expect(history.entries.length).toBe(50_000);
-    expect(words("synced").size).toBe(0);
-    expect(words("fresh").size).toBe(5_000);
-    expect(words("git").size).toBe(5_000);
-    expect(words("git").has("c56000")).toBe(true);
-    expect(words("git").has("c51000")).toBe(false);
-  }, 30000);
 });
 
 describe("tmux position", () => {

@@ -69,6 +69,7 @@ _figxit_watch() {
 
 _figxit_unwatch() {
   local status=$?
+  _figxit_code=$status
   _figxit_watch 0
   return "$status"
 }
@@ -122,6 +123,8 @@ _figxit_prompt() {
   _figxit_aliases
   _figxit_commands
   _figxit_env
+  [[ -n ${_figxit_ran-} ]] && _figxit_send "D${_figxit_sep}${_figxit_code-}"
+  _figxit_ran=
   _figxit_send L
   return 0
 }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { History, parseBash, parseFish, parseZsh } from "../src/history/index";
 import { storable } from "../src/history/secrets";
 import { Store } from "../src/history/store";
+import { pinnedEnv } from "./env";
 
 const DAY = 86_400_000;
 let work = "";
@@ -217,4 +218,45 @@ test("figxit history lists, searches and forgets stored commands, and clear asks
   expect(cli("list").out).toContain("make deploy");
   expect(cli("clear", "--yes").out).toBe("Deleted 1 command.\n");
   expect(cli("forget").code).toBe(2);
+});
+
+test("a command run in a shell is saved with its folder, exit status and duration, and one with a leading space is not", async () => {
+  const dir = mkdtempSync("/tmp/fxh");
+  try {
+    const env = { ...pinnedEnv(dir), FIGXIT_SOCK: join(dir, "e.sock"), FIGXIT_HELPER_SOCK: join(dir, "h.sock"), FIGXIT_UI: "inline" };
+    const daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
+    let shell: Awaited<ReturnType<typeof Bun.connect>> | undefined;
+    for (const stop = Date.now() + 15000; !shell && Date.now() < stop; await Bun.sleep(50)) {
+      shell = await Bun.connect({ unix: join(dir, "e.sock"), socket: { data() {} } }).catch(() => undefined);
+    }
+    const say = async (...fields: string[]) => {
+      shell!.write(fields.join("\x1f") + "\n");
+      await Bun.sleep(60);
+    };
+    await say("H", "4242", "", "", process.env.PATH ?? "", "");
+    await say("L");
+    await say("G", "zsh", "/srv/app", "make\x1edeploy");
+    await say("D", "2");
+    await say("G", "zsh", "/srv/app", " make secret");
+    await say("D", "0");
+    await say("T");
+    await daemon.exited;
+    const store = new Store(join(dir, "history.db"));
+    const rows = store.newest(10);
+    store.close();
+    expect(rows.map(({ command, cwd, exit, shell, session }) => ({ command, cwd, exit, shell, session }))).toEqual([
+      { command: "make\ndeploy", cwd: "/srv/app", exit: 2, shell: "zsh", session: "4242" },
+    ]);
+    expect(rows[0]!.duration).toBeGreaterThanOrEqual(40);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("past the row limit the oldest commands are deleted", () => {
+  const store = new Store(join(work, "history.db"));
+  store.insert(["ls", "pwd", "whoami"].map((command, at) => ({ ...run(command, "/p", 0, 1000 + at), root: null, host: "" })));
+  expect(store.trim(2)).toBe(1);
+  expect(store.newest(5).map((row) => row.command)).toEqual(["pwd", "whoami"]);
+  store.close();
 });

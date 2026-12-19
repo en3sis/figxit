@@ -119,8 +119,16 @@ end
 
 function _figxit_preexec --on-event fish_preexec
     set _figxit_last
+    test (string length -- $argv[1]) -lt 1000; and _figxit_send "G$_figxit_sep"fish"$_figxit_sep$PWD$_figxit_sep"(string replace -a \n \x1e -- $argv[1]); and set -g _figxit_ran 1
     _figxit_send X
     _figxit_watch 0
+end
+
+function _figxit_postexec --on-event fish_postexec
+    set -l code $status
+    test "$_figxit_ran" = 1; or return 0
+    set -g _figxit_ran 0
+    _figxit_send "D$_figxit_sep$code"
 end
 
 function _figxit_watch

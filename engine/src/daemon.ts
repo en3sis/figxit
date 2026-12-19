@@ -9,7 +9,7 @@ import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAl
 import { adoptEarlier, settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
-import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, SHELL_ALIASES } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP } from "./protocol";
@@ -87,16 +87,16 @@ interface Session {
   forcedInline: boolean;
   rows: number;
   edit: string;
+  ran: { command: string; cwd: string; shell: string; ts: number } | null;
 }
 
-const history = new History();
+const history = new History(HISTORY_DB);
 const helper = new Helper();
 let active: Session | null = null;
 let typist: Session | null = null;
 let shells = 0;
 let shows = 0;
 
-let historySource: string | null | undefined;
 const downloads = new Map<string, Promise<string | null>>();
 const failures = new Map<string, string>();
 
@@ -176,15 +176,18 @@ function startDownload(s: Session, name: string) {
   });
 }
 
-function noteHistory() {
-  if (history.source === historySource) return;
-  historySource = history.source;
-  try {
-    writeFileSync(join(dirname(SOCK), "history"), `${history.source ?? ""}\n`);
-  } catch {}
+function record(s: Session, exit: number) {
+  const ran = s.ran;
+  s.ran = null;
+  if (!ran) return;
+  const config = settings();
+  history.recording = config.history.value === "on";
+  history.ignore(config["history-ignore"].value);
+  history.record({ ...ran, exit, duration: exit === -1 ? -1 : Date.now() - ran.ts, session: s.pid });
 }
 
 async function quit() {
+  history.close();
   await helper.sendIfConnected({ cmd: "hide" });
   process.exit(0);
 }
@@ -603,7 +606,6 @@ function onLine(s: Session, line: string, latest: boolean) {
     case "L":
       askClient(s);
       history.refresh();
-      noteHistory();
       s.anchorKey = null;
       s.line = "";
       s.prompted = null;
@@ -634,6 +636,13 @@ function onLine(s: Session, line: string, latest: boolean) {
       s.line = "";
       s.prompted = null;
       hide(s);
+      break;
+    case "G":
+      record(s, -1);
+      if (f.length >= 4) s.ran = { shell: f[1]!, cwd: f[2]!, command: f.slice(3).join(SEP).replaceAll("\x1e", "\n"), ts: Date.now() };
+      break;
+    case "D":
+      if (s.ran) record(s, /^-?\d+$/.test(f[1] ?? "") ? Number(f[1]) : -1);
       break;
     case "N":
       hide(s);
@@ -691,12 +700,25 @@ export async function daemon() {
     if (await reachable(SOCK)) process.exit(3);
     throw error;
   }
-  history.refresh(0);
+  openHistory();
   setInterval(checkFocus, FOCUS_MS);
   updates = readState();
   void checkUpdates();
   setInterval(checkUpdates, HOUR);
   updateExtras();
+}
+
+function openHistory() {
+  const config = settings();
+  history.recording = config.history.value === "on";
+  history.ignore(config["history-ignore"].value);
+  try {
+    history.open();
+  } catch (error) {
+    try {
+      writeSync(2, `figxit: can't open ${HISTORY_DB}, so commands you run are not saved: ${(error as Error).message}\n`);
+    } catch {}
+  }
 }
 
 function newSession(socket: Writer): Session {
@@ -744,6 +766,7 @@ function newSession(socket: Writer): Session {
     forcedInline: false,
     rows: VISIBLE,
     edit: "",
+    ran: null,
     noticeShown: null,
   };
 }
@@ -775,6 +798,7 @@ function serve() {
         s.seq++;
         s.cursor?.(null);
         if (s.counted) count(-1);
+        record(s, -1);
         sweepAliases();
         if (active === s) {
           active = null;

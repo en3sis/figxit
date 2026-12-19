@@ -109,6 +109,7 @@ _figxit_isearch_update() {
 _figxit_preexec() {
   local REPLY tty
   _figxit_visible=0
+  (( $#1 < 1000 )) && _figxit_send "G${_figxit_sep}zsh${_figxit_sep}${PWD}${_figxit_sep}${1//$'\n'/$'\x1e'}" && _figxit_ran=1
   if (( _figxit_asked_at )); then
     tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
     _figxit_report drain
@@ -125,6 +126,8 @@ _figxit_newest() {
 }
 
 _figxit_precmd() {
+  local code=$?
+  (( _figxit_ran )) && _figxit_ran=0 && _figxit_send "D${_figxit_sep}${code}"
   if (( _figxit_loaded )) && _figxit_newest && (( REPLY > _figxit_loaded )); then
     source $_figxit_scripts/figxit.zsh
     _figxit_precmd

@@ -64,6 +64,7 @@ _figxit_done() {
   _figxit_watch 0
   _figxit_visible=0
   _figxit_last=
+  [[ -n $READLINE_LINE && ${#READLINE_LINE} -lt 1000 ]] && _figxit_send "G${_figxit_sep}bash${_figxit_sep}${PWD}${_figxit_sep}${READLINE_LINE//$'\n'/$'\x1e'}" && _figxit_ran=1
   _figxit_send X || return 0
   _figxit_ended=1
   while IFS= read -r -t 0.05 -u "$_figxit_in" line; do
