@@ -6,7 +6,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 
 ## Principles
 
-- One accent, used for the selection bar, typed letters, the badge and folder icons. Everything else is ink, muted ink and faint rules. Folder icons in the accent mark a kind, as in `eza --icons`; they are not a bar, so the bar still marks only the selection.
+- One accent, used for the selection bar, typed letters and the badge. Everything else is ink, muted ink and faint rules, plus the theme's folder color. Folders are colored as in `eza --icons`: the color marks a kind, not the selection, so the bar still marks only the selection. Folder and file colors always come from the active theme, never from Figxit.
 - A quiet panel marks Figxit's area. The prompt line never gets a background.
 - Rules, not boxes: group headers are uppercase muted labels followed by a hairline.
 - Every row has a gutter bar. Identity lives in the footer badge.
@@ -48,7 +48,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 | Description | muted | ink | muted, ink when selected |
 | Background | panel | band, from `▌` to the right edge | as its state |
 
-Typed letters in a name are accent and bold, red and bold on production rows. On a selected production row the footer says `enter insert`, and Enter inserts without running. The `[prod]`, `[production]`, `[danger]` or `[caution]` tag is hidden.
+Typed letters in a name are accent and bold, red and bold on production rows. On a folder name they keep the folder color and are bold and underlined, because the name is already colored and may already be bold. On a selected production row the footer says `enter insert`, and Enter inserts without running. The `[prod]`, `[production]`, `[danger]` or `[caution]` tag is hidden.
 
 ## Icons
 
@@ -76,7 +76,15 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 - **File types (Nerd):** `engine/src/filetypes.json` maps file names, then extensions (`main.ts`, `notes.final.md` tries `final.md`, then `md`) to a glyph. The map comes from nvim-web-devicons (MIT), limited to glyphs in Nerd Fonts 3.2.1 so older patched fonts draw them too.
 - **Well-known folders (Nerd):** Documents, Downloads, Music, Pictures, Movies, Videos, Projects, Desktop, Applications, Library, Public, `.git`, `.github`, `.config`, `.Trash` and `node_modules`, matched by the last path segment, in `ls` and `z` lists alike.
-- **Color:** folder icons are the accent in every state but production rows. File icons follow the row: muted, ink when selected.
+- **Color:** folder icons and folder names take the theme's folder color in every state but production rows. File icons follow the row (muted, ink when selected), except in the terminal theme with `LS_COLORS` set, where they take the color `ls` gives that file type. File names stay ink.
+
+| Theme | Folder color | File icon color |
+|---|---|---|
+| en3sis | the en3sis blue (`#1764ff` light, `#4d8bff` dark) | muted |
+| Omarchy | `color4`, else `blue`, else `accent` from `colors.toml` | muted |
+| terminal | `di` from `LS_COLORS`, else ANSI blue (34) | the `LS_COLORS` entry whose `*` suffix matches the name, else muted |
+
+`LS_COLORS` comes from the shell in the hello line. Only foreground codes and bold are used, so a background in `LS_COLORS` never reaches the list.
 
 ## Every mode
 

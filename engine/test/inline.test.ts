@@ -313,11 +313,40 @@ describe("file and folder icons", () => {
     for (const map of [table.folders, table.names, table.extensions]) for (const hex of Object.values(map) as string[]) expect(Bun.stringWidth(String.fromCodePoint(parseInt(hex, 16)))).toBe(1);
   });
 
-  test("folder icons are drawn in the accent, file icons stay muted", () => {
+  const ITEMS: Row[] = [{ label: "docs/", icon: "sf:folder.fill" }, { label: "Makefile", icon: "sf:doc.fill" }, { label: "notes.md", icon: "sf:doc.fill" }];
+
+  test("en3sis draws folder icons and names in its blue, and file icons stay muted", () => {
     const LIGHT = brand("true", "light", true);
-    const lines = listOf([{ label: "docs/", icon: "sf:folder.fill" }, { label: "Makefile", icon: "sf:doc.fill" }], -1, { palette: LIGHT, cols: 60 });
-    expect(lines[1]).toContain(`\x1b[${LIGHT.accent}m▰`);
+    const lines = listOf(ITEMS, -1, { palette: LIGHT, cols: 60 });
+    expect(LIGHT.folder).toBe("38;2;23;100;255");
+    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}m▰`);
+    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}md`);
     expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m▮`);
+  });
+
+  test("Omarchy folders take the theme's blue, color4", () => {
+    const colors = themed(parseColors('accent = "#ff9e64"\ncolor4 = "#7aa2f7"\nforeground = "#c0caf5"\n'), "true");
+    expect(colors.folder).toBe("38;2;122;162;247");
+    expect(themed(parseColors('accent = "#ff9e64"\n'), "true").folder).toBe("38;2;255;158;100");
+  });
+
+  test("the terminal theme uses ANSI blue for folders, and LS_COLORS for folders and file types when it is set", () => {
+    expect(plainPalette("true", "light", true).folder).toBe("34");
+    const ls = plainPalette("true", "light", true, "di=01;34;42:*.md=38;5;184:*Makefile=33:*.ts=0");
+    expect(ls.folder).toBe("1;34");
+    const lines = listOf(ITEMS, -1, { palette: ls, cols: 60 });
+    expect(lines[1]).toContain("\x1b[1;34m▰");
+    expect(lines[2]).toContain("\x1b[33m▮");
+    expect(lines[3]).toContain("\x1b[38;5;184m▮");
+    expect(lines[3]).toContain("\x1b[48;5;255mn");
+  });
+
+  test("typed letters on a folder name stay in the folder color, bold and underlined", () => {
+    const LIGHT = brand("true", "light", true);
+    const line = listOf(ITEMS, 0, { palette: LIGHT, cols: 60 }, "do")[1]!;
+    expect(line).toContain(`\x1b[1;4;${LIGHT.folder}md`);
+    expect(line).toContain(`\x1b[1;4;${LIGHT.folder}mo`);
+    expect(line).toContain(`\x1b[1;${LIGHT.folder}mc`);
   });
 });
 

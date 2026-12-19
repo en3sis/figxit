@@ -12,6 +12,8 @@ export interface Palette {
   band: string;
   accent: string;
   badge: string;
+  folder: string;
+  files?: Record<string, string>;
 }
 
 export type Background = "light" | "dark" | "";
@@ -100,12 +102,13 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
     panel: tint ? paint(surface, 48, depth) : "",
     band: surface && accent ? paint(mix(surface, accent, 0.2), 48, depth) : "",
     accent: paint(accent, 38, depth) || brand(depth).accent,
+    folder: paint(colors.color4 ?? colors.blue ?? accent, 38, depth) || "34",
     badge: paint(accent, 48, depth) ? join("1", paint(accent, 48, depth), paint(colors.background ?? "#000000", 38, depth)) : brand(depth).badge,
   };
 }
 
 function fallback(depth: Depth, select: string): Palette {
-  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7" };
+  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7", folder: "34" };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {
@@ -122,12 +125,52 @@ export function brand(depth: Depth, background: Background = "", tint = true): P
     panel: tint ? paint(colors.panel, 48, depth) : "",
     band: paint(colors.band, 48, depth),
     accent: paint(colors.accent, 38, depth),
+    folder: paint(colors.accent, 38, depth),
     badge: `1;${paint(colors.accent, 48, depth)};${paint(WHITE, 38, depth)}`,
   };
 }
 
-export function plainPalette(depth: Depth = "true", background: Background = "", tint = true): Palette {
-  const base = fallback(depth, "7");
+export function foreground(code: string): string {
+  const parts = code.split(";").filter(Boolean).map(Number);
+  const kept: number[] = [];
+  for (let at = 0; at < parts.length; at++) {
+    const part = parts[at]!;
+    if ((part === 38 || part === 48) && parts[at + 1] === 5) {
+      if (part === 38) kept.push(38, 5, parts[at + 2]!);
+      at += 2;
+    } else if ((part === 38 || part === 48) && parts[at + 1] === 2) {
+      if (part === 38) kept.push(38, 2, ...parts.slice(at + 2, at + 5));
+      at += 4;
+    } else if (part === 1 || (part >= 30 && part <= 37) || (part >= 90 && part <= 97)) kept.push(part);
+  }
+  return kept.some((part) => part !== 1) ? kept.join(";") : "";
+}
+
+export function lsColors(text: string): { folder: string; files: Record<string, string> } {
+  const files: Record<string, string> = {};
+  let folder = "";
+  for (const entry of text.split(":")) {
+    const [key, code] = entry.split("=");
+    if (!key || !code) continue;
+    const color = foreground(code);
+    if (!color) continue;
+    if (key === "di") folder = color;
+    else if (key.startsWith("*")) files[key.slice(1).toLowerCase()] = color;
+  }
+  return { folder, files };
+}
+
+export function fileColor(files: Record<string, string> | undefined, name: string): string {
+  if (!files) return "";
+  const lower = name.replace(/\/$/, "").toLowerCase();
+  let best = "";
+  for (const suffix of Object.keys(files)) if (suffix.length > best.length && lower.endsWith(suffix)) best = suffix;
+  return best ? files[best]! : "";
+}
+
+export function plainPalette(depth: Depth = "true", background: Background = "", tint = true, ls = ""): Palette {
+  const colors = lsColors(ls);
+  const base = { ...fallback(depth, "7"), folder: colors.folder || "34", ...(Object.keys(colors.files).length ? { files: colors.files } : {}) };
   if (depth === "basic" || !background) return base;
   const grays = GRAYS[background];
   return { ...base, faint: "90", panel: tint ? `48;5;${grays.panel}` : "", band: `48;5;${grays.band}` };
@@ -162,10 +205,11 @@ interface PaletteOptions {
   depth: Depth;
   background?: Background;
   tint?: boolean;
+  ls?: string;
 }
 
-export function palette({ theme, depth, background = "", tint = false }: PaletteOptions, omarchy: () => Record<string, string> | null = omarchyColors): Palette {
-  if (theme === "terminal") return plainPalette(depth, background, tint);
+export function palette({ theme, depth, background = "", tint = false, ls = "" }: PaletteOptions, omarchy: () => Record<string, string> | null = omarchyColors): Palette {
+  if (theme === "terminal") return plainPalette(depth, background, tint, ls);
   if (theme !== "en3sis" && depth !== "basic") {
     const colors = omarchy();
     if (colors) return themed(colors, depth, tint);

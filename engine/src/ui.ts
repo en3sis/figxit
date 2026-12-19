@@ -14,6 +14,7 @@ export interface Hints {
   colorterm: string;
   colorfgbg: string;
   shade: string;
+  ls: string;
 }
 
 export interface Choice {
@@ -22,11 +23,11 @@ export interface Choice {
 }
 
 export function hintsFrom(fields: string[]): Hints {
-  return { inline: fields[0] === "1", ui: fields[1] ?? "", ssh: Boolean(fields[2]), display: Boolean(fields[3]), term: fields[4] ?? "", colorterm: fields[5] ?? "", colorfgbg: fields[6] ?? "", shade: fields[7] ?? "" };
+  return { inline: fields[0] === "1", ui: fields[1] ?? "", ssh: Boolean(fields[2]), display: Boolean(fields[3]), term: fields[4] ?? "", colorterm: fields[5] ?? "", colorfgbg: fields[6] ?? "", shade: fields[7] ?? "", ls: fields[8] ?? "" };
 }
 
 export function envHints(env: Record<string, string | undefined> = process.env, inline = true): Hints {
-  return { inline, ui: env.FIGXIT_UI ?? "", ssh: Boolean(env.SSH_CONNECTION || env.SSH_TTY), display: Boolean(env.WAYLAND_DISPLAY || env.DISPLAY), term: env.TERM ?? "", colorterm: env.COLORTERM ?? "", colorfgbg: env.COLORFGBG ?? "", shade: "" };
+  return { inline, ui: env.FIGXIT_UI ?? "", ssh: Boolean(env.SSH_CONNECTION || env.SSH_TTY), display: Boolean(env.WAYLAND_DISPLAY || env.DISPLAY), term: env.TERM ?? "", colorterm: env.COLORTERM ?? "", colorfgbg: env.COLORFGBG ?? "", shade: "", ls: env.LS_COLORS ?? "" };
 }
 
 export function basicTerminal(term: string): boolean {
@@ -62,7 +63,7 @@ export function iconSet(value: string, basic: boolean, nerd: () => boolean): Loo
   return basic ? "ascii" : nerd() ? "nerd" : "unicode";
 }
 
-export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", shade = "", outer: string[] = [], ssh = false, installed?: () => boolean): Look {
+export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", shade = "", outer: string[] = [], ssh = false, installed?: () => boolean, ls = ""): Look {
   const all = settings();
   const basic = basicTerminal(term);
   return {
@@ -71,7 +72,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
     icons: iconSet(all.icons.value, basic, () => nerdAvailable([term, ...outer], ssh, installed)),
     hints: all.hints.value === "on",
-    palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint" }),
+    palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls }),
     enter: all.enter.value as Look["enter"],
   };
 }

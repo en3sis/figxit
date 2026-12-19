@@ -265,7 +265,7 @@ function askClient(s: Session) {
 
 function drawInline(s: Session) {
   const [cols, lines] = sizeOf(s);
-  const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "", s.hints?.shade ?? "", [s.term, s.client], s.hints?.ssh ?? false);
+  const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "", s.hints?.shade ?? "", [s.term, s.client], s.hints?.ssh ?? false, undefined, s.hints?.ls ?? "");
   s.rows = Math.max(1, capacity(shape));
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;

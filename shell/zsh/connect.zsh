@@ -75,7 +75,7 @@ _figxit_connect() {
   term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
   local typed=
   _figxit_shade
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}${_figxit_sep}1${_figxit_sep}${FIGXIT_UI}${_figxit_sep}${SSH_CONNECTION:-$SSH_TTY}${_figxit_sep}${WAYLAND_DISPLAY:-$DISPLAY}${_figxit_sep}${TERM}${_figxit_sep}${COLORTERM}${_figxit_sep}${COLORFGBG}${_figxit_sep}${_figxit_bg}" || return
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}${_figxit_sep}1${_figxit_sep}${FIGXIT_UI}${_figxit_sep}${SSH_CONNECTION:-$SSH_TTY}${_figxit_sep}${WAYLAND_DISPLAY:-$DISPLAY}${_figxit_sep}${TERM}${_figxit_sep}${COLORTERM}${_figxit_sep}${COLORFGBG}${_figxit_sep}${_figxit_bg}${_figxit_sep}${LS_COLORS-}" || return
   [[ -n $typed ]] && _figxit_retype $typed
   return 0
 }

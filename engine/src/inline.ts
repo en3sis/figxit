@@ -1,4 +1,4 @@
-import type { Palette } from "./palette";
+import { fileColor, type Palette } from "./palette";
 import FILETYPES from "./filetypes.json";
 import { CAUTION } from "./verbs";
 
@@ -208,14 +208,17 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
   const lead = LEFT + 2 + Bun.stringWidth(mark) + 1 + nameWidth;
   const room = width - EDGE - lead - GAP;
   const detail = room >= DETAIL_MIN ? clip(plain(row.detail ?? ""), room, ascii) : "";
-  const tone = join(selected ? "1" : "", caution ? colors.danger : colors.text);
+  const folder = isFolder(row.icon) && !caution;
+  const tone = join(selected ? "1" : "", caution ? colors.danger : folder ? colors.folder : colors.text);
+  const hit = folder ? join("1;4", colors.folder) : join("1", caution ? colors.danger : colors.accent);
   const hits = typedAt(name, typed);
-  const label = [...name].map((char, at) => seg(char, hits.has(at) ? join("1", caution ? colors.danger : colors.accent) : tone, back)).join("");
+  const label = [...name].map((char, at) => seg(char, hits.has(at) ? hit : tone, back)).join("");
+  const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.text : colors.dim);
   const parts = [
     seg(" ".repeat(LEFT), "", colors.panel),
     seg(BAR[ascii ? 1 : 0]!, caution ? colors.danger : selected ? colors.accent : colors.faint, back),
     seg(" ", "", back),
-    seg(mark, caution ? colors.danger : isFolder(row.icon) ? colors.accent : selected ? colors.text : colors.dim, back),
+    seg(mark, iconTone, back),
     seg(" ", "", back),
     label,
     seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back),
