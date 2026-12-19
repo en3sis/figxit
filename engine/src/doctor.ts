@@ -4,7 +4,7 @@ import { settings, sourceText } from "./config";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
-import { appPath, atuinDb, atuinPaths, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
+import { appPath, atuinDb, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, shellHistoryPaths, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, isExecutable, loginShell, MINIMUM, setupHint, setupIn, SHELLS, shellVersion } from "./shells";
 import { reachable, request } from "./socket";
 import { readState, updateDetail } from "./update";
@@ -132,7 +132,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const ui = sessionUi();
   const helperUp = await reachable(HELPER_SOCK);
   const atuin = atuinDb();
-  const looked = atuinPaths().map(tilde).join(", ");
+  const histories = shellHistoryPaths().filter((path) => existsSync(path));
   const checks: [boolean | null, string, string][] = [
     [app !== null, "app bundle", app ?? "not found"],
     [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only IDE-style needs it"],
@@ -141,7 +141,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ...stateRows(),
     [specCount > 0, "completion specs", specs ? `${specCount} in ${specs}` : "not found"],
     ...userFileRows(),
-    [atuin !== null, "atuin history", atuin ?? `not found in ${looked}, ranking is off`],
+    [atuin !== null || histories.length > 0, "history", atuin ? `atuin, ${tilde(atuin)}` : histories.length > 0 ? `${histories.map(tilde).join(", ")}. With atuin, rows also rank by folder` : "none found, so commands you ran are not suggested"],
     [shells > 0, "shells connected", shells > 0 ? String(shells) : `none, run ${login.reload} in each open terminal`],
   ];
   const shell: [boolean, string, string][] = [
@@ -165,7 +165,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
-  const optional = new Set(["atuin history", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
+  const optional = new Set(["history", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   if (json) {
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;

@@ -27,7 +27,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
         <── inline frames, accept replies ──        <── shown / hidden events ──
 ```
 
-- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (it reads atuin when present) and decides what to show. The same binary is the `figxit` CLI.
+- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (atuin when present, else the zsh, bash and fish history files) and decides what to show. The same binary is the `figxit` CLI.
 - **Shell integration** (`shell/zsh`, `shell/bash`, `shell/fish`). Each shell sends what you type and asks for cursor positions, binds Tab, Enter, Up, Down and Esc while a list is open, and applies the row you accept. Bash and fish reach the engine through a `bridge` process (`figxit-engine bridge`); zsh connects directly.
 - **Inline renderer** (`engine/src/inline.ts`, `palette.ts`, `ui.ts`). Its look is specified in [`docs/design/inline-list.md`](docs/design/inline-list.md). The engine builds the whole frame as escape sequences and sends it in a `P` line. zsh prints it to the tty, and in bash the bridge draws it. Fish has no inline list yet: fish sessions always use the popup.
 - **Popup helpers.** Only IDE-style needs one. Each listens on `~/.local/state/figxit/helper.sock`:

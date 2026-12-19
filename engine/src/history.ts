@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { statSync } from "node:fs";
-import { atuinDb } from "./paths";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { atuinDb, shellHistoryPaths } from "./paths";
 import { historySegments } from "./tokenize";
 
 export interface Entry {
@@ -32,6 +32,7 @@ const KEEP_ENTRIES = 50_000;
 const KEEP_PER_COMMAND = 5_000;
 const MAX_ENTRIES = 60_000;
 const PENDING_MS = 3_600_000;
+const TAIL_BYTES = 4 << 20;
 const COLUMNS = "rowid as row, id, command, cwd, timestamp / 1000000 as ms, exit, duration";
 
 export function exitWeight(exit: number): number {
@@ -44,6 +45,81 @@ function segments(command: string, cwd: string, ts: number, exit: number): Entry
   const weight = exitWeight(exit);
   if (weight === 0 || command.length > MAX_COMMAND) return [];
   return historySegments(command).map((words) => ({ words, cwd, ts, weight }));
+}
+
+export interface Typed {
+  command: string;
+  ts: number;
+}
+
+function unmetafy(bytes: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  for (let i = 0; i < bytes.length; i++) out.push(bytes[i] === 0x83 && i + 1 < bytes.length ? bytes[++i]! ^ 0x20 : bytes[i]!);
+  return Uint8Array.from(out);
+}
+
+export function parseZsh(bytes: Uint8Array): Typed[] {
+  const found: Typed[] = [];
+  let pending: string[] = [];
+  let ts = 0;
+  for (const line of new TextDecoder().decode(unmetafy(bytes)).split("\n")) {
+    if (pending.length === 0) {
+      const extended = /^: (\d+):\d+;(.*)$/.exec(line);
+      ts = extended ? Number(extended[1]) * 1000 : 0;
+      pending = [extended ? extended[2]! : line];
+    } else pending.push(line);
+    if (pending.at(-1)!.endsWith("\\")) {
+      pending[pending.length - 1] = pending.at(-1)!.slice(0, -1);
+      continue;
+    }
+    const command = pending.join("\n").trim();
+    if (command) found.push({ command, ts });
+    pending = [];
+  }
+  return found;
+}
+
+export function parseBash(text: string): Typed[] {
+  const found: Typed[] = [];
+  let ts = 0;
+  for (const line of text.split("\n")) {
+    const stamp = /^#(\d{9,})$/.exec(line);
+    if (stamp) ts = Number(stamp[1]) * 1000;
+    else if (line.trim()) {
+      found.push({ command: line.trim(), ts });
+      ts = 0;
+    }
+  }
+  return found;
+}
+
+export function parseFish(text: string): Typed[] {
+  const found: Typed[] = [];
+  for (const line of text.split("\n")) {
+    const command = /^- cmd: (.*)$/.exec(line);
+    if (command) found.push({ command: command[1]!.replace(/\\(n|\\)/g, (_, c) => (c === "n" ? "\n" : "\\")), ts: 0 });
+    const when = /^ {2}when: (\d+)$/.exec(line);
+    if (when && found.length > 0) found.at(-1)!.ts = Number(when[1]) * 1000;
+  }
+  return found;
+}
+
+function slice(path: string, from: number, size: number): Uint8Array {
+  const start = Math.max(from, size - TAIL_BYTES);
+  const bytes = new Uint8Array(size - start);
+  const fd = openSync(path, "r");
+  try {
+    readSync(fd, bytes, 0, bytes.length, start);
+  } finally {
+    closeSync(fd);
+  }
+  return start === from ? bytes : bytes.subarray(bytes.indexOf(0x0a) + 1);
+}
+
+export function readShellHistory(path: string, size: number, mtime: number, from = 0): Typed[] {
+  const bytes = slice(path, from, size);
+  const typed = path.endsWith("fish_history") ? parseFish(new TextDecoder().decode(bytes)) : /zsh|histfile/.test(path) ? parseZsh(bytes) : parseBash(new TextDecoder().decode(bytes));
+  return typed.map((entry, at) => ({ command: entry.command, ts: entry.ts || mtime - (typed.length - at) * 1000 }));
 }
 
 function running(row: Row, now: number): boolean {
@@ -60,6 +136,7 @@ export class History {
   private lastRefresh = 0;
   private db: Database | null = null;
   private inode = 0;
+  private files = new Map<string, { ino: number; size: number }>();
   source: string | null = null;
 
   constructor(private path?: string) {}
@@ -85,9 +162,9 @@ export class History {
       const inode = path ? statSync(path, { throwIfNoEntry: false })?.ino : undefined;
       if (!path || inode === undefined) {
         this.close();
-        this.clear();
-        return;
+        return this.path === undefined ? this.fromFiles() : this.clear();
       }
+      this.files.clear();
       if (!this.db || path !== this.source || inode !== this.inode) {
         this.close();
         this.db = new Database(path, { readonly: true });
@@ -163,6 +240,34 @@ export class History {
     this.last = newest?.row ?? 0;
     this.top = newest?.id ?? null;
     this.live = live;
+  }
+
+  private fromFiles() {
+    const found = shellHistoryPaths()
+      .map((path) => ({ path, stat: statSync(path, { throwIfNoEntry: false }) }))
+      .filter((file) => file.stat?.isFile());
+    this.source = found.map(({ path }) => path).join(", ") || null;
+    const appended = found.length === this.files.size && found.every(({ path, stat }) => {
+      const known = this.files.get(path);
+      return known !== undefined && known.ino === stat!.ino && known.size <= stat!.size;
+    });
+    const typed: Typed[] = [];
+    for (const { path, stat } of found) {
+      const from = appended ? this.files.get(path)!.size : 0;
+      if (from === stat!.size) continue;
+      try {
+        typed.push(...readShellHistory(path, stat!.size, stat!.mtimeMs, from));
+      } catch {}
+    }
+    if (!appended) this.clear();
+    this.files = new Map(found.map(({ path, stat }) => [path, { ino: stat!.ino, size: stat!.size }]));
+    typed.sort((a, b) => a.ts - b.ts);
+    for (const entry of typed.slice(-KEEP_ENTRIES)) this.add(entry.command, "", entry.ts, 0);
+    if (this.entries.length > MAX_ENTRIES) {
+      const kept = this.entries.slice(-KEEP_ENTRIES);
+      this.clear();
+      for (const entry of kept) this.push(entry);
+    }
   }
 
   private clear() {

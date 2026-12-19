@@ -331,6 +331,14 @@ export function atuinDb(env: Record<string, string | undefined> = process.env, h
   return atuinPaths(env, home).find((path) => existsSync(path)) ?? null;
 }
 
+export function shellHistoryPaths(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
+  if (env.FIGXIT_SHELL_HISTORY !== undefined) return env.FIGXIT_SHELL_HISTORY.split(":").filter(Boolean);
+  const zdot = absolute(env.ZDOTDIR) ?? home;
+  const data = absolute(env.XDG_DATA_HOME) ?? join(home, ".local/share");
+  const paths = [absolute(env.HISTFILE), join(zdot, ".zsh_history"), join(home, ".zsh_history"), join(home, ".histfile"), join(home, ".bash_history"), join(data, "fish/fish_history")];
+  return [...new Set(paths.filter((path): path is string => Boolean(path)))];
+}
+
 export function resolveCommand(command: string): string {
   if (command.includes("/")) return command;
   return Bun.which(command, { PATH: process.env.PATH ?? "" }) ?? command;
