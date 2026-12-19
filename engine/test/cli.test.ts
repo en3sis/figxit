@@ -654,3 +654,9 @@ test("doctor names the desktop the helper reports", async () => {
     rmSync(work, { recursive: true, force: true });
   }
 }, 30000);
+
+test("init from a source checkout loads that checkout's shell scripts, not a built app", () => {
+  const env = { ...process.env, FIGXIT_APP: join(import.meta.dir, "../../dist/Figxit.app") };
+  const child = Bun.spawnSync([process.execPath, cli, "init", "zsh"], { env, stdout: "pipe" });
+  expect(child.stdout.toString()).toBe(`unset FIGXIT_APP\nsource '${join(import.meta.dir, "../../shell/zsh/figxit.zsh")}'\n`);
+});

@@ -14,6 +14,7 @@ const WATCH_MS = 2000;
 const LOCATE_MS = 60;
 const REPLY_MS = 500;
 const HOLD_MS = 250;
+const TYPING_MS = 20;
 const PASTE_MS = 2000;
 const PASTE_LIMIT = 1 << 22;
 const ROTATE = 65536;
@@ -66,6 +67,7 @@ export interface Wires {
   resume?: () => void;
   retype?: (keys: Buffer, until: number) => void;
   draw?: (text: string) => boolean;
+  typing?: () => boolean;
 }
 
 export function parseReports(raw: string, cols: string, lines: string, cell: string, marked = false): { fields: string[] | null; cell: string; typed: string } {
@@ -162,6 +164,7 @@ export class Bridge {
   private askedSeq: string | null = null;
   private queuedSeq: string | null = null;
   private settle: (() => void) | null = null;
+  private repaint: (() => void) | null = null;
   private expire: (() => void) | null = null;
   private accepting: string | null = null;
   private located: string[] | null = null;
@@ -251,7 +254,14 @@ export class Bridge {
   private paint(line: string) {
     const [, point, text, frame] = line.split(SEP);
     this.inline = true;
-    if (this.edit === null || `${point}${SEP}${text}` !== this.edit || !this.typing || !this.wires.draw?.(frame ?? "")) return;
+    this.repaint?.();
+    this.repaint = null;
+    if (this.edit === null || `${point}${SEP}${text}` !== this.edit || !this.typing) return;
+    if (this.wires.typing?.()) {
+      this.repaint = this.wires.delay(() => this.paint(line), TYPING_MS);
+      return;
+    }
+    if (!this.wires.draw?.(frame ?? "")) return;
     this.drawn = true;
     if (!this.shownSent) this.wires.shell(`S${SEP}1`);
     this.shownSent = true;
@@ -476,7 +486,7 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     return { fields: parsed.fields, typed: pasted > PASTE_LIMIT ? "" : typed(raw + parsed.typed), busy };
   }
 
-  return { write, locate, retype, resume: () => void (reports = true) };
+  return { write, locate, retype, waiting, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -599,6 +609,7 @@ export async function bridge(args: string[]) {
       return () => clearTimeout(timer);
     },
     draw: (text) => calls !== null && tty.write(text),
+    typing: () => tty.waiting(),
     ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype }),
   });
 
