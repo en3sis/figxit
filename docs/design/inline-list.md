@@ -41,24 +41,20 @@ The list Figxit draws under the prompt. Code: `engine/src/inline.ts` (layout) an
 
 Typed letters in a name are accent and bold. On a selected production row the footer says `enter insert`.
 
-## Colors
+## Every mode
 
-| Token | en3sis light | en3sis dark | Omarchy |
-| --- | --- | --- | --- |
-| Panel | `#f3f4f8` | `#16181d` | `lighter_background` |
-| Band | `#e4ecff` | `#1a2544` | `accent` mixed 20% into `lighter_background` |
-| Accent | `#1764ff` | `#1764ff` | `accent` |
-| Ink | terminal foreground | terminal foreground | `foreground` |
-| Muted | SGR 2 | SGR 2 | `dark_foreground`, raised to 4.5:1 on the panel |
-| Faint | `#c9ced8` | `#343a46` | muted mixed 50% into `lighter_background` |
-| Red | SGR 31 | SGR 31 | `red` |
-| Badge | `#1764ff` fill, white bold text | same | `accent` fill, `background` bold text |
+Group headers and production rows never depend on the theme, the panel setting or the color depth. They always show.
 
-en3sis light or dark comes from `COLORFGBG`. Omarchy colors come from `~/.local/state/omarchy/current/theme/colors.toml`. Without truecolor, each color maps to the nearest 256-color index.
+| Mode | Panel | Band | Accent | Muted / faint | Red |
+| --- | --- | --- | --- | --- | --- |
+| en3sis light | `#f3f4f8` | `#e4ecff` | `#1764ff` | `#6c707a` / `#d3d6de` | `#d92d20` |
+| en3sis dark | `#16181d` | `#1a2544` | `#4d8bff` | `#8a8f99` / `#2c3039` | `#ff6b5e` |
+| Omarchy | `lighter_background` | `accent` mixed 20% into the panel | `accent` | `color8` (or `dark_foreground`), raised to 4.5:1 on the panel / muted mixed 50% into the panel | `color1` (or `red`) |
+| `theme = terminal`, background known | 256-color gray 255 light / 235 dark | gray 253 / 237 | ANSI blue (34) | dim (2) / bright black (90) | ANSI red (31) |
+| `panel = none` | none | as the theme | as the theme | as the theme | as the theme |
+| Unknown background or 8 colors | none | none: bar plus bold | ANSI blue (34) | dim (2) | ANSI red (31) |
 
-## Fallbacks
-
-- Unknown background, or 8-color terminals: no panel and no band. The accent bar and bold mark the selection. On 8 colors the accent is blue (34) and the badge is white on blue.
-- `panel = none` drops the panel and keeps the band.
-- `theme = terminal`: no colors beyond bold, dim and reverse video for the badge.
+- Ink is the terminal foreground, or `foreground` on Omarchy.
+- Badge: accent fill with bold text, white for en3sis and the terminal theme, `background` for Omarchy. On 8 colors it is reverse video (7) and bold.
+- en3sis light or dark comes from `COLORFGBG`. Omarchy colors come from `~/.local/state/omarchy/current/theme/colors.toml`. Without truecolor, each color maps to the nearest 256-color index.
 - The Linux console uses ASCII: `|` for the bar, `-` for rules, `.` between hints.
