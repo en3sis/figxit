@@ -33,7 +33,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `T` quit.
   - Engine to shell:
     - `S` list shown or hidden;
-    - `P` inline frame;
+    - `P` inline frame, then the preview text and its zsh highlight style when there is one;
     - `M` notice printed at the next prompt;
     - `Q` cursor question;
     - `A` accept reply.
@@ -108,6 +108,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background (Linux installs of our own only) |
 | `panel` | `tint`, `none` | Tinted background behind the inline list |
+| `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
 
 Planned keys, not read yet, so not accepted: `compact`, `popup-theme`, `editor-terminals`. They come back when a helper reads the config file.
 
