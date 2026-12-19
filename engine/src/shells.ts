@@ -96,7 +96,7 @@ export function setupIn(name: string): { file: string; command: string } | null 
   return null;
 }
 
-function quoted(value: string, shell?: string): string {
+export function shellQuote(value: string, shell?: string): string {
   return shell === "fish" ? `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
@@ -162,7 +162,7 @@ export function init(shell: string | undefined): number {
     console.error("figxit init: the Figxit shell files were not found. Reinstall Figxit, or run make build in a source checkout.");
     return 1;
   }
-  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${quoted(app, shell)}` : `export FIGXIT_APP=${quoted(app, shell)}`);
+  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${shellQuote(app, shell)}` : `export FIGXIT_APP=${shellQuote(app, shell)}`);
   for (const line of entry.lines) console.log(line);
   return 0;
 }

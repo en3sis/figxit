@@ -1,8 +1,9 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { settings, setSetting, userConfig, valid } from "./config";
 import { accent, palette } from "./palette";
+import { selfCommand, tilde } from "./paths";
+import { shellQuote } from "./shells";
 import { depth } from "./ui";
 
 export interface Deps {
@@ -62,8 +63,6 @@ With no options, figxit setup asks which shells load figxit and how the list loo
   --ui      inline (default) or popup, the IDE-style list
   --yes     Apply without asking. Needed when input is not a terminal`;
 
-const shown = (path: string) => (path.startsWith(homedir() + "/") ? "~" + path.slice(homedir().length) : path);
-
 export function detect(deps: Deps): Shell[] {
   const login = deps.loginShell();
   return deps.names.flatMap((name) => {
@@ -81,8 +80,7 @@ function runs(path: string, deps: Pick<Deps, "executable">): boolean {
 
 export function figxitCommand(onPath: string | null, main = Bun.main, runtime = process.execPath): string[] {
   if (onPath) return ["figxit"];
-  if (main.startsWith("/$bunfs/")) return [runtime];
-  return [runtime, main];
+  return selfCommand(main, runtime);
 }
 
 export function unresolved(command: string[], deps: Pick<Deps, "executable">): string | null {
@@ -90,13 +88,8 @@ export function unresolved(command: string[], deps: Pick<Deps, "executable">): s
   return command.find((path) => !path.startsWith("/") || !runs(path, deps)) ?? null;
 }
 
-function quote(word: string, shell: string): string {
-  if (/^[\w./+-]+$/.test(word)) return word;
-  return shell === "fish" ? `'${word.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : `'${word.replaceAll("'", "'\\''")}'`;
-}
-
 export function initLine(shell: string, command: string[]): string {
-  const quoted = command.map((word) => quote(word, shell)).join(" ");
+  const quoted = command.map((word) => (/^[\w./+-]+$/.test(word) ? word : shellQuote(word, shell))).join(" ");
   return shell === "fish" ? `status is-interactive; and ${quoted} init fish | source` : `eval "$(${quoted} init ${shell})"`;
 }
 
@@ -148,21 +141,21 @@ export function apply(change: Change): string | null {
     if (change.action === "fix") {
       const lines = readFileSync(change.file, "latin1").split("\n");
       const at = lines.findIndex((line) => !line.trimStart().startsWith("#") && line.includes(change.from!) && line.includes(`init ${change.shell}`));
-      if (at < 0) return `the old figxit line in ${shown(change.file)} was not found`;
+      if (at < 0) return `the old figxit line in ${tilde(change.file)} was not found`;
       lines[at] = Buffer.from(change.text).toString("latin1");
       writeFileSync(change.file, lines.join("\n"), "latin1");
     }
     return null;
   } catch (error) {
-    return `can't write ${shown(change.file)}: ${(error as Error).message}`;
+    return `can't write ${tilde(change.file)}: ${(error as Error).message}`;
   }
 }
 
 const VERBS = { add: "add to", fix: "fix in", keep: "keep", write: "write", run: "then" };
 
 export function reviewLines(changes: Change[]): string[] {
-  const wide = Math.max(...changes.map((change) => shown(change.file).length));
-  return changes.map((change) => (change.action === "run" ? `${VERBS.run.padEnd(6)} ${change.text}` : `${VERBS[change.action].padEnd(6)} ${shown(change.file).padEnd(wide)}  ${change.text}`));
+  const wide = Math.max(...changes.map((change) => tilde(change.file).length));
+  return changes.map((change) => (change.action === "run" ? `${VERBS.run.padEnd(6)} ${change.text}` : `${VERBS[change.action].padEnd(6)} ${tilde(change.file).padEnd(wide)}  ${change.text}`));
 }
 
 export function parseKeys(text: string): string[] {
@@ -283,7 +276,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const first = await ask(io, look, draw, {
     step: 1,
     question: "Which shells should load figxit?",
-    options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${shown(shell.file)}`, note: shellNote(shell), locked: shell.old })),
+    options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${tilde(shell.file)}`, note: shellNote(shell), locked: shell.old })),
     multi: true,
     hint: "↑↓ move · space toggle · enter next · esc cancel",
   }, 0, new Set(shells.flatMap((shell, at) => (wanted.includes(shell.name) && !shell.old ? [at] : []))));
