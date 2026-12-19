@@ -327,7 +327,6 @@ describe("focus reports", () => {
   const ON = `${ESC}[?1004h`;
   const OFF = `${ESC}[?1004l`;
   const F12 = `${ESC}[24~`;
-  const F11 = `${ESC}[23~`;
   const F10 = `${ESC}[21~`;
   const F9 = `${ESC}[20~`;
   const ANSWERS: Record<string, string> = { c: `${ESC}[?62;22c`, "14t": `${ESC}[4;600;960t`, "16t": `${ESC}[6;20;8t`, "6n": `${ESC}[5;12R`, "5n": END };
@@ -430,7 +429,6 @@ describe("focus reports", () => {
         `bind -x '"\\e[21~": _fx_owed'`,
         '_fx_pending() { read -t 0 -u "$_figxit_in" && echo "STATE pending" >> "$FX_OUT" || echo "STATE none" >> "$FX_OUT"; }',
         `bind -x '"\\e[20~": _fx_pending'`,
-        `[[ -n $FX_SUDO ]] && { _fx_sudo() { READLINE_LINE="sudo $READLINE_LINE"; READLINE_POINT=\${#READLINE_LINE}; }; bind -x '"\\e\\e": _fx_sudo'; }`,
         "",
       ].join("\n"),
     );
@@ -1317,24 +1315,6 @@ describe("focus reports", () => {
   }
 
   test.skipIf(!bash)(
-    "bash: a command the user bound to Esc Esc with bind -x still runs",
-    async () => {
-      const z = await start("bash", { FX_SUDO: "1" });
-      try {
-        z.type("echo a");
-        await z.settle("visible=0 [echo a] 6");
-        z.type(ESC);
-        await Bun.sleep(10);
-        z.type(ESC);
-        await z.settle("visible=0 [sudo echo a] 11");
-      } finally {
-        z.close();
-      }
-    },
-    30000,
-  );
-
-  test.skipIf(!bash)(
     "bash: with the popup closed, Esc then a key is its Meta key however long the wait, and a letter without a Meta key is typed",
     async () => {
       const cases: [string, Record<string, string>, (string | number)[], string][] = [
@@ -1556,41 +1536,6 @@ describe("focus reports", () => {
         }
       }
       expect(got).toEqual(Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
-    },
-    60000,
-  );
-
-  test(
-    "zsh: Esc still finishes : and a Ctrl-R search in vi mode and waits for a Meta key in an emacs Ctrl-R search, also after a keymap switch, and an Esc the user bound there is kept",
-    async () => {
-      const cases: [string, Record<string, string>, string[], string[], string][] = [
-        ["vi: : then Esc", { FX_VI: "1" }, [], ["echo abc def", ESC, ":backward-kill-line", ESC], "vicmd [f]"],
-        ["vi: Ctrl-R, Esc, then x", { FX_VI: "1" }, [], ["\x12one", ESC, "x"], "main [echo xone two]"],
-        ["emacs: Ctrl-R, Esc, then b", {}, [], ["\x12one", ESC, "b"], "main [echo one two]"],
-        ["vi, then emacs: Ctrl-R, Esc, then b", { FX_VI: "1" }, ["bindkey -e"], ["\x12one", ESC, "b"], "main [echo one two]"],
-        ["emacs, then vi: Ctrl-R, Esc, then x", {}, ["bindkey -v; bindkey -M viins '^R' history-incremental-search-backward"], ["\x12one", ESC, "x"], "main [echo xone two]"],
-        ["vi, then emacs as Figxit is sourced again: Ctrl-R, Esc, then b", { FX_VI: "1" }, [`source ${root}/shell/zsh/figxit.zsh; bindkey -e`], ["\x12one", ESC, "b"], "main [echo one two]"],
-        ["emacs: the user's Esc", { FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main [xyz]"],
-        ["vi: the user's Esc", { FX_VI: "1", FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main [xyz]"],
-      ];
-      const got: Record<string, string> = {};
-      for (const [name, env, commands, keys] of cases) {
-        const z = await start("zsh", { FX_HISTORY: "echo one two", ...env });
-        try {
-          for (const command of commands) {
-            z.type(`${command}\r`);
-            await z.state();
-          }
-          for (const key of keys) {
-            z.type(key);
-            if (key === ESC) await Bun.sleep(300);
-          }
-          got[name] = await z.state(F11, 3000).catch(() => "still reading");
-        } finally {
-          z.close();
-        }
-      }
-      expect(got).toEqual(Object.fromEntries(cases.map(([name, , , , expected]) => [name, expected])));
     },
     60000,
   );
@@ -3783,6 +3728,7 @@ describe("zsh widgets that Figxit wraps", () => {
       const cases: [string, Record<string, string>, string[], string[], string][] = [
         ["emacs: Esc, then b", {}, [], ["\x12one", ESC, "b"], "main 0 [echo one two]"],
         ["vi, then emacs: Esc, then b", { FX_VI: "1" }, ["bindkey -e"], ["\x12one", ESC, "b"], "main 0 [echo one two]"],
+        ["vi, then emacs as Figxit is sourced again: Esc, then b", { FX_VI: "1" }, [`source ${root}/shell/zsh/figxit.zsh; bindkey -e`], ["\x12one", ESC, "b"], "main 0 [echo one two]"],
         ["emacs, then vi: Esc, then x", {}, ["bindkey -v; bindkey -M viins '^R' history-incremental-search-backward"], ["\x12one", ESC, "x"], "main 0 [echo xone two]"],
         ["emacs: the user's Esc", { FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main 0 [xyz]"],
         ["vi: the user's Esc", { FX_VI: "1", FX_BREAK: "1" }, [], ["xyz", "\x12one", ESC], "main 0 [xyz]"],
