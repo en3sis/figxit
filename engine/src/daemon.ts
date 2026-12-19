@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
@@ -9,12 +9,12 @@ import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAl
 import { settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inline";
 import { ignored, lockFile } from "./libc";
-import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { parseHello, SEP } from "./protocol";
 import { chooseUi, depth, hintsFrom, look, type Hints } from "./ui";
 import { check, DAY, install, notice, readState, startAutoUpdate, type Notice, type UpdateState } from "./update";
-import { reachable, writer, type Writer } from "./socket";
+import { reachable, request, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
 import { CAUTION } from "./verbs";
@@ -237,35 +237,58 @@ function fallBack(s: Session): boolean {
 let updates: UpdateState = {};
 const installed = install();
 const HOUR = 60 * 60 * 1000;
-const ONBOARDING = join(dirname(ENGINE_SOCK), "style-asked");
+const STYLE_ASKED = join(dirname(ENGINE_SOCK), "style-asked");
+const ACCESS_ASKED = join(dirname(ENGINE_SOCK), "access-asked");
+const SPLIT_SEEN = join(dirname(HELPER_SOCK), "split-pane");
 
 async function checkUpdates() {
   updates = await check(Date.now());
   startAutoUpdate(updates, installed);
 }
 
-function chooseStyle(now: number): Notice | null {
-  if (settings().ui.source !== "earlier") return null;
-  const shown = statSync(ONBOARDING, { throwIfNoEntry: false })?.mtimeMs;
-  if (shown !== undefined && now - shown < DAY && now >= shown) return null;
+function daily(marker: string, now: number): boolean {
+  const shown = statSync(marker, { throwIfNoEntry: false })?.mtimeMs;
+  if (shown !== undefined && now - shown < DAY && now >= shown) return false;
   try {
-    writeFileSync(ONBOARDING, "");
+    writeFileSync(marker, "");
   } catch {}
+  return true;
+}
+
+function chooseStyle(now: number): Notice | null {
+  if (settings().ui.source !== "earlier" || !daily(STYLE_ASKED, now)) return null;
   return { key: "choose style", version: "figxit setup", before: "Figxit can now show the list under the prompt. Run ", after: " to choose it or keep IDE-style." };
 }
 
-function announce(s: Session) {
-  if (!s.hints?.inline) return;
-  const all = settings();
-  const now = Date.now();
-  const found = (all.updates.value === "off" ? null : notice(updates, installed, now)) ?? chooseStyle(now);
-  if (!found || s.noticeShown === found.key) return;
+let access = { at: -Infinity, trusted: true };
+
+async function askAccess(s: Session, now: number): Promise<Notice | null> {
+  if (process.platform !== "darwin" || s.inline || !existsSync(SPLIT_SEEN)) return null;
+  if (now - access.at > HOUR) {
+    const probe = (await request(HELPER_SOCK, { cmd: "probe" }, 300)).reply;
+    access = { at: now, trusted: probe ? Boolean(probe.axTrusted) : true };
+  }
+  if (access.trusted || !daily(ACCESS_ASKED, now)) return null;
+  return { key: "access", version: "figxit open", before: "IDE-style needs Accessibility to show in split panes and editors. Run ", after: " and click Allow…" };
+}
+
+function say(s: Session, found: Notice) {
+  if (!s.hints || s.noticeShown === found.key) return;
   s.noticeShown = found.key;
+  const all = settings();
   const level = depth(s.hints.term, s.hints.colorterm);
   const dim = palette({ theme: all.theme.value, depth: level, tint: all.panel.value === "tint" }).dim;
   const bright = accent(all.theme.value, level);
   const sgr = (codes: string, text: string) => (codes ? `\x1b[${codes}m${text}\x1b[0m` : text);
   s.socket.write(`M${SEP}${sgr(dim, found.before)}${sgr(bright, found.version)}${sgr(dim, found.after)}\n`);
+}
+
+function announce(s: Session) {
+  if (!s.hints?.inline) return;
+  const now = Date.now();
+  const found = (settings().updates.value === "off" ? null : notice(updates, installed, now)) ?? chooseStyle(now);
+  if (found) return say(s, found);
+  void askAccess(s, now).then((asked) => asked && say(s, asked));
 }
 
 const POPUP_DETAIL = 64;

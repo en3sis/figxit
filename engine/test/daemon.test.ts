@@ -1667,6 +1667,31 @@ describe.skipIf(process.platform !== "darwin")("a daemon for someone who used th
   }, 30000);
 });
 
+describe.skipIf(process.platform !== "darwin")("a daemon whose IDE-style helper has no Accessibility after a split pane", () => {
+  test("an IDE-style shell is told once to allow it", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "split-pane"), "");
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (socket) => void socket.write('{"axTrusted":false}\n') } });
+    const got: string[] = [];
+    const started = await start(work, lines((reply) => got.push(reply)));
+    const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "popup", "", "", "xterm-256color");
+    try {
+      started.shell!.write(`${hello}\nL\n`);
+      const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
+      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}IDE-style needs Accessibility to show in split panes and editors. Run figxit open and click Allow…`);
+      started.shell!.write("L\n");
+      await Bun.sleep(300);
+      expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);
+    } finally {
+      started.shell?.end();
+      started.daemon.kill();
+      await started.daemon.exited;
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 30000);
+});
+
 describe("a daemon that knows of a newer version", () => {
   test("each inline shell gets one notice per version before its next prompt, and a popup-only shell gets none", async () => {
     const work = mkdtempSync("/tmp/fx");

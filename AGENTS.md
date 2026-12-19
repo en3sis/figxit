@@ -60,7 +60,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `engine-error` (the last crash);
   - `updates.json` and `update.log`;
   - `enter-inserts`, written by the old macOS Settings window;
-  - `style-asked`, when the prompt last asked an old app's user to run `figxit setup`.
+  - `style-asked` and `access-asked`, when the prompt last asked an old app's user to run `figxit setup`, and an IDE-style user to allow Accessibility.
 - **Socket path limit.** Socket paths over 103 bytes are refused on both platforms (`SOCKET_PATH_MAX`).
 
 ## Where things live
