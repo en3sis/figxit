@@ -105,7 +105,7 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
 }
 
 function fallback(depth: Depth, select: string): Palette {
-  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: depth === "basic" ? "1;7" : "1;44;37" };
+  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7" };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {

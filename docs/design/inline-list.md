@@ -60,7 +60,7 @@ Group headers and production rows never depend on the theme, the panel setting o
 | Unknown background or 8 colors | none | none: bar plus bold | ANSI blue (34) | dim (2) | ANSI red (31) |
 
 - Ink is the terminal foreground, or `foreground` on Omarchy.
-- Badge: accent fill with bold text, white for en3sis and the terminal theme, `background` for Omarchy. On 8 colors it is reverse video (7) and bold.
+- Badge: accent fill with bold text, white for en3sis, `background` for Omarchy. With an unknown background, on 8 colors and in the terminal theme it is reverse video (7) and bold, so it uses the terminal's own ink and background and always has contrast.
 - en3sis light or dark comes from `COLORFGBG`, else from the terminal's reply to an OSC 11 query (zsh and bash ask once per shell). Omarchy colors come from `~/.local/state/omarchy/current/theme/colors.toml`. Without truecolor, each color maps to the nearest 256-color index.
 - The Linux console uses ASCII: `|` for the bar, `-` for rules, `.` between hints, `~` for a cut, `Up/Down` for the arrows.
 
