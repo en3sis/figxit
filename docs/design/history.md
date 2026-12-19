@@ -56,8 +56,8 @@ Suggestions ask the index one question: after these words, typed in this folder,
 
 Each past run adds to the score of the word it used. A run counts:
 
-- **recency:** `0.2 + 0.8 × 2^(-age / 45 days)`. A run from today counts 1, one from 45 days ago 0.6, an old one never less than 0.2. Frequency and recency together make the frecency;
-- **folder:** ×6 when it ran in the current folder, ×3 when it ran in the same git repository, else ×1;
+- **recency:** `0.05 + 0.95 × 2^(-age / 30 days)`. A run from today counts 1, one from 30 days ago about 0.5, an old one never less than 0.05. Frequency and recency together make the frecency;
+- **folder:** ×11 when it ran in the current folder, ×3 when it ran in the same git repository, else ×1;
 - **exit status:** ×1 for success or unknown, ×0.6 for a failure. A run that exited 127 (command not found) does not count at all, so typos never rank.
 
 A command name only shows from history after two runs, and only if it is still a command, alias or function in that shell. A path from history only shows in the folder it was typed in.
