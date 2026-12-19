@@ -2,16 +2,16 @@ import type { Spec } from "../specs";
 
 export const figxit: Spec = {
   name: "figxit",
-  description: "Completion popup for the terminal",
+  description: "Autocomplete for the terminal",
   subcommands: [
     {
       name: "init",
       description: "Print the lines that load Figxit in a shell",
       args: { name: "shell", suggestions: ["zsh", "bash", "fish"] },
     },
-    { name: "start", description: "Start the popup helper and the engine" },
-    { name: "open", description: "Show the menu bar icon and open Settings" },
-    { name: "stop", description: "Stop the popup helper and the engine" },
+    { name: "start", description: "Start the engine, and the popup helper when ui = popup" },
+    { name: "open", description: "Open the popup helper's Settings" },
+    { name: "stop", description: "Stop the engine and the popup helper" },
     {
       name: "doctor",
       description: "Check the installation",

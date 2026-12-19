@@ -12,9 +12,9 @@ const HELP = `figxit ${version}
 
 Usage:
   figxit init zsh    Print the lines that load figxit in zsh. Also: init bash, init fish
-  figxit start       Start the popup helper and the engine
-  figxit open        Show the menu bar icon and open Settings
-  figxit stop        Stop them
+  figxit start       Start the engine, and the popup helper when ui = popup
+  figxit open        Open the popup helper's Settings
+  figxit stop        Stop the engine and the popup helper
   figxit setup       Set up your shells and pick how the list looks. Also: setup --shell zsh,bash --ui inline --yes
   figxit doctor      Check the installation
   figxit config      List the settings. Also: config get ui, config set ui popup

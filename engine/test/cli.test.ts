@@ -9,7 +9,7 @@ import { pinnedEnv } from "./env";
 const cli = join(import.meta.dir, "../src/main.ts");
 const fish = Bun.which("fish");
 
-test("open launches the app with the menu bar recovery flag and preserves launch failures", () => {
+test("open launches the app to show Settings and returns its exit code", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-open-"));
   try {
     const app = join(work, "App With Spaces.app");
@@ -233,7 +233,7 @@ test("doctor says when zsh's line points to a missing Figxit", () => {
   }
 }, 30000);
 
-test("open asks a running app to show its icon and Settings instead of relaunching it", async () => {
+test("open asks a running helper to show Settings instead of launching it again", async () => {
   const work = mkdtempSync("/tmp/fx");
   const received: string[] = [];
   const server = Bun.listen({
