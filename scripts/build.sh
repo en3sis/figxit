@@ -11,8 +11,6 @@ helper() {
   cp helper/Info.plist "$contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(version)" -c "Set :CFBundleVersion $(version)" "$contents/Info.plist"
   rm -rf "$contents/Frameworks" "$contents/Resources/icons"
-  mkdir -p "$contents/Frameworks"
-  cp -R helper/.build/release/Sparkle.framework "$contents/Frameworks/Sparkle.framework"
   cp -R helper/Resources/icons "$contents/Resources/icons"
   cp "$ICON.icns" "$contents/Resources/AppIcon.icns"
   input="$contents/Library/Input Methods/FigxitInput.app/Contents"

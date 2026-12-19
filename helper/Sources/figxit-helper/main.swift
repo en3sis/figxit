@@ -125,7 +125,6 @@ final class EngineSupervisor {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let engine = EngineSupervisor()
     private var signals: [DispatchSourceSignal] = []
-    private var status: StatusController?
     private let popup = PopupController()
     private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, items: [Item], note: String?, selected: Int, caret: Int, id: Int)?
     private var seen: [Int: (window: Int?, floating: Bool)] = [:]
@@ -163,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         caret.send = server.send
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
         if engine != nil { Install.markStopped(false) }
-        Caret.refresh()
+        Caret.apply { _ in }
         engine?.onStop = { [weak self] in
             guard let self = self else { return }
             if let id = self.shown?.id { return self.dismiss(id) }
@@ -171,19 +170,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.popup.hide()
         }
         engine?.start()
-        if ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] == nil {
-            status = StatusController(engine: engine)
-            if CommandLine.arguments.contains("--show-menu-bar") {
-                status?.showSettings()
-            }
-            if engine != nil {
-                Shell.prepare {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                        self?.status?.showSetup(onlyIfNeeded: true)
-                    }
-                }
-            }
-        }
         for number in [SIGINT, SIGTERM] {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
@@ -317,9 +303,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func offer(_ offer: Offer) {
         switch offer {
-        case .pane: status?.splitWithoutAccess()
-        case .floating: status?.splitWithoutAccess(note: "The popup is hidden in this terminal window. Click Allow… on Panes and editors.")
-        case .tree: status?.editorWithoutTree()
+        case .pane, .floating: Install.mark(Install.splitFlag)
+        case .tree: Install.mark(Install.editorFlag)
         }
     }
 
@@ -392,9 +377,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
         case "probe":
             return try? encoder.encode(Geometry.probe(grid: request.grid))
-        case "open":
-            status?.showSettings()
-            return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
+        case "apply":
+            Caret.apply { [weak self] error in
+                self?.server?.send((try? self?.encoder.encode(StatusReply(ok: error == nil, error: error, placement: nil))) ?? Data(), to: client)
+            }
+            return nil
         case "access":
             Access.request()
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
@@ -462,21 +449,6 @@ if CommandLine.arguments.count >= 6, CommandLine.arguments[1] == "snapshot-scene
     let dark = CommandLine.arguments.count > 6 && CommandLine.arguments[6] == "dark"
     let done = Scene.render(items: items, buffer: CommandLine.arguments[4], folder: CommandLine.arguments[5], dark: dark, outPath: CommandLine.arguments[3])
     exit(done ? 0 : 1)
-}
-if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "snapshot-setup" {
-    let dark = CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "dark"
-    exit(SetupWindow().render(to: CommandLine.arguments[2], dark: dark) ? 0 : 1)
-}
-if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "snapshot-settings" {
-    let settings = SettingsWindow()
-    exit(settings.render(to: CommandLine.arguments[2]) ? 0 : 1)
-}
-if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "snapshot-about" {
-    let dark = CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "dark"
-    exit(AboutWindow().render(to: CommandLine.arguments[2], dark: dark) ? 0 : 1)
-}
-if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "snapshot-doctor" {
-    exit(DoctorWindow().render(to: CommandLine.arguments[2]) ? 0 : 1)
 }
 if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "select-input" {
     exit(Caret.select(enable: CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "enable") ? 0 : 1)

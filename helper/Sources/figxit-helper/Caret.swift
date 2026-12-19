@@ -15,12 +15,20 @@ enum Caret {
         URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Input Methods/FigxitInput.app")
     }
 
-    static var flag: String {
-        (Install.stoppedFlag as NSString).deletingLastPathComponent + "/zed-input"
+    static var wanted: Bool {
+        Config.on("zed-terminals")
     }
 
-    static var wanted: Bool {
-        FileManager.default.fileExists(atPath: flag)
+    static func apply(_ done: @escaping (String?) -> Void) {
+        guard wanted else {
+            turnOff()
+            return done(nil)
+        }
+        if FileManager.default.fileExists(atPath: installed.path) {
+            refresh()
+            return done(nil)
+        }
+        turnOn(done)
     }
 
     static func handles(_ terminal: Terminal) -> Bool {
@@ -49,7 +57,6 @@ enum Caret {
         }
         TISEnableInputSource(source)
         finish(attempts: 60, enable: true) { ok in
-            if ok { manager.createFile(atPath: flag, contents: nil) }
             done(ok ? nil : "macOS did not turn on the input method. If macOS asked to allow Figxit Input, click Allow, then turn the setting on again.")
         }
     }
@@ -113,7 +120,6 @@ enum Caret {
             TISDisableInputSource(source)
         }
         try? FileManager.default.removeItem(at: installed)
-        try? FileManager.default.removeItem(atPath: flag)
         for app in NSRunningApplication.runningApplications(withBundleIdentifier: inputBundleID) {
             app.terminate()
         }
