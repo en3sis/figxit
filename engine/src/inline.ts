@@ -105,9 +105,13 @@ const keyGroups = (look: Look, caution: boolean): [string, string][] => [
 
 const counter = (place: Place) => (place.index >= 0 ? `${place.index + 1}/${place.total}` : String(place.total));
 
+function airy(look: Look): boolean {
+  return look.lines - 1 - (look.hints ? 2 : 1) - 3 >= Math.min(look.rows, 3);
+}
+
 export function capacity(look: Look): number {
   if (look.lines < 4 || look.cols < 20) return 0;
-  const chrome = (look.hints ? 2 : 1) + (look.palette.panel ? 2 : 0);
+  const chrome = (look.hints ? 2 : 1) + (airy(look) ? 3 : 0);
   return Math.max(0, Math.min(look.rows, look.lines - 4, look.lines - 1 - chrome));
 }
 
@@ -155,7 +159,7 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
   const detail = room > 0 ? clip(plain(row.detail ?? ""), room, ascii) : "";
   const tone = join(selected ? "1" : "", caution ? colors.danger : colors.text);
   const hits = typedAt(plain(row.label), typed);
-  const label = [...name].map((char, at) => seg(char, hits.has(at) ? join("1", colors.accent) : tone, back)).join("");
+  const label = [...name].map((char, at) => seg(char, hits.has(at) ? join("1", caution ? colors.danger : colors.accent) : tone, back)).join("");
   const parts = [
     seg(" ".repeat(LEFT), "", colors.panel),
     seg(BAR[ascii ? 1 : 0]!, caution ? colors.danger : selected ? colors.accent : colors.faint, back),
@@ -249,11 +253,13 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const entries = visible.filter((row) => !row.heading);
   const nameWidth = Math.max(1, Math.min(NAME_MAX, width - LEFT - EDGE - 4, Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label))))));
   const blank = `${sgr(look.palette.panel)}${fill(sgr(look.palette.panel), width)}`;
-  const out = look.palette.panel ? [blank] : [];
+  const air = airy(look);
+  const out = air ? [blank] : [];
   for (const [at, row] of visible.entries()) out.push(row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, nameWidth, width, place.typed));
+  if (air && (place.note || look.hints)) out.push(blank);
   if (place.note) out.push(noteLine(look, place.note, width));
   if (look.hints) out.push(footer(look, place, visible[selected]?.tint === CAUTION, width));
-  if (look.palette.panel) out.push(blank);
+  if (air) out.push(blank);
   return out;
 }
 

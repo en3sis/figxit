@@ -122,57 +122,60 @@ describe("the inline list", () => {
     const screen = drawn(ROWS, 0, {}, ["$ git c", "old output"], [0, 7]);
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
-    expect(screen.text(1)).toMatch(/^  ▌ ⎇ checkout +Switch branches$/);
-    expect(screen.text(4)).toMatch(/^  ▌ ✗ clean +Remove untracked files$/);
-    expect(screen.text(5)).toBe("   FIGXIT   1/4   tab · enter · esc");
+    expect(screen.text(1)).toBe("");
+    expect(screen.text(2)).toMatch(/^  ▌ ⎇ checkout +Switch branches$/);
+    expect(screen.text(5)).toMatch(/^  ▌ ✗ clean +Remove untracked files$/);
     expect(screen.text(6)).toBe("");
-    expect(drawn(ROWS, 0, { cols: 80 }, ["$"], [0, 1]).text(5)).toBe("   FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
+    expect(screen.text(7)).toBe("   FIGXIT   1/4   tab · enter · esc");
+    expect(screen.text(8)).toBe("");
+    expect(drawn(ROWS, 0, { cols: 80 }, ["$"], [0, 1]).text(7)).toBe("   FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
   });
 
   test("at the bottom of the screen, earlier output scrolls up to make room", () => {
     const lines = Array.from({ length: 12 }, (_, at) => `line ${at}`);
     lines[11] = "$ git c";
     const screen = drawn(ROWS, 0, {}, lines, [11, 7]);
-    expect(screen.text(0)).toBe("line 5");
-    expect(screen.text(6)).toBe("$ git c");
-    expect([screen.row, screen.col]).toEqual([6, 7]);
-    expect(screen.text(7)).toContain("checkout");
-    expect(screen.text(11)).toContain("FIGXIT");
+    expect(screen.text(0)).toBe("line 8");
+    expect(screen.text(3)).toBe("$ git c");
+    expect([screen.row, screen.col]).toEqual([3, 7]);
+    expect(screen.text(5)).toContain("checkout");
+    expect(screen.text(10)).toContain("FIGXIT");
   });
 
   test("the prompt line never gets a background, and the panel covers the list to the last column", () => {
     const screen = drawn(ROWS, 1, { palette: brand("true", "light", true) }, ["$ git c"], [0, 7]);
     expect(screen.cells[0]!.some((cell) => cell.back)).toBe(false);
-    for (let row = 1; row <= 7; row++) expect(screen.cells[row]!.slice(0, LOOK.cols - 1).every((cell) => cell.back)).toBe(true);
+    for (let row = 1; row <= 8; row++) expect(screen.cells[row]!.slice(0, LOOK.cols - 1).every((cell) => cell.back)).toBe(true);
     expect(screen.text(1)).toBe("");
-    expect(screen.text(7)).toBe("");
-    expect(screen.cells[8]!.some((cell) => cell.back)).toBe(false);
+    expect(screen.text(6)).toBe("");
+    expect(screen.text(8)).toBe("");
+    expect(screen.cells[9]!.some((cell) => cell.back)).toBe(false);
   });
 
   test("a production row is red and the footer says Enter inserts", () => {
     const rows = [...ROWS.slice(0, 2), { label: "prod-db", detail: "Production", tint: CAUTION }];
     const screen = drawn(rows, 2, {}, ["$ x "], [0, 4]);
-    const cells = screen.cells[3]!;
+    const cells = screen.cells[4]!;
     const name = cells.slice(6, 13);
     expect(name.map((cell) => cell.char).join("")).toBe("prod-db");
     expect(cells[2]!.red && cells[4]!.red && name.every((cell) => cell.red)).toBe(true);
-    expect(screen.text(4)).toContain("enter");
-    expect(drawn(rows, 2, { cols: 80 }, ["$ x "], [0, 4]).text(4)).toContain("enter insert");
-    expect(screen.cells[1]!.some((cell) => cell.red)).toBe(false);
+    expect(screen.text(6)).toContain("enter insert");
+    expect(drawn(rows, 2, { cols: 80 }, ["$ x "], [0, 4]).text(6)).toContain("enter insert");
+    expect(screen.cells[2]!.some((cell) => cell.red)).toBe(false);
   });
 
   test("no row is marked when nothing is chosen, and the footer shows the count", () => {
     const text = frame(ROWS, -1, { index: -1, total: 4 }, LOOK);
     expect(text).not.toContain(`\x1b[${LOOK.palette.accent}m▌`);
-    expect(drawn(ROWS, -1, {}, ["$ git c"], [0, 7]).text(5)).toBe("   FIGXIT   4   tab · enter · esc");
+    expect(drawn(ROWS, -1, {}, ["$ git c"], [0, 7]).text(7)).toBe("   FIGXIT   4   tab · enter · esc");
   });
 
   test("a narrow terminal clips the rows inside the last column and drops the hints", () => {
     const rows = [{ label: "a-very-long-subcommand-name", detail: "and a description that does not fit at all", icon: "sf:folder.fill" }];
     const screen = drawn(rows, 0, { cols: 24 }, ["$ x"], [0, 3]);
-    for (let row = 1; row <= 2; row++) expect(screen.cells[row]![23]!.char).toBe(" ");
-    expect(screen.text(1)).toContain("…");
-    expect(screen.text(2)).toBe("   FIGXIT   1/1");
+    for (let row = 1; row <= 5; row++) expect(screen.cells[row]![23]!.char).toBe(" ");
+    expect(screen.text(2)).toContain("…");
+    expect(screen.text(4)).toBe("   FIGXIT   1/1");
   });
 
   test("escape sequences in a label or detail reach the terminal as spaces", () => {
@@ -191,8 +194,9 @@ describe("the inline list", () => {
   });
 
   test("the rows setting caps the rows, and the list fits inside a short terminal", () => {
-    expect(drawn(ROWS, 0, { rows: 2 }, ["$"], [0, 1]).text(3)).toContain("FIGXIT");
+    expect(drawn(ROWS, 0, { rows: 2 }, ["$"], [0, 1]).text(5)).toContain("FIGXIT");
     const short = drawn(ROWS, 0, { lines: 6 }, ["$"], [0, 1]);
+    expect(short.text(0)).toBe("$");
     expect(short.text(1)).toContain("checkout");
     expect(short.text(2)).toContain("commit");
     expect(short.text(3)).toContain("FIGXIT");
@@ -201,8 +205,9 @@ describe("the inline list", () => {
 
   test("with hints off there is no footer", () => {
     const screen = drawn(ROWS, 0, { hints: false }, ["$"], [0, 1]);
-    expect(screen.text(4)).toContain("clean");
-    expect(screen.text(5)).toBe("");
+    expect(screen.text(5)).toContain("clean");
+    expect(screen.text(6)).toBe("");
+    expect(screen.text(7)).toBe("");
   });
 
   test("the list takes up to 40% of the terminal, at least 8 rows, never more than rows - 4, and a set rows value wins", () => {
@@ -213,7 +218,8 @@ describe("the inline list", () => {
       expect(look(80, 24, "xterm-256color").rows).toBe(9);
       expect(look(80, 50, "xterm-256color").rows).toBe(20);
       expect(look(80, 10, "xterm-256color").rows).toBe(8);
-      expect(capacity(look(80, 10, "xterm-256color"))).toBe(6);
+      expect(capacity(look(80, 10, "xterm-256color"))).toBe(4);
+      expect(capacity(look(80, 7, "xterm-256color"))).toBe(3);
       setSetting("rows", "5");
       expect(look(80, 50, "xterm-256color").rows).toBe(5);
     } finally {
@@ -452,6 +458,13 @@ describe("the design", () => {
     expect(lines[4]).toContain(`\x1b[0m\x1b[${LIGHT.panel}m\x1b[1;${LIGHT.accent}mt`);
   });
 
+  test("typed letters on a production row are red and bold", () => {
+    const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }, "re").find((line) => strip(line).includes("release"))!;
+    expect(row).toContain(`\x1b[1;${LIGHT.danger}mr`);
+    expect(row).toContain(`\x1b[1;${LIGHT.danger}me`);
+    expect(row).not.toContain(`\x1b[1;${LIGHT.accent}m`);
+  });
+
   test("a production row has its bar, icon and name in red", () => {
     const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 })[6]!;
     expect(row).toContain(`\x1b[${LIGHT.danger}m▌`);
@@ -479,9 +492,10 @@ describe("the design", () => {
     const colors = brand("true");
     const lines = listOf(GROUPED, 1, { palette: colors, cols: 80 });
     expect(lines.join("")).not.toContain("\x1b[48;");
-    expect(strip(lines[0]!)).toBe("  DEVELOP " + "─".repeat(67));
-    expect(lines[2]).toContain(`\x1b[${colors.accent}m▌`);
-    expect(lines[2]).toContain("\x1b[1mt");
+    expect(strip(lines[0]!).trim()).toBe("");
+    expect(strip(lines[1]!)).toBe("  DEVELOP " + "─".repeat(67));
+    expect(lines[3]).toContain(`\x1b[${colors.accent}m▌`);
+    expect(lines[3]).toContain("\x1b[1mt");
   });
 
   test("a config file that still has layout is read without an error, and config list leaves it out", () => {
@@ -573,7 +587,7 @@ describe("the same at every width", () => {
 
   test("the short footer names enter insert on a production row", () => {
     const rows = [{ label: "release", detail: "Publish", tint: CAUTION }, { label: "stage", detail: "Stage" }];
-    const footer = (selected: number) => strip(listOf(rows, selected, { palette: brand("true"), cols: 50, rows: 10 }).at(-1)!);
+    const footer = (selected: number) => strip(listOf(rows, selected, { palette: brand("true"), cols: 50, rows: 10 }).at(-2)!);
     expect(footer(0)).toBe("   FIGXIT   1/2   tab · enter insert · esc");
     expect(footer(1)).toBe("   FIGXIT   2/2   tab · enter · esc");
     expect(listOf(rows, 0, { palette: brand("true", "light", true), cols: 50, rows: 10 }).find((line) => line.includes("FIGXIT"))).toContain(`\x1b[1menter\x1b[0m\x1b[48;2;243;244;248m\x1b[38;2;108;112;122m insert`);
@@ -601,7 +615,7 @@ describe("group headers", () => {
       expect(view.lines[view.selected]).toBe(GROUPED[at]!);
       expect(view.lines[view.selected]!.heading).toBeUndefined();
     }
-    expect(strip(listOf(GROUPED, 2, {}).at(-1)!)).toContain("   3/5   ");
+    expect(strip(listOf(GROUPED, 2, {}).at(-2)!)).toContain("   3/5   ");
   });
 
   test("a header goes away when filtering empties its group", () => {
@@ -621,7 +635,7 @@ describe("group headers", () => {
     expect(labels(back)).toEqual(["# Develop", "test", "lint"]);
     for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
     const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
-    expect([screen.text(1), screen.text(2), screen.text(3)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(48), "▌ ➤ release", "▌ ➤ stage"]);
+    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(48), "▌ ➤ release", "▌ ➤ stage"]);
   });
 });
 
