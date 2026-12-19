@@ -37,7 +37,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `M` notice printed at the next prompt;
     - `Q` cursor question;
     - `A` accept reply.
-  - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`) run only between bash and its bridge.
+  - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`) run only between bash or fish and its bridge.
 - **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `open`, `access`, `quit`. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked.
 - **State folder** `~/.local/state/figxit/`:
   - the sockets, plus `engine.sock.lock`, which the engine holds while it starts;
@@ -106,7 +106,8 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `hints` | `on`, `off` | Key hints under the inline list |
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background (Linux installs of our own only) |
-| `panel` | `tint`, `none` | Tinted background behind the inline list |
+| `layout` | `panel`, `gutter` | Look of the inline list: a panel of rows, or rows with a bar in the left gutter |
+| `panel` | `tint`, `none` | Tinted background behind the panel layout. The gutter layout has none |
 
 Planned keys, not read yet, so not accepted: `compact`, `popup-theme`, `editor-terminals`. They come back when a helper reads the config file.
 
@@ -117,7 +118,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 - **Exit codes:**
   - 0: ok;
   - 1: failure;
-  - 2: usage error (unknown command, key or flag, or a missing or invalid argument);
+  - 2: usage error (an unknown command or key, or a missing or invalid argument). Exception: `figxit setup` still exits 1 on a bad flag;
   - 130: setup interrupted with Ctrl-C.
   - Setup's Cancel exits 1.
 - **Errors** start with `figxit <command>:`, go to stderr, and say what to run next.
