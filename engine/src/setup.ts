@@ -163,7 +163,8 @@ export function iconsPreview(set: "nerd" | "unicode"): string {
   return [["sf:folder.fill", "docs/"], ["sf:doc.fill", "Makefile"], ["sf:hammer.fill", "build"]].map(([icon, name]) => `${glyph(icon, set, name)} ${name}`).join("   ");
 }
 
-export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[], nerd = false): Promise<Change[] | "cancel" | "interrupt"> {
+export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[], nerd = false, icons?: string): Promise<Change[] | "cancel" | "interrupt"> {
+  const steps = icons ? 3 : 4;
   const draw = screen(io);
   const finish = (answer: "cancel" | "interrupt") => {
     draw.erase();
@@ -172,7 +173,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const versions = Math.max(...shells.map((shell) => shell.version.length));
   const first = await ask(io, look, draw, {
     step: 1,
-    steps: 4,
+    steps,
     question: "Which shells should load figxit?",
     options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${tilde(shell.file)}`, note: shellNote(shell), locked: shell.old })),
     multi: true,
@@ -184,7 +185,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const note = popupNote(process.platform);
   const second = await ask(io, look, draw, {
     step: 2,
-    steps: 4,
+    steps,
     question: "How should the list appear?",
     options: [
       { text: "Inline: under the prompt, works everywhere (SSH, tmux)" },
@@ -195,9 +196,9 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   }, Math.max(0, styles.indexOf(ui)), new Set());
   if (typeof second === "string") return finish(second);
   const sets = ["nerd", "unicode"] as const;
-  const third = await ask(io, look, draw, {
+  const third = icons ? { cursor: -1 } : await ask(io, look, draw, {
     step: 3,
-    steps: 4,
+    steps,
     question: "Which icons should the list use?",
     options: [
       { text: "Nerd Font icons: a symbol for each file type and folder", note: nerd ? "a Nerd Font was found" : "needs a Nerd Font, none found", more: iconsPreview("nerd") },
@@ -207,10 +208,10 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
     hint: "↑↓ move · enter choose · esc cancel",
   }, nerd ? 0 : 1, new Set());
   if (typeof third === "string") return finish(third);
-  const changes = plan(chosen, styles[second.cursor]!, command, process.platform, sets[third.cursor]);
+  const changes = plan(chosen, styles[second.cursor]!, command, process.platform, icons ?? sets[third.cursor]);
   const fourth = await ask(io, look, draw, {
-    step: 4,
-    steps: 4,
+    step: steps,
+    steps,
     question: "Apply these changes?",
     before: reviewLines(changes).map((line, at) => [[changes[at]!.action === "keep" ? look.dim : "", `  ${line}`]]),
     options: [{ text: "Apply" }, { text: "Cancel" }],
@@ -334,7 +335,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const own = io ? null : terminal();
   let result: Awaited<ReturnType<typeof wizard>>;
   try {
-    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command, flags.icons ? flags.icons === "nerd" : deps.nerdFont());
+    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command, deps.nerdFont(), flags.icons);
   } finally {
     own?.restore();
   }

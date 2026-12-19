@@ -199,6 +199,14 @@ test("without a Nerd Font the icons step picks simple symbols, and choosing Nerd
   expect(logs.join("\n")).toContain("Nerd icons need a Nerd Font.");
 });
 
+test("--icons skips the icons question, and the review shows the chosen set", async () => {
+  const typed = keys("enter", "enter", "enter");
+  expect(await setup(["--icons", "ascii"], deps(), typed.io)).toBe(0);
+  expect(typed.screen()).toContain("step 3 of 3");
+  expect(typed.screen()).not.toContain("Which icons should the list use?");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = ascii\n");
+});
+
 test("--yes without --icons leaves the icons choice automatic", async () => {
   expect(await setup(["--yes"], deps())).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");

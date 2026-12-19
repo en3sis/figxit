@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { settings, sourceText } from "./config";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
+import { basicTerminal, iconSet } from "./ui";
 import { appPath, atuinDb, atuinPaths, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, isExecutable, loginShell, MINIMUM, setupHint, setupIn, SHELLS, shellVersion } from "./shells";
 import { reachable, request } from "./socket";
@@ -101,8 +102,8 @@ function integrationRow(): [boolean, string, string] {
   return [false, "shell integration", `not loaded, ${setupHint(loginShell())}`];
 }
 
-export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), setting = settings().icons): [boolean, string, string] {
-  const set = setting.value === "auto" ? (found ? "nerd" : "unicode") : setting.value;
+export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), setting = settings().icons, basic = basicTerminal(process.env.TERM ?? "")): [boolean, string, string] {
+  const set = iconSet(setting.value, basic, () => found);
   const how = setting.value === "auto" ? "chosen from the terminal and fonts" : sourceText(setting);
   const font = found ? "a Nerd Font was found" : `no Nerd Font found. ${fontHint()}`;
   return [found || set !== "nerd", "icons", `${set}, ${how}, ${font}`];

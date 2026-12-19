@@ -41,7 +41,7 @@ export function nerdFontInstalled(sources: FontSources): boolean {
 let cached: { at: number; found: boolean } | null = null;
 
 export function nerdFontHere(now = Date.now()): boolean {
-  if (!cached || now - cached.at > 300_000) cached = { at: now, found: nerdFontInstalled(fontSources()) };
+  if (!cached || now - cached.at > 1_800_000) cached = { at: now, found: nerdFontInstalled(fontSources()) };
   return cached.found;
 }
 
@@ -49,7 +49,8 @@ export function nerdAvailable(terminals: string[], ssh: boolean, installed: () =
   return nerdTerminal(...terminals) || (!ssh && installed());
 }
 
-export function fontHint(platform = process.platform): string {
+export function fontHint(platform = process.platform, ssh = overSsh()): string {
+  if (ssh) return "Nerd icons need a Nerd Font in the terminal you connect from. Install one on that machine and pick it in the terminal.";
   return platform === "darwin"
     ? "Nerd icons need a Nerd Font. Install one with brew install --cask font-symbols-only-nerd-font, then restart the terminal."
     : "Nerd icons need a Nerd Font. Install your distribution's Nerd Fonts package or a font from github.com/ryanoasis/nerd-fonts/releases, then restart the terminal.";

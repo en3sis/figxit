@@ -57,9 +57,9 @@ export function depth(term: string, colorterm: string): Depth {
   return colorterm === "truecolor" || colorterm === "24bit" ? "true" : "256";
 }
 
-function iconSet(value: string, basic: boolean, nerd: boolean): Look["icons"] {
+export function iconSet(value: string, basic: boolean, nerd: () => boolean): Look["icons"] {
   if (value !== "auto") return value as Look["icons"];
-  return basic ? "ascii" : nerd ? "nerd" : "unicode";
+  return basic ? "ascii" : nerd() ? "nerd" : "unicode";
 }
 
 export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", shade = "", outer: string[] = [], ssh = false, installed?: () => boolean): Look {
@@ -69,7 +69,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     cols,
     lines,
     rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
-    icons: iconSet(all.icons.value, basic, nerdAvailable([term, ...outer], ssh, installed)),
+    icons: iconSet(all.icons.value, basic, () => nerdAvailable([term, ...outer], ssh, installed)),
     hints: all.hints.value === "on",
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint" }),
     enter: all.enter.value as Look["enter"],

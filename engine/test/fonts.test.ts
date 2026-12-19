@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fontHint, nerdAvailable, nerdFontInstalled } from "../src/fonts";
+import { iconsRow } from "../src/doctor";
 import { temp } from "./temp";
 
 const folderWith = (...names: string[]) => {
@@ -35,6 +36,15 @@ test("with no such terminal and no font, or over SSH where the font is on the ot
 });
 
 test("the font hint names a way to install one on each platform", () => {
-  expect(fontHint("darwin")).toBe("Nerd icons need a Nerd Font. Install one with brew install --cask font-symbols-only-nerd-font, then restart the terminal.");
-  expect(fontHint("linux")).toContain("github.com/ryanoasis/nerd-fonts/releases");
+  expect(fontHint("darwin", true)).toStartWith("Nerd icons need a Nerd Font in the terminal you connect from.");
+  expect(fontHint("darwin", false)).toBe("Nerd icons need a Nerd Font. Install one with brew install --cask font-symbols-only-nerd-font, then restart the terminal.");
+  expect(fontHint("linux", false)).toContain("github.com/ryanoasis/nerd-fonts/releases");
+});
+
+test("doctor names the icon set the list uses, and the font hint when Nerd icons have no font", () => {
+  expect(iconsRow(true, { value: "auto", source: "default" }, false)).toEqual([true, "icons", "nerd, chosen from the terminal and fonts, a Nerd Font was found"]);
+  expect(iconsRow(true, { value: "auto", source: "default" }, true)[2]).toStartWith("ascii,");
+  const missing = iconsRow(false, { value: "nerd", source: "user" }, false);
+  expect(missing[0]).toBe(false);
+  expect(missing[2]).toContain("no Nerd Font found. Nerd icons need a Nerd Font.");
 });
