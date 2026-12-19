@@ -109,6 +109,12 @@ export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), set
   return [found || set !== "nerd", "icons", `${set}, ${how}, ${font}`];
 }
 
+export function engineRow(running: boolean, stopped: boolean): [boolean, string, string] {
+  if (running) return [true, "engine", ENGINE_SOCK];
+  if (stopped) return [false, "engine", "stopped by figxit stop, run figxit start"];
+  return [true, "engine", "not running yet, it starts at the next prompt, or run figxit start"];
+}
+
 export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const app = appPath();
   const specs = specsDir();
@@ -130,7 +136,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const checks: [boolean | null, string, string][] = [
     [app !== null, "app bundle", app ?? "not found"],
     [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only IDE-style needs it"],
-    [await reachable(ENGINE_SOCK), "engine", ENGINE_SOCK],
+    engineRow(await reachable(ENGINE_SOCK), existsSync(join(dirname(ENGINE_SOCK), "stopped"))),
     ...engineErrorRows(),
     ...stateRows(),
     [specCount > 0, "completion specs", specs ? `${specCount} in ${specs}` : "not found"],

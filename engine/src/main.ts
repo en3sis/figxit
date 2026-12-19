@@ -30,6 +30,11 @@ function megabytes(bytes: number): string {
 async function extrasCommand(args: string[]): Promise<number> {
   const { addExtra, extras, removeExtra } = await import("./extras");
   const [action, name] = args;
+  const most = action === "add" || action === "remove" ? 2 : 1;
+  if (![undefined, "add", "remove", "--json"].includes(action) || args.length > most) {
+    console.error("Usage: figxit extras | extras add <name> | extras remove <name>");
+    return 2;
+  }
   if (action === "add" || action === "remove") {
     if (!name) {
       console.error(`Usage: figxit extras ${action} <name>`);
@@ -57,6 +62,12 @@ async function extrasCommand(args: string[]): Promise<number> {
 }
 
 const [command, argument] = process.argv.slice(2);
+const OPTIONS: Record<string, string[]> = { start: [], open: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"] };
+const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
+if (stray !== undefined) {
+  console.error(`figxit ${command}: unknown option '${stray}'. Run figxit help.`);
+  process.exit(2);
+}
 switch (command) {
   case "daemon":
     await (await import("./daemon")).daemon();

@@ -531,7 +531,7 @@ test("doctor says why the engine last stopped", () => {
     });
     const rows = JSON.parse(result.stdout.toString()).filter((row: { name: string }) => row.name.startsWith("engine"));
     expect(rows).toEqual([
-      { level: "bad", name: "engine", detail: join(work, "e.sock") },
+      { level: "ok", name: "engine", detail: "not running yet, it starts at the next prompt, or run figxit start" },
       { level: "bad", name: "engine error", detail: "TypeError: runner.includes is not a function, details in ~/engine-error" },
     ]);
   } finally {
@@ -622,6 +622,36 @@ test("an unknown command prints one line and exits 2, and help exits 0", () => {
   const unknown = Bun.spawnSync([process.execPath, cli, "frobnicate"], { stdout: "pipe", stderr: "pipe" });
   expect({ code: unknown.exitCode, out: unknown.stdout.toString(), err: unknown.stderr.toString() }).toEqual({ code: 2, out: "", err: "figxit: unknown command 'frobnicate'. Run figxit help.\n" });
   expect(Bun.spawnSync([process.execPath, cli, "help"], { stdout: "pipe" }).exitCode).toBe(0);
+});
+
+test("an unknown option or a stray word exits 2 and does nothing", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const run = (...args: string[]) => {
+      const result = Bun.spawnSync([process.execPath, cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
+      return { code: result.exitCode, err: result.stderr.toString() };
+    };
+    expect(run("update", "--chek")).toEqual({ code: 2, err: "figxit update: unknown option '--chek'. Run figxit help.\n" });
+    expect(run("stop", "--help").code).toBe(2);
+    expect(existsSync(join(work, "stopped"))).toBe(false);
+    expect(run("extras", "foo").code).toBe(2);
+    expect(run("extras", "add", "aws", "az").code).toBe(2);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("doctor says when figxit stop keeps the engine from starting", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    writeFileSync(join(work, "stopped"), "");
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const rows: { level: string; name: string; detail: string }[] = JSON.parse(Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], { env, stdout: "pipe" }).stdout.toString());
+    expect(rows.find((row) => row.name === "engine")).toEqual({ level: "bad", name: "engine", detail: "stopped by figxit stop, run figxit start" });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test("doctor right after setup says the shell is set up and a new terminal loads it", () => {
