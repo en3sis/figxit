@@ -126,7 +126,7 @@ _figxit_paint() {
   [[ $1 == "$CURSOR$_figxit_sep$BUFFER" && -n $2 && $BUFFER != *$'\n'* ]] && _figxit_editing && (( CURSOR == $#BUFFER && ! _figxit_held && ! _figxit_stale )) || return 0
   _figxit_preview "$3" "$4"
   print -rn -- $2 >/dev/tty
-  _figxit_drawn=1 _figxit_dw=${(m)#BUFFER} _figxit_shown=1
+  _figxit_drawn=1 _figxit_drawn_width=${(m)#BUFFER} _figxit_shown=1
   (( _figxit_visible )) || { _figxit_visible=1; _figxit_lone 1 }
 }
 
@@ -190,7 +190,7 @@ _figxit_moved() {
   _figxit_editing || return 0
   (( CURSOR != $#BUFFER )) && return 0
   [[ $BUFFER == *$'\n'* ]] && return 0
-  (( (_figxit_pw + ${(m)#BUFFER}) / COLUMNS != (_figxit_pw + _figxit_dw) / COLUMNS ))
+  (( (_figxit_prompt_width + ${(m)#BUFFER}) / COLUMNS != (_figxit_prompt_width + _figxit_drawn_width) / COLUMNS ))
 }
 
 _figxit_measure() {
@@ -199,5 +199,5 @@ _figxit_measure() {
   local p=${(%%)PS1}
   p=${p##*$'\n'}
   p=${p//$'\e'\[[0-9;?]#[@-~]/}
-  _figxit_pw=${(m)#p}
+  _figxit_prompt_width=${(m)#p}
 }

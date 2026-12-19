@@ -30,7 +30,7 @@ typeset -g _figxit_sep=$'\x1f'
 typeset -g _figxit_fd=
 typeset -g _figxit_notice= _figxit_last= _figxit_cleared= _figxit_size= _figxit_cell= _figxit_asked= _figxit_next= _figxit_typed= _figxit_bound= _figxit_alias_state= _figxit_command_state= _figxit_post= _figxit_saved= _figxit_hl=
 typeset -gF _figxit_asked_at=0 _figxit_wait=0.5
-typeset -gi _figxit_visible=0 _figxit_retry=0 _figxit_depth=0 _figxit_reports=1 _figxit_timed=0 _figxit_seen=0 _figxit_ends=0 _figxit_held=0 _figxit_stalled=0 _figxit_watching=0 _figxit_restore=0 _figxit_shown=0 _figxit_id=0 _figxit_isearch=0 _figxit_relaunch=0 _figxit_delay=3 _figxit_stale=1 _figxit_drawn=0 _figxit_inline=0 _figxit_pw=0 _figxit_dw=0
+typeset -gi _figxit_visible=0 _figxit_retry=0 _figxit_depth=0 _figxit_reports=1 _figxit_timed=0 _figxit_seen=0 _figxit_ends=0 _figxit_held=0 _figxit_stalled=0 _figxit_watching=0 _figxit_restore=0 _figxit_shown=0 _figxit_id=0 _figxit_isearch=0 _figxit_relaunch=0 _figxit_delay=3 _figxit_stale=1 _figxit_drawn=0 _figxit_inline=0 _figxit_prompt_width=0 _figxit_drawn_width=0
 typeset -g _figxit_mirror _figxit_free _figxit_lone_map
 typeset -gA _figxit_wrapped
 typeset -gA _figxit_keys=(
