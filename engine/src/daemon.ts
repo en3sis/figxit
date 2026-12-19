@@ -278,7 +278,7 @@ function render(s: Session, scrolled = false) {
   }
   if (!s.anchor) return;
   follow(s);
-  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail: group ? `${group} · ${detail}` : detail, icon, tint }));
+  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail: [group, detail].filter(Boolean).join(" · "), icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;
@@ -291,7 +291,7 @@ function render(s: Session, scrolled = false) {
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
   const previous = keep && chosen(s, s.items[s.selected]) ? s.items[s.selected]?.label : undefined;
   const word = buffer.slice(cursor - result.remove, cursor);
-  s.items = grouped(result.items);
+  s.items = s.inline ? grouped(result.items) : result.items;
   s.typed = word;
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
