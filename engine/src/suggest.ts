@@ -473,13 +473,7 @@ async function complete(
     }
     if (items.length === 0) return null;
 
-    const tier = (item: Candidate) => {
-      const match = matches.get(item)!;
-      return match >= 1 ? 0 : match >= 0.9 ? 1 : match >= SUBSTRING ? 2 : 3;
-    };
-    const shorter = (a: Candidate, b: Candidate) => (depth === 0 ? a.label.length - b.label.length : 0);
-    items.sort((a, b) => tier(a) - tier(b) || b.score - a.score || shorter(a, b) || a.label.localeCompare(b.label));
-    return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart, whole: Boolean(exact && !held) || undefined };
+    return { items: rank(items, (item) => matches.get(item)!, depth === 0).slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart, whole: Boolean(exact && !held) || undefined };
   };
 
   const tagged = (items: unknown[], slot: { head: string; filtered: boolean }) =>
@@ -494,6 +488,15 @@ async function complete(
         ).then((lists) => assemble(lists.flat()))
       : null,
   };
+}
+
+export function rank(items: Candidate[], matchOf: (item: Candidate) => number, commandNames: boolean): Candidate[] {
+  const kind = (item: Candidate) => {
+    const match = matchOf(item);
+    return match >= 1 ? 0 : match >= 0.9 ? 1 : match >= SUBSTRING ? 2 : 3;
+  };
+  const shorter = (a: Candidate, b: Candidate) => (commandNames ? a.label.length - b.label.length : 0);
+  return items.sort((a, b) => kind(a) - kind(b) || b.score - a.score || shorter(a, b) || a.label.localeCompare(b.label));
 }
 
 function withHead(candidate: Candidate, head: string): Candidate {
