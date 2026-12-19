@@ -11,13 +11,21 @@ import { capacity, frame, grouped, preview, previewStyle, windowed, type Update 
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
-import { parseHello, SEP } from "./protocol";
+import { shellEnv, type ShellEnv } from "./generators";
+import { parseEnv, parseHello, SEP } from "./protocol";
 import { chooseUi, depth, hintsFrom, look, updateMark, type Hints } from "./ui";
 import { check, DAY, install, readState, startAutoUpdate, stateFile, type Notice, type UpdateState } from "./update";
 import { reachable, request, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
 import { CAUTION } from "./verbs";
+
+const PER_TERMINAL = /SESSION|WINDOW|PANE|TTY|SOCK|PID|^TERM|^COLUMNS$|^LINES$/;
+
+function envFrom(vars: Record<string, string | undefined>): ShellEnv {
+  const shared = Object.entries(vars).filter(([name]) => !PER_TERMINAL.test(name)).sort(([a], [b]) => (a < b ? -1 : 1));
+  return { vars, id: String(Bun.hash(JSON.stringify(shared))) };
+}
 
 const SOCK = ENGINE_SOCK;
 const VISIBLE = 8;
@@ -67,6 +75,7 @@ interface Session {
   pid: string;
   aliases: ReadonlyMap<string, string>;
   commands: Commands | null;
+  env: ShellEnv;
   note: string | undefined;
   typed: string;
   hints: Hints | null;
@@ -447,7 +456,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   s.fresh = false;
   s.navigated = false;
   if (s.inline && (cursor !== buffer.length || buffer.includes("\n"))) return hide(s);
-  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined, s.commands ? folderIn(s.commands) : undefined);
+  const result = await shellEnv.run(s.env, () => suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined, s.commands ? folderIn(s.commands) : undefined));
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
@@ -566,6 +575,7 @@ function onLine(s: Session, line: string, latest: boolean) {
         count(1);
       }
       if (hello.path) process.env.PATH = hello.path;
+      s.env = envFrom({ ...process.env });
       s.term = hello.term;
       termPad(s.term);
       s.herdr = hello.herdr;
@@ -578,6 +588,9 @@ function onLine(s: Session, line: string, latest: boolean) {
       choose(s);
       break;
     }
+    case "V":
+      s.env = envFrom(parseEnv(f.slice(1)));
+      break;
     case "U":
       s.aliases = shellAliases(s.pid);
       s.commands = shellCommands(s.pid);
@@ -718,6 +731,7 @@ function newSession(socket: Writer): Session {
     pid: "",
     aliases: new Map(),
     commands: null,
+    env: envFrom(process.env),
     note: undefined,
     typed: "",
     hints: null,

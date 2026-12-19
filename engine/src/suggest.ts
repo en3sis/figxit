@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
-import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
+import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
 import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
@@ -142,7 +142,7 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
 
 const COMMAND = /^[\w.+-]+$/;
 
-export function sameCommand(a: string, b: string, path = process.env.PATH): boolean {
+export function sameCommand(a: string, b: string, path = shellPath()): boolean {
   const [first, second] = [Bun.which(a, { PATH: path ?? "" }), Bun.which(b, { PATH: path ?? "" })];
   if (!first || !second) return false;
   try {

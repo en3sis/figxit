@@ -61,6 +61,17 @@ _figxit_commands() {
   _figxit_send U && _figxit_command_state=$list
 }
 
+_figxit_env() {
+  [[ -n $_figxit_fd ]] || return 0
+  local name list=
+  for name in ${(ko)parameters[(R)*export*]}; do
+    [[ $name == (PWD|OLDPWD|_|SHLVL) || ${(P)name} == *($'\n'|$_figxit_sep)* ]] && continue
+    list+=$_figxit_sep$name=${(P)name}
+  done
+  [[ $list == "$_figxit_env_state" ]] && return 0
+  _figxit_send "V$list" && _figxit_env_state=$list
+}
+
 _figxit_connect() {
   [[ -n $_figxit_fd ]] && return 0
   (( EPOCHSECONDS < _figxit_retry )) && return 1
@@ -69,7 +80,7 @@ _figxit_connect() {
     _figxit_start
     return 1
   fi
-  _figxit_fd=$REPLY _figxit_relaunch=0 _figxit_delay=3
+  _figxit_fd=$REPLY _figxit_relaunch=0 _figxit_delay=3 _figxit_env_state=
   zle -F $_figxit_fd _figxit_recv
   local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
   term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}

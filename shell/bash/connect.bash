@@ -19,6 +19,22 @@ _figxit_commands() {
   _figxit_send U && _figxit_command_state=$list
 }
 
+_figxit_env_glob=
+for _figxit_letter in {A..Z} {a..z} _; do _figxit_env_glob+="\${!$_figxit_letter@} "; done
+unset _figxit_letter
+
+_figxit_env() {
+  [[ -n $_figxit_out ]] || return 0
+  local name names list=
+  eval "names=($_figxit_env_glob)"
+  for name in "${names[@]}"; do
+    [[ ${!name@a} == *x* && $name != @(PWD|OLDPWD|_|SHLVL) && ${!name-} != *[$'\n'$_figxit_sep]* ]] || continue
+    list+=$_figxit_sep$name=${!name-}
+  done
+  [[ $list == "$_figxit_env_state" ]] && return 0
+  _figxit_send "V$list" && _figxit_env_state=$list
+}
+
 _figxit_close() {
   [[ -n $_figxit_out ]] || return 0
   exec {_figxit_out}>&- {_figxit_in}<&-
@@ -61,7 +77,7 @@ _figxit_open() {
   _figxit_shade
   coproc _figxit_co { FIGXIT_HOME=$FIGXIT_HOME exec "${_figxit_run[@]}"; } 2>/dev/null
   [[ -n ${_figxit_co[1]-} ]] || return 1
-  _figxit_pid=$_figxit_co_PID
+  _figxit_pid=$_figxit_co_PID _figxit_env_state=
   exec {_figxit_out}>&"${_figxit_co[1]}" {_figxit_in}<&"${_figxit_co[0]}"
   disown "$_figxit_pid" 2>/dev/null
   local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}

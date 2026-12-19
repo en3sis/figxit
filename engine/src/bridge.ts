@@ -156,6 +156,7 @@ export function retype(keys: Uint8Array): boolean {
 
 export class Bridge {
   hello = "";
+  env = "";
   private plain = false;
   private typing = false;
   private reports = true;
@@ -180,6 +181,9 @@ export class Bridge {
   fromShell(line: string) {
     const f = line.split(SEP);
     switch (f[0]) {
+      case "V":
+        this.env = line;
+        break;
       case "H":
         this.hello = line;
         this.plain = parseHello(f).plain;
@@ -644,6 +648,7 @@ export async function bridge(args: string[]) {
       socket = writer(opened);
       app.connected();
       if (core.hello) socket.write(core.hello + "\n");
+      if (core.env) socket.write(core.env + "\n");
       if (held) socket.write(held + "\n");
     } catch {
       retryAt = Date.now() + RETRY_MS;

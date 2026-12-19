@@ -121,6 +121,7 @@ _figxit_prompt() {
   [[ -n $_figxit_notice ]] && printf '%s\n' "$_figxit_notice" >/dev/tty && _figxit_notice=
   _figxit_aliases
   _figxit_commands
+  _figxit_env
   _figxit_send L
   return 0
 }

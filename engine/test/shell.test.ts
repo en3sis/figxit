@@ -3217,7 +3217,7 @@ describe("zsh cursor query", () => {
 describe("aliases defined before Figxit", () => {
   const SEP = "\x1f";
   const dir = join(work, "al");
-  const GLOBAL = "alias -g A='| awk' L='| less' N='| cat' S='| sort' U='| uniq' X='| xargs'";
+  const GLOBAL = "alias -g A='| awk' L='| less' N='| cat' S='| sort' U='| uniq' V='| vim -' X='| xargs'";
   const KILL = "alias kill='kill -9'";
   const COMMANDS = "alias kill='kill -9' bun='bun --bun' read='read -e'";
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8" };
@@ -3325,7 +3325,7 @@ describe("aliases defined before Figxit", () => {
   });
 
   test(
-    "zsh: with global aliases L, A, S, X, N and U, the engine gets every message, and Enter and Up work",
+    "zsh: with global aliases L, A, S, X, N, U and V, the engine gets every message, and Enter and Up work",
     async () => {
       const z = await zsh(`${GLOBAL}\n${KILL}`);
       try {
@@ -3339,7 +3339,7 @@ describe("aliases defined before Figxit", () => {
         await z.until("recall", () => z.kinds().at(-1) === "N");
         z.type("\r");
         await z.until("second command", () => z.count("alive-42") === 2 && z.kinds().at(-1) === "L");
-        expect(z.kinds().filter((kind) => !kind.startsWith("E "))).toEqual(["H", "U", "U", "L", "X", "L", "N", "X", "L"]);
+        expect(z.kinds().filter((kind) => !kind.startsWith("E "))).toEqual(["H", "U", "U", "V", "L", "X", "L", "N", "X", "L"]);
         expect(z.screen()).not.toMatch(/parse error|no such shell function|command not found/i);
       } finally {
         await z.close();
@@ -3397,7 +3397,7 @@ describe("aliases defined before Figxit", () => {
           await until("line start", () => kinds().includes("L"), () => `${JSON.stringify(kinds())} ${JSON.stringify(b.screen().slice(-300))}`);
           b.type("echo alive-$((6*7))\r");
           await until("command", () => b.screen().includes("alive-42"), () => JSON.stringify(b.screen().slice(-300)));
-          expect(kinds().slice(0, 2)).toEqual(["H", "L"]);
+          expect(kinds().slice(0, 3)).toEqual(["H", "V", "L"]);
         } finally {
           await b.close();
         }
@@ -4288,7 +4288,7 @@ describe("zsh with an engine that stops reading", () => {
       expect(await until(() => /\nL\nE\x1f12\x1f[^\x1f\n]*\x1fecho pending\x1f120 35\n$/.test(shell.received()))).toBe(true);
       await shell.type("x");
       expect(await until(() => /\nE\x1f13\x1f[^\x1f\n]*\x1fecho pendingx\x1f120 35\n$/.test(shell.received()))).toBe(true);
-      expect(shell.lines().filter((l) => !/^([HLXNU]|E(\x1f[^\x1f]*){4})(\x1f|$)/.test(l))).toEqual([]);
+      expect(shell.lines().filter((l) => !/^([HLXNUV]|E(\x1f[^\x1f]*){4})(\x1f|$)/.test(l))).toEqual([]);
     } finally {
       shell.stop();
     }
@@ -8594,15 +8594,15 @@ describe("terminal background", () => {
   test("zsh asks the terminal for its background when COLORFGBG is unset and sends the reply in the hello", async () => {
     const { fields, asked, line } = await hello({});
     expect(asked).toBe(true);
-    expect(fields.at(-2)).toBe("");
-    expect(fields.at(-1)).toBe("rgb:f3f3/f4f4/f8f8");
+    expect(fields.at(-3)).toBe("");
+    expect(fields.at(-2)).toBe("rgb:f3f3/f4f4/f8f8");
     expect(line).toBe("ls");
   });
 
   test("zsh doesn't ask when COLORFGBG is set", async () => {
     const { fields, asked } = await hello({ COLORFGBG: "0;15" });
     expect(asked).toBe(false);
-    expect(fields.slice(-2)).toEqual(["0;15", ""]);
+    expect(fields.slice(-3, -1)).toEqual(["0;15", ""]);
   });
 
   test.skipIf(!bash)("bash asks the terminal for its background and sends the reply in the hello", async () => {
@@ -8631,7 +8631,7 @@ describe("terminal background", () => {
       for (const stop = performance.now() + 10000 * SCALE; !readFileSync(log, "utf8").includes("\nL\n"); await Bun.sleep(10)) {
         if (performance.now() > stop) throw new Error(`no hello: ${JSON.stringify(out.slice(-300))}`);
       }
-      expect(readFileSync(log, "utf8").split("\n")[0]!.split(SEP).at(-1)).toBe("rgb:1616/1818/1d1d");
+      expect(readFileSync(log, "utf8").split("\n")[0]!.split(SEP).at(-2)).toBe("rgb:1616/1818/1d1d");
     } finally {
       proc.kill(9);
       proc.terminal!.close();

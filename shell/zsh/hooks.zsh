@@ -137,6 +137,7 @@ _figxit_precmd() {
   _figxit_connect && _figxit_bind
   _figxit_aliases
   _figxit_commands
+  _figxit_env
   return 0
 }
 

@@ -3,7 +3,6 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { History, parseBash, parseFish, parseZsh } from "../src/history";
-import { suggest } from "../src/suggest";
 
 let work = "";
 const saved = { atuin: process.env.FIGXIT_ATUIN_DB, files: process.env.FIGXIT_SHELL_HISTORY };
@@ -40,18 +39,16 @@ test("bash history reads the time lines, and fish history reads its escapes", ()
   ]);
 });
 
-test("without atuin, command names come from the shell's history file, and new lines are read as they are added", async () => {
+test("without atuin, commands come from the shell's history file, and new lines are read as they are added", () => {
   const file = join(work, ".zsh_history");
   writeFileSync(file, ": 1700000000:0;git status\n: 1700000010:0;git push\n");
   process.env.FIGXIT_SHELL_HISTORY = file;
   const history = new History();
   history.refresh(0);
   expect(history.source).toBe(file);
-  const first = await suggest("g", 1, work, history, Date.now());
-  expect(first.now?.items.map((item) => item.label)).toContain("git");
+  expect([...history.nextTokens([], work, null).keys()]).toEqual(["git"]);
   appendFileSync(file, ": 1700000020:0;terraform plan\n: 1700000030:0;terraform apply\n");
   history.refresh(0);
-  expect(history.entries.length).toBe(4);
-  const next = await suggest("terr", 4, work, history, Date.now());
-  expect(next.now?.items.map((item) => item.label)).toContain("terraform");
+  expect(history.entries.map((entry) => entry.words.join(" "))).toEqual(["git status", "git push", "terraform plan", "terraform apply"]);
+  expect([...history.nextTokens([], work, null).keys()].sort()).toEqual(["git", "terraform"]);
 });

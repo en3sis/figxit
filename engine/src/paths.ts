@@ -339,7 +339,7 @@ export function shellHistoryPaths(env: Record<string, string | undefined> = proc
   return [...new Set(paths.filter((path): path is string => Boolean(path)))];
 }
 
-export function resolveCommand(command: string): string {
+export function resolveCommand(command: string, path = process.env.PATH): string {
   if (command.includes("/")) return command;
-  return Bun.which(command, { PATH: process.env.PATH ?? "" }) ?? command;
+  return Bun.which(command, { PATH: path ?? "" }) ?? command;
 }

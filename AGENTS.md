@@ -43,6 +43,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `X` line ran, `N` hide;
     - `C` cursor reply;
     - `U` aliases or commands changed;
+    - `V` exported variables changed (generators run with them);
     - `T` quit.
   - Engine to shell:
     - `S` list shown or hidden;

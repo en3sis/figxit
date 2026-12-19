@@ -791,6 +791,21 @@ describe("bridge on a real engine socket", () => {
     expect(got?.map((text) => text.length)).toEqual([long.length, 1]);
     expect(got).toEqual([long, "X"]);
   }, 20000);
+
+  test("an engine that restarts gets the shell's hello and variables again", async () => {
+    const vars = line("V", "KUBECONFIG=/a/config");
+    send(vars);
+    await until(() => (engine.includes(vars) ? true : undefined), "V");
+    server?.stop(true);
+    peer?.end();
+    const from = engine.length;
+    const fromBridge = lines((text) => engine.push(text));
+    server = Bun.listen({ unix: join(work, "e.sock"), socket: { open: (socket) => void (peer = socket), data: (_socket, chunk) => fromBridge(chunk) } });
+    await Bun.sleep(3100);
+    send("L");
+    const got = await until(() => (engine.slice(from).includes("L") ? engine.slice(from) : undefined), "L", 10000);
+    expect(got).toEqual([line("H", process.pid), vars, "L"]);
+  }, 20000);
 });
 
 describe("bash bridge", () => {

@@ -2,6 +2,16 @@ import type { HerdrTarget, TmuxTarget } from "./geometry";
 
 export const SEP = "\x1f";
 
+export function parseEnv(fields: string[]): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const field of fields) {
+    const at = field.indexOf("=");
+    const name = field.slice(0, at);
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) env[name] = field.slice(at + 1);
+  }
+  return env;
+}
+
 export interface Hello {
   pid: string;
   tmux: TmuxTarget | null;

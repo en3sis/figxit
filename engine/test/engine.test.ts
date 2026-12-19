@@ -13,7 +13,8 @@ import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
 import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync, sameCommand } from "../src/suggest";
-import { execute, expandAlias, fileCandidates, lookup, type GenContext } from "../src/generators";
+import { execute, expandAlias, fileCandidates, lookup, shellEnv, type GenContext } from "../src/generators";
+import { parseEnv } from "../src/protocol";
 import { aliasesFor, expandCommandWords, folderIn, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
@@ -951,7 +952,20 @@ console.log(JSON.stringify([${code}, Date.now()]));
     expect([...new Set(stdout.split("\n"))]).toEqual(["0123456789abcdef"]);
   }, 10000);
 
-  test("a list older than its cache time comes back only when the spec allows stale rows", async () => {
+  test("a generator runs with the variables and PATH of the shell you type in, and lists differ between shells with different values", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "fx-env-"));
+    writeFileSync(join(bin, "ctx"), "#!/bin/sh\necho \"$KUBECONFIG\"\n");
+    chmodSync(join(bin, "ctx"), 0o755);
+    const generator = { script: ["ctx"], splitOn: "\n" };
+    const ctx = context(bin);
+    const inShell = (kubeconfig: string) =>
+      shellEnv.run({ vars: parseEnv([`PATH=${bin}:/usr/bin:/bin`, `KUBECONFIG=${kubeconfig}`, "1BAD=x"]), id: kubeconfig }, () => lookup(generator, ctx, NOW + 40 * DAY).refresh);
+    expect(names(await inShell("/a/config"))).toEqual(["/a/config"]);
+    expect(names(await inShell("/b/config"))).toEqual(["/b/config"]);
+    rmSync(bin, { recursive: true });
+  });
+
+  test("an expired list shows its last rows while it runs again, unless the spec asks for max-age", async () => {
     let runs = 0;
     const counted = async () => [{ name: `run-${++runs}` }];
     const plain = { custom: counted };
@@ -962,7 +976,7 @@ console.log(JSON.stringify([${code}, Date.now()]));
     const at = NOW + 20 * DAY;
     for (const generator of [plain, maxAge, stale, ttlOnly]) await lookup(generator, ctx, at).refresh;
     const later = [lookup(plain, ctx, at + 3500), lookup(maxAge, ctx, at + 500), lookup(stale, ctx, at + 500), lookup(ttlOnly, ctx, at + 500)];
-    expect(later.map((found) => names(found.value))).toEqual([undefined, undefined, ["run-3"], ["run-4"]]);
+    expect(later.map((found) => names(found.value))).toEqual([["run-1"], undefined, ["run-3"], ["run-4"]]);
     expect(later.every((found) => found.refresh)).toBe(true);
     await Promise.all(later.map((found) => found.refresh));
   });
