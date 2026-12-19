@@ -396,6 +396,12 @@ describe("the colors of the inline list", () => {
   test("COLORFGBG tells a light terminal from a dark one", () => {
     expect([background("15;0"), background("0;15"), background("0;default;15"), background("7;8"), background("default;default"), background("")]).toEqual(["dark", "light", "light", "dark", "", ""]);
   });
+
+  test("without COLORFGBG the terminal's OSC 11 reply tells light from dark", () => {
+    expect([background("", "rgb:f3f3/f4f4/f8f8"), background("", "rgb:16/18/1d"), background("", "rgba:fff/fff/fff/ffff"), background("", "rgb:2c2c/3030/3939"), background("", "garbage"), background("", "")]).toEqual(["light", "dark", "light", "dark", "", ""]);
+    expect(background("15;0", "rgb:ffff/ffff/ffff")).toBe("dark");
+    expect(hintsFrom(["1", "inline", "", "", "xterm-ghostty", "truecolor", "", "rgb:f3f3/f4f4/f8f8"]).shade).toBe("rgb:f3f3/f4f4/f8f8");
+  });
 });
 
 const TOKYO_FULL = 'accent = "#7aa2f7"\nbackground = "#1a1b26"\nselection = "#292e42"\nforeground = "#a9b1d6"\ndark_foreground = "#565f89"\nbright_foreground = "#c0caf5"\nlighter_background = "#24283b"\nred = "#f7768e"\n';

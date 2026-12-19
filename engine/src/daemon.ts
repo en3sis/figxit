@@ -260,7 +260,7 @@ const short = (text: string) => (text.length > POPUP_DETAIL ? `${text.slice(0, P
 
 function drawInline(s: Session) {
   const [cols, lines] = sizeOf(s);
-  const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "");
+  const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "", s.hints?.shade ?? "");
   s.rows = Math.max(1, capacity(shape));
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;
