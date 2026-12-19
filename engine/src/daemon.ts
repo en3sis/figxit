@@ -5,7 +5,7 @@ import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmu
 import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
-import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
+import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inline";
 import { ignored, lockFile } from "./libc";
@@ -259,6 +259,10 @@ function announce(s: Session) {
 const POPUP_DETAIL = 64;
 const short = (text: string) => (text.length > POPUP_DETAIL ? `${text.slice(0, POPUP_DETAIL - 1)}…` : text);
 
+function askClient(s: Session) {
+  if (s.tmux && !s.client) void tmuxQuery(s.tmux, "#{client_termname} #{client_termtype}").then((found) => (s.client = found?.trim() ?? ""));
+}
+
 function drawInline(s: Session) {
   const [cols, lines] = sizeOf(s);
   const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "", s.hints?.shade ?? "", [s.term, s.client]);
@@ -382,7 +386,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   s.fresh = false;
   s.navigated = false;
   if (s.inline && (cursor !== buffer.length || buffer.includes("\n"))) return hide(s);
-  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined);
+  const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined, s.commands ? folderIn(s.commands) : undefined);
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
@@ -509,7 +513,7 @@ function onLine(s: Session, line: string, latest: boolean) {
       s.commands = shellCommands(s.pid);
       s.hints = hello.hints ? hintsFrom(hello.hints) : null;
       s.client = "";
-      if (s.tmux) void tmuxQuery(s.tmux, "#{client_termname} #{client_termtype}").then((found) => (s.client = found ?? ""));
+      askClient(s);
       choose(s);
       break;
     }
@@ -521,6 +525,7 @@ function onLine(s: Session, line: string, latest: boolean) {
       if (Number(f[1]) === s.seq) s.cursor?.(parseShell(f.slice(2), termPad(s.term)));
       break;
     case "L":
+      askClient(s);
       history.refresh();
       noteHistory();
       s.anchorKey = null;
