@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
@@ -8,7 +8,7 @@ import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inline";
-import { ignored } from "./libc";
+import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent } from "./palette";
 import { chooseUi, depth, hintsFrom, look, type Hints } from "./render";
@@ -573,13 +573,11 @@ export async function daemon() {
   process.on("uncaughtException", fail);
   mkdirSync(dirname(SOCK), { recursive: true, mode: 0o700 });
   chmodSync(dirname(SOCK), 0o700);
-  const leftover = existsSync(SOCK);
+  const starting = lockFile(`${SOCK}.lock`);
   if (await reachable(SOCK)) process.exit(3);
-  if (leftover) {
-    try {
-      unlinkSync(SOCK);
-    } catch {}
-  }
+  try {
+    unlinkSync(SOCK);
+  } catch {}
   try {
     unlinkSync(ENGINE_ERROR);
   } catch {}
@@ -600,6 +598,7 @@ export async function daemon() {
   try {
     serve();
     chmodSync(SOCK, 0o600);
+    closeSync(starting);
   } catch (error) {
     if (await reachable(SOCK)) process.exit(3);
     throw error;

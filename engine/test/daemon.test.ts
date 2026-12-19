@@ -1449,7 +1449,8 @@ describe("daemons that start at the same time", () => {
       try {
         await Promise.race([...daemons.map((daemon) => daemon.exited), Bun.sleep(5000)]);
         await Bun.sleep(200);
-        expect(daemons.map((daemon) => daemon.exitCode).filter((code) => code !== null && code !== 3)).toEqual([]);
+        expect(daemons.map((daemon) => daemon.exitCode).sort()).toEqual([3, null]);
+        expect(await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } }).then((socket) => (socket.end(), true), () => false)).toBe(true);
         expect(existsSync(join(work, "engine-error"))).toBe(false);
       } finally {
         for (const daemon of daemons) daemon.kill();
