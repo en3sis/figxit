@@ -73,7 +73,24 @@ _figxit_unwatch() {
   return "$status"
 }
 
+_figxit_reload() {
+  local script aliased=
+  for script in "$_figxit_scripts"/*.bash; do
+    [[ $script -nt $_figxit_stamp ]] && break
+  done
+  [[ $script -nt $_figxit_stamp ]] || return 1
+  echo >"$_figxit_stamp"
+  shopt -q expand_aliases && aliased=1
+  shopt -u expand_aliases
+  for script in connect cursor keys bind hooks; do
+    source "$_figxit_scripts/$script.bash"
+  done
+  [[ -n $aliased ]] && shopt -s expand_aliases
+  return 0
+}
+
 _figxit_prompt() {
+  [[ -z ${1-} && -n $_figxit_stamp ]] && _figxit_reload && { _figxit_prompt reloaded; return; }
   _figxit_watch 0
   _figxit_last=
   _figxit_visible=0 _figxit_shown=0 _figxit_meta=

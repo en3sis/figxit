@@ -37,11 +37,17 @@ declare -A _figxit_pass _figxit_route _figxit_keymap _figxit_plain _figxit_wrapp
 
 shopt -q expand_aliases && _figxit_aliased=1
 shopt -u expand_aliases
+_figxit_scripts=${BASH_SOURCE[0]%/*}
+_figxit_stamp=
 for _figxit_module in connect cursor keys bind hooks; do
-  source "${BASH_SOURCE[0]%/*}/$_figxit_module.bash"
+  source "$_figxit_scripts/$_figxit_module.bash"
 done
 [[ -n ${_figxit_aliased-} ]] && shopt -s expand_aliases
 unset _figxit_module _figxit_aliased
+if [[ -f $_figxit_scripts/../../engine/src/main.ts ]]; then
+  _figxit_stamp=${_figxit_sock%/*}/aliases/$$.loaded
+  { echo >"$_figxit_stamp"; } 2>/dev/null || _figxit_stamp=
+fi
 
 if [[ ${PROMPT_COMMAND@a} == *a* ]]; then
   PROMPT_COMMAND=(_figxit_unwatch "${PROMPT_COMMAND[@]}" _figxit_prompt)
