@@ -303,7 +303,7 @@ final class SettingsWindow: NSObject {
                 guard let self = self else { return }
                 self.downloading.remove(name)
                 if !result.ok {
-                    let message = result.error.hasPrefix("figxit: ") ? String(result.error.dropFirst(8)) : result.error
+                    let message = result.error.hasPrefix("figxit extras: ") ? String(result.error.dropFirst(15)) : result.error
                     self.failures[name] = message.prefix(1).uppercased() + message.dropFirst()
                 }
                 self.refreshExtras()
