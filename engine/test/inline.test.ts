@@ -7,6 +7,7 @@ import { body, capacity, frame, grouped, typedAt, windowed, type Look, type Row 
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
 import { chooseUi, hintsFrom, look } from "../src/render";
 import { parseConfig, setSetting } from "../src/config";
+import { parseMakefile } from "../src/sources";
 import { CAUTION } from "../src/verbs";
 
 interface Cell {
@@ -184,7 +185,7 @@ describe("the inline list", () => {
   test("on the Linux console the list uses only ASCII and the eight basic colors", () => {
     const text = frame(ROWS, 1, { index: 1, total: 4 }, { ...LOOK, icons: "ascii", palette: palette("auto", "basic", () => ({ selection: "#123456" })) });
     expect(text).toMatch(/^[\x00-\x7f]*$/);
-    expect(text).toContain("\x1b[1;44;37m FIGXIT ");
+    expect(text).toContain("\x1b[1;7m FIGXIT ");
     expect(text).toContain("\x1b[34m|");
     expect(text).not.toMatch(/\x1b\[[0-9;]*[34]8;/);
   });
@@ -316,14 +317,20 @@ describe("the colors of the inline list", () => {
   const COLORS = 'accent = "#89b4fa"\nselection = "#45475a"\nforeground = "#cdd6f4"\nbright_foreground = "#ffffff"\ndark_foreground = "#7f849c"\nred = "#f38ba8"\nmode = "dark"\n';
 
   test("en3sis: surface-muted panel, accent band, faint rules and a blue FIGXIT badge with white text", () => {
-    expect(brand("true", "light", true)).toMatchObject({ panel: "48;2;243;244;248", band: "48;2;228;236;255", faint: "38;2;201;206;216", accent: "38;2;23;100;255", badge: "1;48;2;23;100;255;38;2;255;255;255", dim: "2" });
-    expect(brand("true", "dark", true)).toMatchObject({ panel: "48;2;22;24;29", band: "48;2;26;37;68", faint: "38;2;52;58;70" });
-    expect(brand("256").badge).toBe("1;48;5;27;38;5;231");
+    expect(brand("true", "light", true)).toMatchObject({ panel: "48;2;243;244;248", band: "48;2;228;236;255", faint: "38;2;211;214;222", accent: "38;2;23;100;255", badge: "1;48;2;23;100;255;38;2;255;255;255", dim: "38;2;108;112;122", danger: "38;2;217;45;32" });
+    expect(brand("true", "dark", true)).toMatchObject({ panel: "48;2;22;24;29", band: "48;2;26;37;68", faint: "38;2;44;48;57", accent: "38;2;77;139;255", dim: "38;2;138;143;153", danger: "38;2;255;107;94" });
+    expect(brand("256", "light").badge).toBe("1;48;5;27;38;5;231");
   });
 
   test("Omarchy: lighter_background panel, the accent mixed 20% into it for the band, and the badge text in the theme background", () => {
     const colors = palette("auto", "true", () => parseColors(TOKYO_FULL), "", true);
     expect(colors).toMatchObject({ panel: "48;2;36;40;59", band: "48;2;53;64;97", accent: "38;2;122;162;247", badge: "1;48;2;122;162;247;38;2;26;27;38", text: "38;2;169;177;214", danger: "38;2;247;118;142" });
+  });
+
+  test("Omarchy takes muted from color8 and red from color1 when the theme has them", () => {
+    const colors = themed(parseColors(TOKYO_FULL + 'color8 = "#414868"\ncolor1 = "#ff0000"\n'), "true");
+    expect(colors.danger).toBe("38;2;255;0;0");
+    expect(colors.dim).toBe("38;2;65;72;104");
   });
 
   test("without truecolor the theme falls back to the nearest 256-color index", () => {
@@ -353,8 +360,11 @@ describe("the colors of the inline list", () => {
     expect(themed(parseColors(TOKYO_FULL), "true", false).dim).toBe("38;2;86;95;137");
   });
 
-  test("no panel or band for the terminal theme, an unknown background or 8 colors, and panel = none drops only the panel", () => {
-    expect(palette("terminal", "true", () => parseColors(TOKYO_FULL), "dark", true)).toMatchObject({ panel: "", band: "" });
+  test("no panel or band for an unknown background or 8 colors, 256-color grays for the terminal theme, and panel = none drops only the panel", () => {
+    expect(palette("terminal", "true", () => parseColors(TOKYO_FULL), "dark", true)).toMatchObject({ panel: "48;5;235", band: "48;5;237", accent: "34", faint: "90", danger: "31" });
+    expect(palette("terminal", "true", () => null, "light", true)).toMatchObject({ panel: "48;5;255", band: "48;5;253" });
+    expect(palette("terminal", "true", () => null, "", true)).toMatchObject({ panel: "", band: "", accent: "34", dim: "2" });
+    expect(palette("en3sis", "true", () => null, "", true)).toMatchObject({ accent: "34", danger: "31", badge: "1;44;37" });
     expect(palette("en3sis", "true", () => null, "", true)).toMatchObject({ panel: "", band: "" });
     expect(palette("en3sis", "basic", () => null, "dark", true)).toMatchObject({ panel: "", band: "" });
     expect(palette("en3sis", "true", () => null, "dark", false)).toMatchObject({ panel: "", band: "48;2;26;37;68" });
@@ -446,7 +456,7 @@ describe("the design", () => {
     const all = { ...LOOK, palette: LIGHT, cols: 80 };
     const view = windowed(ROWS, 0, 0, 6);
     const lines = body(view.lines, view.selected, { index: 0, total: 4, note: "m isn't installed. Options come from its spec." }, all);
-    expect(lines.at(-3)).toStartWith(`\x1b[0m\x1b[${LIGHT.panel}m  \x1b[0m\x1b[${LIGHT.panel}m\x1b[2mm isn't installed. Options come from its spec.`);
+    expect(lines.at(-3)).toStartWith(`\x1b[0m\x1b[${LIGHT.panel}m  \x1b[0m\x1b[${LIGHT.panel}m\x1b[${LIGHT.dim}mm isn't installed. Options come from its spec.`);
     expect(strip(lines.at(-2)!)).toMatch(/^   FIGXIT   1\/4/);
   });
 
@@ -478,6 +488,43 @@ describe("the design", () => {
     expect([...typedAt("dev", "")]).toEqual([]);
   });
 
+});
+
+describe("every theme and mode", () => {
+  const MAKEFILE = "##@ Develop\ndev: ## Start the dev server\ntest: ## Run the tests\n##@ Deploy\nrelease: ## [prod] Publish a release\nstage: ## Deploy to staging\n";
+  const items = grouped(parseMakefile(MAKEFILE));
+  const release = items.findIndex((item) => item.label === "release");
+  const modes: [string, ReturnType<typeof brand>, string][] = [
+    ["en3sis light", palette("en3sis", "true", () => null, "light", true), "38;2;217;45;32"],
+    ["en3sis dark", palette("en3sis", "true", () => null, "dark", true), "38;2;255;107;94"],
+    ["Omarchy", palette("auto", "true", () => parseColors(TOKYO_FULL), "", true), "38;2;247;118;142"],
+    ["terminal", palette("terminal", "true", () => null, "dark", true), "31"],
+    ["panel none", palette("en3sis", "true", () => null, "light", false), "38;2;217;45;32"],
+    ["unknown background", palette("en3sis", "true", () => null, "", true), "31"],
+    ["256 colors", palette("en3sis", "256", () => null, "dark", true), `38;5;${nearest256("#ff6b5e")}`],
+    ["8 colors", palette("auto", "basic", () => parseColors(TOKYO_FULL), "dark", true), "31"],
+  ];
+
+  for (const [name, colors, red] of modes) {
+    test(`${name}: group headers, red production rows and enter insert`, () => {
+      expect(colors.danger).toBe(red);
+      const look = { palette: colors, cols: 80, rows: 10 };
+      const other = listOf(items, 0, look);
+      const text = other.map(strip);
+      expect(text.some((line) => /^  DEVELOP ─+ *$/.test(line))).toBe(true);
+      expect(text.some((line) => /^  DEPLOY ─+ *$/.test(line))).toBe(true);
+      const row = other.find((line) => strip(line).includes("release"))!;
+      expect(strip(row)).not.toContain("[prod]");
+      expect(row).toContain(`\x1b[${red}m▌`);
+      expect(row).toContain(`\x1b[${red}mr`);
+      expect(text.some((line) => line.includes("enter insert"))).toBe(false);
+      const chosen = listOf(items, release, look);
+      const selected = chosen.find((line) => strip(line).includes("release"))!;
+      expect(selected).toContain(`\x1b[${red}m▌`);
+      expect(selected).toContain(`\x1b[1;${red}mr`);
+      expect(chosen.map(strip).some((line) => line.includes("enter insert"))).toBe(true);
+    });
+  }
 });
 
 describe("group headers", () => {
