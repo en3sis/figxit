@@ -15,7 +15,7 @@ Usage:
   figxit setup       Set up your shells and pick how the list looks. Also: setup --shell zsh,bash --ui inline --yes
   figxit doctor      Check the installation
   figxit config      List the settings. Also: config get ui, config set ui popup
-  figxit update      Install the latest version. Also: update --check
+  figxit update      Update Figxit, or say how for Homebrew and macOS. Also: update --check
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version

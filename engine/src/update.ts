@@ -146,7 +146,7 @@ export function updateDetail(mode: string, state: UpdateState, now: number): str
 }
 
 function manualStep(latest: string): string {
-  return `Figxit ${latest} is out. Download it from https://figxit.com and replace Figxit in Applications.`;
+  return `Figxit ${latest} is out. Download the latest release from https://github.com/en3sis/figxit/releases/latest`;
 }
 
 export async function update(args: string[]): Promise<number> {
@@ -163,7 +163,7 @@ export async function update(args: string[]): Promise<number> {
       return 0;
     }
     if (kind === "brew" || kind === "package") {
-      console.log(`Figxit ${latest} is out. ${kind === "brew" ? "Run brew upgrade figxit" : "Update Figxit with your system's package manager"}.`);
+      console.log(`Figxit ${latest} is out: ${upgradeCommand(kind)}`);
       return 0;
     }
     if (process.platform === "darwin") {
@@ -186,7 +186,7 @@ export async function update(args: string[]): Promise<number> {
       rmSync(dir, { recursive: true, force: true });
     }
   } catch (error) {
-    console.error(`figxit: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`figxit update: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
 }

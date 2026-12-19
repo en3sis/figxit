@@ -74,6 +74,11 @@ describe("update checks", () => {
     expect(await run("--check")).toBe("99.0.0\n");
   });
 
+  test.skipIf(process.platform !== "darwin")("on macOS, update points to the latest GitHub release", async () => {
+    const out = await new Response(Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "update"], { env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_SOCK: join(work, "e.sock") }, stdout: "pipe" }).stdout).text();
+    expect(out).toBe("Figxit 99.0.0 is out. Download the latest release from https://github.com/en3sis/figxit/releases/latest\n");
+  });
+
   test("auto installs only an install of its own on Linux, and tries each version once", () => {
     writeFileSync(process.env.FIGXIT_CONFIG!, "updates = auto\n");
     expect([autoInstalls("own", "linux"), autoInstalls("own", "darwin"), autoInstalls("brew", "linux"), autoInstalls("package", "linux"), autoInstalls("source", "linux")]).toEqual([true, false, false, false, false]);
