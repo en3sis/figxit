@@ -115,10 +115,6 @@ export function capacity(look: Look): number {
   return Math.max(0, Math.min(look.rows, look.lines - 4, look.lines - 1 - chrome));
 }
 
-export function shown(items: number, look: Look): number {
-  return Math.min(items, capacity(look));
-}
-
 export function typedAt(label: string, typed: string | undefined): Set<number> {
   const found = new Set<number>();
   if (!typed) return found;
@@ -139,11 +135,6 @@ export function typedAt(label: string, typed: string | undefined): Set<number> {
     }
   }
   return next === want.length ? found : new Set();
-}
-
-function marked(label: string, hits: Set<number>, mark: string, restore: string): string {
-  if (hits.size === 0 || !mark) return label;
-  return [...label].map((char, at) => (hits.has(at) ? `${sgr(mark)}${char}${RESET}${restore}` : char)).join("");
 }
 
 export function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, width: number, typed?: string): string {
@@ -246,7 +237,7 @@ export function windowed(items: Row[], selected: number, top: number, rows: numb
 }
 
 export function body(lines: Row[], selected: number, place: Place, look: Look): string[] {
-  const count = shown(lines.length, look);
+  const count = Math.min(lines.length, capacity(look));
   if (count === 0) return [];
   const width = look.cols;
   const visible = lines.slice(0, count);
@@ -266,8 +257,7 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
 export function frame(lines: Row[], selected: number, place: Place, look: Look): string {
   const rows = body(lines, selected, place, look);
   if (rows.length === 0) return "";
-  const n = rows.length;
-  return `${ESC}[?7l${`${ESC}D`.repeat(n)}${ESC}[${n}A${ESC}7${ESC}[1B\r${ESC}[J${ESC}8${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}8${ESC}[?7h`;
+  return `${ESC}[?7l${`${ESC}D`.repeat(rows.length)}${ESC}[${rows.length}A${ESC}7${ESC}[1B\r${ESC}[J${ESC}8${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}8${ESC}[?7h`;
 }
 
 export function preview(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): string {
