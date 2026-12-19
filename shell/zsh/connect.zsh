@@ -154,6 +154,7 @@ _figxit_paint() {
     _figxit_deferred=("$@")
     return 0
   fi
+  print -rn -- $'\e[?2026h' >/dev/tty
   _figxit_preview "$3" "$4"
   print -rn -- $2 >/dev/tty
   _figxit_drawn=1 _figxit_drawn_width=${(m)#BUFFER} _figxit_shown=1

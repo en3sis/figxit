@@ -71,7 +71,15 @@ While the list is open in zsh, the rest of the selected name shows after the cur
 
 - Only when the name starts with the typed word. Fuzzy matches, run rows and download rows show none.
 - Color: the theme's muted color (`fg=#6c707a` for en3sis light, the nearest index on 256 colors), and `fg=8` where the muted color is dim (2), since zsh highlighting has no dim.
-- It replaces a zsh-autosuggestions suggestion while the list is open and puts it back when the list closes with the line unchanged. Any edit clears it.
+- It replaces a zsh-autosuggestions suggestion while the list is open and puts it back when the list closes with the line unchanged.
+- Typing the next letter of the preview keeps the rest of it at once, before the engine answers. Any other edit clears it.
 - It never wraps: it is cut to the space left on the line.
 - `preview = on | off` in the config, on by default. Not part of setup.
 - zsh only: fish keeps its own autosuggestion, and bash has none.
+
+## Drawing
+
+- Each frame is one synchronized update (`ESC[?2026h` to `ESC[?2026l`), so terminals that support it (Ghostty, iTerm2, kitty, WezTerm) show the whole list at once. Others ignore the mode.
+- Rows are drawn over the old ones: every row fills to the panel edge and ends with `ESC[K`. Only the last row starts with `ESC[J`, which clears what a longer list left below.
+- In zsh, the line with its preview and the list are redrawn in the same update.
+- A frame for an older line is never drawn, and a frame that arrives while typed keys are waiting is held until they are read.

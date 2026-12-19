@@ -29,6 +29,8 @@ export interface Place {
 
 const ESC = "\x1b";
 const RESET = `${ESC}[0m`;
+export const SYNC_ON = `${ESC}[?2026h`;
+export const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
@@ -257,7 +259,8 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
 export function frame(lines: Row[], selected: number, place: Place, look: Look): string {
   const rows = body(lines, selected, place, look);
   if (rows.length === 0) return "";
-  return `${ESC}[?7l${`${ESC}D`.repeat(rows.length)}${ESC}[${rows.length}A${ESC}7${ESC}[1B\r${ESC}[J${ESC}8${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}8${ESC}[?7h`;
+  const drawn = rows.map((row, at) => `${ESC}[1B\r${at === rows.length - 1 ? `${ESC}[J` : ""}${row}`).join("");
+  return `${SYNC_ON}${ESC}[?7l${`${ESC}D`.repeat(rows.length)}${ESC}[${rows.length}A${ESC}7${drawn}${ESC}8${ESC}[?7h${SYNC_OFF}`;
 }
 
 export function preview(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): string {
