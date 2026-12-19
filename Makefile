@@ -6,15 +6,21 @@ BUMP ?= patch
 export SIGN_ID NOTARY_PROFILE
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test e2e smoke stop clean build dmg linux
+.PHONY: help dev shell vm test e2e smoke stop clean build dmg linux
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(filter-out .env,$(MAKEFILE_LIST))
 
 ##@ Develop
 
-dev: ## Run the helper and the engine from source, with reload. Ctrl-C stops both
+dev: ## Run the engine from source, with reload. Builds and opens the helper only when ui = popup. Ctrl-C stops both
 	@scripts/dev.sh
+
+shell: ## Open a zsh (or SH=bash) that loads this tree's shell scripts, with no change to your dotfiles
+	@scripts/shell.sh $(SH)
+
+vm: ## Copy the tree to ~/figxit-dev on the VM (VM=omarchy) and run bun install there
+	@scripts/vm.sh
 
 test: ## Run the unit tests
 	cd engine && bun test
