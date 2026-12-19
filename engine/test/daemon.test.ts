@@ -7,6 +7,8 @@ import { pinnedEnv } from "./env";
 import { drain, send } from "./send";
 import { temp } from "./temp";
 
+const plain = (text?: string) => (text ?? "").replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78D]/g, "");
+
 const SEP = "\x1f";
 const line = (...fields: (string | number)[]) => fields.join(SEP);
 
@@ -285,7 +287,7 @@ describe("daemon", () => {
     expect((await show(type("make ")))?.note).toBeUndefined();
     writeFileSync(report, `${join(work, "empty")}\ncd\n`);
     shell?.write("U\n");
-    expect((await show(type("make ")))?.note).toBe("make is not installed");
+    expect((await show(type("make ")))?.note).toBe("make isn't installed. Options come from its spec.");
     writeFileSync(report, `${join(work, "empty")}\nmake\n`);
     shell?.write("U\n");
     expect((await show(type("make ")))?.note).toBeUndefined();
@@ -765,14 +767,15 @@ describe("daemon", () => {
     const from = shown.length;
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
     const painted = await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
-    expect(painted).toContain("deploy");
-    expect(painted).toContain("dev");
+    expect(plain(painted)).toContain("deploy");
+    expect(plain(painted)).toContain("dev");
     expect(painted).not.toContain("\n");
     expect(await until(() => a.got.find((reply) => reply === line("S", 1)))).toBeDefined();
     a.send(line("K", "down"));
     const moved = await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1));
-    expect(moved).toContain("2/");
-    expect(moved).toContain("\x1b[48;5;27;38;5;231m");
+    expect(plain(moved)).toContain("2/");
+    expect(moved!.split("\x1b[34m▌")).toHaveLength(2);
+    expect(plain(moved!.slice(moved!.indexOf("\x1b[34m▌"))).split("\r")[0]).toMatch(/^▌ \S+ dev /);
     expect(await a.accept()).toBe(line("A", 1, "dev "));
     expect(shown.slice(from).length).toBe(0);
     expect(a.queries()).toBe(0);
@@ -784,16 +787,16 @@ describe("daemon", () => {
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
     await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("E", 7, cwd, "make de", "120 30"));
-    expect(await until(() => a.got.find((reply) => reply.startsWith(line("P", 7, "make de", ""))))).toContain("deploy");
+    expect(plain(await until(() => a.got.find((reply) => reply.startsWith(line("P", 7, "make de", "")))))).toContain("deploy");
     a.end();
   });
 
-  test("an inline session in a truecolor terminal gets the selected row in 24-bit color", async () => {
-    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color", "truecolor"));
+  test("an inline session in a truecolor terminal on a light background gets the selected row in 24-bit color", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color", "truecolor", "0;15"));
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
     await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("K", "down"));
-    expect(await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;23;100;255;38;2;255;255;255m");
+    expect(await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;228;236;255m\x1b[38;2;23;100;255m▌");
     a.end();
   });
 
