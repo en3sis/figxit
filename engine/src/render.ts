@@ -46,7 +46,7 @@ export function chooseUi(hints: Hints, configured: Setting, platform = process.p
   const why = fromEnv ? "set by FIGXIT_UI" : configured.source === "default" ? "the default" : sourceText(configured);
   if (wanted === "inline") return { ui: wanted, reason: why };
   const blocked = fromEnv ? (platform !== "darwin" && (hints.ssh || !hints.display) ? popupBlocked(hints, platform) : null) : popupBlocked(hints, platform);
-  if (blocked) return { ui: "inline", reason: `popup is ${why}, but ${blocked}` };
+  if (blocked) return { ui: "inline", reason: `IDE-style is ${why}, but ${blocked}` };
   return { ui: "popup", reason: why };
 }
 

@@ -29,7 +29,7 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   const result = run(work, ["--shell", shells, "--ui", "popup", "--yes"]);
   await Bun.sleep(200);
   helper.stop(true);
-  expect(result.out).toContain("✓ then   start the popup helper");
+  expect(result.out).toContain("✓ then   start the IDE-style helper");
   if (process.platform === "darwin") {
     expect(result.out).toContain("✓ then   ask for Accessibility access");
     expect(told.split("\n")[0]).toBe('{"cmd":"access"}');
@@ -166,7 +166,7 @@ test("inline has four steps with the look, the review shows it, and Cancel write
   expect(typed.screen()).toContain("Inline: under the prompt, works everywhere (SSH, tmux)");
   expect(typed.screen()).toContain("IDE-style: floating autocomplete at the cursor");
   expect(typed.screen()).not.toContain("figxit-popup");
-  expect(typed.screen()).not.toContain("start the popup helper");
+  expect(typed.screen()).not.toContain("start the IDE-style helper");
   expect(shells.doctors).toBe(0);
   expect(existsSync(join(work, ".zshrc"))).toBe(false);
   expect(existsSync(join(work, "config"))).toBe(false);
@@ -237,7 +237,7 @@ test("IDE-style names what it needs only where it needs it, and its steps show i
   expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "XFCE" })).toBe("needs KDE Plasma, GNOME or Hyprland");
   expect(popupNote("linux", {})).toBe("needs KDE Plasma, GNOME or Hyprland");
   const steps = (platform: string) => reviewLines(plan([], "popup", ["figxit"], platform)).filter((line) => line.startsWith("then"));
-  expect(steps("darwin")).toEqual(["then   start the popup helper", "then   ask for Accessibility access"]);
-  expect(steps("linux")).toEqual(["then   start the popup helper"]);
+  expect(steps("darwin")).toEqual(["then   start the IDE-style helper", "then   ask for Accessibility access"]);
+  expect(steps("linux")).toEqual(["then   start the IDE-style helper"]);
   expect(reviewLines(plan([], "inline", ["figxit"], "darwin")).some((line) => line.startsWith("then"))).toBe(false);
 });

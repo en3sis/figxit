@@ -211,7 +211,7 @@ describe("the list a session uses", () => {
     expect(chooseUi(hints(["1", "inline", "", "1", "xterm"]), user, "linux")).toEqual({ ui: "inline", reason: "set by FIGXIT_UI" });
     expect(chooseUi(hints(["1", "popup", "", "1", "xterm"]), fallback, "linux").ui).toBe("popup");
     expect(chooseUi(hints(["1", "popup", "", "1", "linux"]), fallback, "linux").ui).toBe("popup");
-    expect(chooseUi(hints(["1", "popup", "", "", "xterm"]), fallback, "linux")).toEqual({ ui: "inline", reason: "popup is set by FIGXIT_UI, but this session has no graphical desktop" });
+    expect(chooseUi(hints(["1", "popup", "", "", "xterm"]), fallback, "linux")).toEqual({ ui: "inline", reason: "IDE-style is set by FIGXIT_UI, but this session has no graphical desktop" });
     expect(chooseUi(hints(["1", "popup", "1", "1", "xterm"]), fallback, "linux").reason).toContain("over SSH");
     expect(chooseUi(hints(["1", "popup", "1", "", "xterm"]), fallback, "darwin").ui).toBe("popup");
   });

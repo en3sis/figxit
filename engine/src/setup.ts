@@ -60,7 +60,7 @@ export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|p
 
 With no options, figxit setup asks which shells load figxit and how the list looks.
   --shell   Shells to set up, comma separated. Default: your login shell
-  --ui      inline (default) or popup
+  --ui      inline (default) or popup, the IDE-style list
   --layout  panel (default) or gutter, the look of the inline list
   --yes     Apply without asking. Needed when input is not a terminal`;
 
@@ -117,7 +117,7 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
   write("ui", ui);
   if (ui === "inline") write("layout", layout);
   if (ui === "popup") {
-    changes.push({ action: "run", file: "", text: "start the popup helper", step: "helper" });
+    changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
     if (platform === "darwin") changes.push({ action: "run", file: "", text: "ask for Accessibility access", step: "access" });
   }
   return changes;
