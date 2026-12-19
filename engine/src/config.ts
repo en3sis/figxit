@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
 export const SETTINGS = {
@@ -130,7 +131,7 @@ export function setSetting(key: Key, value: string): string | null {
   }
 }
 
-export function configCommand(args: string[]): number {
+export function configCommand(args: string[], nerdFont = () => nerdAvailable(shellTerminals(), overSsh())): number {
   const [action, key, value] = args;
   const all = settings();
   if (action === undefined || action === "list") {
@@ -156,6 +157,7 @@ export function configCommand(args: string[]): number {
   if (action === "set" && value !== undefined) {
     const error = setSetting(key as Key, value);
     if (error) console.error(`figxit config: ${error}`);
+    else if (key === "icons" && value === "nerd" && !nerdFont()) console.log(fontHint());
     return error ? (valid(key as Key, value) ? 1 : 2) : 0;
   }
   console.error("Usage: figxit config list | get <key> | set <key> <value>");

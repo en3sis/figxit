@@ -104,7 +104,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `ui` | `inline`, `popup` | Style of the list. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app defaults to `popup`. On Linux, popup falls back to inline over SSH, on the console and with no display |
 | `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. The macOS Settings window can also set `insert` |
-| `icons` | `auto`, `unicode`, `nerd`, `ascii` | Row icons. `auto` is `nerd` in Ghostty, kitty and WezTerm (the tmux client's terminal under tmux), `ascii` on basic terminals, else `unicode` |
+| `icons` | `auto`, `unicode`, `nerd`, `ascii` | Row icons and footer keys. `auto` is `nerd` when a Nerd Font is available (Ghostty, kitty or WezTerm, also as the tmux client, or a Nerd Font installed on this machine; over SSH only the terminal counts), `ascii` on basic terminals, else `unicode`. `figxit setup` asks, and `--icons` sets it. Setting `nerd` with no font found prints how to install one |
 | `hints` | `on`, `off` | Key hints under the inline list |
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background (Linux installs of our own only) |

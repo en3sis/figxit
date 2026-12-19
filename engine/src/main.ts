@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { version } from "../package.json";
 import { configCommand } from "./config";
 import { doctor } from "./doctor";
+import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { open, prepare, start, stop } from "./lifecycle";
 import { findShell, init, isExecutable, loginShell, setupFile, setupIn, SHELLS } from "./shells";
 
@@ -93,6 +94,7 @@ switch (command) {
           return result.exitCode === 0 ? null : result.stderr.toString().trim() || `exit ${result.exitCode}`;
         },
         doctor: () => doctor(false, false),
+        nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
         prepare,
       }),
     );

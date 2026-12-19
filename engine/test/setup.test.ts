@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -137,6 +137,8 @@ function deps(): Deps & { doctors: number; prepared: string[] } {
     prepare: async (step: string) => (found.prepared.push(step), null),
     doctors: 0,
     doctor: async () => (found.doctors++, 0),
+    font: true,
+    nerdFont: () => found.font,
   };
   return found;
 }
@@ -149,11 +151,11 @@ function keys(...list: string[]) {
   return { io: { keys: next(), write: (text: string) => void (screen += text), width: () => 200 }, screen: () => screen };
 }
 
-test("the three steps show the review, and Cancel writes nothing", async () => {
+test("the four steps show the review, and Cancel writes nothing", async () => {
   const shells = deps();
-  const typed = keys("enter", "enter", "down", "enter");
+  const typed = keys("enter", "enter", "enter", "down", "enter");
   expect(await setup([], shells, typed.io)).toBe(1);
-  expect(typed.screen()).toContain("step 3 of 3");
+  expect(typed.screen()).toContain("step 4 of 4");
   expect(typed.screen()).not.toContain("How should the list look?");
   expect(typed.screen()).not.toContain("layout");
   expect(typed.screen()).toContain('add to ');
@@ -168,6 +170,41 @@ test("the three steps show the review, and Cancel writes nothing", async () => {
   expect(existsSync(join(work, "config"))).toBe(false);
 });
 
+test("the icons step previews both sets, picks Nerd icons when a Nerd Font is found, and saves the choice", async () => {
+  const found = deps();
+  const typed = keys("enter", "enter", "enter", "enter");
+  expect(await setup([], found, typed.io)).toBe(0);
+  expect(typed.screen()).toContain("Which icons should the list use?");
+  expect(typed.screen()).toContain("a Nerd Font was found");
+  expect(typed.screen()).toContain("▰ docs/   ▮ Makefile   ✚ build");
+  expect(typed.screen()).toContain("\uf07b docs/   \ue779 Makefile   \uf1b2 build");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = nerd\n");
+});
+
+test("without a Nerd Font the icons step picks simple symbols, and choosing Nerd icons anyway says how to get the font", async () => {
+  const none = { ...deps(), font: false };
+  none.nerdFont = () => false;
+  const typed = keys("enter", "enter", "enter", "enter");
+  expect(await setup([], none, typed.io)).toBe(0);
+  expect(typed.screen()).toContain("needs a Nerd Font, none found");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = unicode\n");
+  const logs: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((line: string) => void logs.push(line));
+  try {
+    expect(await setup(["--icons", "nerd", "--yes"], none)).toBe(0);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = nerd\n");
+  expect(logs.join("\n")).toContain("Nerd icons need a Nerd Font.");
+});
+
+test("--yes without --icons leaves the icons choice automatic", async () => {
+  expect(await setup(["--yes"], deps())).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
+  expect(await setup(["--icons", "auto", "--yes"], deps())).toBe(2);
+});
+
 test("Esc and Ctrl-C leave without writing", async () => {
   expect(await setup([], deps(), keys("cancel").io)).toBe(1);
   expect(await setup([], deps(), keys("enter", "interrupt").io)).toBe(130);
@@ -176,10 +213,10 @@ test("Esc and Ctrl-C leave without writing", async () => {
 
 test("space adds bash, down picks the popup, and Apply writes both shells and runs the doctor", async () => {
   const shells = deps();
-  expect(await setup([], shells, keys("down", "space", "enter", "down", "enter", "enter").io)).toBe(0);
+  expect(await setup([], shells, keys("down", "space", "enter", "down", "enter", "enter", "enter").io)).toBe(0);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
   expect(readFileSync(join(work, ".bashrc"), "utf8")).toBe('eval "$(figxit init bash)"\n');
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = popup\n");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = popup\nicons = nerd\n");
   expect(shells.prepared).toEqual(process.platform === "darwin" ? ["helper", "access"] : ["helper"]);
   expect(shells.doctors).toBe(1);
 });

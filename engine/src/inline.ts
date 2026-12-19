@@ -147,12 +147,21 @@ function fill(back: string, room: number): string {
   return back ? `${RESET}${back}${" ".repeat(Math.max(0, room))}${ESC}[K${RESET}` : `${RESET}${ESC}[K`;
 }
 
-const keyGroups = (look: Look, caution: boolean): [string, string][] => [
-  [look.icons === "ascii" ? "Up/Down" : "↑↓", "move"],
-  ["tab", "insert"],
-  ["enter", look.enter === "insert" || caution ? "insert" : "run"],
-  ["esc", "close"],
-];
+const KEYS: Record<Look["icons"], [string, string, string, string]> = {
+  nerd: ["\uf0dc", "\u{f0312}", "\u{f0311}", "\u{f12b7}"],
+  unicode: ["↑↓", "tab", "enter", "esc"],
+  ascii: ["Up/Down", "tab", "enter", "esc"],
+};
+
+const keyGroups = (look: Look, caution: boolean): [string, string][] => {
+  const [move, tab, enter, esc] = KEYS[look.icons];
+  return [
+    [move, "move"],
+    [tab, "insert"],
+    [enter, look.enter === "insert" || caution ? "insert" : "run"],
+    [esc, "close"],
+  ];
+};
 
 const counter = (place: Place) => (place.index >= 0 ? `${place.index + 1}/${place.total}` : String(place.total));
 
@@ -232,14 +241,15 @@ export function noteLine(look: Look, note: string, width: number): string {
 export function footer(look: Look, place: Place, caution: boolean, width: number): string {
   const colors = look.palette;
   const panel = colors.panel;
-  const dot = seg(` ${DOT[look.icons === "ascii" ? 1 : 0]} `, colors.faint, panel);
+  const between = look.icons === "nerd" ? "  " : ` ${DOT[look.icons === "ascii" ? 1 : 0]} `;
+  const dot = seg(between, colors.faint, panel);
   const groups = keyGroups(look, caution);
   const keyTone = join("1", colors.text);
-  const short = groups.slice(1).map(([key, action]): [string, string] => [key, key === "enter" && caution ? action : ""]);
+  const short = groups.slice(1).map(([key, action], at): [string, string] => [key, at === 1 && caution ? action : ""]);
   const count = counter(place);
   const forms: [string, number][] = [
-    [groups.map(([key, action]) => `${seg(key, keyTone, panel)}${seg(` ${action}`, colors.dim, panel)}`).join(dot), groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + 1 + action.length, 0) + (groups.length - 1) * 3],
-    [short.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot), short.reduce((sum, [key, action]) => sum + key.length + (action ? 1 + action.length : 0), 0) + (short.length - 1) * 3],
+    [groups.map(([key, action]) => `${seg(key, keyTone, panel)}${seg(` ${action}`, colors.dim, panel)}`).join(dot), groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + 1 + action.length, 0) + (groups.length - 1) * between.length],
+    [short.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot), short.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + action.length : 0), 0) + (short.length - 1) * between.length],
   ];
   const lead = LEFT + BADGE.length + 2 + count.length;
   const [hints, size] = forms.find(([, size]) => lead + GAP + size <= width - EDGE) ?? ["", 0];

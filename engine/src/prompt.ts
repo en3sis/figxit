@@ -76,6 +76,7 @@ export function screen(io: Io) {
 
 interface Question {
   step: number;
+  steps: number;
   question: string;
   before?: Segment[][];
   options: { text: string; note?: string; more?: string; locked?: boolean }[];
@@ -89,7 +90,7 @@ export async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, s
   const wide = Math.max(...step.options.map((option) => option.text.length)) + (step.multi ? 6 : 2);
   for (;;) {
     const lines: Segment[][] = [
-      [[look.accent, "figxit setup"], ["", "  "], [look.dim, `step ${step.step} of 3`]],
+      [[look.accent, "figxit setup"], ["", "  "], [look.dim, `step ${step.step} of ${step.steps}`]],
       [],
       [[look.accent, step.question]],
       [],

@@ -227,6 +227,14 @@ describe("the inline list", () => {
     expect(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, lines: 3 })).toBe("");
   });
 
+  test("the footer keys follow the icon set: Nerd key symbols in Nerd mode, bold words otherwise", () => {
+    const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    const footOf = (icons: Look["icons"]) => strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, icons })).match(/FIGXIT[^\r\n]*/)![0].trimEnd();
+    expect(footOf("nerd")).toBe("FIGXIT   1/4   \uf0dc move  \u{f0312} insert  \u{f0311} run  \u{f12b7} close");
+    expect(footOf("unicode")).toBe("FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
+    expect(footOf("ascii")).toContain("Up/Down move . tab insert");
+  });
+
   test("with hints off there is no footer", () => {
     const screen = drawn(ROWS, 0, { hints: false }, ["$"], [0, 1]);
     expect(screen.text(5)).toContain("clean");
@@ -252,17 +260,18 @@ describe("the inline list", () => {
     }
   });
 
-  test("icons are Nerd Font glyphs in Ghostty, kitty and WezTerm, also under tmux, and an icons setting wins", () => {
+  test("left unset, icons are Nerd glyphs when a Nerd Font is available and simple symbols when not, and a set value wins", () => {
     const work = temp(mkdtempSync("/tmp/fx"));
     const before = process.env.FIGXIT_CONFIG;
     process.env.FIGXIT_CONFIG = join(work, "config");
     try {
-      expect(look(80, 24, "xterm-ghostty").icons).toBe("nerd");
-      expect(look(80, 24, "xterm-kitty").icons).toBe("nerd");
-      expect(look(80, 24, "xterm-256color", "", "", "", ["WezTerm"]).icons).toBe("nerd");
-      expect(look(80, 24, "tmux-256color", "", "", "", ["tmux", "xterm-ghostty "]).icons).toBe("nerd");
-      expect(look(80, 24, "xterm-256color", "", "", "", ["Apple_Terminal"]).icons).toBe("unicode");
-      expect(look(80, 24, "linux").icons).toBe("ascii");
+      const none = () => false;
+      expect(look(80, 24, "xterm-ghostty", "", "", "", [], false, none).icons).toBe("nerd");
+      expect(look(80, 24, "tmux-256color", "", "", "", ["tmux", "xterm-ghostty "], false, none).icons).toBe("nerd");
+      expect(look(80, 24, "xterm-256color", "", "", "", ["Apple_Terminal"], false, none).icons).toBe("unicode");
+      expect(look(80, 24, "xterm-256color", "", "", "", ["Apple_Terminal"], false, () => true).icons).toBe("nerd");
+      expect(look(80, 24, "xterm-256color", "", "", "", [], true, () => true).icons).toBe("unicode");
+      expect(look(80, 24, "linux", "", "", "", [], false, () => true).icons).toBe("ascii");
       setSetting("icons", "unicode");
       expect(look(80, 24, "xterm-ghostty").icons).toBe("unicode");
     } finally {

@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { configCommand } from "../src/config";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -39,4 +40,24 @@ describe("figxit config keys", () => {
     writeFileSync(join(work, "enter-inserts"), "");
     expect(run("list").out).toMatch(/^enter = insert +set in Figxit Settings$/m);
   });
+});
+
+test("setting Nerd icons with no Nerd Font saves it and says how to get the font", () => {
+  const work = temp(mkdtempSync("/tmp/fx"));
+  const before = process.env.FIGXIT_CONFIG;
+  process.env.FIGXIT_CONFIG = join(work, "config");
+  const logs: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((line: string) => void logs.push(line));
+  try {
+    expect(configCommand(["set", "icons", "nerd"], () => false)).toBe(0);
+    expect(configCommand(["set", "icons", "unicode"], () => false)).toBe(0);
+    expect(configCommand(["set", "icons", "nerd"], () => true)).toBe(0);
+  } finally {
+    spy.mockRestore();
+    if (before === undefined) delete process.env.FIGXIT_CONFIG;
+    else process.env.FIGXIT_CONFIG = before;
+  }
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toStartWith("Nerd icons need a Nerd Font. Install");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("icons = nerd\n");
 });

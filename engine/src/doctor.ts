@@ -1,6 +1,7 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { settings } from "./config";
+import { settings, sourceText } from "./config";
+import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { appPath, atuinDb, atuinPaths, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, isExecutable, loginShell, MINIMUM, setupHint, setupIn, SHELLS, shellVersion } from "./shells";
@@ -100,6 +101,13 @@ function integrationRow(): [boolean, string, string] {
   return [false, "shell integration", `not loaded, ${setupHint(loginShell())}`];
 }
 
+export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), setting = settings().icons): [boolean, string, string] {
+  const set = setting.value === "auto" ? (found ? "nerd" : "unicode") : setting.value;
+  const how = setting.value === "auto" ? "chosen from the terminal and fonts" : sourceText(setting);
+  const font = found ? "a Nerd Font was found" : `no Nerd Font found. ${fontHint()}`;
+  return [found || set !== "nerd", "icons", `${set}, ${how}, ${font}`];
+}
+
 export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const app = appPath();
   const specs = specsDir();
@@ -134,6 +142,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [true, "updates", updateDetail(settings().updates.value, readState(), Date.now())],
     ...(ui.ui === "popup" ? [[true, "popup position", process.env.TMUX ? "from tmux" : "from the terminal, which must report its cursor position"] as [boolean, string, string]] : []),
     integrationRow(),
+    iconsRow(),
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
   const probe = fromApp ? null : (await request(HELPER_SOCK, { cmd: "probe" }, 300)).reply;
@@ -149,7 +158,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
-  const optional = new Set(["atuin history", "tmux", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
+  const optional = new Set(["atuin history", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   if (json) {
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;

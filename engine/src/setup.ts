@@ -1,6 +1,8 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { settings, setSetting, userConfig, valid } from "./config";
+import { settings, setSetting, userConfig, valid, type Key } from "./config";
+import { fontHint } from "./fonts";
+import { glyph } from "./inline";
 import { selfCommand, tilde } from "./paths";
 import { shellQuote } from "./shells";
 import { ask, lookNow, screen, terminal, type Io, type Look } from "./prompt";
@@ -16,6 +18,7 @@ export interface Deps {
   initFails(command: string[], shell: string): string | null;
   prepare(step: Step): Promise<string | null>;
   doctor(): Promise<number>;
+  nerdFont(): boolean;
 }
 
 export interface Shell {
@@ -35,16 +38,18 @@ export interface Change {
   step?: Step;
   file: string;
   text: string;
+  key?: Key;
   value?: string;
   shell?: string;
   from?: string;
 }
 
-export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--yes]
+export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--icons nerd|unicode|ascii] [--yes]
 
 With no options, figxit setup asks which shells load figxit and how the list looks.
   --shell   Shells to set up, comma separated. Default: your login shell
   --ui      inline (default) or popup, the IDE-style list
+  --icons   nerd, unicode or ascii. Default: nerd when a Nerd Font is found, else unicode
   --yes     Apply without asking. Needed when input is not a terminal`;
 
 export function detect(deps: Deps): Shell[] {
@@ -77,16 +82,21 @@ export function initLine(shell: string, command: string[]): string {
   return shell === "fish" ? `status is-interactive; and ${quoted} init fish | source` : `eval "$(${quoted} init ${shell})"`;
 }
 
-export function plan(chosen: Shell[], ui: string, command: string[], platform = process.platform): Change[] {
+function setting(key: Key, value: string): Change {
+  const current = settings()[key];
+  const same = current.source === "user" && current.value === value;
+  return { action: same ? "keep" : "write", file: userConfig(), text: `${key} = ${value}`, key, value };
+}
+
+export function plan(chosen: Shell[], ui: string, command: string[], platform = process.platform, icons?: string): Change[] {
   const changes = chosen.map((shell): Change => {
     const text = initLine(shell.name, command);
     if (shell.stale) return { action: "fix", file: shell.file, text, shell: shell.name, from: shell.stale };
     if (shell.found) return { action: "keep", file: shell.file, text: "already set up", shell: shell.name };
     return { action: "add", file: shell.file, text, shell: shell.name };
   });
-  const current = settings().ui;
-  const same = current.source === "user" && current.value === ui;
-  changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `ui = ${ui}`, value: ui });
+  changes.push(setting("ui", ui));
+  if (icons) changes.push(setting("icons", icons));
   if (ui === "popup") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
     if (platform === "darwin") changes.push({ action: "run", file: "", text: "ask for Accessibility access", step: "access" });
@@ -116,7 +126,7 @@ function lastByte(file: string): number | null {
 
 export function apply(change: Change): string | null {
   try {
-    if (change.action === "write") return setSetting("ui", change.value!);
+    if (change.action === "write") return setSetting(change.key!, change.value!);
     if (change.action === "add") {
       mkdirSync(dirname(change.file), { recursive: true });
       const last = lastByte(change.file);
@@ -149,7 +159,11 @@ function shellNote(shell: Shell): string {
   return shell.login ? "login shell" : "";
 }
 
-export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[]): Promise<Change[] | "cancel" | "interrupt"> {
+export function iconsPreview(set: "nerd" | "unicode"): string {
+  return [["sf:folder.fill", "docs/"], ["sf:doc.fill", "Makefile"], ["sf:hammer.fill", "build"]].map(([icon, name]) => `${glyph(icon, set, name)} ${name}`).join("   ");
+}
+
+export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[], nerd = false): Promise<Change[] | "cancel" | "interrupt"> {
   const draw = screen(io);
   const finish = (answer: "cancel" | "interrupt") => {
     draw.erase();
@@ -158,6 +172,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const versions = Math.max(...shells.map((shell) => shell.version.length));
   const first = await ask(io, look, draw, {
     step: 1,
+    steps: 4,
     question: "Which shells should load figxit?",
     options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${tilde(shell.file)}`, note: shellNote(shell), locked: shell.old })),
     multi: true,
@@ -169,6 +184,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const note = popupNote(process.platform);
   const second = await ask(io, look, draw, {
     step: 2,
+    steps: 4,
     question: "How should the list appear?",
     options: [
       { text: "Inline: under the prompt, works everywhere (SSH, tmux)" },
@@ -178,23 +194,38 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
     hint: "↑↓ move · enter choose · esc cancel",
   }, Math.max(0, styles.indexOf(ui)), new Set());
   if (typeof second === "string") return finish(second);
-  const changes = plan(chosen, styles[second.cursor]!, command);
+  const sets = ["nerd", "unicode"] as const;
   const third = await ask(io, look, draw, {
     step: 3,
+    steps: 4,
+    question: "Which icons should the list use?",
+    options: [
+      { text: "Nerd Font icons: a symbol for each file type and folder", note: nerd ? "a Nerd Font was found" : "needs a Nerd Font, none found", more: iconsPreview("nerd") },
+      { text: "Simple symbols: work with any font", more: iconsPreview("unicode") },
+    ],
+    multi: false,
+    hint: "↑↓ move · enter choose · esc cancel",
+  }, nerd ? 0 : 1, new Set());
+  if (typeof third === "string") return finish(third);
+  const changes = plan(chosen, styles[second.cursor]!, command, process.platform, sets[third.cursor]);
+  const fourth = await ask(io, look, draw, {
+    step: 4,
+    steps: 4,
     question: "Apply these changes?",
     before: reviewLines(changes).map((line, at) => [[changes[at]!.action === "keep" ? look.dim : "", `  ${line}`]]),
     options: [{ text: "Apply" }, { text: "Cancel" }],
     multi: false,
     hint: "↑↓ move · enter choose · esc cancel",
   }, 0, new Set());
-  if (typeof third === "string") return finish(third);
+  if (typeof fourth === "string") return finish(fourth);
   draw.erase();
-  return third.cursor === 0 ? changes : "cancel";
+  return fourth.cursor === 0 ? changes : "cancel";
 }
 
 interface Flags {
   shells?: string[];
   ui?: string;
+  icons?: string;
   yes: boolean;
   help: boolean;
 }
@@ -214,6 +245,10 @@ function parseFlags(args: string[]): Flags | string {
       const ui = value();
       if (!ui || !valid("ui", ui)) return "--ui takes inline or popup";
       flags.ui = ui;
+    } else if (name === "--icons") {
+      const icons = value();
+      if (!icons || icons === "auto" || !valid("icons", icons)) return "--icons takes nerd, unicode or ascii";
+      flags.icons = icons;
     } else return `unknown option ${args[at]}`;
   }
   return flags;
@@ -240,6 +275,7 @@ async function finish(changes: Change[], chosen: string[], deps: Deps, look: Loo
   if (failed) return 1;
   const reload = chosen.includes(deps.loginShell()) || chosen.length === 0 ? deps.loginShell() : chosen[0];
   console.log(`\n${paint(look.accent, "✓")} Done. Open a new terminal, or run exec ${reload}\n`);
+  if (changes.some((change) => change.key === "icons" && change.value === "nerd") && !deps.nerdFont()) console.log(`${fontHint()}\n`);
   await deps.doctor();
   return 0;
 }
@@ -289,7 +325,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
       console.error(`figxit setup: ${problem}, pick shells with --shell`);
       return 1;
     }
-    return finish(plan(chosen, ui, command, process.platform), wanted, deps, look, command);
+    return finish(plan(chosen, ui, command, process.platform, flags.icons), wanted, deps, look, command);
   }
   if (shells.length === 0) {
     console.error("figxit setup: no zsh, bash or fish was found");
@@ -298,7 +334,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const own = io ? null : terminal();
   let result: Awaited<ReturnType<typeof wizard>>;
   try {
-    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command);
+    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command, flags.icons ? flags.icons === "nerd" : deps.nerdFont());
   } finally {
     own?.restore();
   }
