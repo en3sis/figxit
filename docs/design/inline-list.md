@@ -56,8 +56,8 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 | Row | `nerd` | `unicode` | `ascii` |
 | --- | --- | --- | --- |
-| typed line | `U+F149` level down | `➥` | `<` |
-| command | `U+F054` chevron | `❯` | `$` |
+| typed line | `U+F0A9` circle arrow right | `➥` | `<` |
+| command | `U+F138` circle chevron right | `❯` | `$` |
 | help, docs | `U+F059` question, `U+F02D` book | `●` | `?` |
 | run | `U+F04B` play | `▶` | `>` |
 | test | `U+F058` check | `✔` | `+` |
