@@ -2,6 +2,8 @@
 
 The list Figxit draws under the prompt. Code: `engine/src/inline.ts` (layout) and `engine/src/palette.ts` (colors).
 
+Visual reference: [Figxit inline list design system](https://claude.ai/artifact/8yhNG6MrYHN2DmQs3UgMEA).
+
 ## Principles
 
 - One accent, used for the selection bar, typed letters and the badge. Everything else is ink, muted ink and faint rules.
@@ -16,6 +18,7 @@ The list Figxit draws under the prompt. Code: `engine/src/inline.ts` (layout) an
   DEVELOP ───────────────────────────────────────   group header
   ▌ ▶ dev       Start the dev server                row
   ▌ ✓ test      Run the tests                       selected row (band)
+                                                    empty panel row
   m isn't installed. Options come from its spec.    note
    FIGXIT   2/5   ↑↓ move · tab insert · enter run · esc close
                                                     empty panel row
@@ -26,8 +29,9 @@ The list Figxit draws under the prompt. Code: `engine/src/inline.ts` (layout) an
 - **Description:** runs to 2 columns before the panel edge. A cut description always ends in `…`, at every width.
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
-- **Footer:** 2 spaces, the ` FIGXIT ` badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys (`↑↓`, `tab`, `enter`, `esc`) in bold ink, actions muted and never bold, `·` faint. When the full hints don't fit, it shows `tab · enter · esc` with the same key style, and on very narrow terminals no hints.
+- **Footer:** 2 spaces, the ` FIGXIT ` badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys (`↑↓`, `tab`, `enter`, `esc`) in bold ink, actions muted and never bold, `·` faint. When the full hints don't fit, it shows `tab · enter · esc` with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. On very narrow terminals no hints.
 - **Count:** `n/N` counts selectable rows only, so headers never change it. The 5th of 5 rows reads `5/5`. With nothing selected it shows `N`.
+- **Empty rows:** one above the list, one between the list and the note or footer, one below the footer. They are panel colored when there is a panel, and plain empty lines when there is none. When the terminal is too short to fit them and at least 3 list rows, they are left out.
 - **Height:** up to max(8, 40% of the terminal rows), never more than rows - 4. A `rows` value in the config is a fixed cap that wins.
 
 ## States
@@ -40,7 +44,7 @@ The list Figxit draws under the prompt. Code: `engine/src/inline.ts` (layout) an
 | Description | muted | ink | muted, ink when selected |
 | Background | panel | band, from `▌` to the right edge | as its state |
 
-Typed letters in a name are accent and bold. On a selected production row the footer says `enter insert`.
+Typed letters in a name are accent and bold, red and bold on production rows. On a selected production row the footer says `enter insert`, and Enter inserts without running. The `[prod]`, `[production]`, `[danger]` or `[caution]` tag is hidden.
 
 ## Every mode
 
@@ -62,11 +66,11 @@ Group headers and production rows never depend on the theme, the panel setting o
 
 ## Preview after the cursor
 
-While the list is open in zsh, the rest of the selected name shows after the cursor in the muted color, like an autosuggestion. Typing `make re` with `release` selected shows `make re` then `lease` muted.
+While the list is open in zsh, the rest of the selected name shows after the cursor in the muted color, like an autosuggestion. Typing `make re` with `release` selected shows `make re▊lease`, with `lease` muted. The cursor stays right after the typed text and never moves to the end of the preview.
 
 - Only when the name starts with the typed word. Fuzzy matches, run rows and download rows show none.
 - Color: the theme's muted color (`fg=#6c707a` for en3sis light, the nearest index on 256 colors), and `fg=8` where the muted color is dim (2), since zsh highlighting has no dim.
 - It replaces a zsh-autosuggestions suggestion while the list is open and puts it back when the list closes with the line unchanged. Any edit clears it.
 - It never wraps: it is cut to the space left on the line.
 - `preview = on | off` in the config, on by default. Not part of setup.
-- bash and fish show no preview.
+- zsh only: fish keeps its own autosuggestion, and bash has none.
