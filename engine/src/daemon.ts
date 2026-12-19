@@ -254,6 +254,9 @@ function announce(s: Session) {
   s.socket.write(`M${SEP}${sgr(shape.palette.dim, found.before)}${sgr(bright, found.version)}${sgr(shape.palette.dim, found.after)}\n`);
 }
 
+const POPUP_DETAIL = 64;
+const short = (text: string) => (text.length > POPUP_DETAIL ? `${text.slice(0, POPUP_DETAIL - 1)}…` : text);
+
 function drawInline(s: Session) {
   const [cols, lines] = sizeOf(s);
   const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "");
@@ -279,7 +282,7 @@ function render(s: Session, scrolled = false) {
   }
   if (!s.anchor) return;
   follow(s);
-  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail: [group, detail].filter(Boolean).join(" · "), icon, tint }));
+  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail: short([group, detail].filter(Boolean).join(" · ")), icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;

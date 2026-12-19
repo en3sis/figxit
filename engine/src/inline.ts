@@ -248,7 +248,7 @@ export function windowed(items: Row[], selected: number, top: number, rows: numb
 export function body(lines: Row[], selected: number, place: Place, look: Look): string[] {
   const count = shown(lines.length, look);
   if (count === 0) return [];
-  const width = look.cols - 1;
+  const width = look.cols;
   const visible = lines.slice(0, count);
   const entries = visible.filter((row) => !row.heading);
   const nameWidth = Math.max(1, Math.min(NAME_MAX, width - LEFT - EDGE - 4, Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label))))));

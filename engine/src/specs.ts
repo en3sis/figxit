@@ -29,7 +29,7 @@ export interface Emitted {
   templates: Set<Template>;
 }
 
-const MAX_DETAIL = 64;
+const MAX_DETAIL = 240;
 const CONTROL = /[\x00-\x1f]/;
 const ALIAS = /^[\w@.+:-]{1,48}$/;
 const MAX_ALIAS_DEPTH = 5;

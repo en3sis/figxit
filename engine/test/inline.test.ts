@@ -421,7 +421,7 @@ describe("the design", () => {
     const text = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }).map(strip);
     expect(text[0]!.trim()).toBe("");
     expect(text[1]).toMatch(/^  DEVELOP ─+  $/);
-    expect(Bun.stringWidth(text[1]!)).toBe(79);
+    expect(Bun.stringWidth(text[1]!)).toBe(80);
     expect(text[2]).toMatch(/^  ▌ ▶ dev       Start the dev server +$/);
     expect(text[3]).toMatch(/^  ▌ ✓ test      Run the tests +$/);
     expect(text[5]).toMatch(/^  DEPLOY ─+  $/);
@@ -434,7 +434,7 @@ describe("the design", () => {
     const rows = [{ label: "x".repeat(30), detail: "d".repeat(100), icon: "sf:play.fill" }, { label: "y", detail: "short" }];
     const text = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
     expect(text[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(23)}…   d+…  $`));
-    expect(Bun.stringWidth(text[1]!)).toBe(59);
+    expect(Bun.stringWidth(text[1]!)).toBe(60);
     expect(text[2]).toMatch(/^  ▌ • y {23}   short +$/);
   });
 
@@ -444,7 +444,7 @@ describe("the design", () => {
     expect(row).toStartWith(`\x1b[${LIGHT.panel}m\x1b[0m\x1b[${LIGHT.panel}m  \x1b[0m\x1b[${LIGHT.band}m\x1b[${LIGHT.accent}m▌`);
     expect(row).toContain(`\x1b[0m\x1b[${LIGHT.band}m\x1b[1mt`);
     expect(row).toContain(`\x1b[0m\x1b[${LIGHT.band}mRun the tests`);
-    expect(row).toEndWith(`\x1b[0m\x1b[${LIGHT.band}m${" ".repeat(79 - 29)}\x1b[K\x1b[0m`);
+    expect(row).toEndWith(`\x1b[0m\x1b[${LIGHT.band}m${" ".repeat(80 - 29)}\x1b[K\x1b[0m`);
     const other = lines[2]!;
     expect(other).toContain(`\x1b[${LIGHT.faint}m▌`);
     expect(other).toContain(`\x1b[${LIGHT.dim}m▶`);
@@ -493,7 +493,7 @@ describe("the design", () => {
     const lines = listOf(GROUPED, 1, { palette: colors, cols: 80 });
     expect(lines.join("")).not.toContain("\x1b[48;");
     expect(strip(lines[0]!).trim()).toBe("");
-    expect(strip(lines[1]!)).toBe("  DEVELOP " + "─".repeat(67));
+    expect(strip(lines[1]!)).toBe("  DEVELOP " + "─".repeat(68));
     expect(lines[3]).toContain(`\x1b[${colors.accent}m▌`);
     expect(lines[3]).toContain("\x1b[1mt");
   });
@@ -550,7 +550,7 @@ describe("every theme and mode", () => {
 });
 
 describe("the same at every width", () => {
-  const MAKEFILE = "##@ Develop\ndev: ## Start the dev server, watch every file in the project and reload the browser on change\ntest: ## Run the tests\n##@ Deploy\nrelease: ## [prod] Publish a release\nstage: ## Deploy to staging\nlint: ## Check the code\n";
+  const MAKEFILE = "##@ Develop\ndev: ## Start the dev server, watch every file in the project, reload the browser on change and keep the logs of every request in a file\ntest: ## Run the tests\n##@ Deploy\nrelease: ## [prod] Publish a release\nstage: ## Deploy to staging\nlint: ## Check the code\n";
   const items = grouped(parseMakefile(MAKEFILE));
   const release = items.findIndex((item) => item.label === "release");
   const modes = [brand("true", "light", true), palette("auto", "true", () => parseColors(TOKYO_FULL), "", true), palette("terminal", "256", () => null, "dark", true), brand("basic")];
@@ -560,10 +560,10 @@ describe("the same at every width", () => {
       for (const colors of modes) {
         const lines = listOf(items, release, { palette: colors, cols, rows: 10 });
         const text = lines.map(strip);
-        for (const line of text.filter((line) => /^  [A-Z]+ ─/.test(line))) expect(line.trimEnd()).toHaveLength(cols - 3);
+        for (const line of text.filter((line) => /^  [A-Z]+ ─/.test(line))) expect(line.trimEnd()).toHaveLength(cols - 2);
         const dev = text.find((line) => line.includes(" dev "))!;
         expect(dev.trimEnd()).toEndWith("…");
-        if (cols <= 80) expect(Bun.stringWidth(dev.trimEnd())).toBe(cols - 3);
+        expect(Bun.stringWidth(dev.trimEnd())).toBe(cols - 2);
         const row = lines.find((line) => strip(line).includes("release"))!;
         expect(row).toContain(`\x1b[${["1", colors.danger].join(";")}mr`);
       }
@@ -598,6 +598,70 @@ describe("the same at every width", () => {
     const footer = listOf(five, 4, { palette: brand("true"), cols: 80, rows: 10 }).map(strip).find((line) => line.includes("FIGXIT"))!;
     expect(footer).toContain(" 5/5 ");
   });
+});
+
+describe("cell by cell at 90 columns", () => {
+  const MAKEFILE = "help: ## List the commands\n##@ Develop\ndev: ## Run the engine from source, with reload. Builds and opens the helper only when ui = popup\ntest: ## Run the unit tests\n##@ Release\nbuild: ## Build dist/Figxit.app. Signed with SIGN_ID from .env, or ad hoc\nrelease: ## [prod] Publish a signed release to GitHub\n";
+  const items = grouped(parseMakefile(MAKEFILE));
+  const release = items.findIndex((item) => item.label === "release");
+  const LIGHT = brand("true", "light", true);
+
+  function backs(line: string, width: number): string[] {
+    const cells: string[] = [];
+    let back = "";
+    for (let at = 0; at < line.length; ) {
+      const found = /^\x1b\[([0-9;]*)([mK])/.exec(line.slice(at));
+      if (found) {
+        at += found[0].length;
+        if (found[2] === "K") {
+          while (cells.length < width) cells.push(back);
+          continue;
+        }
+        const parts = found[1]!.split(";").map(Number);
+        for (let i = 0; i < parts.length; i++) {
+          if (parts[i] === 0 || found[1] === "") back = "";
+          if (parts[i] === 7) back = "reverse";
+          if (parts[i] === 48) {
+            back = parts.slice(i, i + 5).join(";");
+            i += 4;
+          } else if (parts[i] === 38) i += parts[i + 1] === 2 ? 4 : 2;
+        }
+        continue;
+      }
+      const char = String.fromCodePoint(line.codePointAt(at)!);
+      at += char.length;
+      for (let size = Bun.stringWidth(char); size > 0; size--) cells.push(back);
+    }
+    return cells.slice(0, width);
+  }
+
+  test("every cell from the empty row above to the empty row below has the panel, except the band and the badge", () => {
+    const lines = listOf(items, release, { palette: LIGHT, cols: 90, rows: 12, lines: 30 });
+    expect(lines.length).toBe(items.length + 2 + 4);
+    for (const line of lines) {
+      const cells = backs(line, 90);
+      expect(cells).toHaveLength(90);
+      const text = strip(line);
+      const band = text.includes("release");
+      const badge = text.includes("FIGXIT");
+      cells.forEach((back, at) => {
+        if (band && at >= 2) expect(back).toBe(LIGHT.band);
+        else if (badge && at >= 2 && at < 10) expect(back).toBe(LIGHT.badge.split(";").slice(1, 6).join(";"));
+        else expect([at, back]).toEqual([at, LIGHT.panel]);
+      });
+    }
+  });
+
+  for (const cols of [90, 60]) {
+    test(`${cols} columns: descriptions and hairlines run to 2 columns before the edge`, () => {
+      const text = listOf(items, release, { palette: LIGHT, cols, rows: 12, lines: 30 }).map(strip);
+      const dev = text.find((line) => line.includes(" dev "))!.trimEnd();
+      expect(dev).toEndWith("…");
+      expect(Bun.stringWidth(dev)).toBe(cols - 2);
+      for (const header of text.filter((line) => /^  [A-Z]+ ─/.test(line))) expect(Bun.stringWidth(header.trimEnd())).toBe(cols - 2);
+      expect(parseMakefile(MAKEFILE).find((item) => item.label === "dev")!.detail).toBe("Run the engine from source, with reload. Builds and opens the helper only when ui = popup");
+    });
+  }
 });
 
 describe("group headers", () => {
@@ -635,7 +699,7 @@ describe("group headers", () => {
     expect(labels(back)).toEqual(["# Develop", "test", "lint"]);
     for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
     const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
-    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(48), "▌ ➤ release", "▌ ➤ stage"]);
+    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(49), "▌ ➤ release", "▌ ➤ stage"]);
   });
 });
 
