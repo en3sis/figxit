@@ -8,7 +8,8 @@ import { install } from "./update";
 
 type Step = { text: string; run: () => Promise<string | null> | string | null };
 
-const USAGE = "Usage: figxit uninstall [--yes]";
+const USAGE = "Usage: figxit uninstall [--yes] [--purge]";
+const FLAGS = ["--yes", "--purge"];
 
 function withoutInit(file: string, command: string, shell: string): string | null {
   const text = readFileSync(file, "utf8");
@@ -67,15 +68,18 @@ export function steps(app = bundlePath(), kind = install(), platform = process.p
 }
 
 export async function uninstall(args: string[]): Promise<number> {
-  const yes = args.includes("--yes");
-  if (args.some((arg) => arg !== "--yes")) {
-    console.error(`figxit uninstall: unknown option '${args.find((arg) => arg !== "--yes")}'\n${USAGE}`);
+  const stray = args.find((arg) => !FLAGS.includes(arg));
+  if (stray !== undefined) {
+    console.error(`figxit uninstall: unknown option '${stray}'\n${USAGE}`);
     return 2;
   }
+  const purge = args.includes("--purge");
   const plan = steps();
+  const settings = configDir();
+  if (purge && existsSync(settings)) plan.push({ text: `delete ${tilde(settings)}, your settings`, run: () => (rmSync(settings, { recursive: true, force: true }), null) });
   console.log("figxit uninstall will:");
   for (const step of plan) console.log(`  ${step.text}`);
-  if (!yes) {
+  if (!args.includes("--yes")) {
     if (!process.stdin.isTTY) {
       console.error("figxit uninstall: input is not a terminal, so pass --yes");
       return 2;
@@ -93,7 +97,7 @@ export async function uninstall(args: string[]): Promise<number> {
       console.error(`figxit uninstall: ${problem}`);
     }
   }
-  console.log(`Kept ${tilde(configDir())}, your settings. Delete it to remove them too.`);
+  if (!purge) console.log(`Kept ${tilde(settings)}, your settings. Run figxit uninstall --purge to remove them too.`);
   if (!failed) console.log("Figxit is removed. Open a new terminal.");
   return failed ? 1 : 0;
 }

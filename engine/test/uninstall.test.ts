@@ -31,11 +31,20 @@ test("uninstall --yes removes only the lines setup wrote, the fish file and the 
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
   expect(result.out).toContain("remove the figxit line from ~/.zshrc");
-  expect(result.out).toContain("Kept ~/config/figxit, your settings.");
+  expect(result.out).toContain("Kept ~/config/figxit, your settings. Run figxit uninstall --purge to remove them too.");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\n# eval "$(figxit init zsh)"\nexport EDITOR=vim\n');
   expect(existsSync(join(work, "config/fish/conf.d/figxit.fish"))).toBe(false);
   expect(existsSync(join(work, "state"))).toBe(false);
   expect(readFileSync(join(work, "config/figxit/config"), "utf8")).toBe("ui = inline\n");
+});
+
+test("uninstall --purge also deletes the settings and says so", () => {
+  const work = installed();
+  const result = run(work, ["--purge", "--yes"]);
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("delete ~/config/figxit, your settings");
+  expect(result.out).not.toContain("Kept");
+  expect(existsSync(join(work, "config/figxit"))).toBe(false);
 });
 
 test("uninstall without a terminal or --yes removes nothing, and an unknown option is a usage error", () => {

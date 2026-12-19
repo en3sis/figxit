@@ -8,15 +8,8 @@ sign() {
   codesign --force $flags --sign "$SIGN_ID" "$@"
 }
 
-sparkle=$APP/Contents/Frameworks/Sparkle.framework
 engine=$APP/Contents/MacOS/figxit-engine
 
-if [ -d "$sparkle" ]; then
-  for part in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Updater.app; do
-    sign --preserve-metadata=entitlements "$sparkle/Versions/B/$part"
-  done
-  sign "$sparkle"
-fi
 if [ -f "$engine" ]; then
   sign --entitlements helper/engine.entitlements "$engine"
 fi

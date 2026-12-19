@@ -27,7 +27,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
         <── inline frames, accept replies ──        <── shown / hidden events ──
 ```
 
-- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (it reads atuin when present) and decides what to show. The same binary is the `figxit` CLI.
+- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (atuin when present, else the zsh, bash and fish history files) and decides what to show. The same binary is the `figxit` CLI.
 - **Shell integration** (`shell/zsh`, `shell/bash`, `shell/fish`). Each shell sends what you type and asks for cursor positions, binds Tab, Enter, Up, Down and Esc while a list is open, and applies the row you accept. Bash and fish reach the engine through a `bridge` process (`figxit-engine bridge`); zsh connects directly.
 - **Inline renderer** (`engine/src/inline.ts`, `palette.ts`, `ui.ts`). Its look is specified in [`docs/design/inline-list.md`](docs/design/inline-list.md). The engine builds the whole frame as escape sequences and sends it in a `P` line. zsh prints it to the tty, and in bash the bridge draws it. Fish has no inline list yet: fish sessions always use the popup.
 - **Popup helpers.** Only IDE-style needs one. Each listens on `~/.local/state/figxit/helper.sock`:
@@ -51,7 +51,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `Q` cursor question;
     - `A` accept reply.
   - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`) run only between bash or fish and its bridge.
-- **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `open`, `access`, `quit`. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked.
+- **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `access`, `apply` (re-read the config), `quit`. The Linux helper also takes `open`, which shows its own Settings window. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked.
 - **State folder** `~/.local/state/figxit/`:
   - the sockets, plus `engine.sock.lock`, which the engine holds while it starts;
   - `stopped` (set by `figxit stop`, so nothing autostarts);
@@ -59,7 +59,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `aliases/` (one file per shell pid);
   - `engine-error` (the last crash);
   - `updates.json` and `update.log`;
-  - `enter-inserts`, written by the old macOS Settings window;
+  - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
   - `style-asked` and `access-asked`, when the prompt last asked an old app's user to run `figxit setup`, and an IDE-style user to allow Accessibility.
 - **Socket path limit.** Socket paths over 103 bytes are refused on both platforms (`SOCKET_PATH_MAX`).
 
@@ -69,7 +69,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 |---|---|
 | `engine/src/main.ts` | CLI entry: help text and the command switch |
 | `engine/src/shells.ts` | Finding shells, rc files and init lines, `figxit init` |
-| `engine/src/lifecycle.ts` | `figxit start`, `stop`, `open`, and the steps setup runs for the popup |
+| `engine/src/lifecycle.ts` | `figxit start`, `stop`, `access`, and the steps setup runs for the popup |
 | `engine/src/doctor.ts` | `figxit doctor` |
 | `engine/src/setup.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply, and its step-by-step prompt |
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
@@ -119,15 +119,24 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 |---|---|---|
 | `ui` | `inline`, `popup` | Style of the list. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `popup` until `figxit setup` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
 | `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
-| `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. The macOS Settings window sets it with `figxit config set enter`. An `enter-inserts` flag from the old app counts as `insert` until setup moves it into the config |
+| `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
 | `icons` | `auto`, `unicode`, `nerd`, `ascii` | Row icons and footer keys. `auto` is `nerd` when a Nerd Font is available (Ghostty, kitty or WezTerm, also as the tmux client, or a Nerd Font installed on this machine; over SSH only the terminal counts), `ascii` on basic terminals, else `unicode`. `figxit setup` asks, and `--icons` sets it. Setting `nerd` with no font found prints how to install one |
 | `hints` | `on`, `off` | Key hints under the inline list |
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
-| `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background (Linux installs of our own only) |
+| `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background, through the same path as `figxit update` |
 | `panel` | `tint`, `none` | Tinted background behind the inline list |
 | `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
 
-Planned keys, not read yet, so not accepted: `compact`, `popup-theme`, `editor-terminals`. They come back when a helper reads the config file.
+The macOS helper reads these from the same files:
+
+| Key | Values (default first) | Meaning |
+|---|---|---|
+| `popup-theme` | `system`, `light`, `dark` | Look of the IDE-style list |
+| `compact` | `off`, `on` | Smaller IDE-style rows |
+| `editor-terminals` | `off`, `on` | Ask VS Code, Cursor and other Electron apps for their accessibility tree to find the terminal |
+| `zed-terminals` | `off`, `on` | Install the input method that finds the cursor in Zed and Herdr.app. `figxit config set` tells a running helper to apply it |
+
+On a Mac that ran the old app, the engine moves the app's theme, compact, Electron and Zed settings and the Enter flag into the config once.
 
 Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_APP`.
 

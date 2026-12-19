@@ -6,7 +6,7 @@ import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
-import { settings } from "./config";
+import { adoptEarlier, settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, SHELL_ALIASES } from "./paths";
@@ -258,6 +258,8 @@ const HOUR = 60 * 60 * 1000;
 const STYLE_ASKED = join(dirname(ENGINE_SOCK), "style-asked");
 const ACCESS_ASKED = join(dirname(ENGINE_SOCK), "access-asked");
 const SPLIT_SEEN = join(dirname(HELPER_SOCK), "split-pane");
+const EDITOR_SEEN = join(dirname(HELPER_SOCK), "editor-tree");
+const EDITORS_ASKED = join(dirname(ENGINE_SOCK), "editors-asked");
 
 async function checkUpdates() {
   updates = await check(Date.now());
@@ -278,6 +280,11 @@ function chooseStyle(now: number): Notice | null {
   return { key: "choose style", version: "figxit setup", before: "Figxit can now show the list under the prompt. Run ", after: " to choose it or keep IDE-style." };
 }
 
+function askEditors(s: Session, now: number): Notice | null {
+  if (process.platform !== "darwin" || s.inline || !existsSync(EDITOR_SEEN) || settings()["editor-terminals"].value === "on" || !daily(EDITORS_ASKED, now)) return null;
+  return { key: "editors", version: "figxit config set editor-terminals on", before: "IDE-style can't find the terminal in VS Code and Cursor yet. Run ", after: "." };
+}
+
 let access = { at: -Infinity, trusted: true };
 
 async function askAccess(s: Session, now: number): Promise<Notice | null> {
@@ -287,7 +294,7 @@ async function askAccess(s: Session, now: number): Promise<Notice | null> {
     access = { at: now, trusted: probe ? Boolean(probe.axTrusted) : true };
   }
   if (access.trusted || !daily(ACCESS_ASKED, now)) return null;
-  return { key: "access", version: "figxit open", before: "IDE-style needs Accessibility to show in split panes and editors. Run ", after: " and click Allow…" };
+  return { key: "access", version: "figxit access", before: "IDE-style needs Accessibility to show in split panes and editors. Run ", after: "." };
 }
 
 function say(s: Session, found: Notice) {
@@ -304,7 +311,7 @@ function say(s: Session, found: Notice) {
 function announce(s: Session) {
   if (!s.hints?.inline) return;
   const now = Date.now();
-  const found = chooseStyle(now);
+  const found = chooseStyle(now) ?? askEditors(s, now);
   if (found) return say(s, found);
   void askAccess(s, now).then((asked) => asked && say(s, asked));
 }
@@ -640,6 +647,7 @@ export async function daemon() {
   chmodSync(dirname(SOCK), 0o700);
   const starting = lockFile(`${SOCK}.lock`);
   if (await reachable(SOCK)) process.exit(3);
+  adoptEarlier();
   try {
     unlinkSync(SOCK);
   } catch {}

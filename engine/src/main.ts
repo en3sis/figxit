@@ -3,7 +3,7 @@ import { version } from "../package.json";
 import { configCommand } from "./config";
 import { doctor } from "./doctor";
 import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
-import { open, prepare, start, stop } from "./lifecycle";
+import { access, applyInput, prepare, start, stop } from "./lifecycle";
 import { findShell, init, isExecutable, loginShell, setupFile, setupIn, SHELLS } from "./shells";
 
 const HELP = `figxit ${version}
@@ -11,13 +11,13 @@ const HELP = `figxit ${version}
 Usage:
   figxit init zsh    Print the lines that load figxit in zsh. Also: init bash, init fish
   figxit start       Start the engine, and the popup helper when ui = popup
-  figxit open        Open the popup helper's Settings
+  figxit access      Allow Accessibility, which IDE-style needs in split panes and editors on macOS
   figxit stop        Stop the engine and the popup helper
   figxit setup       Set up your shells and pick how the list looks. Also: setup --shell zsh,bash --ui inline --yes
   figxit doctor      Check the installation
   figxit config      List the settings. Also: config get ui, config set ui popup
   figxit update      Update Figxit, the IDE-style app included. Also: update --check
-  figxit uninstall   Remove Figxit and its lines in your shell files. Keeps your settings. Also: uninstall --yes
+  figxit uninstall   Remove Figxit and its lines in your shell files. Keeps your settings. Also: uninstall --purge --yes
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
@@ -62,7 +62,7 @@ async function extrasCommand(args: string[]): Promise<number> {
 }
 
 const [command, argument] = process.argv.slice(2);
-const OPTIONS: Record<string, string[]> = { start: [], open: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"] };
+const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"] };
 const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
 if (stray !== undefined) {
   console.error(`figxit ${command}: unknown option '${stray}'. Run figxit help.`);
@@ -81,8 +81,8 @@ switch (command) {
     process.exit(init(argument));
   case "start":
     process.exit(await start());
-  case "open":
-    process.exit(await open());
+  case "access":
+    process.exit(await access());
   case "stop":
     process.exit(await stop());
   case "extras":
@@ -91,8 +91,11 @@ switch (command) {
     process.exit(await (await import("./update")).update(process.argv.slice(3)));
   case "uninstall":
     process.exit(await (await import("./uninstall")).uninstall(process.argv.slice(3)));
-  case "config":
-    process.exit(configCommand(process.argv.slice(3)));
+  case "config": {
+    const code = configCommand(process.argv.slice(3));
+    if (code === 0 && process.argv[3] === "set" && process.argv[4] === "zed-terminals") process.exit(await applyInput());
+    process.exit(code);
+  }
   case "setup":
     process.exit(
       await (await import("./setup")).setup(process.argv.slice(3), {

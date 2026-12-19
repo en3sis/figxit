@@ -1678,7 +1678,7 @@ describe.skipIf(process.platform !== "darwin")("a daemon whose IDE-style helper 
     try {
       started.shell!.write(`${hello}\nL\n`);
       const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}IDE-style needs Accessibility to show in split panes and editors. Run figxit open and click Allow…`);
+      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}IDE-style needs Accessibility to show in split panes and editors. Run figxit access.`);
       started.shell!.write("L\n");
       await Bun.sleep(300);
       expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);

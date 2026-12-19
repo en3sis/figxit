@@ -44,8 +44,7 @@ enum Geometry {
     private static var treeRequested: Set<pid_t> = []
 
     static var editorTree: Bool {
-        get { UserDefaults.standard.bool(forKey: "editorTree") }
-        set { UserDefaults.standard.set(newValue, forKey: "editorTree") }
+        Config.on("editor-terminals")
     }
 
     static func frontTerminal() -> Terminal? {

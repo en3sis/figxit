@@ -10,7 +10,7 @@ export const figxit: Spec = {
       args: { name: "shell", suggestions: ["zsh", "bash", "fish"] },
     },
     { name: "start", description: "Start the engine, and the popup helper when ui = popup" },
-    { name: "open", description: "Open the popup helper's Settings" },
+    { name: "access", description: "Allow Accessibility for IDE-style on macOS" },
     { name: "stop", description: "Stop the engine and the popup helper" },
     {
       name: "doctor",

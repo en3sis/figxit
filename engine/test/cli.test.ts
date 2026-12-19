@@ -7,9 +7,10 @@ import { figxit } from "../src/figxit/figxit";
 import { pinnedEnv } from "./env";
 
 const cli = join(import.meta.dir, "../src/main.ts");
+const launcher = [process.execPath, "-e", `import { launchApp } from ${JSON.stringify(join(import.meta.dir, "../src/launch.ts"))}; process.exit(await launchApp(process.env.FIGXIT_APP));`];
 const fish = Bun.which("fish");
 
-test("open launches the app to show Settings and returns its exit code", () => {
+test("the helper app is launched in the background and its exit code comes back", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-open-"));
   try {
     const app = join(work, "App With Spaces.app");
@@ -21,10 +22,10 @@ test("open launches the app to show Settings and returns its exit code", () => {
       mkdirSync(dirname(helper), { recursive: true });
       writeFileSync(helper, "", { mode: 0o755 });
     }
-    const expected = darwin ? `${app}\n--args\n--show-menu-bar\n` : `-f\n${helper}\n--show-menu-bar\n`;
+    const expected = darwin ? `-g\n${app}\n` : `-f\n${helper}\n`;
     writeFileSync(join(work, darwin ? "open" : "setsid"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$OPEN_ARGS"\nexit "$OPEN_EXIT"\n', { mode: 0o755 });
     for (const code of [0, 1]) {
-      const result = Bun.spawnSync([process.execPath, cli, "open"], {
+      const result = Bun.spawnSync(launcher, {
         env: { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: work, OPEN_ARGS: args, OPEN_EXIT: String(code) },
         stdout: "pipe", stderr: "pipe",
       });
@@ -54,7 +55,7 @@ test.skipIf(process.platform === "darwin")("on Linux the helper starts as a user
       const env: Record<string, string | undefined> = { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work, UNIT_EXIT: String(unitExit) };
       env.WAYLAND_DISPLAY = "wayland-test";
       delete env.DISPLAY;
-      return Bun.spawnSync([process.execPath, cli, "open"], { env, cwd: work, stdout: "pipe", stderr: "pipe" }).exitCode;
+      return Bun.spawnSync(launcher, { env, cwd: work, stdout: "pipe", stderr: "pipe" }).exitCode;
     };
 
     expect(open(0)).toBe(0);
@@ -62,11 +63,11 @@ test.skipIf(process.platform === "darwin")("on Linux the helper starts as a user
     expect(unit.slice(0, 2)).toEqual(["--user", "--unit=figxit-helper"]);
     expect(unit).toContain("--setenv=WAYLAND_DISPLAY");
     expect(unit).not.toContain("--setenv=DISPLAY");
-    expect(unit.slice(unit.indexOf("--"))).toEqual(["--", helper, "--show-menu-bar"]);
+    expect(unit.slice(unit.indexOf("--"))).toEqual(["--", helper]);
     expect(existsSync(join(work, "setsid"))).toBe(false);
 
     expect(open(1)).toBe(0);
-    expect(readFileSync(join(work, "setsid"), "utf8")).toBe(`/\n-f\n${helper}\n--show-menu-bar\n`);
+    expect(readFileSync(join(work, "setsid"), "utf8")).toBe(`/\n-f\n${helper}\n`);
 
     rmSync(helper);
     expect(open(0)).toBe(1);
@@ -89,7 +90,7 @@ test.skipIf(process.platform === "darwin")("on Linux a helper service that is st
     writeFileSync(join(bin, "systemctl"), "#!/bin/sh\necho loaded\n", { mode: 0o755 });
     writeFileSync(join(bin, "setsid"), '#!/bin/sh\necho started > "$WORK/setsid"\n', { mode: 0o755 });
     const env = { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work };
-    const result = Bun.spawnSync([process.execPath, cli, "open"], { env, cwd: work, stdout: "pipe", stderr: "pipe" });
+    const result = Bun.spawnSync(launcher, { env, cwd: work, stdout: "pipe", stderr: "pipe" });
 
     expect(result.exitCode).toBe(0);
     expect(readFileSync(join(work, "runs"), "utf8")).toBe("run\nrun\nrun\n");
@@ -235,27 +236,6 @@ test("doctor says when zsh's line points to a missing Figxit", () => {
   }
 }, 30000);
 
-test("open asks a running helper to show Settings instead of launching it again", async () => {
-  const work = mkdtempSync("/tmp/fx");
-  const received: string[] = [];
-  const server = Bun.listen({
-    unix: join(work, "h.sock"),
-    socket: { data(_, chunk) { received.push(chunk.toString()); } },
-  });
-  try {
-    writeFileSync(join(work, "open"), "#!/bin/sh\nexit 9\n", { mode: 0o755 });
-    const run = Bun.spawn([process.execPath, cli, "open"], {
-      env: { ...process.env, FIGXIT_HELPER_SOCK: join(work, "h.sock"), PATH: work },
-      stdout: "pipe", stderr: "pipe",
-    });
-    expect(await run.exited).toBe(0);
-    expect(received.join("")).toBe('{"cmd":"open"}\n');
-  } finally {
-    server.stop(true);
-    rmSync(work, { recursive: true, force: true });
-  }
-});
-
 test("doctor says when the state folder can't be created and when a socket path is over 103 bytes", () => {
   const work = mkdtempSync("/tmp/fx");
   const locked = join(work, "locked");
@@ -334,11 +314,44 @@ test("make dev exits 0 and removes the stopped flag it wrote when it ends, even 
   }
 }, 20000);
 
-test("help and completions expose the open command", () => {
+test("help and completions expose the access command", () => {
   const result = Bun.spawnSync([process.execPath, cli, "--help"], { stdout: "pipe", stderr: "pipe" });
   expect(result.exitCode).toBe(0);
-  expect(result.stdout.toString()).toContain("figxit open");
-  expect(figxit.subcommands?.some((command: { name: unknown }) => command.name === "open")).toBe(true);
+  expect(result.stdout.toString()).toContain("figxit access");
+  expect(figxit.subcommands?.some((command: { name: unknown }) => command.name === "access")).toBe(true);
+});
+
+test.skipIf(process.platform !== "darwin")("access with a helper that lacks the permission opens it, and says how to check again without a terminal", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  const received: string[] = [];
+  const server = Bun.listen({
+    unix: join(work, "h.sock"),
+    socket: { data(socket, chunk) { received.push(chunk.toString()); socket.write('{"axTrusted":false}\n'); } },
+  });
+  try {
+    const run = Bun.spawn([process.execPath, cli, "access"], {
+      env: { ...pinnedEnv(work), FIGXIT_UI: "popup", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdin: "ignore", stdout: "pipe", stderr: "pipe",
+    });
+    const out = await new Response(run.stdout).text();
+    expect(await run.exited).toBe(1);
+    expect(received.join("")).toContain('{"cmd":"access"}');
+    expect(out).toBe("Turn on Figxit in System Settings > Privacy & Security > Accessibility. macOS opened it for you.\nThen run figxit access to check.\n");
+  } finally {
+    server.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("access says when IDE-style is off that only IDE-style needs it", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    const result = Bun.spawnSync([process.execPath, cli, "access"], { env: { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") }, stdout: "pipe" });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(process.platform === "darwin" ? "Only IDE-style needs Accessibility. Turn it on with figxit config set ui popup.\n" : "IDE-style needs no Accessibility permission on Linux.\n");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test("doctor reads Accessibility from the probe reply, not from a popup event that comes first", async () => {

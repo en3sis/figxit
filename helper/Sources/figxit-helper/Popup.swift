@@ -102,23 +102,15 @@ struct ListMetrics {
         detailFont: .systemFont(ofSize: 10.5)
     )
 
-    static var compactEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "compact") }
-        set { UserDefaults.standard.set(newValue, forKey: "compact") }
-    }
-
-    static var current: ListMetrics { compactEnabled ? compact : regular }
+    static var current: ListMetrics { Config.on("compact") ? compact : regular }
 }
 
 enum PopupTheme: String, CaseIterable {
     case system, light, dark
 
     static var current: PopupTheme {
-        get { UserDefaults.standard.string(forKey: "theme").flatMap(PopupTheme.init(rawValue:)) ?? .system }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "theme") }
+        Config.value("popup-theme").flatMap(PopupTheme.init(rawValue:)) ?? .system
     }
-
-    var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 
     var tint: NSColor? {
         switch self {
@@ -276,8 +268,7 @@ final class PopupController {
         panel.animationBehavior = .none
 
         list.autoresizingMask = [.width, .height]
-        let glassOn = UserDefaults.standard.object(forKey: "glass") as? Bool ?? true
-        if #available(macOS 26.0, *), glassOn {
+        if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = 12
             glass.contentView = list

@@ -111,26 +111,17 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
    brew install --cask en3sis/tap/figxit
    ```
 
-2. Open Figxit. The setup window shows one line for your shell. Click **Set Up**, or add it yourself:
+2. Run setup. It adds one line to your shell's startup file and asks how the list looks:
 
    ```bash
-   # zsh, in ~/.zshrc ($ZDOTDIR/.zshrc if you set ZDOTDIR)
-   eval "$('/Applications/Figxit.app/Contents/MacOS/figxit-engine' init zsh)"
-
-   # bash, in the first of ~/.bash_profile, ~/.bash_login and ~/.profile that you have (~/.bashrc if that file sources it), or in a new ~/.bash_profile
-   eval "$('/Applications/Figxit.app/Contents/MacOS/figxit-engine' init bash)"
-
-   # fish, in ~/.config/fish/conf.d/figxit.fish ($XDG_CONFIG_HOME/fish/conf.d/figxit.fish if you set it)
-   status is-interactive; and '/Applications/Figxit.app/Contents/MacOS/figxit-engine' init fish | source
+   /Applications/Figxit.app/Contents/MacOS/figxit-engine setup
    ```
 
 3. Open a new terminal and type a command.
 
 You need an Apple Silicon Mac with macOS 13 or later, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2 and too old.
 
-New versions install from the menu bar icon. If something looks off, run `figxit doctor`.
-
-The menu bar icon is hidden by default. Run `figxit open` to open Settings, and turn on **Show in menu bar** there to show it.
+Everything else runs from the `figxit` command: `figxit update` installs new versions (with `updates = auto` they install in the background), `figxit config` changes settings, `figxit doctor` checks the install, and `figxit uninstall` removes Figxit. Figxit.app has no window, Dock icon or menu bar icon: it only draws the IDE-style list.
 
 ### Linux (early support)
 
@@ -150,7 +141,7 @@ Tested on Kubuntu 26.04 in Plasma and GNOME sessions, with bash in Konsole, Ptyx
 |---|---|
 | Up, Down | Move through the list |
 | Tab | Insert the row |
-| Enter | Insert the row and run the line. Turn this off in Settings to only insert |
+| Enter | Insert the row and run the line. `figxit config set enter insert` makes it only insert |
 | Esc | Close the list |
 
 When the list is closed, your keys work as before. In zsh and bash emacs mode, that includes Esc as the Meta key: Esc then `b` moves back a word, however long you wait between the two.
@@ -171,7 +162,7 @@ Split panes need Accessibility. The terminal in VS Code or Cursor needs Accessib
 
 ## Extra completions
 
-The completions for the AWS CLI (37 MB), the Azure CLI (13 MB), and the Google Cloud CLI (14 MB) are not in the app, to keep it small. Download them in Settings > Extra completions, or in the terminal:
+The completions for the AWS CLI (37 MB), the Azure CLI (13 MB), and the Google Cloud CLI (14 MB) are not in the app, to keep it small. Download them in the terminal:
 
 ```bash
 figxit extras             # list them
@@ -198,11 +189,11 @@ These need Accessibility, and the list stays hidden without it:
 - the terminal in VS Code or Cursor, with or without tmux
 - Ghostty's quick terminal, because Ghostty does not become the front app while it is open
 
-To allow it, click **Allow…** in Figxit Setup or in Settings, then turn on Figxit in System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27). Figxit opens Setup the first time it finds one of these terminals without the permission, and `figxit doctor` shows the state.
+To allow it, run `figxit access`. It opens System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27) at Figxit and waits until you turn it on. `figxit setup` does the same when you pick IDE-style. The first time Figxit finds one of these terminals without the permission, the next prompt says to run `figxit access`, and `figxit doctor` shows the state.
 
 Figxit uses Accessibility to read which app has focus and the position and size of the focused text area, and to notice when another one gets focus, nothing else. It does not read the text, and it does not click or type.
 
-Electron apps, like VS Code, Cursor and other editors built on VS Code, keep their accessibility tree off until an app asks for it, and without it Figxit cannot find their terminal. When **Settings > Permissions > Terminals in Electron apps** is on, Figxit asks for the tree the first time you type in the terminal of such an app, so the first list after the app starts can be missing. The app then behaves as if a screen reader were running, until you quit it: in VS Code and editors built on it, windows you open or reload start in Screen Reader Optimized mode and can play its sounds. The setting is off by default, and it covers every Electron app. Setup offers it the first time one of these terminals asks for the list. Turning it off does not change an app that already has the tree until you quit that app.
+Electron apps, like VS Code, Cursor and other editors built on VS Code, keep their accessibility tree off until an app asks for it, and without it Figxit cannot find their terminal. When `figxit config set editor-terminals on` is set, Figxit asks for the tree the first time you type in the terminal of such an app, so the first list after the app starts can be missing. The app then behaves as if a screen reader were running, until you quit it: in VS Code and editors built on it, windows you open or reload start in Screen Reader Optimized mode and can play its sounds. The setting is off by default, and it covers every Electron app. The prompt suggests it the first time one of these terminals asks for the list. Turning it off does not change an app that already has the tree until you quit that app.
 
 Splits are tested in iTerm2 and Ghostty, and editor terminals in VS Code and Cursor. Other editors built on VS Code use the same terminal but are not tested yet, and neither is Ghostty's quick terminal. In kitty and WezTerm the list stays hidden in split panes, also with Accessibility, because neither tells Accessibility where the pane is.
 
@@ -212,7 +203,7 @@ The list closes when you switch to another tab, split, or app, and comes back wh
 
 ### Zed and Herdr.app (experimental)
 
-Zed and Herdr.app report only their window to Accessibility, not their terminal panes. To place the list in their terminals, turn on **Settings > Experimental > Zed and Herdr terminals**, then quit and reopen the app. If macOS asks whether to allow Figxit Input, click Allow.
+Zed and Herdr.app report only their window to Accessibility, not their terminal panes. To place the list in their terminals, run `figxit config set zed-terminals on`, then quit and reopen the app. If macOS asks whether to allow Figxit Input, click Allow.
 
 The setting adds a hidden input method, the macOS component that also places the window of Chinese and Japanese input next to the text cursor. Figxit uses it only to ask the app where its text cursor is. It does not read or change what you type, and your keyboard layout stays as it is. Fig and Amazon Q used the same method.
 
@@ -231,7 +222,7 @@ flowchart LR
 
 - **Shell script** (`shell/`): sends the line to the engine after each key, without waiting. It waits only when you press Tab or Enter with the list open.
 - **Engine** (`engine/`): keeps the specs and your history in memory, builds the list, and ranks it. Values that need a command, like git branches, arrive a moment later, so the first rows are never slow.
-- **App** (`helper/`): a menu bar app that draws the list under the cursor without taking focus, and restarts the engine if it stops. On Linux, `helper-linux/` does the same with Qt.
+- **App** (`helper/`): a faceless app that draws the IDE-style list under the cursor without taking focus, and restarts the engine if it stops. On Linux, `helper-linux/` does the same with Qt.
 
 Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/src/figxit/`.
 
