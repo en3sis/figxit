@@ -251,7 +251,7 @@ enum Install {
     static var defaults = UserDefaults.standard
 
     static var showMenuBarIcon: Bool {
-        get { defaults.object(forKey: "showMenuBarIcon") as? Bool ?? false }
+        get { defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "showMenuBarIcon") }
     }
 
@@ -295,10 +295,6 @@ enum Install {
 
     static var editorSeen: Bool {
         FileManager.default.fileExists(atPath: editorFlag)
-    }
-
-    static var enterInsertsFlag: String {
-        (stoppedFlag as NSString).deletingLastPathComponent + "/enter-inserts"
     }
 
     static var shellCount: Int {

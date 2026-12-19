@@ -69,7 +69,7 @@ final class SettingsWindow: NSObject {
         menuBar.state = Install.showMenuBarIcon ? .on : .off
         zed.state = Caret.wanted ? .on : .off
         editors.state = Geometry.editorTree ? .on : .off
-        enter.state = FileManager.default.fileExists(atPath: Install.enterInsertsFlag) ? .off : .on
+        enter.state = Self.configValue("enter") == "insert" ? .off : .on
         compact.state = ListMetrics.compactEnabled ? .on : .off
         theme.selectedSegment = PopupTheme.allCases.firstIndex(of: PopupTheme.current) ?? 0
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -158,7 +158,7 @@ final class SettingsWindow: NSObject {
                 tint: "5E5CE6",
                 title: "Show in menu bar",
                 tag: nil,
-                detail: "Run figxit open to show the menu bar icon again.",
+                detail: "When it is hidden, run figxit open to open Settings.",
                 trailing: [menuBar]
             ),
             Panel.row(
@@ -308,12 +308,7 @@ final class SettingsWindow: NSObject {
     }
 
     @objc private func toggleEnter() {
-        let path = Install.enterInsertsFlag
-        if enter.state == .on {
-            try? FileManager.default.removeItem(atPath: path)
-        } else {
-            FileManager.default.createFile(atPath: path, contents: nil)
-        }
+        _ = Self.runEngine(["config", "set", "enter", enter.state == .on ? "run" : "insert"])
         reload()
     }
 
