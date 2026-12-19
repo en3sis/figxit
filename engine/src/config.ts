@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { configDir, ENGINE_SOCK } from "./paths";
+import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
 export const SETTINGS = {
   ui: { values: ["inline", "popup"] },
@@ -94,9 +94,9 @@ export function settings(): Record<Key, Setting> {
 }
 
 export function sourceText(setting: Setting): string {
-  if (setting.source === "user") return `set in ${userConfig().replace(homedir(), "~")}`;
+  if (setting.source === "user") return `set in ${tilde(userConfig())}`;
   if (setting.source === "system") return `set in ${systemConfig()}`;
-  if (setting.source === "settings") return `from ${enterFlag().replace(homedir(), "~")}`;
+  if (setting.source === "settings") return `from ${tilde(enterFlag())}`;
   if (setting.source === "env") return "set by FIGXIT_THEME";
   if (setting.source === "earlier") return "kept from the Figxit app you used before";
   return "default";

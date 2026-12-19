@@ -50,16 +50,16 @@ export function trusted(stat: Stats, path: string): boolean {
 
 export function trustProblem(stat: Stats, path: string): string | null {
   const uid = process.getuid?.();
-  if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return `${shown(path)} belongs to another user`;
-  if (stat.mode & 0o002) return `${shown(path)} is writable by everyone`;
+  if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return `${tilde(path)} belongs to another user`;
+  if (stat.mode & 0o002) return `${tilde(path)} is writable by everyone`;
   const extended = process.platform === "darwin" ? extendedAcl(path, uid) : "none";
-  if (extended === "set") return `${shown(path)} has an ACL that can let others write to it`;
-  if (extended === "unknown") return `the ACL of ${shown(path)} can't be checked`;
+  if (extended === "set") return `${tilde(path)} has an ACL that can let others write to it`;
+  if (extended === "unknown") return `the ACL of ${tilde(path)} can't be checked`;
   if ((stat.mode & 0o020) === 0) return null;
-  if (!ownGroup(stat.gid)) return `${shown(path)} is writable by group ${groupName(stat.gid)}`;
+  if (!ownGroup(stat.gid)) return `${tilde(path)} is writable by group ${groupName(stat.gid)}`;
   const acl = aclState(path);
-  if (acl === "set") return `${shown(path)} has an ACL that can let others write to it`;
-  return acl === "unknown" ? `${shown(path)} is writable by its group, and its ACL can't be checked` : null;
+  if (acl === "set") return `${tilde(path)} has an ACL that can let others write to it`;
+  return acl === "unknown" ? `${tilde(path)} is writable by its group, and its ACL can't be checked` : null;
 }
 
 const ACL_TYPE_EXTENDED = 0x100;
@@ -169,9 +169,9 @@ export function fileProblem(file: string, home = homedir()): string | null {
   if (!("path" in walked)) return walked.problem;
   try {
     const stat = statSync(walked.path);
-    return stat.isFile() ? trustProblem(stat, walked.path) : `${shown(walked.path)} is not a file`;
+    return stat.isFile() ? trustProblem(stat, walked.path) : `${tilde(walked.path)} is not a file`;
   } catch {
-    return `${shown(file)} can't be read`;
+    return `${tilde(file)} can't be read`;
   }
 }
 
@@ -198,18 +198,18 @@ function walk(file: string, home: string): { path: string } | { problem: string 
         path = next;
         continue;
       }
-      if (++links > 40) return { problem: `${shown(file)} goes through too many links` };
+      if (++links > 40) return { problem: `${tilde(file)} goes through too many links` };
       const target = readlinkSync(next);
       parts.push(...target.split("/").reverse());
       if (target.startsWith("/")) path = "/";
     }
-    return realpathSync(file) === path ? { path } : { problem: `${shown(file)} changed while it was checked` };
+    return realpathSync(file) === path ? { path } : { problem: `${tilde(file)} changed while it was checked` };
   } catch {
-    return { problem: `${shown(file)} can't be read` };
+    return { problem: `${tilde(file)} can't be read` };
   }
 }
 
-function shown(path: string): string {
+export function tilde(path: string): string {
   const home = homedir();
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }

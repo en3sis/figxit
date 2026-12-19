@@ -6,7 +6,7 @@ import { configCommand, settings } from "./config";
 import { readState, updateDetail } from "./update";
 import { launchApp } from "./launch";
 import { chooseUi, envHints } from "./render";
-import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
+import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
 
@@ -139,7 +139,7 @@ function setupFile(name: string): string {
 }
 
 function setupHint(name: string): string {
-  return `add to ${setupFile(name).replace(homedir(), "~")}: ${SHELLS[name]!.setup}`;
+  return `add to ${tilde(setupFile(name))}: ${SHELLS[name]!.setup}`;
 }
 
 function unquoted(command: string, shell: string): string {
@@ -239,7 +239,7 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
       continue;
     }
     const found = setupIn(name);
-    const file = found?.file.replace(homedir(), "~");
+    const file = found ? tilde(found.file) : undefined;
     if (found && found.command.startsWith("/") && !executable(found.command)) {
       rows.push([null, name, `${place}, ${file} points to a missing Figxit at ${found.command}`]);
       continue;
@@ -431,12 +431,12 @@ function userFileRows(): [boolean, string, string][] {
       return problem ? [`${name} skipped: ${problem}`] : [];
     });
     const more = skipped.length > 1 ? `, and ${skipped.length - 1} more` : "";
-    rows.push(skipped[0] ? [false, "user specs", skipped[0] + more] : [true, "user specs", `${files.length} in ${dir.replace(homedir(), "~")}`]);
+    rows.push(skipped[0] ? [false, "user specs", skipped[0] + more] : [true, "user specs", `${files.length} in ${tilde(dir)}`]);
   }
   const aliases = userAliasesFile();
   if (existsSync(aliases)) {
     const problem = fileProblem(aliases);
-    rows.push(problem ? [false, "user aliases", `skipped: ${problem}`] : [true, "user aliases", aliases.replace(homedir(), "~")]);
+    rows.push(problem ? [false, "user aliases", `skipped: ${problem}`] : [true, "user aliases", tilde(aliases)]);
   }
   return rows;
 }
@@ -444,7 +444,7 @@ function userFileRows(): [boolean, string, string][] {
 function engineErrorRows(): [boolean, string, string][] {
   try {
     const reason = readFileSync(ENGINE_ERROR, "utf8").split("\n")[0]!.trim();
-    return [[false, "engine error", `${reason || "stopped"}, details in ${ENGINE_ERROR.replace(homedir(), "~")}`]];
+    return [[false, "engine error", `${reason || "stopped"}, details in ${tilde(ENGINE_ERROR)}`]];
   } catch {
     return [];
   }
@@ -460,12 +460,11 @@ function stateRows(): [boolean, string, string][] {
   } catch {
     writable = false;
   }
-  const shown = (path: string) => path.replace(homedir(), "~");
   const created = found === dir ? "" : ", created when Figxit starts";
-  const problem = found === dir ? `${shown(dir)} is not writable` : `${shown(dir)} can't be created, ${shown(found)} is not writable`;
+  const problem = found === dir ? `${tilde(dir)} is not writable` : `${tilde(dir)} can't be created, ${tilde(found)} is not writable`;
   const longest = Math.max(Buffer.byteLength(ENGINE_SOCK), Buffer.byteLength(HELPER_SOCK));
   return [
-    [writable, "state folder", writable ? shown(dir) + created : problem],
+    [writable, "state folder", writable ? tilde(dir) + created : problem],
     [longest <= 103, "socket path", `${longest} bytes, macOS allows 103${longest <= 103 ? "" : ", so Figxit can't start"}`],
   ];
 }
@@ -487,7 +486,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const ui = sessionUi();
   const helperUp = await reachable(HELPER_SOCK);
   const atuin = atuinDb();
-  const looked = atuinPaths().map((path) => path.replace(homedir(), "~")).join(", ");
+  const looked = atuinPaths().map(tilde).join(", ");
   const checks: [boolean | null, string, string][] = [
     [app !== null, "app bundle", app ?? "not found"],
     [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only the popup needs it"],
