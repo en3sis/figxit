@@ -8407,11 +8407,11 @@ describe("zsh preview after the cursor", () => {
     ].join("\n"),
   );
 
-  test("shows the rest of the selected name in the muted color, puts back the autosuggestion on close, and clears it when the line changes", async () => {
+  async function previewShell() {
     let client: Socket | undefined;
-    let received = "";
-    let out = "";
+    const state = { received: "", out: "" };
     const sock = join(dir, "e.sock");
+    rmSync(dump, { force: true });
     const server = Bun.listen({
       unix: sock,
       socket: {
@@ -8419,7 +8419,7 @@ describe("zsh preview after the cursor", () => {
           client = socket;
         },
         data(_socket, chunk) {
-          received += Buffer.from(chunk).toString();
+          state.received += Buffer.from(chunk).toString();
         },
       },
     });
@@ -8431,14 +8431,14 @@ describe("zsh preview after the cursor", () => {
         rows: 24,
         data(terminal, data) {
           const text = Buffer.from(data).toString();
-          out += text;
+          state.out += text;
           if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[5;12R`);
         },
       },
     });
     const until = async (what: string, ok: () => boolean) => {
       for (const stop = performance.now() + 10000 * SCALE; !ok(); await Bun.sleep(10)) {
-        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(out.slice(-300))}`);
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(state.out.slice(-300))}`);
       }
     };
     const dumped = async () => {
@@ -8447,35 +8447,94 @@ describe("zsh preview after the cursor", () => {
       await until("dump", () => existsSync(dump) && readFileSync(dump, "utf8").length > before);
       return readFileSync(dump, "utf8").slice(before).trim();
     };
-    const paint = async (preview: string) => {
-      const from = out.length;
-      client!.write(`P${SEP}7${SEP}make re${SEP}${ESC}7${ESC}[1B\rLIST${ESC}8${SEP}${preview}${SEP}fg=#6c707a\n`);
-      await until("list", () => out.slice(from).includes("LIST"));
+    const frame = (line: string, preview: string) => `P${SEP}${[...line].length}${SEP}${line}${SEP}${ESC}7${ESC}[1B\rLIST${ESC}8${SEP}${preview}${SEP}fg=#6c707a\n`;
+    const paint = async (preview: string, line = "make re") => {
+      const from = state.out.length;
+      client!.write(frame(line, preview));
+      await until("list", () => state.out.slice(from).includes("LIST"));
     };
-    try {
-      await until("prompt", () => out.includes("> ") && client !== undefined);
-      for (const key of "make re") proc.terminal!.write(key);
-      await until("line", () => received.includes(`${SEP}make re${SEP}`));
-      proc.terminal!.write("\x02");
-      await Bun.sleep(100);
-      await paint("lease");
-      expect(out).toContain(`${ESC}[38;2;108;112;122ml`);
-      expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
-      proc.terminal!.write("\x0f");
-      await Bun.sleep(100);
-      expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
-      client!.write(`S${SEP}0\n`);
-      await Bun.sleep(200);
-      expect(await dumped()).toBe("POST [ auto] HL []");
-      await paint("lease");
-      expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
-      proc.terminal!.write("l");
-      await until("next line", () => received.includes(`${SEP}make rel${SEP}`));
-      expect(await dumped()).toBe("POST [] HL []");
-    } finally {
+    const type = async (text: string, line: string) => {
+      proc.terminal!.write(text);
+      await until("line", () => state.received.includes(`${SEP}${line}${SEP}`));
+    };
+    await until("prompt", () => state.out.includes("> ") && client !== undefined);
+    const close = () => {
       proc.kill(9);
       proc.terminal!.close();
       server.stop(true);
+    };
+    return { state, proc, client: () => client!, until, dumped, frame, paint, type, close };
+  }
+
+  test("shows the rest of the selected name in the muted color, and puts back the autosuggestion on close", async () => {
+    const shell = await previewShell();
+    try {
+      await shell.type("make re", "make re");
+      shell.proc.terminal!.write("\x02");
+      await Bun.sleep(100);
+      await shell.paint("lease");
+      expect(shell.state.out).toContain(`${ESC}[38;2;108;112;122ml`);
+      expect(await shell.dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
+      shell.proc.terminal!.write("\x0f");
+      await Bun.sleep(100);
+      expect(await shell.dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
+      shell.client().write(`S${SEP}0\n`);
+      await Bun.sleep(200);
+      expect(await shell.dumped()).toBe("POST [ auto] HL []");
+    } finally {
+      shell.close();
+    }
+  });
+
+  test("typing the next letter of the preview keeps the rest of it, and a different letter clears it before the engine answers", async () => {
+    const shell = await previewShell();
+    try {
+      await shell.type("make re", "make re");
+      await shell.paint("lease");
+      await shell.type("l", "make rel");
+      expect(await shell.dumped()).toBe(`POST [ease] HL [8 12 fg=#6c707a${memo}]`);
+      await shell.type("x", "make relx");
+      expect(await shell.dumped()).toBe("POST [] HL []");
+    } finally {
+      shell.close();
+    }
+  });
+
+  test("a list that arrives while a key that leaves the line alone is waiting still shows", async () => {
+    const shell = await previewShell();
+    try {
+      await shell.type("make re", "make re");
+      const from = shell.state.out.length;
+      process.kill(shell.proc.pid, "SIGSTOP");
+      shell.client().write(shell.frame("make re", "lease"));
+      await Bun.sleep(100);
+      shell.proc.terminal!.write("\x07");
+      await Bun.sleep(100);
+      process.kill(shell.proc.pid, "SIGCONT");
+      await shell.until("list", () => shell.state.out.slice(from).includes("LIST"));
+      expect(await shell.dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
+    } finally {
+      shell.close();
+    }
+  });
+
+  test("typing ahead never shows the list or preview for an older line", async () => {
+    const shell = await previewShell();
+    try {
+      await shell.type("make s", "make s");
+      const from = shell.state.out.length;
+      process.kill(shell.proc.pid, "SIGSTOP");
+      shell.client().write(shell.frame("make s", "moke"));
+      await Bun.sleep(100);
+      shell.proc.terminal!.write("t");
+      await Bun.sleep(100);
+      process.kill(shell.proc.pid, "SIGCONT");
+      await shell.until("next line", () => shell.state.received.includes(`${SEP}make st${SEP}`));
+      await Bun.sleep(200);
+      expect(shell.state.out.slice(from)).not.toContain("LIST");
+      expect(await shell.dumped()).toBe("POST [] HL []");
+    } finally {
+      shell.close();
     }
   });
 });

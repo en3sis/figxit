@@ -148,7 +148,12 @@ _figxit_recv() {
 }
 
 _figxit_paint() {
+  _figxit_deferred=()
   [[ $1 == "$CURSOR$_figxit_sep$BUFFER" && -n $2 && $BUFFER != *$'\n'* ]] && _figxit_editing && (( CURSOR == $#BUFFER && ! _figxit_held && ! _figxit_stale )) || return 0
+  if (( PENDING )); then
+    _figxit_deferred=("$@")
+    return 0
+  fi
   _figxit_preview "$3" "$4"
   print -rn -- $2 >/dev/tty
   _figxit_drawn=1 _figxit_drawn_width=${(m)#BUFFER} _figxit_shown=1
@@ -163,14 +168,14 @@ _figxit_preview() {
   [[ -n $WIDGET ]] || return 0
   local text=$1 room=$(( COLUMNS - (_figxit_prompt_width + ${(m)#BUFFER}) % COLUMNS - 1 ))
   while (( $#text && ${(m)#text} > room )); do text=${text[1,-2]}; done
-  [[ $text == "$_figxit_post" && $POSTDISPLAY == "$_figxit_post" ]] && return 0
+  [[ $text == "$_figxit_post" && $POSTDISPLAY == "$_figxit_post" ]] && _figxit_post_line=$BUFFER && return 0
   if [[ -z $text ]]; then
     [[ -n $_figxit_post ]] && _figxit_unpreview && zle -R
     return 0
   fi
   [[ -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] || _figxit_saved=$POSTDISPLAY
   _figxit_unlight
-  POSTDISPLAY=$text _figxit_post=$text
+  POSTDISPLAY=$text _figxit_post=$text _figxit_post_line=$BUFFER
   _figxit_hl=${2:-fg=8}
   is-at-least 5.9 && _figxit_hl+=" memo=figxit"
   region_highlight+=("$#BUFFER $(( $#BUFFER + $#text )) $_figxit_hl")
@@ -197,11 +202,25 @@ _figxit_relight() {
   region_highlight+=("$#BUFFER $(( $#BUFFER + $#POSTDISPLAY )) $_figxit_hl")
 }
 
+_figxit_follow() {
+  [[ -n $WIDGET && -n $_figxit_post && "$CURSOR$_figxit_sep$BUFFER" != "$#_figxit_post_line$_figxit_sep$_figxit_post_line" ]] || return 0
+  local typed=${BUFFER#"$_figxit_post_line"}
+  if (( CURSOR == $#BUFFER )) && [[ $BUFFER == "$_figxit_post_line"?* && $_figxit_post == "$typed"?* && $POSTDISPLAY == "$_figxit_post" ]]; then
+    local hl=$_figxit_hl
+    _figxit_unlight
+    _figxit_post=${_figxit_post:$#typed} _figxit_post_line=$BUFFER _figxit_hl=$hl
+    POSTDISPLAY=$_figxit_post
+    region_highlight+=("$#BUFFER $(( $#BUFFER + $#_figxit_post )) $_figxit_hl")
+  else
+    _figxit_unpreview
+  fi
+}
+
 _figxit_unpreview() {
   [[ -n $WIDGET && -n $_figxit_post ]] || return 0
   [[ $POSTDISPLAY == "$_figxit_post" ]] && POSTDISPLAY=${${1:+$_figxit_saved}:-}
   _figxit_unlight
-  _figxit_post= _figxit_saved=
+  _figxit_post= _figxit_saved= _figxit_post_line=
 }
 
 _figxit_erase() {
