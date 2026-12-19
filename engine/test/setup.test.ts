@@ -58,6 +58,8 @@ test("--layout picks the look with --yes, and a bad value writes nothing", () =>
   expect(readdirSync(work)).toEqual([]);
   expect(run(work, ["--shell", "zsh", "--layout", "gutter", "--yes"]).code).toBe(0);
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\nlayout = gutter\n");
+  expect(run(work, ["--shell", "zsh", "--yes"]).out).toMatch(/keep +\S+ +layout = gutter/);
+  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\nlayout = gutter\n");
 });
 
 test("a line that points to a missing figxit is replaced in place", () => {
