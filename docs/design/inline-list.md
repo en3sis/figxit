@@ -6,7 +6,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 
 ## Principles
 
-- One accent, used for the selection bar, typed letters and the badge. Everything else is ink, muted ink and faint rules.
+- One accent, used for the selection bar, typed letters, the badge and folder icons. Everything else is ink, muted ink and faint rules. Folder icons in the accent mark a kind, as in `eza --icons`; they are not a bar, so the bar still marks only the selection.
 - A quiet panel marks Figxit's area. The prompt line never gets a background.
 - Rules, not boxes: group headers are uppercase muted labels followed by a hairline.
 - Every row has a gutter bar. Identity lives in the footer badge.
@@ -52,13 +52,13 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` in Ghostty, kitty and WezTerm, which bundle the Nerd Font symbols, `ascii` on basic terminals and `unicode` elsewhere. Under tmux the terminal is the tmux client's. A set `icons` value wins. Every glyph is one cell wide.
+`icons = auto` (the default) uses `nerd` in Ghostty, kitty and WezTerm, which bundle the Nerd Font symbols, `ascii` on basic terminals and `unicode` elsewhere. Under tmux the terminal is the tmux client's. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Unicode set uses only heavy, filled glyphs.
 
 | Row | `nerd` | `unicode` | `ascii` |
 | --- | --- | --- | --- |
-| typed line | `U+F149` level down | `⏎` | `<` |
+| typed line | `U+F149` level down | `➥` | `<` |
 | command | `U+F054` chevron | `❯` | `$` |
-| help | `U+F059` question | `?` | `?` |
+| help, docs | `U+F059` question, `U+F02D` book | `●` | `?` |
 | run | `U+F04B` play | `▶` | `>` |
 | test | `U+F058` check | `✔` | `+` |
 | stop | `U+F04D` stop | `■` | `x` |
@@ -67,12 +67,16 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 | check | `U+F0D0` magic | `◆` | `~` |
 | install | `U+F0AB` arrow down | `▼` | `v` |
 | release | `U+F135` rocket | `▲` | `^` |
-| generate | `U+F013` gear | `⚙` | `*` |
-| folder, `z` folder | `U+F07B` folder | `▰` | `/` |
-| file | `U+F15B` file | `▱` | `-` |
+| generate | `U+F013` gear | `➲` | `*` |
+| folder, `z` folder | well-known folders get their own, else `U+F07B` folder | `▰` | `/` |
+| file | its type, else `U+F15B` file | `▮` | `-` |
 | `z` best match | `U+F140` bullseye | `◉` | `o` |
-| history | `U+F1DA` history | `↺` | `h` |
-| branch | `U+F126` fork | `↱` | `*` |
+| history | `U+F1DA` history | `◕` | `h` |
+| branch | `U+F126` fork | `➦` | `*` |
+
+- **File types (Nerd):** `engine/src/filetypes.json` maps file names, then extensions (`main.ts`, `notes.final.md` tries `final.md`, then `md`) to a glyph. The map comes from nvim-web-devicons (MIT), limited to glyphs in Nerd Fonts 3.2.1 so older patched fonts draw them too.
+- **Well-known folders (Nerd):** Documents, Downloads, Music, Pictures, Movies, Videos, Projects, Desktop, Applications, Library, Public, `.git`, `.github`, `.config`, `.Trash` and `node_modules`, matched by the last path segment, in `ls` and `z` lists alike.
+- **Color:** folder icons are the accent in every state but production rows. File icons follow the row: muted, ink when selected.
 
 ## Every mode
 

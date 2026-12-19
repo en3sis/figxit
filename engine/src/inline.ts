@@ -1,4 +1,5 @@
 import type { Palette } from "./palette";
+import FILETYPES from "./filetypes.json";
 import { CAUTION } from "./verbs";
 
 export interface Row {
@@ -35,22 +36,22 @@ const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
   "arrow.down.circle.fill": ["▼", "\uf0ab", "v"],
-  "arrow.triangle.branch": ["↱", "\uf126", "*"],
+  "arrow.triangle.branch": ["➦", "\uf126", "*"],
   "arrowshape.turn.up.right.fill": ["▰", "\uf07b", "/"],
-  "book.fill": ["≡", "\uf02d", "?"],
+  "book.fill": ["●", "\uf02d", "?"],
   "checkmark.circle.fill": ["✔", "\uf058", "+"],
-  "clock.arrow.circlepath": ["↺", "\uf1da", "h"],
+  "clock.arrow.circlepath": ["◕", "\uf1da", "h"],
   "cloud.fill": ["☁", "\uf0c2", "@"],
-  "cylinder.fill": ["▤", "\uf1c0", "="],
-  "doc.fill": ["▱", "\uf15b", "-"],
+  "cylinder.fill": ["◼", "\uf1c0", "="],
+  "doc.fill": ["▮", "\uf15b", "-"],
   "flag.fill": ["⚑", "\uf024", "-"],
   "folder.fill": ["▰", "\uf07b", "/"],
-  "gearshape.2.fill": ["⚙", "\uf013", "*"],
+  "gearshape.2.fill": ["➲", "\uf013", "*"],
   "hammer.fill": ["✚", "\uf1b2", "#"],
   "paperplane.fill": ["▲", "\uf135", "^"],
   "play.fill": ["▶", "\uf04b", ">"],
-  "questionmark.circle.fill": ["?", "\uf059", "?"],
-  return: ["⏎", "\uf149", "<"],
+  "questionmark.circle.fill": ["●", "\uf059", "?"],
+  return: ["➥", "\uf149", "<"],
   scope: ["◉", "\uf140", "o"],
   "stop.fill": ["■", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
@@ -63,7 +64,33 @@ export function plain(text: string): string {
   return text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
 }
 
-export function glyph(icon: string | undefined, icons: Look["icons"]): string {
+const FOLDERS = new Set(["folder.fill", "arrowshape.turn.up.right.fill"]);
+const nerd = (hex: string | undefined) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : undefined);
+const table = (map: Record<string, string>, key: string) => (Object.hasOwn(map, key) ? map[key] : undefined);
+
+export function isFolder(icon: string | undefined): boolean {
+  return FOLDERS.has(icon?.replace(/^sf:/, "") ?? "");
+}
+
+function fileGlyph(icon: string, label: string): string | undefined {
+  const name = label.replace(/\/+$/, "").split("/").pop()!.toLowerCase();
+  if (FOLDERS.has(icon)) return nerd(table(FILETYPES.folders, name) ?? (icon === "folder.fill" ? table(FILETYPES.names, name) : undefined));
+  if (icon !== "doc.fill") return undefined;
+  const named = table(FILETYPES.names, name);
+  if (named) return nerd(named);
+  for (let at = name.indexOf(".", 1); at > 0; at = name.indexOf(".", at + 1)) {
+    const found = table(FILETYPES.extensions, name.slice(at + 1));
+    if (found) return nerd(found);
+  }
+  return undefined;
+}
+
+export function glyph(icon: string | undefined, icons: Look["icons"], label?: string): string {
+  const name = icon?.replace(/^sf:/, "") ?? "";
+  if (icons === "nerd" && label) {
+    const typed = fileGlyph(name, label);
+    if (typed) return typed;
+  }
   const found = GLYPHS[icon?.startsWith("brand:") ? "terminal.fill" : (icon?.replace(/^sf:/, "") ?? "")];
   const column = icons === "unicode" ? 0 : icons === "nerd" ? 1 : 2;
   return found?.[column] ?? (icons === "ascii" ? "-" : "•");
@@ -167,7 +194,7 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
   const colors = look.palette;
   const panel = sgr(colors.panel);
   const back = selected ? colors.band || colors.panel : colors.panel;
-  const mark = glyph(row.icon, look.icons);
+  const mark = glyph(row.icon, look.icons, row.label);
   const name = fit(plain(row.label), nameWidth, ascii);
   const lead = LEFT + 2 + Bun.stringWidth(mark) + 1 + nameWidth;
   const room = width - EDGE - lead - GAP;
@@ -179,7 +206,7 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
     seg(" ".repeat(LEFT), "", colors.panel),
     seg(BAR[ascii ? 1 : 0]!, caution ? colors.danger : selected ? colors.accent : colors.faint, back),
     seg(" ", "", back),
-    seg(mark, caution ? colors.danger : selected ? colors.text : colors.dim, back),
+    seg(mark, caution ? colors.danger : isFolder(row.icon) ? colors.accent : selected ? colors.text : colors.dim, back),
     seg(" ", "", back),
     label,
     seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back),

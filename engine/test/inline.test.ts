@@ -125,7 +125,7 @@ describe("the inline list", () => {
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
     expect(screen.text(1)).toBe("");
-    expect(screen.text(2)).toMatch(/^  ▌ ↱ checkout +Switch branches$/);
+    expect(screen.text(2)).toMatch(/^  ▌ ➦ checkout +Switch branches$/);
     expect(screen.text(5)).toMatch(/^  ▌ ✖ clean +Remove untracked files$/);
     expect(screen.text(6)).toBe("");
     expect(screen.text(7)).toBe("   FIGXIT   1/4   tab · enter · esc");
@@ -273,10 +273,42 @@ describe("the inline list", () => {
 
   test("each verb and kind has one glyph per icon set, one cell wide", () => {
     const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
-    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("⏎❯❯▶✔■✖✚◆▼▲⚙▰▱◉↺↱");
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("➥❯❯▶✔■✖✚◆▼▲➲▰▮◉◕➦");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
     expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f149 f054 f054 f04b f058 f04d f1f8 f1b2 f0d0 f0ab f135 f013 f07b f15b f140 f1da f126");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
+  });
+});
+
+describe("file and folder icons", () => {
+  const nerd = (icon: string, label: string) => glyph(icon, "nerd", label).codePointAt(0)!.toString(16);
+
+  test("in Nerd mode a file gets its type's icon by name, then by extension, else the plain file icon", () => {
+    expect(nerd("sf:doc.fill", "Makefile")).toBe("e779");
+    expect(nerd("sf:doc.fill", "package.json")).toBe("e71e");
+    expect(nerd("sf:doc.fill", "src/main.ts")).toBe("e628");
+    expect(nerd("sf:doc.fill", "notes.final.md")).toBe("f48a");
+    expect(nerd("sf:doc.fill", "unknown.zzz")).toBe("f15b");
+    expect(glyph("sf:doc.fill", "unicode", "Makefile")).toBe("▮");
+  });
+
+  test("well-known folders get their own icon, in ls and z lists alike", () => {
+    expect(nerd("sf:folder.fill", "Downloads/")).toBe("f024d");
+    expect(nerd("sf:folder.fill", "node_modules/")).toBe("e718");
+    expect(nerd("sf:arrowshape.turn.up.right.fill", "~/Documents")).toBe("f0c82");
+    expect(nerd("sf:folder.fill", "engine/")).toBe("f07b");
+  });
+
+  test("every icon in the file table is one cell wide", () => {
+    const table = JSON.parse(readFileSync(join(import.meta.dir, "../src/filetypes.json"), "utf8"));
+    for (const map of [table.folders, table.names, table.extensions]) for (const hex of Object.values(map) as string[]) expect(Bun.stringWidth(String.fromCodePoint(parseInt(hex, 16)))).toBe(1);
+  });
+
+  test("folder icons are drawn in the accent, file icons stay muted", () => {
+    const LIGHT = brand("true", "light", true);
+    const lines = listOf([{ label: "docs/", icon: "sf:folder.fill" }, { label: "Makefile", icon: "sf:doc.fill" }], -1, { palette: LIGHT, cols: 60 });
+    expect(lines[1]).toContain(`\x1b[${LIGHT.accent}m▰`);
+    expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m▮`);
   });
 });
 
