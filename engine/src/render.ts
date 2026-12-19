@@ -66,5 +66,6 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     hints: all.hints.value === "on",
     palette: palette(all.theme.value, depth(term, colorterm), undefined, background(colorfgbg), all.panel.value === "tint"),
     enter: all.enter.value as Look["enter"],
+    layout: all.layout.value as Look["layout"],
   };
 }

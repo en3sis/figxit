@@ -7,7 +7,7 @@ import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { settings } from "./config";
-import { frame } from "./inline";
+import { frame, grouped, windowed } from "./inline";
 import { ignored } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent } from "./palette";
@@ -68,6 +68,7 @@ interface Session {
   aliases: ReadonlyMap<string, string>;
   commands: Commands | null;
   note: string | undefined;
+  typed: string;
   hints: Hints | null;
   noticed: string | null;
   inline: boolean;
@@ -208,6 +209,7 @@ function chosen(s: Session, item: Candidate | undefined): boolean {
 }
 
 function follow(s: Session) {
+  if (s.inline) return;
   if (s.selected < s.scroll) s.scroll = s.selected;
   if (s.selected >= s.scroll + s.rows) s.scroll = s.selected - s.rows + 1;
 }
@@ -256,9 +258,10 @@ function drawInline(s: Session) {
   const [cols, lines] = sizeOf(s);
   const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "");
   s.rows = Math.max(1, Math.min(shape.rows, lines - 2 - (shape.hints ? 2 : 0)));
-  follow(s);
-  const selected = chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1;
-  const text = frame(s.items.slice(s.scroll, s.scroll + s.rows), selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note }, shape);
+  const view = windowed(s.items, s.selected, s.scroll, s.rows);
+  s.scroll = view.top;
+  const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
+  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note, typed: s.typed }, shape);
   if (!text) return hide(s);
   s.socket.write(`P${SEP}${s.edit}${SEP}${text}\n`);
   setVisible(s, true);
@@ -275,7 +278,7 @@ function render(s: Session, scrolled = false) {
   }
   if (!s.anchor) return;
   follow(s);
-  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
+  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail: group ? `${group} · ${detail}` : detail, icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;
@@ -288,12 +291,13 @@ function render(s: Session, scrolled = false) {
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
   const previous = keep && chosen(s, s.items[s.selected]) ? s.items[s.selected]?.label : undefined;
   const word = buffer.slice(cursor - result.remove, cursor);
-  s.items = result.items;
+  s.items = grouped(result.items);
+  s.typed = word;
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
   s.lead = result.lead ?? 0;
   s.note = result.note;
-  const index = previous === undefined ? -1 : result.items.findIndex((item) => item.label === previous);
+  const index = previous === undefined ? -1 : s.items.findIndex((item) => item.label === previous);
   s.selected = Math.max(index, 0);
   s.scroll = 0;
 }
@@ -652,6 +656,7 @@ function serve() {
           aliases: new Map(),
           commands: null,
           note: undefined,
+          typed: "",
           hints: null,
           inline: false,
           fallen: false,

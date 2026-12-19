@@ -6,7 +6,11 @@ export interface Row {
   detail?: string;
   icon?: string;
   tint?: string;
+  group?: string;
+  heading?: boolean;
 }
+
+export type Layout = "panel" | "gutter";
 
 export interface Look {
   cols: number;
@@ -16,12 +20,14 @@ export interface Look {
   hints: boolean;
   palette: Palette;
   enter: "run" | "insert";
+  layout?: Layout;
 }
 
 export interface Place {
   index: number;
   total: number;
   note?: string;
+  typed?: string;
 }
 
 const ESC = "\x1b";
@@ -83,6 +89,17 @@ function pad(text: string, width: number): string {
 
 const PAD = 2;
 const GAP = "  ";
+const BAR = ["▌", "|"];
+const RULE = ["─", "-"];
+
+const keyGroups = (look: Look, caution: boolean): [string, string][] => [
+  [look.icons === "ascii" ? "Up/Down" : "↑↓", "move"],
+  ["tab", "insert"],
+  ["enter", look.enter === "insert" || caution ? "insert" : "run"],
+  ["esc", "close"],
+];
+
+const counter = (place: Place) => (place.index >= 0 ? `${place.index + 1}/${place.total}` : String(place.total));
 
 export function footer(look: Look, place: Place, caution: boolean, width: number): string {
   const ascii = look.icons === "ascii";
@@ -90,9 +107,8 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   const back = sgr(colors.panel);
   const key = (text: string) => `${RESET}${back}${sgr(colors.text)}${text}`;
   const muted = (text: string) => `${RESET}${back}${sgr(colors.dim)}${text}`;
-  const enter = look.enter === "insert" || caution ? "insert" : "run";
-  const groups: [string, string][] = [[ascii ? "Up/Down" : "↑↓", "move"], ["tab", "insert"], ["enter", enter], ["esc", "close"]];
-  const count = place.index >= 0 ? `${place.index + 1}/${place.total}` : String(place.total);
+  const groups = keyGroups(look, caution);
+  const count = counter(place);
   const dot = `${GAP}${ascii ? "." : "·"}${GAP}`;
   const note = place.note ? clip(plain(place.note), Math.max(0, width - PAD * 2 - count.length - 2), ascii) : "";
   const room = width - PAD * 2 - count.length - 2 - (note ? Bun.stringWidth(note) + dot.length : 0);
@@ -106,42 +122,152 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   return `${back}${" ".repeat(PAD)}${left}${muted(" ".repeat(gap) + count)}${fill(back, width - used - gap - count.length)}`;
 }
 
+export function closing(look: Look, place: Place, caution: boolean, width: number): string {
+  const ascii = look.icons === "ascii";
+  const colors = look.palette;
+  const key = (text: string) => `${RESET}${sgr(colors.text)}${text}`;
+  const muted = (text: string) => `${RESET}${sgr(colors.dim)}${text}`;
+  const groups = keyGroups(look, caution);
+  const dot = ` ${ascii ? "." : "·"} `;
+  const count = counter(place);
+  const note = place.note ? clip(plain(place.note), Math.max(0, width - count.length - 12), ascii) : "";
+  const lead = `figxit ${count}${note ? ` ${note}` : ""} `;
+  const size = (n: number) => groups.slice(0, n).reduce((sum, [name, action]) => sum + Bun.stringWidth(name) + 1 + action.length, 0) + Math.max(0, n - 1) * dot.length;
+  let kept = groups.length;
+  while (kept > 0 && Bun.stringWidth(lead) + 3 + size(kept) > width) kept--;
+  const rule = Math.max(0, width - Bun.stringWidth(lead) - (kept ? size(kept) + 1 : 0));
+  const parts = groups.slice(0, kept).map(([name, action]) => `${key(name)}${muted(` ${action}`)}`);
+  const text = `${muted("figxit ")}${key(count)}${note ? muted(` ${note}`) : ""}${muted(` ${RULE[ascii ? 1 : 0]!.repeat(rule)}`)}${kept ? ` ${parts.join(muted(dot))}` : ""}`;
+  return `${text}${fill("", 0)}`;
+}
+
 export function shown(items: number, look: Look): number {
   if (look.lines < 4 || look.cols < 20) return 0;
   return Math.min(items, look.rows, look.lines - 2 - (look.hints ? 2 : 0));
 }
 
-export function rowText(row: Row, selected: boolean, look: Look, labelWidth: number, width: number): string {
+export function typedAt(label: string, typed: string | undefined): Set<number> {
+  const found = new Set<number>();
+  if (!typed) return found;
+  const chars = [...label.toLowerCase()];
+  const want = [...typed.toLowerCase()];
+  const text = chars.join("");
+  const start = text.indexOf(want.join(""));
+  if (start >= 0) {
+    const from = [...text.slice(0, start)].length;
+    for (let at = 0; at < want.length; at++) found.add(from + at);
+    return found;
+  }
+  let next = 0;
+  for (let at = 0; at < chars.length && next < want.length; at++) {
+    if (chars[at] === want[next]) {
+      found.add(at);
+      next++;
+    }
+  }
+  return next === want.length ? found : new Set();
+}
+
+function marked(label: string, hits: Set<number>, mark: string, restore: string): string {
+  if (hits.size === 0 || !mark) return label;
+  return [...label].map((char, at) => (hits.has(at) ? `${sgr(mark)}${char}${RESET}${restore}` : char)).join("");
+}
+
+export function rowText(row: Row, selected: boolean, look: Look, labelWidth: number, width: number, typed?: string): string {
+  const gutter = look.layout === "gutter";
   const ascii = look.icons === "ascii";
   const caution = row.tint === CAUTION;
-  const mark = glyph(row.icon, look.icons);
-  const label = clip(plain(row.label), labelWidth, ascii);
-  const room = width - PAD - Bun.stringWidth(mark) - 1 - labelWidth - 2 - PAD;
-  const detail = room > 3 ? clip(plain(row.detail ?? ""), room, ascii) : "";
   const colors = look.palette;
-  const back = sgr(selected ? colors.select : colors.panel);
+  const mark = glyph(row.icon, look.icons);
+  const lead = gutter ? 2 : PAD;
+  const label = clip(plain(row.label), labelWidth, ascii);
+  const room = width - lead - Bun.stringWidth(mark) - 1 - labelWidth - 2 - (gutter ? 0 : PAD);
+  const detail = room > 3 ? clip(plain(row.detail ?? ""), room, ascii) : "";
+  const back = sgr(selected ? colors.select : gutter ? "" : colors.panel);
   const tone = caution && !selected ? sgr(colors.danger) : selected ? "" : sgr(colors.text);
   const icon = caution ? `${sgr(colors.danger)}${mark}${RESET}${back}${tone}` : mark;
-  const body = `${back}${tone}${" ".repeat(PAD)}${icon} ${pad(label, labelWidth)}${detail ? `${RESET}${back}  ${sgr(colors.dim)}${detail}` : ""}`;
-  const used = PAD + Bun.stringWidth(mark) + 1 + labelWidth + (detail ? 2 + Bun.stringWidth(detail) : 0);
+  const start = gutter ? `${RESET}${sgr(caution ? colors.danger : selected ? colors.accent : colors.dim)}${BAR[ascii ? 1 : 0]}${RESET}${back}${tone} ` : `${back}${tone}${" ".repeat(PAD)}`;
+  const hits = gutter ? typedAt(plain(row.label), typed) : new Set<number>();
+  const highlight = selected ? "1;4" : ["1", colors.accent].filter(Boolean).join(";");
+  const name = marked(label, hits, highlight, `${back}${tone}`) + " ".repeat(Math.max(0, labelWidth - Bun.stringWidth(label)));
+  const body = `${start}${icon} ${name}${detail ? `${RESET}${back}  ${sgr(colors.dim)}${detail}` : ""}`;
+  const used = lead + Bun.stringWidth(mark) + 1 + labelWidth + (detail ? 2 + Bun.stringWidth(detail) : 0);
   return `${body}${fill(back, width - used)}`;
+}
+
+export function headingText(row: Row, look: Look, width: number, indent: number): string {
+  const back = sgr(look.layout === "gutter" ? "" : look.palette.panel);
+  const title = clip(plain(row.label), Math.max(0, width - indent), look.icons === "ascii");
+  return `${back}${" ".repeat(indent)}${sgr(look.palette.heading)}${title}${fill(back, width - indent - Bun.stringWidth(title))}`;
 }
 
 function fill(back: string, room: number): string {
   return back ? `${RESET}${back}${" ".repeat(Math.max(0, room))}${ESC}[K${RESET}` : `${RESET}${ESC}[K`;
 }
 
-export function frame(items: Row[], selected: number, place: Place, look: Look): string {
-  const count = shown(items.length, look);
-  if (count === 0) return "";
-  const width = look.cols - 1;
-  const visible = items.slice(0, count);
-  const labelWidth = Math.min(Math.max(...visible.map((row) => Bun.stringWidth(plain(row.label)))), Math.max(8, Math.floor(width / 2)));
-  const rows = visible.map((row, at) => rowText(row, at === selected, look, labelWidth, width));
-  if (look.hints) {
-    const back = sgr(look.palette.panel);
-    rows.push(`${back}${fill(back, width)}`, footer(look, place, visible[selected]?.tint === CAUTION, width));
+export function grouped<T extends { group?: string }>(items: T[]): T[] {
+  if (!items.some((item) => item.group)) return items;
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.group ?? "";
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(item);
   }
+  return [...buckets.values()].flat();
+}
+
+export interface View {
+  top: number;
+  lines: Row[];
+  selected: number;
+}
+
+export function windowed(items: Row[], selected: number, top: number, rows: number): View {
+  const all: Row[] = [];
+  const at: number[] = [];
+  let group: string | undefined;
+  for (const item of items) {
+    if (item.group && item.group !== group) all.push({ label: item.group, heading: true });
+    group = item.group;
+    at.push(all.length);
+    all.push(item);
+  }
+  const sticky = (line: number) => (rows >= 2 && line > 0 && all[line] && !all[line]!.heading && all[line]!.group ? all[line]!.group! : null);
+  const end = (line: number) => line + rows - (sticky(line) ? 1 : 0);
+  const pos = at[Math.max(0, Math.min(selected, at.length - 1))] ?? 0;
+  let first = Math.max(0, Math.min(top, all.length - 1));
+  if (pos < first) first = pos;
+  while (pos >= end(first)) first++;
+  while (first > 0 && end(first) > all.length && pos < end(first - 1)) first--;
+  const head = sticky(first);
+  const lines = [...(head ? [{ label: head, heading: true }] : []), ...all.slice(first, end(first))];
+  return { top: first, lines, selected: lines.indexOf(items[selected]!) };
+}
+
+export function body(lines: Row[], selected: number, place: Place, look: Look): string[] {
+  const count = shown(lines.length, look);
+  if (count === 0) return [];
+  const width = look.cols - 1;
+  const visible = lines.slice(0, count);
+  const entries = visible.filter((row) => !row.heading);
+  const labelWidth = Math.min(Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label)))), Math.max(8, Math.floor(width / 2)));
+  const gutter = look.layout === "gutter";
+  const indent = (gutter ? 2 : PAD) + Bun.stringWidth(glyph(entries[0]?.icon, look.icons)) + 1;
+  const out = visible.map((row, at) => (row.heading ? headingText(row, look, width, indent) : rowText(row, at === selected, look, labelWidth, width, place.typed)));
+  if (look.hints) {
+    const caution = visible[selected]?.tint === CAUTION;
+    if (gutter) out.push(closing(look, place, caution, width));
+    else {
+      const back = sgr(look.palette.panel);
+      out.push(`${back}${fill(back, width)}`, footer(look, place, caution, width));
+    }
+  }
+  return out;
+}
+
+export function frame(lines: Row[], selected: number, place: Place, look: Look): string {
+  const rows = body(lines, selected, place, look);
+  if (rows.length === 0) return "";
   const n = rows.length;
   return `${ESC}[?7l${`${ESC}D`.repeat(n)}${ESC}[${n}A${ESC}7${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}[J${ESC}8${ESC}[?7h`;
 }

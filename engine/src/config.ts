@@ -15,6 +15,7 @@ export const SETTINGS = {
   "editor-terminals": { values: ["off", "on"] },
   updates: { values: ["notify", "auto", "off"] },
   panel: { values: ["tint", "none"] },
+  layout: { values: ["panel", "gutter"] },
 } as const;
 
 export type Key = keyof typeof SETTINGS;
