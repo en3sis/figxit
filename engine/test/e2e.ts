@@ -175,7 +175,7 @@ try {
   rmSync(join(work, "enter-inserts"));
 
   await keys("make build");
-  check("a complete target shows a run row first", await until(() => lastShow()?.items[0]?.label === "build" && lastShow()?.items[0]?.icon === "sf:return"), lastShow()?.items);
+  check("a complete target opens no list", await until(() => messages.at(-1)?.cmd === "hide"), messages.slice(-3));
   await keys("C-u");
 
   await keys("make build ");

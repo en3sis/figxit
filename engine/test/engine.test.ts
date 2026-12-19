@@ -315,6 +315,21 @@ test("a history command shows the folder it runs from in the shell's PATH, and f
   expect(detail).toEqual({ qwtool: bin, qwfunc: "", qwalias: "", qwgone: "" });
 });
 
+test("a fully typed command opens no list, while one with more to add still does", async () => {
+  const bin = temp(mkdtempSync(join(tmpdir(), "figxit-typed-")));
+  for (const name of ["qzsh", "qls", "qlsof"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const history = historyOf(["exec qzsh", "exec qzsh", "qls a", "qls b", "qlsof -i", "qlsof -n"].map((line) => [line, "/"] as [string, string]));
+    expect(await suggest("exec qzsh", 9, "/", history, NOW)).toBeNull();
+    const ls = (await suggest("qls", 3, "/", history, NOW))?.items.map((item) => item.label);
+    expect(ls).toEqual(["qls", "qlsof"]);
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
 describe("files in a folder", () => {
   registerSpec("view", { name: "view", args: { name: "file", template: "filepaths" } });
   const work = mkdtempSync(join(tmpdir(), "figxit-files-"));
@@ -415,9 +430,9 @@ describe("files in a folder", () => {
     expect((await rows("view R\u00e9", cwd)).map((label) => label.normalize("NFC")).sort()).toEqual(["R\u00e9ponse.md", "R\u00e9sum\u00e9.md"]);
   });
 
-  test("a name typed composed has Run first when it is stored decomposed", async () => {
+  test("a name typed composed opens no list when the file is stored decomposed", async () => {
     const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht neu.md"]);
-    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md"]);
+    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual([]);
   });
 
   test("a row that matches only by scattered letters is neither picked nor likely", async () => {
@@ -795,7 +810,7 @@ describe("commands", () => {
     expect(result?.remove).toBe(0);
     expect(result?.lead).toBe(1);
     const files = await suggest("peek", 4, cwd, historyOf([]), NOW);
-    expect(files?.items.map((i) => [i.label, i.run === true])).toEqual([["peek", true]]);
+    expect(files).toBeNull();
   });
 
   test("hidden files appear after a dot and one more letter, and a bare dot shows nothing", async () => {
@@ -832,7 +847,7 @@ describe("commands", () => {
     const complete = await suggest("box ps", 6, "/", historyOf([]), NOW);
     expect(complete?.items.map((i) => [i.label, i.run === true])).toEqual([["ps", true], ["psql", false]]);
     const alias = await suggest("box cps", 7, "/", historyOf([]), NOW);
-    expect(alias?.items.map((i) => [i.label, i.run === true])).toEqual([["cps", true]]);
+    expect(alias).toBeNull();
     expect(await suggest("box exec", 8, "/", historyOf([]), NOW)).toBeNull();
     expect(await suggest("box prune", 9, "/", historyOf([]), NOW)).toBeNull();
   });
@@ -980,7 +995,7 @@ console.log(JSON.stringify([${code}, Date.now()]));
     registerSpec("longfill", { name: "longfill", args: { name: "package", generators: { custom: async () => packages.map((name) => ({ name })) } } });
     const labels = async (line: string) => (await suggest(line, line.length, "/", historyOf([]), NOW))?.items.map((item) => item.label);
     expect(await labels("longfill zs")).toEqual(["zsh"]);
-    expect(await labels("longfill zsh")).toEqual(["zsh"]);
+    expect(await labels("longfill zsh")).toBeUndefined();
   });
 
   test("an expired list leaves the cache before lists still in their cache time", async () => {

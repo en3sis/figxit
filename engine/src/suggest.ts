@@ -172,7 +172,9 @@ export async function suggest(
   installed?: (command: string) => boolean,
   folder?: (command: string) => string,
 ): Promise<Result> {
-  const result = await offer(buffer, cursor, cwd, history, now, aliases, stale, folder);
+  const offered = await offer(buffer, cursor, cwd, history, now, aliases, stale, folder);
+  const adds = (list: Suggestion | null): Suggestion | null => (list?.items.some((item) => !item.run) ? list : null);
+  const result = { now: adds(offered.now), more: offered.more ? offered.more.then(adds) : null };
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
   if (!missing) return result;
   const mark = (list: Suggestion | null): Suggestion | null =>
