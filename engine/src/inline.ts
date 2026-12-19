@@ -92,6 +92,7 @@ const GAP = "  ";
 const BAR = ["▌", "|"];
 const RULE = ["─", "-"];
 const SPAN = { min: 36, max: 72 };
+const GUTTER = 2;
 
 const keyGroups = (look: Look, caution: boolean): [string, string][] => [
   [look.icons === "ascii" ? "Up/Down" : "↑↓", "move"],
@@ -150,19 +151,25 @@ export function closing(look: Look, place: Place, caution: boolean, width: numbe
   const colors = look.palette;
   const muted = (text: string) => `${RESET}${sgr(colors.dim)}${text}`;
   const rule = RULE[ascii ? 1 : 0]!;
-  const groups = keyGroups(look, caution);
   const dot = ` ${ascii ? "." : "·"} `;
+  const groups = keyGroups(look, caution);
+  const full = groups.map(([name, action]) => `${name} ${action}`).join(dot);
+  const short = groups.slice(1).map(([name]) => name).join(dot);
   const count = counter(place);
-  const note = place.note ? clip(plain(place.note), Math.max(0, width - count.length - 12), ascii) : "";
-  const head = `figxit ${count}${note ? ` ${note}` : ""} ${rule.repeat(2)} ${kind} `;
-  const tail = Math.max(2, Math.min(span, width) - Bun.stringWidth(head));
-  const used = Bun.stringWidth(head) + tail;
-  const size = (n: number) => groups.slice(0, n).reduce((sum, [name, action]) => sum + Bun.stringWidth(name) + 1 + action.length, 0) + Math.max(0, n - 1) * dot.length;
-  let kept = groups.length;
-  while (kept > 0 && used + 1 + size(kept) > width) kept--;
-  const hints = groups.slice(0, kept).map(([name, action]) => `${name} ${action}`).join(dot);
-  const text = `${muted("figxit ")}${RESET}${sgr(colors.text)}${count}${muted(`${note ? ` ${note}` : ""} ${rule.repeat(2)} ${kind} ${rule.repeat(tail)}`)}${kept ? muted(` ${hints}`) : ""}`;
+  const head = `figxit ${count} ${rule.repeat(2)} ${kind} `;
+  const room = width - GUTTER;
+  const least = Bun.stringWidth(head) + 2;
+  const natural = Math.max(least, Math.min(span - GUTTER, room));
+  const shorter = Math.max(least, Math.min(natural, room - 1 - Bun.stringWidth(short)));
+  const [length, hints] = natural + 1 + Bun.stringWidth(full) <= room ? [natural, full] : shorter + 1 + Bun.stringWidth(short) <= room ? [shorter, short] : [natural, ""];
+  const tail = length - Bun.stringWidth(head);
+  const text = `${" ".repeat(GUTTER)}${muted("figxit ")}${RESET}${sgr(colors.text)}${count}${muted(` ${rule.repeat(2)} ${kind} ${rule.repeat(tail)}`)}${hints ? muted(` ${hints}`) : ""}`;
   return `${text}${fill("", 0)}`;
+}
+
+export function noteLine(look: Look, note: string, width: number): string {
+  const text = clip(plain(note), Math.max(0, width - GUTTER), look.icons === "ascii");
+  return `${" ".repeat(GUTTER)}${sgr(look.palette.dim)}${text}${fill("", 0)}`;
 }
 
 export function shown(items: number, look: Look): number {
@@ -203,7 +210,7 @@ export function rowText(row: Row, selected: boolean, look: Look, labelWidth: num
   const caution = row.tint === CAUTION;
   const colors = look.palette;
   const mark = glyph(row.icon, look.icons);
-  const lead = gutter ? 2 : PAD;
+  const lead = gutter ? GUTTER + 2 : PAD;
   const label = clip(plain(row.label), labelWidth, ascii);
   const room = width - lead - Bun.stringWidth(mark) - 1 - labelWidth - 2 - (gutter ? 0 : PAD);
   const detail = room > 3 ? clip(plain(row.detail ?? ""), room, ascii) : "";
@@ -211,7 +218,7 @@ export function rowText(row: Row, selected: boolean, look: Look, labelWidth: num
   const tone = caution && !selected ? sgr(colors.danger) : selected ? "" : sgr(colors.text);
   const icon = caution ? `${sgr(colors.danger)}${mark}${RESET}${back}${tone}` : mark;
   const bar = sgr(selected ? [colors.select, caution ? colors.danger : ""].filter(Boolean).join(";") : caution ? colors.danger : colors.dim);
-  const start = gutter ? `${RESET}${bar}${BAR[ascii ? 1 : 0]}${RESET}${back}${tone} ` : `${back}${tone}${" ".repeat(PAD)}`;
+  const start = gutter ? `${RESET}${" ".repeat(GUTTER)}${bar}${BAR[ascii ? 1 : 0]}${RESET}${back}${tone} ` : `${back}${tone}${" ".repeat(PAD)}`;
   const hits = gutter ? typedAt(plain(row.label), typed) : new Set<number>();
   const highlight = selected ? "1;4" : ["1", colors.accent].filter(Boolean).join(";");
   const name = marked(label, hits, highlight, `${back}${tone}`) + " ".repeat(Math.max(0, labelWidth - Bun.stringWidth(label)));
@@ -277,13 +284,14 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const entries = visible.filter((row) => !row.heading);
   const labelWidth = Math.min(Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label)))), Math.max(8, Math.floor(width / 2)));
   const gutter = look.layout === "gutter";
-  const indent = (gutter ? 2 : PAD) + Bun.stringWidth(glyph(entries[0]?.icon, look.icons)) + 1;
+  const indent = (gutter ? GUTTER + 2 : PAD) + Bun.stringWidth(glyph(entries[0]?.icon, look.icons)) + 1;
   const out = visible.map((row, at) => (row.heading ? headingText(row, look, width, indent) : rowText(row, at === selected, look, labelWidth, width, place.typed)));
   if (look.hints) {
     const caution = visible[selected]?.tint === CAUTION;
     if (gutter) {
       const details = entries.map((row) => Bun.stringWidth(plain(row.detail ?? "")));
       const span = indent + labelWidth + (Math.max(0, ...details) ? 2 + Math.max(0, ...details) : 0);
+      if (place.note) out.push(noteLine(look, place.note, width));
       out.push(closing(look, place, caution, width, Math.max(SPAN.min, Math.min(SPAN.max, span)), kindOf(entries)));
     }
     else {

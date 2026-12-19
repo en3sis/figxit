@@ -206,7 +206,7 @@ test("the look step draws a preview through the list renderer, and redraws it wh
   const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
   const panel = preview("panel", 60, env).map(strip);
   expect(panel.slice(0, 6)).toEqual(["~/project > make", "    Develop", expect.stringMatching(/^  ▶ dev +Start the dev server/), expect.stringMatching(/^  ✓ test/), "    Deploy", expect.stringMatching(/^  ➤ release/)]);
-  expect(preview("gutter", 90, env).map(strip).at(-1)).toMatch(/^figxit 1\/3 ── targets ─+ ↑↓ move · tab insert · enter run · esc close$/);
+  expect(preview("gutter", 90, env).map(strip).at(-1)).toMatch(/^  figxit 1\/3 ── targets ─+ ↑↓ move · tab insert · enter run · esc close$/);
   const typed = keys("enter", "enter", "down", "cancel");
   await setup([], deps(), typed.io);
   const [before, after] = typed.screen().split("How should the list look?").slice(1).map(strip);

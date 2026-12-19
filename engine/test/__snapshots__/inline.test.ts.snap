@@ -15,13 +15,13 @@ exports[`the two layouts panel, en3sis light: SGR snapshot 1`] = `
 
 exports[`the two layouts gutter, en3sis light: SGR snapshot 1`] = `
 [
-  "    \x1B[1mDevelop\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[2m▌\x1B[0m ▶ dev    \x1B[0m  \x1B[2mStart the dev server\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m▌\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m ✓ \x1B[1;4mt\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255mest   \x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m  \x1B[2mRun the tests\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m                                 \x1B[K\x1B[0m",
-  "\x1B[0m\x1B[2m▌\x1B[0m ◆ lin\x1B[1;38;2;23;100;255mt\x1B[0m   \x1B[0m  \x1B[2mCheck the code\x1B[0m\x1B[K",
-  "    \x1B[1mDeploy\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[31m▌\x1B[0m\x1B[31m \x1B[31m➤\x1B[0m\x1B[31m release\x1B[0m  \x1B[2mPublish a release\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[2mfigxit \x1B[0m2/5\x1B[0m\x1B[2m ── targets ──────────────\x1B[0m\x1B[2m ↑↓ move · tab insert\x1B[0m\x1B[K",
+  "      \x1B[1mDevelop\x1B[0m\x1B[K",
+  "\x1B[0m  \x1B[2m▌\x1B[0m ▶ dev    \x1B[0m  \x1B[2mStart the dev server\x1B[0m\x1B[K",
+  "\x1B[0m  \x1B[48;2;23;100;255;38;2;255;255;255m▌\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m ✓ \x1B[1;4mt\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255mest   \x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m  \x1B[2mRun the tests\x1B[0m\x1B[48;2;23;100;255;38;2;255;255;255m                               \x1B[K\x1B[0m",
+  "\x1B[0m  \x1B[2m▌\x1B[0m ◆ lin\x1B[1;38;2;23;100;255mt\x1B[0m   \x1B[0m  \x1B[2mCheck the code\x1B[0m\x1B[K",
+  "      \x1B[1mDeploy\x1B[0m\x1B[K",
+  "\x1B[0m  \x1B[31m▌\x1B[0m\x1B[31m \x1B[31m➤\x1B[0m\x1B[31m release\x1B[0m  \x1B[2mPublish a release\x1B[0m\x1B[K",
+  "  \x1B[0m\x1B[2mfigxit \x1B[0m2/5\x1B[0m\x1B[2m ── targets ────────────\x1B[0m\x1B[2m tab · enter · esc\x1B[0m\x1B[K",
 ]
 `;
 
@@ -40,12 +40,12 @@ exports[`the two layouts panel, Omarchy: SGR snapshot 1`] = `
 
 exports[`the two layouts gutter, Omarchy: SGR snapshot 1`] = `
 [
-  "    \x1B[38;2;192;202;245mDevelop\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[38;2;86;95;137m▌\x1B[0m\x1B[38;2;169;177;214m ▶ dev    \x1B[0m  \x1B[38;2;86;95;137mStart the dev server\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m▌\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m ✓ \x1B[1;4mt\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245mest   \x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m  \x1B[38;2;86;95;137mRun the tests\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m                                 \x1B[K\x1B[0m",
-  "\x1B[0m\x1B[38;2;86;95;137m▌\x1B[0m\x1B[38;2;169;177;214m ◆ lin\x1B[1;38;2;122;162;247mt\x1B[0m\x1B[38;2;169;177;214m   \x1B[0m  \x1B[38;2;86;95;137mCheck the code\x1B[0m\x1B[K",
-  "    \x1B[38;2;192;202;245mDeploy\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[38;2;247;118;142m▌\x1B[0m\x1B[38;2;247;118;142m \x1B[38;2;247;118;142m➤\x1B[0m\x1B[38;2;247;118;142m release\x1B[0m  \x1B[38;2;86;95;137mPublish a release\x1B[0m\x1B[K",
-  "\x1B[0m\x1B[38;2;86;95;137mfigxit \x1B[0m\x1B[38;2;169;177;214m2/5\x1B[0m\x1B[38;2;86;95;137m ── targets ──────────────\x1B[0m\x1B[38;2;86;95;137m ↑↓ move · tab insert\x1B[0m\x1B[K",
+  "      \x1B[38;2;192;202;245mDevelop\x1B[0m\x1B[K",
+  "\x1B[0m  \x1B[38;2;86;95;137m▌\x1B[0m\x1B[38;2;169;177;214m ▶ dev    \x1B[0m  \x1B[38;2;86;95;137mStart the dev server\x1B[0m\x1B[K",
+  "\x1B[0m  \x1B[48;2;41;46;66;38;2;192;202;245m▌\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m ✓ \x1B[1;4mt\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245mest   \x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m  \x1B[38;2;86;95;137mRun the tests\x1B[0m\x1B[48;2;41;46;66;38;2;192;202;245m                               \x1B[K\x1B[0m",
+  "\x1B[0m  \x1B[38;2;86;95;137m▌\x1B[0m\x1B[38;2;169;177;214m ◆ lin\x1B[1;38;2;122;162;247mt\x1B[0m\x1B[38;2;169;177;214m   \x1B[0m  \x1B[38;2;86;95;137mCheck the code\x1B[0m\x1B[K",
+  "      \x1B[38;2;192;202;245mDeploy\x1B[0m\x1B[K",
+  "\x1B[0m  \x1B[38;2;247;118;142m▌\x1B[0m\x1B[38;2;247;118;142m \x1B[38;2;247;118;142m➤\x1B[0m\x1B[38;2;247;118;142m release\x1B[0m  \x1B[38;2;86;95;137mPublish a release\x1B[0m\x1B[K",
+  "  \x1B[0m\x1B[38;2;86;95;137mfigxit \x1B[0m\x1B[38;2;169;177;214m2/5\x1B[0m\x1B[38;2;86;95;137m ── targets ────────────\x1B[0m\x1B[38;2;86;95;137m tab · enter · esc\x1B[0m\x1B[K",
 ]
 `;

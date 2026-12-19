@@ -415,29 +415,32 @@ describe("the two layouts", () => {
     const colors = themes["en3sis light"](false);
     const lines = listOf(GROUPED, 1, { layout: "gutter", palette: colors });
     const text = lines.map(strip);
-    expect(text[0]).toBe("    Develop");
-    expect(text[1]).toMatch(/^▌ ▶ dev +Start the dev server$/);
-    expect(text[2]).toMatch(/^▌ ✓ test +Run the tests +$/);
-    expect(text[4]).toBe("    Deploy");
+    expect(text[0]).toBe("      Develop");
+    expect(text[1]).toMatch(/^  ▌ ▶ dev +Start the dev server$/);
+    expect(text[2]).toMatch(/^  ▌ ✓ test +Run the tests +$/);
+    expect(text[4]).toBe("      Deploy");
     expect(lines.filter((_, at) => at !== 2).join("")).not.toContain("\x1b[48;");
-    expect(lines[2]).toStartWith(`\x1b[0m\x1b[${colors.select}m▌`);
+    expect(lines[2]).toStartWith(`\x1b[0m  \x1b[${colors.select}m▌`);
     expect(colors.select).toEndWith("38;2;255;255;255");
-    expect(lines[1]).toStartWith(`\x1b[0m\x1b[${colors.dim}m▌`);
-    expect(lines[5]).toStartWith(`\x1b[0m\x1b[${colors.danger}m▌`);
+    expect(lines[1]).toStartWith(`\x1b[0m  \x1b[${colors.dim}m▌`);
+    expect(lines[5]).toStartWith(`\x1b[0m  \x1b[${colors.danger}m▌`);
     expect(Bun.stringWidth(text[2]!)).toBe(LOOK.cols - 1);
     const production = listOf(GROUPED, 3, { layout: "gutter", palette: colors });
-    expect(production[5]).toStartWith(`\x1b[0m\x1b[${colors.select};${colors.danger}m▌`);
+    expect(production[5]).toStartWith(`\x1b[0m  \x1b[${colors.select};${colors.danger}m▌`);
   });
 
   test("gutter: the closing line names what the list holds, its rule stops at the list width, and the hints follow muted", () => {
     const colors = themes["en3sis light"](false);
     const wide = listOf(GROUPED, 1, { layout: "gutter", palette: colors, cols: 100 });
     const last = strip(wide.at(-1)!);
-    expect(last).toMatch(/^figxit 2\/5 ── targets ─+ ↑↓ move · tab insert · enter run · esc close$/);
+    expect(last).toMatch(/^  figxit 2\/5 ── targets ─+ ↑↓ move · tab insert · enter run · esc close$/);
     expect(Bun.stringWidth(last.split(" ↑↓")[0]!)).toBe(36);
     expect(wide.at(-1)).toContain(`\x1b[${colors.dim}m ↑↓ move · tab insert`);
     const narrow = strip(listOf(GROUPED, 1, { layout: "gutter", palette: colors }).at(-1)!);
-    expect(narrow).toMatch(/^figxit 2\/5 ── targets ─+ ↑↓ move · tab insert$/);
+    expect(narrow).toMatch(/^  figxit 2\/5 ── targets ─+ tab · enter · esc$/);
+    const tiny = strip(listOf(GROUPED, 1, { layout: "gutter", palette: colors, cols: 40 }).at(-1)!);
+    expect(tiny).toMatch(/^  figxit 2\/5 ── targets ─+$/);
+    expect(Bun.stringWidth(tiny)).toBeLessThanOrEqual(39);
     const long = [{ label: "deploy", detail: "x".repeat(120), icon: "sf:paperplane.fill" }];
     expect(Bun.stringWidth(strip(listOf(long, 0, { layout: "gutter", palette: colors, cols: 200 }).at(-1)!).split(" ↑↓")[0]!)).toBe(72);
   });
@@ -451,17 +454,26 @@ describe("the two layouts", () => {
     expect(kindOf([{ label: "x" }])).toBe("suggestions");
   });
 
+  test("gutter puts a note on its own muted line above the closing line", () => {
+    const colors = themes["en3sis light"](false);
+    const all = { ...LOOK, layout: "gutter" as const, palette: colors, cols: 100 };
+    const view = windowed(ROWS, 0, 0, 6);
+    const lines = body(view.lines, view.selected, { index: 0, total: 4, note: "m is not installed" }, all);
+    expect(lines.at(-2)).toBe(`  \x1b[${colors.dim}mm is not installed\x1b[0m\x1b[K`);
+    expect(strip(lines.at(-1)!)).toMatch(/^  figxit 1\/4 ── branches ─+ ↑↓ move/);
+  });
+
   test("gutter on the Linux console stays ASCII", () => {
     const lines = listOf(GROUPED, 0, { layout: "gutter", icons: "ascii", palette: palette("auto", "basic", () => null) });
     expect(lines.join("")).toMatch(/^[\x00-\x7f]*$/);
-    expect(strip(lines.at(-1)!)).toMatch(/^figxit 1\/5 -- targets -+ Up\/Down move/);
+    expect(strip(lines.at(-1)!)).toMatch(/^  figxit 1\/5 -- targets -+ tab \. enter \. esc$/);
   });
 
   test("gutter highlights the typed letters: accent and bold, or underline and bold on the band", () => {
     const colors = themes["en3sis light"](false);
     const attrOf = (line: string, char: string) => line.split(char)[0]!.match(/\x1b\[([0-9;]*)m$/)?.[1];
     const plainRow = listOf(GROUPED, 0, { layout: "gutter", palette: colors }, "rel")[5]!;
-    expect(strip(plainRow)).toMatch(/^▌ ➤ release/);
+    expect(strip(plainRow)).toMatch(/^  ▌ ➤ release/);
     expect(attrOf(plainRow, "r")).toBe(`1;${colors.accent}`);
     expect(plainRow).toContain(`\x1b[1;${colors.accent}me\x1b[0m`);
     expect(plainRow).toContain(`\x1b[1;${colors.accent}ml\x1b[0m`);
