@@ -4511,7 +4511,7 @@ describe("zsh with the engine", () => {
         }
       },
       async stop() {
-        daemon.kill("SIGCONT");
+        process.kill(daemon.pid, "SIGCONT");
         daemon.kill();
         proc.kill(9);
         await proc.exited;
@@ -4528,14 +4528,14 @@ describe("zsh with the engine", () => {
     try {
       await z.type("cat s");
       await z.until("popup for cat s", () => z.shows().some((message) => message.items.every((item: any) => item.label.startsWith("s"))));
-      z.daemon.kill("SIGSTOP");
+      process.kill(z.daemon.pid, "SIGSTOP");
       await z.type("x".repeat(95));
       z.write("\x15");
       await z.type("echo running-$((6*7)); cat");
       z.write("\r");
       await z.until("command", () => z.screen().includes("running-42"));
       const from = z.sent.length;
-      z.daemon.kill("SIGCONT");
+      process.kill(z.daemon.pid, "SIGCONT");
       await z.until("message after the pause", () => z.sent.length > from);
       expect(z.sent[from]?.cmd).toBe("hide");
       await z.until("closed connection", () => z.shells() === "0");
@@ -4556,7 +4556,7 @@ describe("zsh with the engine", () => {
     try {
       await z.type("cat s");
       await z.until("popup for cat s", () => z.shows().some((message) => message.items.every((item: any) => item.label.startsWith("s"))));
-      z.daemon.kill("SIGSTOP");
+      process.kill(z.daemon.pid, "SIGSTOP");
       await z.type("x".repeat(95));
       z.write("\x15");
       await z.type("cat de");
@@ -4564,7 +4564,7 @@ describe("zsh with the engine", () => {
       const listed = z.screen().length;
       z.write("\t");
       await z.until("zsh's list", () => z.screen().slice(listed).includes("dev.txt"));
-      z.daemon.kill("SIGCONT");
+      process.kill(z.daemon.pid, "SIGCONT");
       await z.until("message after the pause", () => z.sent.length > from);
       expect(z.sent[from]?.cmd).toBe("hide");
       const before = z.sent.length;

@@ -132,7 +132,7 @@ console.log(JSON.stringify(failures.filter(Boolean)));
       FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"),
       FIGXIT_EXTRAS_URL: `http://localhost:${server.port}/`,
     };
-    const runs = Array.from({ length: 4 }, () => Bun.spawn(["bun", join(work, "race.ts")], { env, stdout: "pipe" }));
+    const runs = Array.from({ length: 4 }, () => Bun.spawn([process.execPath, join(work, "race.ts")], { env, stdout: "pipe" }));
     const outputs = await Promise.all(runs.map((run) => new Response(run.stdout).text()));
     server.stop(true);
     expect(outputs.flatMap((output) => JSON.parse(output))).toEqual([]);
@@ -155,7 +155,7 @@ const other = await addExtra("aws");
 console.log(JSON.stringify({ first, same, other, left: readdirSync("${dir}") }));
 `,
     );
-    const run = Bun.spawn(["bun", join(work, "stuck.ts")], {
+    const run = Bun.spawn([process.execPath, join(work, "stuck.ts")], {
       env: {
         ...pinnedEnv(work),
         FIGXIT_SPECS: "off",
