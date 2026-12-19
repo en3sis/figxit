@@ -118,7 +118,18 @@ _figxit_preexec() {
   return 0
 }
 
+_figxit_newest() {
+  emulate -L zsh
+  local -a newest=($_figxit_scripts/*.zsh(N.om[1])) mtime
+  (( $#newest )) && zstat -A mtime +mtime -- $newest[1] && REPLY=$mtime[1]
+}
+
 _figxit_precmd() {
+  if (( _figxit_loaded )) && _figxit_newest && (( REPLY > _figxit_loaded )); then
+    source $_figxit_scripts/figxit.zsh
+    _figxit_precmd
+    return 0
+  fi
   (( _figxit_drawn )) && _figxit_drawn=0 && print -rn -- $'\e[J' >/dev/tty
   [[ -n $_figxit_notice ]] && print -r -- $_figxit_notice >/dev/tty && _figxit_notice=
   (( _figxit_reports == 0 )) && _figxit_reports=1

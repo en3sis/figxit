@@ -45,13 +45,18 @@ typeset -gA _figxit_keys=(
   $'\e\e' figxit-esc-esc
 )
 
+typeset -g _figxit_scripts=${${(%):-%x}:A:h}
 () {
   setopt localoptions noaliases
   local module
   for module in connect cursor keys bind hooks; do
-    source $1/$module.zsh
+    source $_figxit_scripts/$module.zsh
   done
-} ${${(%):-%x}:A:h}
+}
+typeset -gi _figxit_loaded=0
+if [[ -f $_figxit_scripts/../../engine/src/main.ts ]] && zmodload -F zsh/stat b:zstat 2>/dev/null && _figxit_newest; then
+  _figxit_loaded=$REPLY
+fi
 
 zle -N _figxit_ask
 zle -N _figxit_draw

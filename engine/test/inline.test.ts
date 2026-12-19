@@ -23,6 +23,7 @@ class Screen {
   col: number;
   saved: [number, number] = [0, 0];
   wrap = true;
+  synced = false;
   back = false;
   red = false;
   attr = "";
@@ -78,6 +79,7 @@ class Screen {
         const [, private_, args, final] = csi;
         const n = Number(args) || 1;
         if (private_ && args === "7") this.wrap = final === "h";
+        else if (private_ && args === "2026") this.synced = final === "h";
         else if (final === "A") this.row = Math.max(0, this.row - n);
         else if (final === "B") this.row = Math.min(this.lines - 1, this.row + n);
         else if (final === "K") for (let c = this.col; c < this.cols; c++) this.cells[this.row]![c] = { char: " ", back: false, red: false };
@@ -178,11 +180,26 @@ describe("the inline list", () => {
     expect(screen.text(4)).toBe("   FIGXIT   1/1");
   });
 
-  test("old rows are cleared before drawing, so the last cell of the bottom row keeps the panel", () => {
+  test("each frame is one synchronized update that draws over the old rows and erases only below the last one", () => {
     const text = frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, palette: brand("true", "light", true) });
-    expect(text.indexOf("\x1b[J")).toBeLessThan(text.indexOf("Switch branches"));
-    expect(text.lastIndexOf("\x1b[J")).toBe(text.indexOf("\x1b[J"));
-    expect(text).toEndWith("\x1b[K\x1b[0m\x1b8\x1b[?7h");
+    expect(text).toStartWith("\x1b[?2026h");
+    expect(text).toEndWith("\x1b[K\x1b[0m\x1b8\x1b[?7h\x1b[?2026l");
+    expect(text.split("\x1b[J")).toHaveLength(2);
+    expect(text.indexOf("\x1b[J")).toBeGreaterThan(text.indexOf("Switch branches"));
+    expect(text.indexOf("\x1b[J")).toBe(text.lastIndexOf("\x1b[1B\r") + "\x1b[1B\r".length);
+  });
+
+  test("a shorter list drawn over a longer one leaves no old rows, and the last cell of the bottom row keeps the panel", () => {
+    const look = { ...LOOK, palette: brand("true", "light", true) };
+    const screen = new Screen(look.lines, look.cols, ["$ git c"], [0, 7]);
+    screen.write(frame(ROWS, 0, { index: 0, total: 4 }, look));
+    const tall = screen.cells.findLastIndex((row) => row.some((cell) => cell.char !== " "));
+    screen.write(frame(ROWS.slice(0, 1), 0, { index: 0, total: 1 }, look));
+    const short = screen.cells.findLastIndex((row) => row.some((cell) => cell.char !== " "));
+    expect(short).toBeLessThan(tall);
+    for (let row = short + 1; row < look.lines; row++) expect(screen.text(row)).toBe("");
+    expect(screen.cells[short]![look.cols - 1]!.back).toBe(true);
+    expect(screen.synced).toBe(false);
   });
 
   test("escape sequences in a label or detail reach the terminal as spaces", () => {

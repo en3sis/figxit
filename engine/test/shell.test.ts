@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
@@ -8637,4 +8637,88 @@ describe("terminal background", () => {
       proc.terminal!.close();
     }
   });
+});
+
+describe("shell scripts from a source checkout", () => {
+  function checkout(name: string, source: boolean) {
+    const tree = join(work, name);
+    cpSync(join(root, "shell"), join(tree, "shell"), { recursive: true });
+    if (source) {
+      mkdirSync(join(tree, "engine/src"), { recursive: true });
+      writeFileSync(join(tree, "engine/src/main.ts"), "");
+    }
+    mkdirSync(join(tree, "state/aliases"), { recursive: true });
+    writeFileSync(join(tree, "state/stopped"), "");
+    return tree;
+  }
+
+  async function prompt(argv: string[], tree: string, env: Record<string, string>) {
+    let out = "";
+    const proc = Bun.spawn(argv, {
+      cwd: tree,
+      env: { PATH: "/usr/bin:/bin", HOME: tree, FIGXIT_SOCK: join(tree, "state/e.sock"), TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", ...env },
+      terminal: {
+        cols: 80,
+        rows: 24,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString();
+          out += text;
+          if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[5;3R`);
+        },
+      },
+    });
+    const until = async (what: string, ok: () => boolean) => {
+      for (const stop = performance.now() + 10000 * SCALE; !ok(); await Bun.sleep(20)) {
+        if (performance.now() > stop) throw new Error(`no ${what}: ${JSON.stringify(out.slice(-300))}`);
+      }
+    };
+    await until("prompt", () => out.includes("> "));
+    const run = async (line: string, want: string) => {
+      const from = out.length;
+      proc.terminal!.write(`${line}\r`);
+      await until(want, () => out.slice(from).includes(want));
+      return out.slice(from);
+    };
+    const close = () => {
+      proc.kill(9);
+      proc.terminal!.close();
+    };
+    return { run, close };
+  }
+
+  function edit(file: string, ahead: number) {
+    appendFileSync(file, "\n_figxit_probe() { echo PROBE-$1; }\n");
+    const later = new Date(Date.now() + ahead);
+    utimesSync(file, later, later);
+  }
+
+  for (const source of [true, false]) {
+    test(source ? "zsh from a source checkout picks up an edited script at the next prompt" : "zsh from a built app does not reload its scripts", async () => {
+      const tree = checkout(`zsh-${source}`, source);
+      writeFileSync(join(tree, ".zshrc"), `PS1='> '\nsource ${tree}/shell/zsh/figxit.zsh\n`);
+      const shell = await prompt(["zsh", "-d", "-i"], tree, { ZDOTDIR: tree });
+      try {
+        edit(join(tree, "shell/zsh/keys.zsh"), 5000);
+        await shell.run("", "> ");
+        const out = await shell.run("_figxit_probe ok 2>/dev/null || echo NO-$((1+1))", source ? "PROBE-ok" : "NO-2");
+        expect(out).not.toContain(source ? "NO-2" : "PROBE-ok");
+      } finally {
+        shell.close();
+      }
+    }, 20000);
+  }
+
+  test.skipIf(!bash)("bash from a source checkout picks up an edited script at the next prompt", async () => {
+    const tree = checkout("bash", true);
+    writeFileSync(join(tree, "bashrc"), `PS1='> '\nsource ${tree}/shell/bash/figxit.bash\n`);
+    const shell = await prompt([bash!, "--noprofile", "--rcfile", join(tree, "bashrc"), "-i"], tree, {});
+    try {
+      await Bun.sleep(50);
+      edit(join(tree, "shell/bash/keys.bash"), 0);
+      await shell.run("", "> ");
+      await shell.run("_figxit_probe ok", "PROBE-ok");
+    } finally {
+      shell.close();
+    }
+  }, 20000);
 });

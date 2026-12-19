@@ -147,7 +147,7 @@ export function sweepAliases(): void {
     return;
   }
   for (const name of names) {
-    const pid = name.endsWith(".commands") ? name.slice(0, -".commands".length) : name;
+    const pid = name.replace(/\..*$/, "");
     if (!PID.test(pid) || running(Number(pid))) continue;
     try {
       rmSync(join(SHELL_ALIASES, name), { force: true });
