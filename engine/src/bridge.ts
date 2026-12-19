@@ -3,9 +3,9 @@ import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { canonical, FIONREAD, LIBC, openIoctl, TIOCSTI, type Ioctl } from "./libc";
 import { ENGINE_SOCK, SOCKET_PATH_MAX } from "./paths";
+import { parseHello, SEP } from "./protocol";
 import { writer, type Writer } from "./socket";
 
-const SEP = "\x1f";
 const RETRY_MS = 3000;
 const LAUNCH_MS = 300000;
 const SETTLE_MS = 2;
@@ -179,7 +179,7 @@ export class Bridge {
     switch (f[0]) {
       case "H":
         this.hello = line;
-        this.plain = !(f[2] && f[3]) || f[9] === "1";
+        this.plain = parseHello(f).plain;
         break;
       case "E":
         this.edit = `${f[1] ?? ""}${SEP}${f[3] ?? ""}`;

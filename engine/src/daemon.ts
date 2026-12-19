@@ -11,6 +11,7 @@ import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inl
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
+import { parseHello, SEP } from "./protocol";
 import { chooseUi, depth, hintsFrom, look, type Hints } from "./render";
 import { check, install, notice, readState, startAutoUpdate, type UpdateState } from "./update";
 import { reachable, writer, type Writer } from "./socket";
@@ -19,7 +20,6 @@ import { suggest, type Suggestion } from "./suggest";
 import { CAUTION } from "./verbs";
 
 const SOCK = ENGINE_SOCK;
-const SEP = "\x1f";
 const VISIBLE = 8;
 const SETTLE_MS = 12;
 const FOCUS_MS = 250;
@@ -70,9 +70,9 @@ interface Session {
   note: string | undefined;
   typed: string;
   hints: Hints | null;
-  noticed: string | null;
+  noticeShown: string | null;
   inline: boolean;
-  fallen: boolean;
+  forcedInline: boolean;
   rows: number;
   edit: string;
 }
@@ -220,14 +220,14 @@ function sizeOf(s: Session): [number, number] {
 }
 
 function choose(s: Session) {
-  if (!s.hints || s.fallen) return;
+  if (!s.hints || s.forcedInline) return;
   s.inline = chooseUi(s.hints, settings().ui).ui === "inline";
   s.rows = s.inline ? Number(settings().rows.value) : VISIBLE;
 }
 
 function fallBack(s: Session): boolean {
   if (s.inline || process.platform === "darwin" || !s.hints?.inline || s.hints.ui === "popup") return false;
-  s.inline = s.fallen = true;
+  s.inline = s.forcedInline = true;
   s.rows = Number(settings().rows.value);
   if (active === s && s.visible) helper.send({ cmd: "hide" });
   return true;
@@ -245,8 +245,8 @@ async function checkUpdates() {
 function announce(s: Session) {
   if (!s.hints?.inline || settings().updates.value === "off") return;
   const found = notice(updates, installed, Date.now());
-  if (!found || s.noticed === found.key) return;
-  s.noticed = found.key;
+  if (!found || s.noticeShown === found.key) return;
+  s.noticeShown = found.key;
   const all = settings();
   const level = depth(s.hints.term, s.hints.colorterm);
   const dim = palette(all.theme.value, level, undefined, "", all.panel.value === "tint").dim;
@@ -492,22 +492,24 @@ function onLine(s: Session, line: string, latest: boolean) {
     if (active && active !== s) hide(active);
   }
   switch (f[0]) {
-    case "H":
-      s.tmux = f[2] && f[3] ? { socket: f[2], pane: f[3] } : null;
+    case "H": {
+      const hello = parseHello(f);
+      s.tmux = hello.tmux;
       if (!s.counted) {
         s.counted = true;
         count(1);
       }
-      if (f[4]) process.env.PATH = f[4];
-      s.term = f[5] ?? "";
+      if (hello.path) process.env.PATH = hello.path;
+      s.term = hello.term;
       termPad(s.term);
-      s.herdr = s.term === "herdr" && f[6] && f[7] ? { pane: f[6], socket: f[7], bin: f[8] || "herdr" } : null;
-      s.pid = f[1] ?? "";
+      s.herdr = hello.herdr;
+      s.pid = hello.pid;
       s.aliases = shellAliases(s.pid);
       s.commands = shellCommands(s.pid);
-      s.hints = f.length > 10 ? hintsFrom(f.slice(10)) : null;
+      s.hints = hello.hints ? hintsFrom(hello.hints) : null;
       choose(s);
       break;
+    }
     case "U":
       s.aliases = shellAliases(s.pid);
       s.commands = shellCommands(s.pid);
@@ -612,53 +614,57 @@ export async function daemon() {
   updateExtras();
 }
 
+function newSession(socket: Writer): Session {
+  return {
+    socket,
+    decoder: new TextDecoder(),
+    pending: "",
+    tmux: null,
+    herdr: null,
+    term: "",
+    size: "",
+    origin: null,
+    originAt: 0,
+    cursor: null,
+    items: [],
+    selected: 0,
+    scroll: 0,
+    remove: 0,
+    width: 0,
+    lead: 0,
+    visible: false,
+    anchorKey: null,
+    anchor: null,
+    seq: 0,
+    showId: 0,
+    showSeq: 0,
+    counted: false,
+    fresh: false,
+    navigated: false,
+    line: "",
+    cwd: "",
+    point: 0,
+    prompted: null,
+    pid: "",
+    aliases: new Map(),
+    commands: null,
+    note: undefined,
+    typed: "",
+    hints: null,
+    inline: false,
+    forcedInline: false,
+    rows: VISIBLE,
+    edit: "",
+    noticeShown: null,
+  };
+}
+
 function serve() {
   Bun.listen<Session>({
     unix: SOCK,
     socket: {
       open(socket) {
-        socket.data = {
-          socket: writer(socket),
-          decoder: new TextDecoder(),
-          pending: "",
-          tmux: null,
-          herdr: null,
-          term: "",
-          size: "",
-          origin: null,
-          originAt: 0,
-          cursor: null,
-          items: [],
-          selected: 0,
-          scroll: 0,
-          remove: 0,
-          width: 0,
-          lead: 0,
-          visible: false,
-          anchorKey: null,
-          anchor: null,
-          seq: 0,
-          showId: 0,
-          showSeq: 0,
-          counted: false,
-          fresh: false,
-          navigated: false,
-          line: "",
-          cwd: "",
-          point: 0,
-          prompted: null,
-          pid: "",
-          aliases: new Map(),
-          commands: null,
-          note: undefined,
-          typed: "",
-          hints: null,
-          inline: false,
-          fallen: false,
-          rows: VISIBLE,
-          edit: "",
-          noticed: null,
-        };
+        socket.data = newSession(writer(socket));
       },
       data(socket, chunk) {
         const s = socket.data;
