@@ -7,7 +7,7 @@ import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { settings } from "./config";
-import { frame, grouped, windowed } from "./inline";
+import { capacity, frame, grouped, windowed } from "./inline";
 import { ignored } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent } from "./palette";
@@ -257,7 +257,7 @@ function announce(s: Session) {
 function drawInline(s: Session) {
   const [cols, lines] = sizeOf(s);
   const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "");
-  s.rows = Math.max(1, Math.min(shape.rows, lines - 2 - (shape.hints ? 2 : 0)));
+  s.rows = Math.max(1, capacity(shape));
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;

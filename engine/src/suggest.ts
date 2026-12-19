@@ -175,7 +175,7 @@ export async function suggest(
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
   if (!missing) return result;
   const mark = (list: Suggestion | null): Suggestion | null =>
-    list && (missing.typed || list.lead === 1) ? { ...list, note: `${missing.name} is not installed` } : list;
+    list && (missing.typed || list.lead === 1) ? { ...list, note: `${missing.name} isn't installed. Options come from its spec.` } : list;
   return { now: mark(result.now), more: result.more ? result.more.then(mark) : null };
 }
 

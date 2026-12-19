@@ -6,11 +6,12 @@ export interface Palette {
   select: string;
   text: string;
   dim: string;
+  faint: string;
   danger: string;
   panel: string;
-  accent: string;
-  heading: string;
   band: string;
+  accent: string;
+  badge: string;
 }
 
 export type Background = "light" | "dark" | "";
@@ -19,7 +20,9 @@ export type Depth = "true" | "256" | "basic";
 
 const BLUE = "#1764ff";
 const WHITE = "#ffffff";
-const PANEL = { light: "#f3f4f8", dark: "#16181d" };
+export const PANEL = { light: "#f3f4f8", dark: "#16181d" };
+export const BAND = { light: "#e4ecff", dark: "#1a2544" };
+export const FAINT = { light: "#c9ced8", dark: "#343a46" };
 
 function rgb(hex: string): [number, number, number] | null {
   const found = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -57,10 +60,6 @@ function mix(from: string, to: string, amount: number): string {
   return `#${a.map((part, at) => Math.round(part + (b[at]! - part) * amount).toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function tinted(background: string, accent: string): string {
-  return mix(background, accent, luminance(background) > 0.5 ? 0.1 : 0.2);
-}
-
 export function readable(muted: string, text: string, back: string): string {
   for (let amount = 0; amount <= 1; amount += 0.1) {
     const candidate = mix(muted, text, amount);
@@ -86,30 +85,40 @@ export function parseColors(text: string): Record<string, string> {
 
 export function themed(colors: Record<string, string>, depth: Depth, tint = false): Palette {
   const join = (...parts: string[]) => parts.filter(Boolean).join(";");
-  const panel = tint ? (colors.lighter_background ?? colors.selection) : undefined;
+  const surface = colors.lighter_background ?? colors.selection;
+  const accent = colors.accent ?? colors.blue;
   const muted = colors.dark_foreground ?? colors.muted;
-  const dim = panel && muted && colors.foreground ? readable(muted, colors.foreground, panel) : muted;
+  const dim = tint && surface && muted && colors.foreground ? readable(muted, colors.foreground, surface) : muted;
   return {
     select: paint(colors.selection, 48, depth) ? join(paint(colors.selection, 48, depth), paint(colors.bright_foreground ?? colors.foreground, 38, depth)) : brand(depth).select,
     text: paint(colors.foreground, 38, depth),
     dim: paint(dim, 38, depth) || "2",
+    faint: surface && dim ? paint(mix(surface, dim, 0.5), 38, depth) : paint(dim, 38, depth) || "2",
     danger: paint(colors.red, 38, depth) || "31",
-    panel: paint(panel, 48, depth),
-    accent: paint(colors.accent ?? colors.blue, 38, depth) || brand(depth).accent,
-    heading: paint(colors.bright_foreground ?? colors.foreground, 38, depth) || "1",
-    band: colors.background ? paint(tinted(colors.background, colors.accent ?? colors.blue ?? BLUE), 48, depth) : "",
+    panel: tint ? paint(surface, 48, depth) : "",
+    band: surface && accent ? paint(mix(surface, accent, 0.2), 48, depth) : "",
+    accent: paint(accent, 38, depth) || brand(depth).accent,
+    badge: paint(accent, 48, depth) ? join("1", paint(accent, 48, depth), paint(colors.background ?? "#000000", 38, depth)) : brand(depth).badge,
   };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {
-  if (depth === "basic") return { select: "44;37", text: "", dim: "2", danger: "31", panel: "", accent: "34", heading: "1", band: "" };
-  const panel = tint && background ? paint(PANEL[background], 48, depth) : "";
-  const band = background ? paint(tinted(background === "light" ? WHITE : PANEL.dark, BLUE), 48, depth) : "";
-  return { select: `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`, text: "", dim: "2", danger: "31", panel, accent: paint(BLUE, 38, depth), heading: "1", band };
+  if (depth === "basic") return { select: "44;37", text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;44;37" };
+  return {
+    select: `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`,
+    text: "",
+    dim: "2",
+    faint: background ? paint(FAINT[background], 38, depth) : "2",
+    danger: "31",
+    panel: tint && background ? paint(PANEL[background], 48, depth) : "",
+    band: background ? paint(BAND[background], 48, depth) : "",
+    accent: paint(BLUE, 38, depth),
+    badge: `1;${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`,
+  };
 }
 
 export function plainPalette(): Palette {
-  return { select: "7", text: "", dim: "2", danger: "31", panel: "", accent: "", heading: "1", band: "" };
+  return { select: "7", text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "", badge: "1;7" };
 }
 
 const OMARCHY = join(homedir(), ".local/state/omarchy/current");

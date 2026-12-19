@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, frame, grouped, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, capacity, frame, grouped, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
 import { chooseUi, hintsFrom, look } from "../src/render";
 import { parseConfig, setSetting } from "../src/config";
@@ -56,8 +56,12 @@ class Screen {
     }
     this.attr += `[${codes}]`;
     const parts = codes.split(";").map(Number);
-    if (parts[0] === 7 || parts[0] === 44 || parts[0] === 48) this.back = true;
-    if (codes === LOOK.palette.danger) this.red = true;
+    for (let at = 0; at < parts.length; at++) {
+      const part = parts[at]!;
+      if (part === 7 || part === 44 || part === 48) this.back = true;
+      if (part === 31) this.red = true;
+      if (part === 38 || part === 48) at += parts[at + 1] === 2 ? 4 : 2;
+    }
   }
 
   write(data: string) {
@@ -113,56 +117,61 @@ function drawn(rows: Row[], selected: number, look: Partial<Look>, lines: string
 }
 
 describe("the inline list", () => {
-  test("draws the rows and the hint line right under the prompt, and puts the cursor back at the end of the line", () => {
+  test("draws the rows and the footer right under the prompt, and puts the cursor back at the end of the line", () => {
     const screen = drawn(ROWS, 0, {}, ["$ git c", "old output"], [0, 7]);
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
-    expect(screen.text(1)).toMatch(/^  ⎇ checkout +Switch branches$/);
-    expect(screen.text(4)).toMatch(/^  ✗ clean +Remove untracked files$/);
-    expect(screen.text(5)).toBe("");
-    expect(screen.text(6)).toMatch(/^  ↑↓ move  ·  tab insert  ·  enter run  ·  esc close +1\/4$/);
-    expect(screen.text(6).length).toBe(LOOK.cols - 1 - 2);
-    expect(screen.text(7)).toBe("");
+    expect(screen.text(1)).toMatch(/^  ▌ ⎇ checkout +Switch branches$/);
+    expect(screen.text(4)).toMatch(/^  ▌ ✗ clean +Remove untracked files$/);
+    expect(screen.text(5)).toBe("   FIGXIT   1/4   tab · enter · esc");
+    expect(screen.text(6)).toBe("");
+    expect(drawn(ROWS, 0, { cols: 80 }, ["$"], [0, 1]).text(5)).toBe("   FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
   });
 
   test("at the bottom of the screen, earlier output scrolls up to make room", () => {
     const lines = Array.from({ length: 12 }, (_, at) => `line ${at}`);
     lines[11] = "$ git c";
     const screen = drawn(ROWS, 0, {}, lines, [11, 7]);
-    expect(screen.text(0)).toBe("line 6");
-    expect(screen.text(5)).toBe("$ git c");
-    expect([screen.row, screen.col]).toEqual([5, 7]);
-    expect(screen.text(6)).toContain("checkout");
-    expect(screen.text(11)).toContain("esc close");
+    expect(screen.text(0)).toBe("line 5");
+    expect(screen.text(6)).toBe("$ git c");
+    expect([screen.row, screen.col]).toEqual([6, 7]);
+    expect(screen.text(7)).toContain("checkout");
+    expect(screen.text(11)).toContain("FIGXIT");
   });
 
-  test("only the selected row has the background, and a production row is red and says Enter inserts", () => {
+  test("the prompt line never gets a background, and the panel covers the list to the last column", () => {
+    const screen = drawn(ROWS, 1, { palette: brand("true", "light", true) }, ["$ git c"], [0, 7]);
+    expect(screen.cells[0]!.some((cell) => cell.back)).toBe(false);
+    for (let row = 1; row <= 7; row++) expect(screen.cells[row]!.slice(0, LOOK.cols - 1).every((cell) => cell.back)).toBe(true);
+    expect(screen.text(1)).toBe("");
+    expect(screen.text(7)).toBe("");
+    expect(screen.cells[8]!.some((cell) => cell.back)).toBe(false);
+  });
+
+  test("a production row is red and the footer says Enter inserts", () => {
     const rows = [...ROWS.slice(0, 2), { label: "prod-db", detail: "Production", tint: CAUTION }];
     const screen = drawn(rows, 2, {}, ["$ x "], [0, 4]);
-    const back = (row: number) => screen.cells[row]!.some((cell) => cell.back);
-    expect([back(1), back(2), back(3)]).toEqual([false, false, true]);
-    const name = (row: Cell[]) => row.slice(row.findIndex((cell, at) => row.slice(at, at + 7).map((c) => c.char).join("") === "prod-db")).slice(0, 7);
-    const icon = (row: Cell[]) => row.find((cell) => cell.char.trim())!;
-    expect(icon(screen.cells[3]!).red).toBe(true);
-    expect(name(screen.cells[3]!).some((cell) => cell.red)).toBe(false);
+    const cells = screen.cells[3]!;
+    const name = cells.slice(6, 13);
+    expect(name.map((cell) => cell.char).join("")).toBe("prod-db");
+    expect(cells[2]!.red && cells[4]!.red && name.every((cell) => cell.red)).toBe(true);
+    expect(screen.text(4)).toContain("enter");
+    expect(drawn(rows, 2, { cols: 80 }, ["$ x "], [0, 4]).text(4)).toContain("enter insert");
     expect(screen.cells[1]!.some((cell) => cell.red)).toBe(false);
-    expect(screen.text(5)).toContain("enter insert");
-    const away = drawn(rows, 0, {}, ["$ x "], [0, 4]);
-    expect(name(away.cells[3]!).every((cell) => cell.red)).toBe(true);
   });
 
-  test("no row is highlighted when nothing is chosen, and the hint shows the count", () => {
-    const screen = drawn(ROWS, -1, {}, ["$ git c"], [0, 7]);
-    expect(screen.cells.some((row) => row.some((cell) => cell.back))).toBe(false);
-    expect(screen.text(6)).toMatch(/close +4$/);
-    expect(screen.text(6).length).toBe(LOOK.cols - 1 - 2);
+  test("no row is marked when nothing is chosen, and the footer shows the count", () => {
+    const text = frame(ROWS, -1, { index: -1, total: 4 }, LOOK);
+    expect(text).not.toContain(`\x1b[${LOOK.palette.accent}m▌`);
+    expect(drawn(ROWS, -1, {}, ["$ git c"], [0, 7]).text(5)).toBe("   FIGXIT   4   tab · enter · esc");
   });
 
-  test("a narrow terminal clips the rows inside the last column", () => {
+  test("a narrow terminal clips the rows inside the last column and drops the hints", () => {
     const rows = [{ label: "a-very-long-subcommand-name", detail: "and a description that does not fit at all", icon: "sf:folder.fill" }];
     const screen = drawn(rows, 0, { cols: 24 }, ["$ x"], [0, 3]);
     for (let row = 1; row <= 2; row++) expect(screen.cells[row]![23]!.char).toBe(" ");
     expect(screen.text(1)).toContain("…");
+    expect(screen.text(2)).toBe("   FIGXIT   1/1");
   });
 
   test("escape sequences in a label or detail reach the terminal as spaces", () => {
@@ -175,24 +184,41 @@ describe("the inline list", () => {
   test("on the Linux console the list uses only ASCII and the eight basic colors", () => {
     const text = frame(ROWS, 1, { index: 1, total: 4 }, { ...LOOK, icons: "ascii", palette: palette("auto", "basic", () => ({ selection: "#123456" })) });
     expect(text).toMatch(/^[\x00-\x7f]*$/);
-    expect(text).toContain("\x1b[44;37m");
+    expect(text).toContain("\x1b[1;44;37m FIGXIT ");
+    expect(text).toContain("\x1b[34m|");
     expect(text).not.toMatch(/\x1b\[[0-9;]*[34]8;/);
   });
 
-  test("the rows setting caps the rows, and the list scrolls inside a short terminal", () => {
-    expect(drawn(ROWS, 0, { rows: 2 }, ["$"], [0, 1]).text(4)).toContain("esc close");
+  test("the rows setting caps the rows, and the list fits inside a short terminal", () => {
+    expect(drawn(ROWS, 0, { rows: 2 }, ["$"], [0, 1]).text(3)).toContain("FIGXIT");
     const short = drawn(ROWS, 0, { lines: 6 }, ["$"], [0, 1]);
     expect(short.text(1)).toContain("checkout");
     expect(short.text(2)).toContain("commit");
-    expect(short.text(3)).toBe("");
-    expect(short.text(4)).toContain("esc close");
+    expect(short.text(3)).toContain("FIGXIT");
     expect(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, lines: 3 })).toBe("");
   });
 
-  test("with hints off there is no hint line", () => {
+  test("with hints off there is no footer", () => {
     const screen = drawn(ROWS, 0, { hints: false }, ["$"], [0, 1]);
     expect(screen.text(4)).toContain("clean");
     expect(screen.text(5)).toBe("");
+  });
+
+  test("the list takes up to 40% of the terminal, at least 8 rows, never more than rows - 4, and a set rows value wins", () => {
+    const work = temp(mkdtempSync("/tmp/fx"));
+    const before = process.env.FIGXIT_CONFIG;
+    process.env.FIGXIT_CONFIG = join(work, "config");
+    try {
+      expect(look(80, 24, "xterm-256color").rows).toBe(9);
+      expect(look(80, 50, "xterm-256color").rows).toBe(20);
+      expect(look(80, 10, "xterm-256color").rows).toBe(8);
+      expect(capacity(look(80, 10, "xterm-256color"))).toBe(6);
+      setSetting("rows", "5");
+      expect(look(80, 50, "xterm-256color").rows).toBe(5);
+    } finally {
+      if (before === undefined) delete process.env.FIGXIT_CONFIG;
+      else process.env.FIGXIT_CONFIG = before;
+    }
   });
 });
 
@@ -288,14 +314,16 @@ describe("figxit config", () => {
 
 describe("the colors of the inline list", () => {
   const COLORS = 'accent = "#89b4fa"\nselection = "#45475a"\nforeground = "#cdd6f4"\nbright_foreground = "#ffffff"\ndark_foreground = "#7f849c"\nred = "#f38ba8"\nmode = "dark"\n';
-  const sgrOf = (cells: Cell[]) => cells.find((cell) => cell.char.trim())?.attr ?? "";
 
-  test("an Omarchy colors.toml colors the selected row and the hint line in truecolor", () => {
-    const screen = drawn(ROWS, 0, { palette: themed(parseColors(COLORS), "true") }, ["$ git c"], [0, 7]);
-    expect(sgrOf(screen.cells[1]!)).toStartWith("[48;2;69;71;90;38;2;255;255;255]");
-    expect(sgrOf(screen.cells[2]!)).toBe("[38;2;205;214;244]");
-    expect(sgrOf(screen.cells[6]!)).toBe("[38;2;205;214;244]");
-    expect(screen.cells[6]!.find((cell) => cell.char === "m")?.attr).toBe("[38;2;127;132;156]");
+  test("en3sis: surface-muted panel, accent band, faint rules and a blue FIGXIT badge with white text", () => {
+    expect(brand("true", "light", true)).toMatchObject({ panel: "48;2;243;244;248", band: "48;2;228;236;255", faint: "38;2;201;206;216", accent: "38;2;23;100;255", badge: "1;48;2;23;100;255;38;2;255;255;255", dim: "2" });
+    expect(brand("true", "dark", true)).toMatchObject({ panel: "48;2;22;24;29", band: "48;2;26;37;68", faint: "38;2;52;58;70" });
+    expect(brand("256").badge).toBe("1;48;5;27;38;5;231");
+  });
+
+  test("Omarchy: lighter_background panel, the accent mixed 20% into it for the band, and the badge text in the theme background", () => {
+    const colors = palette("auto", "true", () => parseColors(TOKYO_FULL), "", true);
+    expect(colors).toMatchObject({ panel: "48;2;36;40;59", band: "48;2;53;64;97", accent: "38;2;122;162;247", badge: "1;48;2;122;162;247;38;2;26;27;38", text: "38;2;169;177;214", danger: "38;2;247;118;142" });
   });
 
   test("without truecolor the theme falls back to the nearest 256-color index", () => {
@@ -304,69 +332,34 @@ describe("the colors of the inline list", () => {
     expect(colors.dim).toBe(`38;5;${nearest256("#7f849c")}`);
   });
 
-  test("the en3sis palette fills the selected row blue with white text, and keeps hints dim", () => {
-    expect(brand("true")).toMatchObject({ select: "48;2;23;100;255;38;2;255;255;255", dim: "2" });
-    expect(brand("256").select).toBe("48;5;27;38;5;231");
-  });
-
-  test("a theme without a selection color still highlights the selected row", () => {
+  test("a theme without a selection color still highlights the selected row in setup", () => {
     expect(themed({ foreground: "#cdd6f4" }, "256").select).toBe(brand("256").select);
   });
 
   test("auto uses the Omarchy theme when there is one, en3sis uses the brand, terminal uses only reverse video and dim", () => {
     const omarchy = () => parseColors(COLORS);
-    expect(palette("auto", "true", omarchy).select).toContain("48;2;69;71;90");
+    expect(palette("auto", "true", omarchy).accent).toBe("38;2;137;180;250");
     expect(palette("auto", "true", () => null)).toEqual(brand("true"));
     expect(palette("en3sis", "true", omarchy)).toEqual(brand("true"));
     expect(palette("terminal", "true", omarchy)).toEqual(plainPalette());
   });
-});
-
-describe("the tinted panel", () => {
-  const TOKYO = 'selection = "#292e42"\nforeground = "#a9b1d6"\ndark_foreground = "#565f89"\nbright_foreground = "#c0caf5"\nlighter_background = "#24283b"\nred = "#f7768e"\n';
-  const rowsOf = (colors: ReturnType<typeof palette>) => frame(ROWS.slice(0, 2), 1, { index: 1, total: 2 }, { ...LOOK, palette: colors }).split("\x1b[1B\r").slice(1);
-  const ends = (row: string, back: string) => {
-    expect(row).toEndWith(`\x1b[${back}m${" ".repeat(row.length - row.lastIndexOf(`\x1b[${back}m`) - back.length - 3 - 7)}\x1b[K\x1b[0m`);
-    expect(Bun.stringWidth(row.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]/g, ""))).toBe(LOOK.cols - 1);
-  };
-
-  for (const [name, colors, panel, select, dim] of [
-    ["en3sis on a light terminal", palette("en3sis", "true", () => null, "light", true), "48;2;243;244;248", "48;2;23;100;255;38;2;255;255;255", "2"],
-    ["en3sis on a dark terminal", palette("en3sis", "true", () => null, "dark", true), "48;2;22;24;29", "48;2;23;100;255;38;2;255;255;255", "2"],
-    ["Omarchy", palette("auto", "true", () => parseColors(TOKYO), "", true), "48;2;36;40;59", "48;2;41;46;66;38;2;192;202;245", null],
-  ] as const) {
-    test(`${name}: rows and the hint line sit on the panel to the last column, and the selected row keeps its band`, () => {
-      expect(colors.panel).toBe(panel);
-      const [plainRow, selectedRow, blank, hint] = rowsOf(colors);
-      expect(blank).toBe(`\x1b[${panel}m\x1b[0m\x1b[${panel}m${" ".repeat(LOOK.cols - 1)}\x1b[K\x1b[0m`);
-      expect(plainRow).toStartWith(`\x1b[${panel}m`);
-      ends(plainRow!, panel);
-      expect(selectedRow).toStartWith(`\x1b[${select}m`);
-      ends(selectedRow!, select);
-      expect(hint).toStartWith(`\x1b[${panel}m  \x1b[0m\x1b[${panel}m${colors.text ? `\x1b[${colors.text}m` : ""}↑↓\x1b[0m\x1b[${panel}m\x1b[${dim ?? colors.dim}m move`);
-      expect(hint).toContain(`\x1b[${panel}m`);
-      expect(hint!.replace(/\x1b\[J\x1b8\x1b\[\?7h$/, "")).toEndWith("\x1b[K\x1b[0m");
-    });
-  }
 
   test("Omarchy descriptions on the panel are lifted to 4.5:1 contrast", () => {
-    const colors = themed(parseColors(TOKYO), "true", true);
+    const colors = themed(parseColors(TOKYO_FULL), "true", true);
     const [r, g, b] = colors.dim.split(";").slice(2).map(Number);
     const hex = `#${[r, g, b].map((part) => part!.toString(16).padStart(2, "0")).join("")}`;
     expect(contrast("#565f89", "#24283b")).toBeLessThan(4.5);
     expect(contrast(hex, "#24283b")).toBeGreaterThanOrEqual(4.5);
-    expect(themed(parseColors(TOKYO), "true", false).dim).toBe("38;2;86;95;137");
+    expect(themed(parseColors(TOKYO_FULL), "true", false).dim).toBe("38;2;86;95;137");
   });
 
-  test("no tint for the terminal theme, an unknown background, panel = none, or 8 colors", () => {
-    expect(palette("terminal", "true", () => parseColors(TOKYO), "dark", true).panel).toBe("");
-    expect(palette("en3sis", "true", () => null, "", true).panel).toBe("");
-    expect(palette("en3sis", "true", () => null, "dark", false).panel).toBe("");
-    expect(palette("auto", "true", () => parseColors(TOKYO), "", false).panel).toBe("");
-    expect(palette("en3sis", "basic", () => null, "dark", true).panel).toBe("");
+  test("no panel or band for the terminal theme, an unknown background or 8 colors, and panel = none drops only the panel", () => {
+    expect(palette("terminal", "true", () => parseColors(TOKYO_FULL), "dark", true)).toMatchObject({ panel: "", band: "" });
+    expect(palette("en3sis", "true", () => null, "", true)).toMatchObject({ panel: "", band: "" });
+    expect(palette("en3sis", "basic", () => null, "dark", true)).toMatchObject({ panel: "", band: "" });
+    expect(palette("en3sis", "true", () => null, "dark", false)).toMatchObject({ panel: "", band: "48;2;26;37;68" });
+    expect(palette("auto", "true", () => parseColors(TOKYO_FULL), "", false).panel).toBe("");
     expect(palette("en3sis", "256", () => null, "dark", true).panel).toBe(`48;5;${nearest256("#16181d")}`);
-    const [plainRow] = frame(ROWS.slice(0, 2), 1, { index: 1, total: 2 }, { ...LOOK, palette: palette("en3sis", "true", () => null, "", true) }).split("\x1b[1B\r").slice(1);
-    expect(plainRow).not.toContain("\x1b[48;");
   });
 
   test("COLORFGBG tells a light terminal from a dark one", () => {
@@ -374,6 +367,7 @@ describe("the tinted panel", () => {
   });
 });
 
+const TOKYO_FULL = 'accent = "#7aa2f7"\nbackground = "#1a1b26"\nselection = "#292e42"\nforeground = "#a9b1d6"\ndark_foreground = "#565f89"\nbright_foreground = "#c0caf5"\nlighter_background = "#24283b"\nred = "#f7768e"\n';
 const GROUPED: Row[] = [
   { label: "dev", detail: "Start the dev server", icon: "sf:play.fill", group: "Develop" },
   { label: "test", detail: "Run the tests", icon: "sf:checkmark.circle.fill", group: "Develop" },
@@ -381,7 +375,6 @@ const GROUPED: Row[] = [
   { label: "release", detail: "Publish a release", icon: "sf:paperplane.fill", group: "Deploy", tint: CAUTION },
   { label: "stage", detail: "Deploy to staging", icon: "sf:paperplane.fill", group: "Deploy" },
 ];
-const TOKYO_FULL = 'accent = "#7aa2f7"\nbackground = "#1a1b26"\nselection = "#292e42"\nforeground = "#a9b1d6"\ndark_foreground = "#565f89"\nbright_foreground = "#c0caf5"\nlighter_background = "#24283b"\nred = "#f7768e"\n';
 const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
 
 function listOf(items: Row[], selected: number, extra: Partial<Look>, typed?: string, top = 0) {
@@ -390,100 +383,91 @@ function listOf(items: Row[], selected: number, extra: Partial<Look>, typed?: st
   return body(view.lines, view.selected, { index: selected, total: items.length, typed }, all);
 }
 
-describe("the two layouts", () => {
-  const themes = {
-    "en3sis light": (tint: boolean) => palette("en3sis", "true", () => null, "light", tint),
-    Omarchy: (tint: boolean) => palette("auto", "true", () => parseColors(TOKYO_FULL), "", tint),
-  };
-  for (const [name, colors] of Object.entries(themes)) {
-    test(`panel, ${name}: SGR snapshot`, () => {
-      expect(listOf(GROUPED, 1, { layout: "panel", palette: colors(true) })).toMatchSnapshot();
-    });
-    test(`gutter, ${name}: SGR snapshot`, () => {
-      expect(listOf(GROUPED, 1, { layout: "gutter", palette: colors(false) }, "t")).toMatchSnapshot();
+describe("the design", () => {
+  const LIGHT = brand("true", "light", true);
+  const OMARCHY = palette("auto", "true", () => parseColors(TOKYO_FULL), "", true);
+
+  for (const [name, colors] of [["en3sis light", LIGHT], ["Omarchy", OMARCHY]] as const) {
+    test(`${name}: SGR snapshot`, () => {
+      expect(listOf(GROUPED, 1, { palette: colors, cols: 80 }, "t")).toMatchSnapshot();
     });
   }
 
-  test("panel keeps the padding, a blank line before the footer and the counter on the right", () => {
-    const lines = listOf(GROUPED, 0, { layout: "panel", palette: themes["en3sis light"](true) }).map(strip);
-    expect(lines.slice(0, 3)).toEqual([expect.stringMatching(/^    Develop +$/), expect.stringMatching(/^  ▶ dev +Start the dev server +$/), expect.stringMatching(/^  ✓ test/)]);
-    expect(lines.at(-2)!.trim()).toBe("");
-    expect(lines.at(-1)).toMatch(/^  ↑↓ move  ·  tab insert  ·  enter run  ·  esc close +1\/5  $/);
+  test("rows: 2 spaces, the bar, the icon, the name padded to the name column, 3 spaces, the description", () => {
+    const text = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }).map(strip);
+    expect(text[0]!.trim()).toBe("");
+    expect(text[1]).toMatch(/^  DEVELOP ─+  $/);
+    expect(Bun.stringWidth(text[1]!)).toBe(79);
+    expect(text[2]).toMatch(/^  ▌ ▶ dev       Start the dev server +$/);
+    expect(text[3]).toMatch(/^  ▌ ✓ test      Run the tests +$/);
+    expect(text[5]).toMatch(/^  DEPLOY ─+  $/);
+    expect(text[6]).toMatch(/^  ▌ ➤ release   Publish a release +$/);
+    expect(text.at(-2)).toMatch(/^   FIGXIT   2\/5   ↑↓ move · tab insert · enter run · esc close +$/);
+    expect(text.at(-1)!.trim()).toBe("");
   });
 
-  test("gutter: one left edge, the accent bar only on the selected row, on a light accent band with bold text", () => {
-    const colors = themes["en3sis light"](false);
-    expect(colors.band).toBe("48;2;232;240;255");
-    expect(palette("en3sis", "true", () => null, "dark", false).band).toBe("48;2;22;39;74");
-    expect(palette("en3sis", "true", () => null, "", false).band).toBe("");
-    const lines = listOf(GROUPED, 1, { layout: "gutter", palette: colors });
-    const text = lines.map(strip);
-    expect(text[0]).toMatch(/^Develop *$/);
-    expect(lines[0]).toStartWith(`\x1b[1;${colors.accent}mDevelop`);
-    expect(text[1]).toMatch(/^  ▶ dev +Start the dev server$/);
-    expect(text[2]).toMatch(/^▌ ✓ test +Run the tests +$/);
-    expect(text[4]).toMatch(/^Deploy *$/);
-    expect(text[5]).toMatch(/^  ➤ release/);
-    expect(text.at(-1)).toMatch(/^figxit 2\/5 ── /);
-    expect(text[1]!.indexOf("Start")).toBe(text[2]!.indexOf("Run"));
-    expect(lines[2]).toStartWith(`\x1b[0m\x1b[${colors.band}m\x1b[${colors.accent}m▌\x1b[0m\x1b[${colors.band}m\x1b[1m `);
-    expect(Bun.stringWidth(text[2]!)).toBe(LOOK.cols - 1);
-    expect(lines.filter((_, at) => at !== 2).join("")).not.toContain("\x1b[48;");
-    const production = listOf(GROUPED, 3, { layout: "gutter", palette: colors })[5]!;
-    expect(production).toStartWith(`\x1b[0m\x1b[${colors.band}m\x1b[${colors.danger}m▌`);
-    expect(production).toContain(`\x1b[${colors.band}m\x1b[1m release`);
-    const unknown = listOf(GROUPED, 1, { layout: "gutter", palette: palette("en3sis", "true", () => null, "", false) })[2]!;
-    expect(unknown).toStartWith(`\x1b[0m\x1b[${colors.accent}m▌\x1b[0m\x1b[1m `);
-    expect(unknown).not.toContain("\x1b[48;");
+  test("the name column is the longest visible name up to 24, and descriptions end 2 columns before the edge with …", () => {
+    const rows = [{ label: "x".repeat(30), detail: "d".repeat(100), icon: "sf:play.fill" }, { label: "y", detail: "short" }];
+    const text = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
+    expect(text[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(23)}…   d+…  $`));
+    expect(Bun.stringWidth(text[1]!)).toBe(59);
+    expect(text[2]).toMatch(/^  ▌ • y {23}   short +$/);
   });
 
-  test("gutter on Omarchy mixes the accent into the background for the band, and uses the accent for the bar and headers", () => {
-    const colors = themes.Omarchy(false);
-    expect(colors.band).toBe("48;2;45;54;80");
-    const lines = listOf(GROUPED, 0, { layout: "gutter", palette: colors });
-    expect(lines[0]).toStartWith("\x1b[1;38;2;122;162;247mDevelop");
-    expect(lines[1]).toStartWith(`\x1b[0m\x1b[48;2;45;54;80m\x1b[38;2;122;162;247m▌`);
-    expect(themed(parseColors('accent = "#7aa2f7"\n'), "true").band).toBe("");
+  test("the selected row has an accent bar and a band from the bar to the edge, with its name bold and its description in ink", () => {
+    const lines = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 });
+    const row = lines[3]!;
+    expect(row).toStartWith(`\x1b[${LIGHT.panel}m\x1b[0m\x1b[${LIGHT.panel}m  \x1b[0m\x1b[${LIGHT.band}m\x1b[${LIGHT.accent}m▌`);
+    expect(row).toContain(`\x1b[0m\x1b[${LIGHT.band}m\x1b[1mt`);
+    expect(row).toContain(`\x1b[0m\x1b[${LIGHT.band}mRun the tests`);
+    expect(row).toEndWith(`\x1b[0m\x1b[${LIGHT.band}m${" ".repeat(79 - 29)}\x1b[K\x1b[0m`);
+    const other = lines[2]!;
+    expect(other).toContain(`\x1b[${LIGHT.faint}m▌`);
+    expect(other).toContain(`\x1b[${LIGHT.dim}m▶`);
+    expect(other).toContain(`\x1b[${LIGHT.dim}mStart the dev server`);
+    expect(other).not.toContain(LIGHT.band);
   });
 
-  test("gutter: the closing line is the count, a short rule and the hints, no wider than the list", () => {
-    const colors = themes["en3sis light"](false);
-    const wide = listOf(GROUPED, 1, { layout: "gutter", palette: colors, cols: 100 }).at(-1)!;
-    expect(strip(wide)).toBe("figxit 2/5 ── ↑↓ move · tab insert · enter run · esc close");
-    expect(wide).toContain(`\x1b[0m\x1b[${colors.dim}m move`);
-    const narrow = strip(listOf(GROUPED, 1, { layout: "gutter", palette: colors, cols: 55 }).at(-1)!);
-    expect(narrow).toBe("figxit 2/5 ── tab · enter · esc");
-    expect(strip(listOf(GROUPED, 1, { layout: "gutter", palette: colors, cols: 30 }).at(-1)!)).toBe("figxit 2/5 ──");
+  test("typed letters are accent and bold, on the band too", () => {
+    const lines = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }, "t");
+    expect(lines[3]).toContain(`\x1b[0m\x1b[${LIGHT.band}m\x1b[1;${LIGHT.accent}mt`);
+    expect(lines[4]).toContain(`\x1b[0m\x1b[${LIGHT.panel}m\x1b[1;${LIGHT.accent}mt`);
   });
 
-  test("gutter puts a note on its own muted line above the closing line", () => {
-    const colors = themes["en3sis light"](false);
-    const all = { ...LOOK, layout: "gutter" as const, palette: colors, cols: 100 };
+  test("a production row has its bar, icon and name in red", () => {
+    const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 })[6]!;
+    expect(row).toContain(`\x1b[${LIGHT.danger}m▌`);
+    expect(row).toContain(`\x1b[${LIGHT.danger}m➤`);
+    expect(row).toContain(`\x1b[${LIGHT.danger}mr`);
+    expect(strip(listOf(GROUPED, 3, { palette: LIGHT, cols: 80 }).at(-2)!)).toContain("enter insert");
+  });
+
+  test("the note is a muted row of its own above the footer", () => {
+    const all = { ...LOOK, palette: LIGHT, cols: 80 };
     const view = windowed(ROWS, 0, 0, 6);
-    const lines = body(view.lines, view.selected, { index: 0, total: 4, note: "m is not installed" }, all);
-    expect(lines.at(-2)).toBe(`\x1b[${colors.dim}mm is not installed\x1b[0m\x1b[K`);
-    expect(strip(lines.at(-1)!)).toBe("figxit 1/4 ── ↑↓ move · tab insert · enter run · esc close");
+    const lines = body(view.lines, view.selected, { index: 0, total: 4, note: "m isn't installed. Options come from its spec." }, all);
+    expect(lines.at(-3)).toStartWith(`\x1b[0m\x1b[${LIGHT.panel}m  \x1b[0m\x1b[${LIGHT.panel}m\x1b[2mm isn't installed. Options come from its spec.`);
+    expect(strip(lines.at(-2)!)).toMatch(/^   FIGXIT   1\/4/);
   });
 
-  test("gutter on the Linux console stays ASCII", () => {
-    const lines = listOf(GROUPED, 0, { layout: "gutter", icons: "ascii", palette: palette("auto", "basic", () => null) });
-    expect(lines.join("")).toMatch(/^[\x00-\x7f]*$/);
-    expect(strip(lines[1]!)).toMatch(/^\| > dev/);
-    expect(strip(lines.at(-1)!)).toBe("figxit 1/5 -- tab . enter . esc");
+  test("the footer: FIGXIT badge, the count, then keys in ink, actions muted and faint dots, shortened when narrow", () => {
+    const footer = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }).at(-2)!;
+    expect(footer).toContain(`\x1b[0m\x1b[${LIGHT.badge}m FIGXIT \x1b[0m\x1b[${LIGHT.panel}m  \x1b[0m\x1b[${LIGHT.panel}m2/5`);
+    expect(footer).toContain(`\x1b[0m\x1b[${LIGHT.panel}m\x1b[${LIGHT.dim}m move\x1b[0m\x1b[${LIGHT.panel}m\x1b[${LIGHT.faint}m · `);
+    expect(strip(listOf(GROUPED, 1, { palette: LIGHT, cols: 50 }).at(-2)!)).toMatch(/^   FIGXIT   2\/5   tab · enter · esc +$/);
   });
 
-  test("gutter highlights the typed letters in the accent color, on the band too", () => {
-    const colors = themes["en3sis light"](false);
-    const attrOf = (line: string, char: string) => line.split(char)[0]!.match(/\x1b\[([0-9;]*)m$/)?.[1];
-    const plainRow = listOf(GROUPED, 0, { layout: "gutter", palette: colors }, "rel")[5]!;
-    expect(strip(plainRow)).toMatch(/^  ➤ release/);
-    expect(attrOf(plainRow, "r")).toBe(`1;${colors.accent}`);
-    expect(plainRow).toContain(`\x1b[1;${colors.accent}me\x1b[0m`);
-    expect(plainRow).toContain(`\x1b[1;${colors.accent}ml\x1b[0m`);
-    expect(plainRow).not.toContain(`\x1b[1;${colors.accent}ma`);
-    const band = listOf(GROUPED, 3, { layout: "gutter", palette: colors }, "rel")[5]!;
-    expect(band).toContain(`\x1b[1;${colors.accent}mr\x1b[0m\x1b[${colors.band}m\x1b[1m`);
-    expect(listOf(GROUPED, 0, { layout: "panel", palette: colors }, "rel").join("")).not.toContain(`\x1b[1;${colors.accent}m`);
+  test("with an unknown background there is no panel or band, and the bar and bold mark the selection", () => {
+    const colors = brand("true");
+    const lines = listOf(GROUPED, 1, { palette: colors, cols: 80 });
+    expect(lines.join("")).not.toContain("\x1b[48;");
+    expect(strip(lines[0]!)).toBe("  DEVELOP " + "─".repeat(67));
+    expect(lines[2]).toContain(`\x1b[${colors.accent}m▌`);
+    expect(lines[2]).toContain("\x1b[1mt");
+  });
+
+  test("a config file that still has layout is read without an error, and config list leaves it out", () => {
+    expect(parseConfig("layout = gutter\nrows = 4\n")).toEqual({ rows: "4" });
   });
 
   test("the typed letters are found as a prefix, inside the name, or spread out", () => {
@@ -494,21 +478,6 @@ describe("the two layouts", () => {
     expect([...typedAt("dev", "")]).toEqual([]);
   });
 
-  test("the layout setting is read again for the next list, without a restart", () => {
-    const work = temp(mkdtempSync("/tmp/fx"));
-    const before = process.env.FIGXIT_CONFIG;
-    process.env.FIGXIT_CONFIG = join(work, "config");
-    try {
-      expect(look(80, 24, "xterm-256color").layout).toBe("panel");
-      setSetting("layout", "gutter");
-      expect(look(80, 24, "xterm-256color").layout).toBe("gutter");
-      setSetting("layout", "panel");
-      expect(look(80, 24, "xterm-256color").layout).toBe("panel");
-    } finally {
-      if (before === undefined) delete process.env.FIGXIT_CONFIG;
-      else process.env.FIGXIT_CONFIG = before;
-    }
-  });
 });
 
 describe("group headers", () => {
@@ -526,7 +495,7 @@ describe("group headers", () => {
       expect(view.lines[view.selected]).toBe(GROUPED[at]!);
       expect(view.lines[view.selected]!.heading).toBeUndefined();
     }
-    expect(strip(listOf(GROUPED, 2, {}).at(-1)!)).toMatch(/3\/5$/);
+    expect(strip(listOf(GROUPED, 2, {}).at(-1)!)).toContain("   3/5   ");
   });
 
   test("a header goes away when filtering empties its group", () => {
@@ -546,6 +515,6 @@ describe("group headers", () => {
     expect(labels(back)).toEqual(["# Develop", "test", "lint"]);
     for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
     const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
-    expect([screen.text(1), screen.text(2), screen.text(3)].map((line) => line.trim().split(/\s+/).slice(0, 2).join(" "))).toEqual(["Deploy", "➤ release", "➤ stage"]);
+    expect([screen.text(1), screen.text(2), screen.text(3)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(48), "▌ ➤ release", "▌ ➤ stage"]);
   });
 });

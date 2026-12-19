@@ -2,10 +2,8 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { settings, setSetting, userConfig, valid } from "./config";
-import { body, windowed, type Layout, type Row } from "./inline";
 import { accent, palette } from "./palette";
-import { depth, look as listLook } from "./render";
-import { CAUTION, verbIcon } from "./verbs";
+import { depth } from "./render";
 
 export interface Deps {
   names: string[];
@@ -56,12 +54,11 @@ interface Look {
 
 type Segment = [string, string];
 
-export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--layout panel|gutter] [--yes]
+export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--yes]
 
 With no options, figxit setup asks which shells load figxit and how the list looks.
   --shell   Shells to set up, comma separated. Default: your login shell
   --ui      inline (default) or popup, the IDE-style list
-  --layout  panel (default) or gutter, the look of the inline list
   --yes     Apply without asking. Needed when input is not a terminal`;
 
 const shown = (path: string) => (path.startsWith(homedir() + "/") ? "~" + path.slice(homedir().length) : path);
@@ -102,20 +99,16 @@ export function initLine(shell: string, command: string[]): string {
   return shell === "fish" ? `status is-interactive; and ${quoted} init fish | source` : `eval "$(${quoted} init ${shell})"`;
 }
 
-export function plan(chosen: Shell[], ui: string, command: string[], platform = process.platform, layout: Layout = "panel"): Change[] {
+export function plan(chosen: Shell[], ui: string, command: string[], platform = process.platform): Change[] {
   const changes = chosen.map((shell): Change => {
     const text = initLine(shell.name, command);
     if (shell.stale) return { action: "fix", file: shell.file, text, shell: shell.name, from: shell.stale };
     if (shell.found) return { action: "keep", file: shell.file, text: "already set up", shell: shell.name };
     return { action: "add", file: shell.file, text, shell: shell.name };
   });
-  const current = settings();
-  const write = (key: "ui" | "layout", value: string) => {
-    const same = current[key].source === "user" && current[key].value === value;
-    changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `${key} = ${value}` });
-  };
-  write("ui", ui);
-  if (ui === "inline") write("layout", layout);
+  const current = settings().ui;
+  const same = current.source === "user" && current.value === ui;
+  changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `ui = ${ui}` });
   if (ui === "popup") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
     if (platform === "darwin") changes.push({ action: "run", file: "", text: "ask for Accessibility access", step: "access" });
@@ -145,10 +138,7 @@ function lastByte(file: string): number | null {
 
 export function apply(change: Change): string | null {
   try {
-    if (change.action === "write") {
-      const [key, value] = change.text.split(" = ");
-      return setSetting(key as "ui" | "layout", value!);
-    }
+    if (change.action === "write") return setSetting("ui", change.text.split(" = ")[1]!);
     if (change.action === "add") {
       mkdirSync(dirname(change.file), { recursive: true });
       const last = lastByte(change.file);
@@ -197,27 +187,11 @@ export function parseKeys(text: string): string[] {
   return keys;
 }
 
-function currentLayout(): Layout {
-  return settings().layout.value as Layout;
-}
-
 function lookNow(color: boolean): Look {
   const theme = settings().theme.value;
   const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
   const colors = palette(theme, level);
   return { accent: accent(theme, level), select: colors.select, dim: colors.dim, color };
-}
-
-export const SAMPLE: Row[] = [
-  { label: "dev", detail: "Start the dev server", group: "Develop", ...verbIcon("dev") },
-  { label: "test", detail: "Run the tests", group: "Develop", ...verbIcon("test") },
-  { label: "release", detail: "Publish a release", group: "Deploy", ...verbIcon("release"), tint: CAUTION },
-];
-
-export function preview(layout: Layout, width: number, env: Record<string, string | undefined> = process.env): string[] {
-  const shape = { ...listLook(Math.max(20, Math.min(width, 90)), 40, env.TERM ?? "", env.COLORTERM ?? "", env.COLORFGBG ?? "", layout), hints: true, rows: 6 };
-  const view = windowed(SAMPLE, 0, 0, shape.rows);
-  return ["~/project > make", ...body(view.lines, view.selected, { index: 0, total: SAMPLE.length }, shape)];
 }
 
 function render(segments: Segment[], width: number, look: Look): string {
@@ -249,10 +223,8 @@ function screen(io: Io) {
 
 interface Question {
   step: number;
-  total: number;
   question: string;
   before?: Segment[][];
-  after?: (cursor: number) => string[];
   options: { text: string; note?: string; more?: string; locked?: boolean }[];
   multi: boolean;
   hint: string;
@@ -264,7 +236,7 @@ async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, step: Qu
   const wide = Math.max(...step.options.map((option) => option.text.length)) + (step.multi ? 6 : 2);
   for (;;) {
     const lines: Segment[][] = [
-      [[look.accent, "figxit setup"], ["", "  "], [look.dim, `step ${step.step} of ${step.total}`]],
+      [[look.accent, "figxit setup"], ["", "  "], [look.dim, `step ${step.step} of 3`]],
       [],
       [[look.accent, step.question]],
       [],
@@ -279,8 +251,7 @@ async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, step: Qu
       [],
       [[look.dim, step.hint]],
     ];
-    const extra = step.after ? ["", ...step.after(cursor).map((line) => "  " + (look.color ? line : line.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")))] : [];
-    draw.draw([...lines.map((line) => render(line, io.width() - 1, look)), ...extra]);
+    draw.draw(lines.map((line) => render(line, io.width() - 1, look)));
     const { value: key, done } = await io.keys.next();
     if (done || key === "cancel") return "cancel";
     if (key === "interrupt") return "interrupt";
@@ -301,7 +272,7 @@ function shellNote(shell: Shell): string {
   return shell.login ? "login shell" : "";
 }
 
-export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[], layout: Layout = "panel"): Promise<Change[] | "cancel" | "interrupt"> {
+export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[]): Promise<Change[] | "cancel" | "interrupt"> {
   const draw = screen(io);
   const finish = (answer: "cancel" | "interrupt") => {
     draw.erase();
@@ -310,7 +281,6 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const versions = Math.max(...shells.map((shell) => shell.version.length));
   const first = await ask(io, look, draw, {
     step: 1,
-    total: ui === "inline" ? 4 : 3,
     question: "Which shells should load figxit?",
     options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${shown(shell.file)}`, note: shellNote(shell), locked: shell.old })),
     multi: true,
@@ -322,7 +292,6 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const note = popupNote(process.platform);
   const second = await ask(io, look, draw, {
     step: 2,
-    total: ui === "inline" ? 4 : 3,
     question: "How should the list appear?",
     options: [
       { text: "Inline: under the prompt, works everywhere (SSH, tmux)" },
@@ -332,27 +301,9 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
     hint: "↑↓ move · enter choose · esc cancel",
   }, Math.max(0, styles.indexOf(ui)), new Set());
   if (typeof second === "string") return finish(second);
-  const style = styles[second.cursor]!;
-  const total = style === "inline" ? 4 : 3;
-  const layouts: Layout[] = ["panel", "gutter"];
-  let picked: Layout = layout;
-  if (style === "inline") {
-    const looks = await ask(io, look, draw, {
-      step: 3,
-      total,
-      question: "How should the list look?",
-      options: [{ text: "panel: a tinted panel under the prompt" }, { text: "gutter: a bar on the selected row, like fzf" }],
-      after: (cursor) => preview(layouts[cursor]!, io.width() - 3),
-      multi: false,
-      hint: "↑↓ move · enter choose · esc cancel",
-    }, Math.max(0, layouts.indexOf(layout)), new Set());
-    if (typeof looks === "string") return finish(looks);
-    picked = layouts[looks.cursor]!;
-  }
-  const changes = plan(chosen, style, command, process.platform, picked);
+  const changes = plan(chosen, styles[second.cursor]!, command);
   const third = await ask(io, look, draw, {
-    step: total,
-    total,
+    step: 3,
     question: "Apply these changes?",
     before: reviewLines(changes).map((line, at) => [[changes[at]!.action === "keep" ? look.dim : "", `  ${line}`]]),
     options: [{ text: "Apply" }, { text: "Cancel" }],
@@ -367,7 +318,6 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
 interface Flags {
   shells?: string[];
   ui?: string;
-  layout?: Layout;
   yes: boolean;
   help: boolean;
 }
@@ -387,10 +337,6 @@ function parseFlags(args: string[]): Flags | string {
       const ui = value();
       if (!ui || !valid("ui", ui)) return "--ui takes inline or popup";
       flags.ui = ui;
-    } else if (name === "--layout") {
-      const layout = value();
-      if (!layout || !valid("layout", layout)) return "--layout takes panel or gutter";
-      flags.layout = layout as Layout;
     } else return `unknown option ${args[at]}`;
   }
   return flags;
@@ -479,7 +425,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
       console.error(`figxit setup: ${problem}, pick shells with --shell`);
       return 1;
     }
-    return finish(plan(chosen, ui, command, process.platform, flags.layout ?? currentLayout()), wanted, deps, look, command);
+    return finish(plan(chosen, ui, command, process.platform), wanted, deps, look, command);
   }
   if (shells.length === 0) {
     console.error("figxit setup: no zsh, bash or fish was found");
@@ -488,7 +434,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const own = io ? null : terminal();
   let result: Awaited<ReturnType<typeof wizard>>;
   try {
-    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command, flags.layout ?? currentLayout());
+    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command);
   } finally {
     own?.restore();
   }

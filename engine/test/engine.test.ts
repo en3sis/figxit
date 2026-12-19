@@ -1407,15 +1407,15 @@ describe("a command that is not installed", () => {
   };
 
   test("still lists its subcommands, with a note that it is not installed", async () => {
-    expect(await noteOf("fxmissing ", () => false)).toEqual({ note: "fxmissing is not installed", labels: ["start", "stop"] });
-    expect((await noteOf("fxmissing st", () => false)).note).toBe("fxmissing is not installed");
-    expect((await noteOf("fxmissing", () => false)).note).toBe("fxmissing is not installed");
-    expect((await noteOf("sudo fxmissing ", () => false)).note).toBe("fxmissing is not installed");
+    expect(await noteOf("fxmissing ", () => false)).toEqual({ note: "fxmissing isn't installed. Options come from its spec.", labels: ["start", "stop"] });
+    expect((await noteOf("fxmissing st", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
+    expect((await noteOf("fxmissing", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
+    expect((await noteOf("sudo fxmissing ", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
   });
 
   test("an alias names the command it stands for", async () => {
     const aliases = new Map([["fm", "fxmissing"]]);
-    expect((await noteOf("fm ", (name) => name === "fm", aliases)).note).toBe("fxmissing is not installed");
+    expect((await noteOf("fm ", (name) => name === "fm", aliases)).note).toBe("fxmissing isn't installed. Options come from its spec.");
   });
 
   test("no note when the command is installed, or when the shell has not said what is", async () => {

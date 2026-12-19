@@ -2,9 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { body, windowed } from "../src/inline";
-import { look } from "../src/render";
-import { figxitCommand, parseKeys, plan, popupNote, preview, reviewLines, SAMPLE, unresolved, setup, type Deps } from "../src/setup";
+import { figxitCommand, parseKeys, plan, popupNote, reviewLines, unresolved, setup, type Deps } from "../src/setup";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -49,17 +47,13 @@ test("a second run keeps the lines that are already there", () => {
   expect(again.code).toBe(0);
   expect(again.out).toContain("keep   ~/.zshrc");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
-  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\nlayout = panel\n");
+  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\n");
 });
 
-test("--layout picks the look with --yes, and a bad value writes nothing", () => {
+test("--layout is no longer an option", () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
-  expect(run(work, ["--layout", "fzf", "--yes"]).err).toContain("--layout takes panel or gutter");
+  expect(run(work, ["--layout", "gutter", "--yes"]).err).toContain("unknown option --layout");
   expect(readdirSync(work)).toEqual([]);
-  expect(run(work, ["--shell", "zsh", "--layout", "gutter", "--yes"]).code).toBe(0);
-  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\nlayout = gutter\n");
-  expect(run(work, ["--shell", "zsh", "--yes"]).out).toMatch(/keep +\S+ +layout = gutter/);
-  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\nlayout = gutter\n");
 });
 
 test("a line that points to a missing figxit is replaced in place", () => {
@@ -152,14 +146,13 @@ function keys(...list: string[]) {
   return { io: { keys: next(), write: (text: string) => void (screen += text), width: () => 200 }, screen: () => screen };
 }
 
-test("inline has four steps with the look, the review shows it, and Cancel writes nothing", async () => {
+test("the three steps show the review, and Cancel writes nothing", async () => {
   const shells = deps();
-  const typed = keys("enter", "enter", "down", "enter", "down", "enter");
+  const typed = keys("enter", "enter", "down", "enter");
   expect(await setup([], shells, typed.io)).toBe(1);
-  expect(typed.screen()).toContain("step 3 of 4");
-  expect(typed.screen()).toContain("How should the list look?");
-  expect(typed.screen()).toContain("step 4 of 4");
-  expect(typed.screen()).toContain("layout = gutter");
+  expect(typed.screen()).toContain("step 3 of 3");
+  expect(typed.screen()).not.toContain("How should the list look?");
+  expect(typed.screen()).not.toContain("layout");
   expect(typed.screen()).toContain('add to ');
   expect(typed.screen()).toContain('eval "$(figxit init zsh)"');
   expect(typed.screen()).toContain("ui = inline");
@@ -186,35 +179,6 @@ test("space adds bash, down picks the popup, and Apply writes both shells and ru
   expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = popup\n");
   expect(shells.prepared).toEqual(process.platform === "darwin" ? ["helper", "access"] : ["helper"]);
   expect(shells.doctors).toBe(1);
-});
-
-test("IDE-style skips the look step", async () => {
-  const typed = keys("enter", "down", "enter", "down", "enter");
-  expect(await setup([], deps(), typed.io)).toBe(1);
-  expect(typed.screen()).toContain("step 3 of 3");
-  expect(typed.screen()).not.toContain("How should the list look?");
-  expect(typed.screen()).not.toContain("layout = ");
-});
-
-test("the look step draws a preview through the list renderer, and redraws it when the selection moves", async () => {
-  const env = { TERM: "xterm-256color", COLORTERM: "", COLORFGBG: "" };
-  for (const layout of ["panel", "gutter"] as const) {
-    const shape = { ...look(60, 40, env.TERM, "", "", layout), hints: true, rows: 6 };
-    const view = windowed(SAMPLE, 0, 0, 6);
-    expect(preview(layout, 60, env)).toEqual(["~/project > make", ...body(view.lines, view.selected, { index: 0, total: 3 }, shape)]);
-  }
-  const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
-  const panel = preview("panel", 60, env).map(strip);
-  expect(panel.slice(0, 6)).toEqual(["~/project > make", "    Develop", expect.stringMatching(/^  ▶ dev +Start the dev server/), expect.stringMatching(/^  ✓ test/), "    Deploy", expect.stringMatching(/^  ➤ release/)]);
-  expect(preview("gutter", 90, env).map(strip).at(-1)).toBe("figxit 1/3 ── ↑↓ move · tab insert · enter run · esc close");
-  const typed = keys("enter", "enter", "down", "cancel");
-  await setup([], deps(), typed.io);
-  const [before, after] = typed.screen().split("How should the list look?").slice(1).map(strip);
-  expect(before).toContain("Develop");
-  expect(before).not.toContain("▌");
-  expect(after).toContain("▌ ▶ dev");
-  expect(after).not.toContain("▌ ✓ test");
-  expect(after).toContain("figxit 1/3 ─");
 });
 
 test("--yes refuses a login shell that is too old and writes nothing", async () => {
