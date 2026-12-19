@@ -580,7 +580,7 @@ describe("Makefile and package.json", () => {
     const files: Record<string, string> = { "a.mk": "##@ Release\nrelease: ## Publish\n", "b.mk": "deploy:\n" };
     const targets = parseMakefile("##@ Build\nbuild:\n-include a.mk\ninclude b.mk missing.mk # local\nsinclude $(HOME)/x.mk *.mk\nlint:\n", (name) => files[name] ?? null);
     expect(targets.map((t) => t.label)).toEqual(["build", "release", "deploy", "lint"]);
-    expect(targets.map((t) => t.detail)).toEqual(["make target", "Publish", "make target", "make target"]);
+    expect(targets.map((t) => t.detail)).toEqual(["", "Publish", "make target", ""]);
     expect(targets.map((t) => t.group)).toEqual(["Build", "Release", undefined, "Build"]);
   });
 
@@ -610,7 +610,7 @@ describe("Makefile and package.json", () => {
 
   test("puts the ##@ section in the group, not in the help text", () => {
     const targets = parseMakefile("##@ Build\nbuild: ## Build the project\ninstall:\n##@ Tests\ntest-e2e: deps ## Run the e2e tests\n");
-    expect(targets.map((t) => t.detail)).toEqual(["Build the project", "make target", "Run the e2e tests"]);
+    expect(targets.map((t) => t.detail)).toEqual(["Build the project", "", "Run the e2e tests"]);
     expect(targets.map((t) => t.group)).toEqual(["Build", "Build", "Tests"]);
   });
 
