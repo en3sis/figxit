@@ -119,7 +119,7 @@ export async function check(now: number, base = releaseBase(), file = stateFile(
   return state;
 }
 
-export function background(state: UpdateState, kind: Install, file = stateFile()): boolean {
+export function startAutoUpdate(state: UpdateState, kind: Install, file = stateFile()): boolean {
   const latest = state.latest;
   if (settings().updates.value !== "auto" || !autoInstalls(kind) || !latest || !newer(latest, version) || state.attempted === latest) return false;
   state.attempted = latest;

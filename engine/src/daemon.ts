@@ -10,9 +10,9 @@ import { settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
-import { accent } from "./palette";
+import { accent, palette } from "./palette";
 import { chooseUi, depth, hintsFrom, look, type Hints } from "./render";
-import { background, check, install, notice, readState, type UpdateState } from "./update";
+import { check, install, notice, readState, startAutoUpdate, type UpdateState } from "./update";
 import { reachable, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
@@ -173,7 +173,7 @@ function noteHistory() {
 }
 
 async function quit() {
-  await helper.notify({ cmd: "hide" });
+  await helper.sendIfConnected({ cmd: "hide" });
   process.exit(0);
 }
 
@@ -239,7 +239,7 @@ const HOUR = 60 * 60 * 1000;
 
 async function checkUpdates() {
   updates = await check(Date.now());
-  background(updates, installed);
+  startAutoUpdate(updates, installed);
 }
 
 function announce(s: Session) {
@@ -247,11 +247,12 @@ function announce(s: Session) {
   const found = notice(updates, installed, Date.now());
   if (!found || s.noticed === found.key) return;
   s.noticed = found.key;
-  const term = s.hints.term;
-  const shape = look(80, 24, term, s.hints.colorterm);
+  const all = settings();
+  const level = depth(s.hints.term, s.hints.colorterm);
+  const dim = palette(all.theme.value, level, undefined, "", all.panel.value === "tint").dim;
+  const bright = accent(all.theme.value, level);
   const sgr = (codes: string, text: string) => (codes ? `\x1b[${codes}m${text}\x1b[0m` : text);
-  const bright = accent(settings().theme.value, depth(term, s.hints.colorterm));
-  s.socket.write(`M${SEP}${sgr(shape.palette.dim, found.before)}${sgr(bright, found.version)}${sgr(shape.palette.dim, found.after)}\n`);
+  s.socket.write(`M${SEP}${sgr(dim, found.before)}${sgr(bright, found.version)}${sgr(dim, found.after)}\n`);
 }
 
 const POPUP_DETAIL = 64;
@@ -594,7 +595,7 @@ export async function daemon() {
     }, WATCH_MS);
   }
   count(0);
-  helper.notify({ cmd: "hide" });
+  helper.sendIfConnected({ cmd: "hide" });
   try {
     serve();
     chmodSync(SOCK, 0o600);

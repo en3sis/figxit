@@ -74,7 +74,7 @@ export class Helper {
     return false;
   }
 
-  async notify(message: object): Promise<void> {
+  async sendIfConnected(message: object): Promise<void> {
     if (this.socket || (await this.open())) this.socket?.write(JSON.stringify(message) + "\n");
   }
 

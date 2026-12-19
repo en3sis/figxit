@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { autoInstalls, availableUpdate, background, check, DAY, due, install, newer, notice, readState, updateDetail, upgradeCommand } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, newer, notice, readState, updateDetail, upgradeCommand } from "../src/update";
 
 describe("update", () => {
   test("compares versions by number", () => {
@@ -82,10 +82,10 @@ describe("update checks", () => {
   test("auto installs only an install of its own on Linux, and tries each version once", () => {
     writeFileSync(process.env.FIGXIT_CONFIG!, "updates = auto\n");
     expect([autoInstalls("own", "linux"), autoInstalls("own", "darwin"), autoInstalls("brew", "linux"), autoInstalls("package", "linux"), autoInstalls("source", "linux")]).toEqual([true, false, false, false, false]);
-    expect(background({ latest: "99.0.0" }, "brew", state)).toBe(false);
-    expect(background({ latest: "99.0.0", attempted: "99.0.0" }, "own", state)).toBe(false);
+    expect(startAutoUpdate({ latest: "99.0.0" }, "brew", state)).toBe(false);
+    expect(startAutoUpdate({ latest: "99.0.0", attempted: "99.0.0" }, "own", state)).toBe(false);
     writeFileSync(process.env.FIGXIT_CONFIG!, "updates = notify\n");
-    expect(background({ latest: "99.0.0" }, "own", state)).toBe(false);
+    expect(startAutoUpdate({ latest: "99.0.0" }, "own", state)).toBe(false);
     expect(() => readFileSync(state)).toThrow();
   });
 
