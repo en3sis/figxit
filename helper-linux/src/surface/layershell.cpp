@@ -4,9 +4,10 @@
 #include <QScreen>
 #include <QWindow>
 
-LayerShellSurface::LayerShellSurface(QWindow *window)
+LayerShellSurface::LayerShellSurface(QWindow *window, QString desktop)
     : m_window(window)
     , m_layer(LayerShellQt::Window::get(window))
+    , m_desktop(std::move(desktop))
 {
     m_layer->setLayer(LayerShellQt::Window::LayerOverlay);
     m_layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);

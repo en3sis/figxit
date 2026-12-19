@@ -11,7 +11,7 @@ static qreal cellPoints(std::optional<double> px, qreal scale, qreal estimate)
     return std::abs(scaled - estimate) <= std::abs(raw - estimate) ? scaled : raw;
 }
 
-Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical)
+Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical, qreal spareAbove)
 {
     const bool known = grid.cellPxW && grid.cellPxH;
     if (grid.right && !known) return {};
@@ -29,7 +29,7 @@ Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool ph
         top = base.top();
     } else if (grid.cellPxH) {
         cellH = cellPoints(grid.cellPxH, scale, (base.height() - 2 * padY) / rows);
-        top = base.top() + std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
+        top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
     } else {
         cellH = (base.height() - 2 * padY) / rows;
         top = base.top();
@@ -53,13 +53,13 @@ Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool ph
         cellW = *grid.cellPxW / unit;
         cellH = *grid.cellPxH / unit;
         if (!fills(cellW, cellH)) return {std::nullopt, split(cellW, cellH)};
-        top = base.top() + std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
+        top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
     } else if (grid.pane && !focused && (cellH < 1.6 * cellW || cellH > 3 * cellW)) {
         return {};
     } else if (!grid.pane && !focused && known && !fills(cellW, cellH)) {
         return {std::nullopt, split(cellW, cellH)};
     }
-    if (grid.right) top = base.top() + std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
+    if (grid.right) top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
 
     Placement placement;
     placement.source = source;

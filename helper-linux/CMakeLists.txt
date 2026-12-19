@@ -14,6 +14,7 @@ find_package(LayerShellQt 6.6 REQUIRED)
 
 add_library(figxit-core STATIC
   src/helper.cpp
+  src/hyprland.cpp
   src/icons.cpp
   src/owners.cpp
   src/popup.cpp
@@ -36,6 +37,7 @@ add_executable(figxit-helper
   src/backends.cpp
   src/accessibility.cpp
   src/locator/gnome.cpp
+  src/locator/hyprland.cpp
   src/locator/kwin.cpp
   src/surface/gnome.cpp
   src/surface/layershell.cpp
@@ -65,4 +67,7 @@ if(TARGET Qt6::Test)
   add_executable(updater_test tests/updater_test.cpp)
   target_link_libraries(updater_test PRIVATE figxit-core Qt6::Test)
   add_test(NAME updater COMMAND updater_test)
+  add_executable(hyprland_test tests/hyprland_test.cpp)
+  target_link_libraries(hyprland_test PRIVATE figxit-core Qt6::Test)
+  add_test(NAME hyprland COMMAND hyprland_test)
 endif()

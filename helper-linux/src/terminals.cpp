@@ -1,22 +1,91 @@
 #include "terminals.h"
 
+#include <QDir>
+#include <QFile>
+#include <QRegularExpression>
+
 namespace
 {
 
 struct Known {
     const char *appId;
-    TerminalProfile profile;
+    bool devicePixels;
+    qreal spareAbove;
+    const char *config;
+    QPointF (*padding)(const QString &);
 };
 
 const Known known[] = {
-    {"com.mitchellh.ghostty", {.devicePixels = true}},
+    {"com.mitchellh.ghostty", true, 0, "ghostty/config", &ghosttyPadding},
+    {"foot", true, 0, "foot/foot.ini", &footPadding},
+    {"footclient", true, 0, "foot/foot.ini", &footPadding},
+    {"Alacritty", true, 0, "alacritty/alacritty.toml", &alacrittyPadding},
+    {"kitty", true, 0.5, "kitty/kitty.conf", &kittyPadding},
 };
+
+QString readConfig(const char *path)
+{
+    QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (!config.startsWith(QLatin1Char('/'))) config = QDir::homePath() + QStringLiteral("/.config");
+    QFile file(config + QLatin1Char('/') + QLatin1String(path));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+QString lastMatch(const QString &text, const QString &pattern)
+{
+    QString value;
+    QRegularExpressionMatchIterator matches = QRegularExpression(pattern, QRegularExpression::MultilineOption).globalMatch(text);
+    while (matches.hasNext()) value = matches.next().captured(1);
+    return value;
+}
 
 }
 
 TerminalProfile terminalProfile(const QString &appId)
 {
     for (const Known &terminal : known)
-        if (appId == QLatin1String(terminal.appId)) return terminal.profile;
+        if (appId == QLatin1String(terminal.appId)) return {terminal.devicePixels, terminal.padding(readConfig(terminal.config)), terminal.spareAbove};
     return {};
+}
+
+QPointF footPadding(const QString &ini)
+{
+    QString section;
+    QPointF pad;
+    for (const QString &raw : ini.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1Char('['))) section = line;
+        if (!section.isEmpty() && section != QLatin1String("[main]")) continue;
+        static const QRegularExpression padLine(QStringLiteral("^pad\\s*=\\s*(\\d+)x(\\d+)"));
+        const QRegularExpressionMatch match = padLine.match(line);
+        if (match.hasMatch()) pad = QPointF(match.captured(1).toDouble(), match.captured(2).toDouble());
+    }
+    return pad;
+}
+
+QPointF alacrittyPadding(const QString &toml)
+{
+    const QString block = lastMatch(toml, QStringLiteral("^\\s*padding\\s*=\\s*\\{([^}]*)\\}"));
+    const auto axis = [&](QLatin1Char name) {
+        QString value = lastMatch(toml, QStringLiteral("^\\s*padding\\.%1\\s*=\\s*(\\d+)").arg(name));
+        if (value.isEmpty()) value = lastMatch(block, QStringLiteral("\\b%1\\s*=\\s*(\\d+)").arg(name));
+        return value.toDouble();
+    };
+    return QPointF(axis(QLatin1Char('x')), axis(QLatin1Char('y')));
+}
+
+QPointF kittyPadding(const QString &conf)
+{
+    const QStringList values = lastMatch(conf, QStringLiteral("^\\s*window_padding_width\\s+([\\d. ]+)")).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (values.isEmpty()) return {};
+    const qreal vertical = values.at(0).toDouble() * 4 / 3;
+    const qreal horizontal = values.size() > 1 ? values.at(1).toDouble() * 4 / 3 : vertical;
+    return QPointF(horizontal, vertical);
+}
+
+QPointF ghosttyPadding(const QString &config)
+{
+    const QString x = lastMatch(config, QStringLiteral("^\\s*window-padding-x\\s*=\\s*(\\d+)"));
+    const QString y = lastMatch(config, QStringLiteral("^\\s*window-padding-y\\s*=\\s*(\\d+)"));
+    return QPointF(x.isEmpty() ? 2 : x.toDouble(), y.isEmpty() ? 2 : y.toDouble());
 }

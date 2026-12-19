@@ -31,6 +31,14 @@ private Q_SLOTS:
         QCOMPARE(result.placement->yTop, 80 + 42 + 42);
     }
 
+    void footKeepsItsSpareRowsBelowTheGrid()
+    {
+        const Grid foot = grid(R"({"cols":116,"rows":62,"col":10,"row":5,"cellPxW":14,"cellPxH":33,"padX":14,"padY":14,"pane":true})");
+        const Fit result = ::fit(foot, QRectF(12, 44, 845, 1061), false, 2, true, 0);
+        QCOMPARE(result.placement->x, 96);
+        QCOMPARE(result.placement->yTop, 44 + 14 + 5 * 16.5);
+    }
+
     void halfWidthPaneWithoutAccessibilityIsASplit()
     {
         const Fit result = fit(R"({"cols":58,"rows":33,"col":6,"row":0,"cellPxW":8,"cellPxH":21,"pane":true})");

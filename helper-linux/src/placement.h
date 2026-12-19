@@ -23,7 +23,7 @@ struct Fit {
     bool split = false;
 };
 
-Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical);
+Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical, qreal spareAbove = 1);
 
 QRect popupRect(const Placement &placement, QSize size, const QRect &bounds);
 

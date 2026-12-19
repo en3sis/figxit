@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <algorithm>
+#include <cmath>
 #include <optional>
 
 namespace
@@ -100,6 +102,42 @@ QPalette paletteFromKdeGlobals(const QString &text)
                      pick("[Colors:Selection]ForegroundNormal", QPalette::HighlightedText));
 }
 
+static qreal contrast(const QColor &a, const QColor &b)
+{
+    const auto luminance = [](const QColor &color) {
+        const auto channel = [](qreal c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+        return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF()) + 0.0722 * channel(color.blueF());
+    };
+    const qreal x = luminance(a) + 0.05;
+    const qreal y = luminance(b) + 0.05;
+    return std::max(x, y) / std::min(x, y);
+}
+
+std::optional<QPalette> paletteFromOmarchyColors(const QString &text)
+{
+    QHash<QString, QColor> colors;
+    for (const QString &raw : text.split(QLatin1Char('\n'))) {
+        const qsizetype equals = raw.indexOf(QLatin1Char('='));
+        if (equals < 0) continue;
+        QString value = raw.mid(equals + 1).trimmed();
+        if (value.size() >= 2 && value.startsWith(QLatin1Char('"'))) value = value.mid(1, value.indexOf(QLatin1Char('"'), 1) - 1);
+        const QColor color = QColor::fromString(value);
+        if (color.isValid()) colors.insert(raw.left(equals).trimmed(), color);
+    }
+    const QColor background = colors.value(QStringLiteral("background"));
+    const QColor foreground = colors.value(QStringLiteral("foreground"));
+    if (!background.isValid() || !foreground.isValid()) return std::nullopt;
+    QColor highlight = colors.value(QStringLiteral("accent"));
+    if (!highlight.isValid()) highlight = colors.value(QStringLiteral("selection_background"), colors.value(QStringLiteral("color4"), foreground));
+    const QColor highlighted = contrast(highlight, background) >= contrast(highlight, foreground) ? background : foreground;
+    return paletteOf(background, foreground, background, foreground, background, foreground, highlight, highlighted);
+}
+
+static bool onHyprland()
+{
+    return qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE") || qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("Hyprland"));
+}
+
 QPalette popupPalette(Theme theme)
 {
     if (theme == Theme::System) return desktopPalette();
@@ -110,6 +148,13 @@ QPalette desktopPalette()
 {
     QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
     if (!config.startsWith(QLatin1Char('/'))) config = QDir::homePath() + QStringLiteral("/.config");
+    if (onHyprland()) {
+        for (const char *theme : {"/.local/state/omarchy/current/theme/colors.toml", "/.config/omarchy/current/theme/colors.toml"}) {
+            QFile omarchy(QDir::homePath() + QLatin1String(theme));
+            if (omarchy.open(QIODevice::ReadOnly))
+                if (const std::optional<QPalette> palette = paletteFromOmarchyColors(QString::fromUtf8(omarchy.readAll()))) return *palette;
+        }
+    }
     QFile file(config + QStringLiteral("/kdeglobals"));
     if (file.open(QIODevice::ReadOnly)) {
         const QString text = QString::fromUtf8(file.readAll());

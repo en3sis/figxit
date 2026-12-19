@@ -2,7 +2,7 @@
 
 The engine and the shell scripts run on Linux as they are. What is new is the helper that draws the list under the cursor. It is written with Qt 6 and speaks the same socket protocol as the Swift helper in `helper/`.
 
-Linux support is early. It works on KDE Plasma and on GNOME, on Wayland.
+Linux support is early. It works on KDE Plasma, GNOME and Hyprland (including Omarchy), on Wayland.
 
 ## Where it runs
 
@@ -10,11 +10,12 @@ Linux support is early. It works on KDE Plasma and on GNOME, on Wayland.
 |---|---|
 | KDE Plasma 6.6 or later, Wayland | Works. Tested on Kubuntu 26.04 (Plasma 6.6) |
 | GNOME 50, Wayland | Works through a GNOME Shell extension that the installer adds. Tested in a GNOME 50.1 session on Kubuntu 26.04 |
+| Hyprland 0.57, Omarchy | Works. Tested in the Try Omarchy VM (aarch64) with foot |
 | Other distributions with Plasma or GNOME | Not tested yet. The release build's libraries load on Ubuntu 26.04, Fedora 44, and Arch |
 | bash in Konsole, Ptyxis, and the VS Code terminal | Tested |
 | zsh, fish, tmux, other terminals | Not tested yet |
 | GNOME 49 and older, X11 | Not supported |
-| Sway and other wlroots compositors, Hyprland, niri, COSMIC | Planned |
+| Sway and other wlroots compositors, niri, COSMIC | Planned |
 
 Reports from other setups help: open an issue with what you run and what `figxit doctor` says.
 
@@ -42,6 +43,12 @@ You need [Bun](https://bun.sh), CMake, a C++20 compiler, rsync, Qt 6.5 or later 
 
 ```bash
 sudo apt install cmake g++ rsync qt6-base-dev qt6-svg-dev liblayershellqtinterface-dev
+```
+
+On Arch and Omarchy:
+
+```bash
+sudo pacman -S --needed cmake gcc make rsync qt6-base qt6-svg qt6-wayland layer-shell-qt
 ```
 
 Then build and install:
@@ -97,6 +104,8 @@ Also set `"editor.accessibilitySupport": "off"` in your settings, so VS Code doe
 - **The window**: Wayland does not tell an app where other windows are, so the helper loads a KWin script over D-Bus. The script reports the active window, its pid, its client area without decorations, and its output's scale each time one of them changes. The helper writes the script to `$XDG_RUNTIME_DIR`, never to a shared temp folder, and unloads it when it quits. When another window becomes active, the list closes.
 - **GNOME** has no layer-shell, and only the Shell knows where windows are. The extension in `gnome/` exports `org.figxit.Shell` on the session bus at `/org/figxit/Shell`. It sends `WindowChanged` with the focused window's frame each time it changes. The helper draws the list into an image and sends it with `Show`. The extension shows the image above all windows, in an actor that takes no input. `Version` tells the helper whether the running extension matches it: after an update that changes the extension, GNOME runs the old one until the next login, and `figxit doctor` says so.
 - **The text area**: as on macOS without Accessibility, the shell's text area is taken to sit at the bottom of the window. That holds in Konsole with its menu bar and tab bar. For a terminal that fills only part of a window, like the one in VS Code, the helper follows keyboard focus over AT-SPI and walks up from the focused element to the first one larger than 100 by 100, as the macOS helper does. Chromium reports the web content in device pixels and the native view around it in logical pixels, so comparing the two gives the scale.
+- **Hyprland** has layer-shell, so the list is the same surface as on Plasma. The window comes from Hyprland's sockets in `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE`: `.socket2.sock` reports focus, move, workspace and monitor events, and on each one the helper asks `.socket.sock` for `j/activewindow` and `j/monitors`. Hyprland sends no event for a resize, so the helper also asks each time the list opens. It adds a layer rule over the socket so Hyprland does not animate the `figxit` layer (`hl.layer_rule` with the Lua config, `layerrule` with hyprlang), and adds it again after a config reload. On Omarchy, the colors come from the current theme's `colors.toml` and follow theme changes.
+- **Terminals**: for foot, Alacritty, Kitty and Ghostty, the helper reads the window padding from the terminal's config file, picked by the window's app id. foot, Alacritty and Ghostty keep the spare pixels below the grid, Kitty splits them above and below.
 - **The scale**: Qt reports 2 on an output scaled to 1.45, so the fractional scale comes from KWin.
 - **The colors** come from `kdeglobals`. Elsewhere they are Breeze's, light or dark as the desktop portal's `color-scheme` says. The helper runs with `QT_QPA_PLATFORMTHEME=generic`: the KDE platform theme takes a second or more to load and wants a config file of its own.
 - **The icons**: brand logos are the SVGs in `helper/Resources/icons`, as on macOS. In place of SF Symbols, `icons/sf` has one icon from [Phosphor](https://phosphoricons.com) (MIT, see `icons/sf/LICENSE`) for each `sf:` name the engine sends, named after it.
@@ -109,8 +118,8 @@ What depends on the desktop sits behind three small interfaces, picked in `src/b
 
 | Interface | KDE Plasma | Elsewhere |
 |---|---|---|
-| `WindowLocator` (`src/locator.h`) | KWin script | GNOME: the Shell extension. Sway: `swaymsg -t get_tree`. Hyprland: `hyprctl activewindow` |
-| `PopupSurface` (`src/surface.h`) | layer-shell | GNOME: the Shell extension. layer-shell also works on wlroots compositors, Hyprland, niri, and COSMIC |
+| `WindowLocator` (`src/locator.h`) | KWin script | GNOME: the Shell extension. Hyprland: its IPC sockets. Sway: `swaymsg -t get_tree` |
+| `PopupSurface` (`src/surface.h`) | layer-shell | GNOME: the Shell extension. Hyprland: layer-shell. layer-shell also works on wlroots compositors, niri, and COSMIC |
 | `FocusTracker` (`src/focus.h`) | AT-SPI | The same on any Linux desktop |
 
 Another desktop needs a file in `src/locator/` or `src/surface/` and a line in `src/backends.cpp`. `FIGXIT_WINDOW_BACKEND=kwin` picks a locator by name, and `none` uses none: the list then opens at a fixed place. What a terminal needs, by its app id, goes in `src/terminals.cpp`.
@@ -131,7 +140,7 @@ ctest --test-dir helper-linux/build
 
 `placement_test` is a port of `GeometryTests.swift`. `helper_test` runs the helper with fake desktop parts on Qt's offscreen platform, so it needs no display. `--snapshot-settings out.png [--light | --dark]` renders the Settings window to a PNG.
 
-- `figxit-helper --locate` prints the active window each time KWin reports it.
+- `figxit-helper --locate` prints the active window each time KWin, GNOME or Hyprland reports it.
 - `figxit-helper --snapshot items.json out.png [--light | --dark] [--scale N]` draws a list into a PNG.
 - `FIGXIT_DEBUG=1` logs each placement. `FIGXIT_POPUP_AT=x,y` sets the fixed place used without a locator, 80,80 by default.
 

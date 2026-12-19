@@ -2,6 +2,7 @@
 #include "accessibility.h"
 #include "locator.h"
 #include "locator/gnome.h"
+#include "locator/hyprland.h"
 #include "popup.h"
 #include "locator/kwin.h"
 #include "surface.h"
@@ -29,6 +30,7 @@ struct LocatorBackend {
 const LocatorBackend locators[] = {
     {"kwin", &KWinLocator::available, &make<KWinLocator>},
     {"gnome", &GnomeLocator::available, &make<GnomeLocator>},
+    {"hyprland", &HyprlandLocator::available, &make<HyprlandLocator>},
 };
 
 }
@@ -56,13 +58,14 @@ std::unique_ptr<PopupSurface> makeSurface(ListWindow *window)
         std::fprintf(stderr, "figxit-helper: no way to place the list on %s\n", qPrintable(platform));
         return nullptr;
     }
-    if (KWinLocator::available()) return std::make_unique<LayerShellSurface>(window);
+    if (KWinLocator::available()) return std::make_unique<LayerShellSurface>(window, QStringLiteral("kde"));
+    if (HyprlandLocator::available()) return std::make_unique<LayerShellSurface>(window, QStringLiteral("hyprland"));
     if (GnomeSurface::available()) {
         auto surface = std::make_unique<GnomeSurface>(window);
         if (!surface->ready()) std::fprintf(stderr, "figxit-helper: the Figxit GNOME Shell extension is not running, log out and back in to load it\n");
         return surface;
     }
-    std::fprintf(stderr, "figxit-helper: the list needs KDE Plasma or GNOME, so it does not show on this desktop\n");
+    std::fprintf(stderr, "figxit-helper: the list needs KDE Plasma, GNOME or Hyprland, so it does not show on this desktop\n");
     return nullptr;
 }
 

@@ -117,7 +117,13 @@ Helper::Located Helper::locate(const Grid &grid, const WindowInfo &target)
     located.scale = scaleOf(target, located.screen);
     located.area = m_focus ? m_focus->surface(target.pid, target.client.topLeft()) : std::nullopt;
     const QRectF base = located.area.value_or(QRectF(target.client));
-    located.fitted = fit(grid, base, located.area.has_value(), located.scale, terminalProfile(target.appId).devicePixels);
+    const TerminalProfile terminal = terminalProfile(target.appId);
+    Grid padded = grid;
+    if (grid.padX == 0 && grid.padY == 0) {
+        padded.padX = terminal.padding.x();
+        padded.padY = terminal.padding.y();
+    }
+    located.fitted = fit(padded, base, located.area.has_value(), located.scale, terminal.devicePixels, terminal.spareAbove);
     return located;
 }
 
