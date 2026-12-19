@@ -215,7 +215,7 @@ export const SAMPLE: Row[] = [
 ];
 
 export function preview(layout: Layout, width: number, env: Record<string, string | undefined> = process.env): string[] {
-  const shape = { ...listLook(Math.max(20, Math.min(width, 72)), 40, env.TERM ?? "", env.COLORTERM ?? "", env.COLORFGBG ?? ""), layout, hints: true, rows: 6 };
+  const shape = { ...listLook(Math.max(20, Math.min(width, 72)), 40, env.TERM ?? "", env.COLORTERM ?? "", env.COLORFGBG ?? "", layout), hints: true, rows: 6 };
   const view = windowed(SAMPLE, 0, 0, shape.rows);
   return ["~/project > make", ...body(view.lines, view.selected, { index: 0, total: SAMPLE.length }, shape)];
 }
@@ -479,7 +479,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
       console.error(`figxit setup: ${problem}, pick shells with --shell`);
       return 1;
     }
-    return finish(plan(chosen, ui, command, process.platform, flags.layout ?? "panel"), wanted, deps, look, command);
+    return finish(plan(chosen, ui, command, process.platform, flags.layout ?? currentLayout()), wanted, deps, look, command);
   }
   if (shells.length === 0) {
     console.error("figxit setup: no zsh, bash or fish was found");

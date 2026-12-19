@@ -197,7 +197,7 @@ test("IDE-style skips the look step", async () => {
 test("the look step draws a preview through the list renderer, and redraws it when the selection moves", async () => {
   const env = { TERM: "xterm-256color", COLORTERM: "", COLORFGBG: "" };
   for (const layout of ["panel", "gutter"] as const) {
-    const shape = { ...look(60, 40, env.TERM, "", ""), layout, hints: true, rows: 6 };
+    const shape = { ...look(60, 40, env.TERM, "", "", layout), hints: true, rows: 6 };
     const view = windowed(SAMPLE, 0, 0, 6);
     expect(preview(layout, 60, env)).toEqual(["~/project > make", ...body(view.lines, view.selected, { index: 0, total: 3 }, shape)]);
   }
