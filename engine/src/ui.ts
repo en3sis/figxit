@@ -56,14 +56,23 @@ export function depth(term: string, colorterm: string): Depth {
   return colorterm === "truecolor" || colorterm === "24bit" ? "true" : "256";
 }
 
-export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", shade = ""): Look {
+export function nerdTerminal(...names: string[]): boolean {
+  return names.some((name) => /ghostty|kitty|wezterm/i.test(name));
+}
+
+function iconSet(value: string, basic: boolean, nerd: boolean): Look["icons"] {
+  if (value !== "auto") return value as Look["icons"];
+  return basic ? "ascii" : nerd ? "nerd" : "unicode";
+}
+
+export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", shade = "", outer: string[] = []): Look {
   const all = settings();
   const basic = basicTerminal(term);
   return {
     cols,
     lines,
     rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
-    icons: basic && all.icons.source === "default" ? "ascii" : (all.icons.value as Look["icons"]),
+    icons: iconSet(all.icons.value, basic, nerdTerminal(term, ...outer)),
     hints: all.hints.value === "on",
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint" }),
     enter: all.enter.value as Look["enter"],

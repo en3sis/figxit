@@ -1,8 +1,10 @@
 import { statSync } from "node:fs";
+import { dirname } from "node:path";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
+import { tilde } from "./paths";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
 import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
@@ -133,6 +135,11 @@ function pathLike(token: string): boolean {
   return token.includes("/") || token.startsWith(".") || token.startsWith("~");
 }
 
+function folderOf(name: string): string {
+  const found = Bun.which(name);
+  return found ? tilde(dirname(found)) : "";
+}
+
 function iconFor(label: string, depth: number, command: string | undefined): Icon {
   if (depth === 0) return commandIcon(label) ?? (label === "make" ? ICONS.target : ICONS.command);
   if (label.startsWith("-")) return ICONS.flag;
@@ -216,7 +223,7 @@ async function offer(
       .filter((item) => item.icon !== ICONS.folder.icon && item.icon !== ICONS.file.icon)
       .map((item) => ({ ...item, insert: ` ${item.insert ?? `${item.label} `}` }));
     if (rows.length === 0) return null;
-    const run: Candidate = { label: head, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true };
+    const run: Candidate = { label: head, detail: "run as typed", score: 0, icon: "sf:return", tint: "3A3A3C", run: true };
     return { items: [run, ...rows].slice(0, MAX_ITEMS), remove: 0, tokenStart: cursor, lead: 1 };
   };
   const first = ahead(next.now);
@@ -388,7 +395,7 @@ async function complete(
       }
       add({
         label: token,
-        detail: depth === 0 ? "command" : "history",
+        detail: depth === 0 ? folderOf(token) : "",
         pick: depth === 0,
         score: stat.score,
         ...iconFor(token, depth, command),
@@ -443,7 +450,7 @@ async function complete(
     if (items.length === 0 && (!exact || held || here)) return null;
 
     items.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
-    if (exact && !held) items.unshift({ label: prefix, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
+    if (exact && !held) items.unshift({ label: prefix, detail: "run as typed", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
     return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
   };
 

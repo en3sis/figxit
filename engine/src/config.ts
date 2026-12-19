@@ -7,7 +7,7 @@ export const SETTINGS = {
   ui: { values: ["inline", "popup"] },
   rows: { values: [] },
   enter: { values: ["run", "insert"] },
-  icons: { values: ["unicode", "nerd", "ascii"] },
+  icons: { values: ["auto", "unicode", "nerd", "ascii"] },
   hints: { values: ["on", "off"] },
   theme: { values: ["auto", "omarchy", "en3sis", "terminal"] },
   updates: { values: ["notify", "auto", "off"] },

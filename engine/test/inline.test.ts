@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, capacity, frame, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, capacity, fit, frame, glyph, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
 import { chooseUi, hintsFrom, look } from "../src/ui";
 import { parseConfig, setSetting } from "../src/config";
@@ -123,8 +123,8 @@ describe("the inline list", () => {
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
     expect(screen.text(1)).toBe("");
-    expect(screen.text(2)).toMatch(/^  ▌ ⎇ checkout +Switch branches$/);
-    expect(screen.text(5)).toMatch(/^  ▌ ✗ clean +Remove untracked files$/);
+    expect(screen.text(2)).toMatch(/^  ▌ ↱ checkout +Switch branches$/);
+    expect(screen.text(5)).toMatch(/^  ▌ ✖ clean +Remove untracked files$/);
     expect(screen.text(6)).toBe("");
     expect(screen.text(7)).toBe("   FIGXIT   1/4   tab · enter · esc");
     expect(screen.text(8)).toBe("");
@@ -233,6 +233,33 @@ describe("the inline list", () => {
       if (before === undefined) delete process.env.FIGXIT_CONFIG;
       else process.env.FIGXIT_CONFIG = before;
     }
+  });
+
+  test("icons are Nerd Font glyphs in Ghostty, kitty and WezTerm, also under tmux, and an icons setting wins", () => {
+    const work = temp(mkdtempSync("/tmp/fx"));
+    const before = process.env.FIGXIT_CONFIG;
+    process.env.FIGXIT_CONFIG = join(work, "config");
+    try {
+      expect(look(80, 24, "xterm-ghostty").icons).toBe("nerd");
+      expect(look(80, 24, "xterm-kitty").icons).toBe("nerd");
+      expect(look(80, 24, "xterm-256color", "", "", "", ["WezTerm"]).icons).toBe("nerd");
+      expect(look(80, 24, "tmux-256color", "", "", "", ["tmux", "xterm-ghostty "]).icons).toBe("nerd");
+      expect(look(80, 24, "xterm-256color", "", "", "", ["Apple_Terminal"]).icons).toBe("unicode");
+      expect(look(80, 24, "linux").icons).toBe("ascii");
+      setSetting("icons", "unicode");
+      expect(look(80, 24, "xterm-ghostty").icons).toBe("unicode");
+    } finally {
+      if (before === undefined) delete process.env.FIGXIT_CONFIG;
+      else process.env.FIGXIT_CONFIG = before;
+    }
+  });
+
+  test("each verb and kind has one glyph per icon set, one cell wide", () => {
+    const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("⏎❯❯▶✔■✖✚◆▼▲⚙▰▱◉↺↱");
+    expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
+    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f149 f054 f054 f04b f058 f04d f1f8 f1b2 f0d0 f0ab f135 f013 f07b f15b f140 f1da f126");
+    for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
   });
 });
 
@@ -436,19 +463,32 @@ describe("the design", () => {
     expect(text[1]).toMatch(/^  DEVELOP ─+  $/);
     expect(Bun.stringWidth(text[1]!)).toBe(80);
     expect(text[2]).toMatch(/^  ▌ ▶ dev       Start the dev server +$/);
-    expect(text[3]).toMatch(/^  ▌ ✓ test      Run the tests +$/);
+    expect(text[3]).toMatch(/^  ▌ ✔ test      Run the tests +$/);
     expect(text[5]).toMatch(/^  DEPLOY ─+  $/);
-    expect(text[6]).toMatch(/^  ▌ ➤ release   Publish a release +$/);
+    expect(text[6]).toMatch(/^  ▌ ▲ release   Publish a release +$/);
     expect(text.at(-2)).toMatch(/^   FIGXIT   2\/5   ↑↓ move · tab insert · enter run · esc close +$/);
     expect(text.at(-1)!.trim()).toBe("");
   });
 
-  test("the name column is the longest visible name up to 24, and descriptions end 2 columns before the edge with …", () => {
+  test("names come first: the name column fits the longest name, descriptions take what is left and go below 12 columns", () => {
     const rows = [{ label: "x".repeat(30), detail: "d".repeat(100), icon: "sf:play.fill" }, { label: "y", detail: "short" }];
     const text = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
-    expect(text[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(23)}…   d+…  $`));
+    expect(text[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(30)}   d{18}…  $`));
     expect(Bun.stringWidth(text[1]!)).toBe(60);
-    expect(text[2]).toMatch(/^  ▌ • y {23}   short +$/);
+    expect(text[2]).toMatch(/^  ▌ • y {29}   short +$/);
+    const narrow = listOf(rows, 1, { palette: LIGHT, cols: 46 }).map(strip);
+    expect(narrow[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(30)} +$`));
+    expect(narrow[2]).not.toContain("short");
+  });
+
+  test("a path wider than the row keeps its last folders whole and loses its start", () => {
+    expect(fit("~/Documents/Projects/figxit", 22, false)).toBe("~/Doc…/Projects/figxit");
+    expect(fit("~/Documents/Projects/figxit", 40, false)).toBe("~/Documents/Projects/figxit");
+    expect(fit("~/a/very-long-folder-name-that-will-not-fit", 20, false)).toBe("very-long-…l-not-fit");
+    expect(fit("engine/node_modules/@withfig/autocomplete/", 30, false)).toBe("engine…/@withfig/autocomplete/");
+    expect(fit("a-plain-long-name", 10, false)).toBe("a-plain-l…");
+    const text = listOf([{ label: "~/Documents/Projects/figxit/.claude/worktrees/v2-layouts-a02f85/engine/node_modules/@withfig/autocomplete", icon: "sf:scope" }], 0, { palette: LIGHT, cols: 80 }).map(strip);
+    expect(text[1]).toMatch(/^  ▌ ◉ ~…\/worktrees\/v2-layouts-a02f85\/engine\/node_modules\/@withfig\/autocomplete {2}$/);
   });
 
   test("the selected row has an accent bar and a band from the bar to the edge, with its name bold and its description in ink", () => {
@@ -481,7 +521,7 @@ describe("the design", () => {
   test("a production row has its bar, icon and name in red", () => {
     const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 })[6]!;
     expect(row).toContain(`\x1b[${LIGHT.danger}m▌`);
-    expect(row).toContain(`\x1b[${LIGHT.danger}m➤`);
+    expect(row).toContain(`\x1b[${LIGHT.danger}m▲`);
     expect(row).toContain(`\x1b[${LIGHT.danger}mr`);
     expect(strip(listOf(GROUPED, 3, { palette: LIGHT, cols: 80 }).at(-2)!)).toContain("enter insert");
   });
@@ -712,7 +752,7 @@ describe("group headers", () => {
     expect(labels(back)).toEqual(["# Develop", "test", "lint"]);
     for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
     const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
-    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(49), "▌ ➤ release", "▌ ➤ stage"]);
+    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(49), "▌ ▲ release", "▌ ▲ stage"]);
   });
 });
 

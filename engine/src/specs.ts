@@ -262,9 +262,11 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
   };
 }
 
-function detailOf(item: Spec, fallback: string): string {
+const KINDS = new Set(["branch", "local branch", "folder", "file", "command", "history", "best match"]);
+
+function detailOf(item: Spec): string {
   const text = typeof item.description === "string" ? item.description.split("\n")[0]!.trim() : "";
-  if (!text) return fallback;
+  if (!text || KINDS.has(text.toLowerCase())) return "";
   return text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text;
 }
 
@@ -272,6 +274,8 @@ function hintIcon(item: Spec, fallback: Icon): Icon {
   if (item.type === "folder") return ICONS.folder;
   if (item.type === "file") return ICONS.file;
   if (item.icon === ICONS.jump.icon) return ICONS.jump;
+  if (item.icon === ICONS.best.icon) return ICONS.best;
+  if (typeof item.description === "string" && /\bbranch$/i.test(item.description.trim())) return ICONS.branch;
   const hint = typeof item.icon === "string" ? item.icon : "";
   if (hint.includes("type=git")) return ICONS.branch;
   if (hint.includes("\u{1F3F7}")) return ICONS.tag;
@@ -300,7 +304,7 @@ export function toCandidate(
   const priority = typeof node.priority === "number" ? node.priority : 50;
   const candidate: Candidate = {
     label,
-    detail: detailOf(node, kind),
+    detail: detailOf(node),
     score: Math.min(Math.max(priority, 1), 100) / 50,
     aliases,
     ...hintIcon(node, fallback),
@@ -328,7 +332,7 @@ function optionCandidate(option: Spec, prefix: string): Candidate | null {
   const priority = typeof option.priority === "number" ? option.priority : 50;
   const candidate: Candidate = {
     label,
-    detail: detailOf(option, "option"),
+    detail: detailOf(option),
     score: Math.min(Math.max(priority, 1), 100) / 50,
     aliases,
     insert: label + separator,

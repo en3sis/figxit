@@ -17,7 +17,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
                                                     empty panel row
   DEVELOP ───────────────────────────────────────   group header
   ▌ ▶ dev       Start the dev server                row
-  ▌ ✓ test      Run the tests                       selected row (band)
+  ▌ ✔ test      Run the tests                       selected row (band)
                                                     empty panel row
   m isn't installed. Options come from its spec.    note
    FIGXIT   2/5   ↑↓ move · tab insert · enter run · esc close
@@ -26,8 +26,10 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 
 - **Row:** 2 spaces, `▌`, space, icon, space, name padded to the name column, 3 spaces, description.
 - **Gutter:** terminals draw `▌` at full cell height, so the bars of rows in a run join into one line, broken only by group headers. That is the intended look.
-- **Name column:** the longest visible name, at most 24 columns. Longer names end in `…`.
-- **Description:** runs to 2 columns before the panel edge. A cut description always ends in `…`, at every width.
+- **Names first:** the row space is the width minus 6 (2 spaces, `▌`, space, icon, space) minus 2 for the edge. The name column is the longest visible name, up to the whole row space, so names are never cut while they fit.
+- **Description:** starts 3 columns after the name column and runs to 2 columns before the panel edge. A cut description always ends in `…`, at every width. With fewer than 12 columns left, no row shows a description.
+- **Long names:** a name wider than the row space is cut. A path keeps its last folder whole and as many folders before it as fit, and loses its start: `~/Doc…/Projects/figxit`. A last folder that alone does not fit is cut in the middle. Other names end in `…`.
+- **Icon:** says what the row is. The description holds only real information (a spec description, a binary's folder) and is blank otherwise: no `folder`, `file`, `command`, `history`, `branch` or `Best match` text. The typed-line row reads `run as typed`.
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
 - **Footer:** 2 spaces, the ` FIGXIT ` badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys (`↑↓`, `tab`, `enter`, `esc`) in bold ink, actions muted and never bold, `·` faint. When the full hints don't fit, it shows `tab · enter · esc` with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. On very narrow terminals no hints.
@@ -46,6 +48,30 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 | Background | panel | band, from `▌` to the right edge | as its state |
 
 Typed letters in a name are accent and bold, red and bold on production rows. On a selected production row the footer says `enter insert`, and Enter inserts without running. The `[prod]`, `[production]`, `[danger]` or `[caution]` tag is hidden.
+
+## Icons
+
+`icons = auto` (the default) uses `nerd` in Ghostty, kitty and WezTerm, which bundle the Nerd Font symbols, `ascii` on basic terminals and `unicode` elsewhere. Under tmux the terminal is the tmux client's. A set `icons` value wins. Every glyph is one cell wide.
+
+| Row | `nerd` | `unicode` | `ascii` |
+| --- | --- | --- | --- |
+| typed line | `U+F149` level down | `⏎` | `<` |
+| command | `U+F054` chevron | `❯` | `$` |
+| help | `U+F059` question | `?` | `?` |
+| run | `U+F04B` play | `▶` | `>` |
+| test | `U+F058` check | `✔` | `+` |
+| stop | `U+F04D` stop | `■` | `x` |
+| clean | `U+F1F8` trash | `✖` | `x` |
+| build | `U+F1B2` cube | `✚` | `#` |
+| check | `U+F0D0` magic | `◆` | `~` |
+| install | `U+F0AB` arrow down | `▼` | `v` |
+| release | `U+F135` rocket | `▲` | `^` |
+| generate | `U+F013` gear | `⚙` | `*` |
+| folder, `z` folder | `U+F07B` folder | `▰` | `/` |
+| file | `U+F15B` file | `▱` | `-` |
+| `z` best match | `U+F140` bullseye | `◉` | `o` |
+| history | `U+F1DA` history | `↺` | `h` |
+| branch | `U+F126` fork | `↱` | `*` |
 
 ## Every mode
 

@@ -1446,8 +1446,9 @@ describe("figxit specs", () => {
     );
     await withPath(`${bin}:${process.env.PATH}`, async () => {
       const list = await suggest("z ze", 4, cwd, historyOf([["z zebra", cwd]]), NOW);
-      const folders = list?.items.filter((item) => item.detail !== "history") ?? [];
-      expect(list?.items.map((item) => item.icon)).toEqual(Array(4).fill(ICONS.jump.icon));
+      const folders = list?.items.filter((item) => item.label !== "zebra") ?? [];
+      expect(folders.map((item) => item.icon)).toEqual([ICONS.best.icon, ICONS.jump.icon, ICONS.jump.icon]);
+      expect(list?.items.map((item) => item.detail)).toEqual(["", "", "", ""]);
       expect(folders.map((item) => item.label)).toEqual(["~/b/zeta", "~/a/My Notes", "/opt/alpha"]);
       expect(folders.map((item) => item.insert)).toEqual(["~/b/zeta ", "~/a/My\\ Notes ", "/opt/alpha "]);
       expect(readFileSync(join(bin, "args"), "utf8").trim()).toBe(`query --list --exclude ${cwd} -- ze`);

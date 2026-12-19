@@ -27,10 +27,9 @@ export async function zoxideFolders(tokens: string[], run: Run, context: { curre
       const label = tilde(path, home);
       return {
         name: label,
-        description: index === 0 ? "Best match" : "folder",
         priority: 100 - index,
         insertValue: `${escapePath(label)} `,
-        icon: ICONS.jump.icon,
+        icon: index === 0 ? ICONS.best.icon : ICONS.jump.icon,
       };
     });
 }

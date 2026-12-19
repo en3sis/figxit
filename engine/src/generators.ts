@@ -311,7 +311,7 @@ export function fileCandidates(prefix: string, cwd: string, foldersOnly: boolean
     const label = dirPart + entry.name + (folder ? "/" : "");
     out.push({
       label,
-      detail: folder ? "folder" : "file",
+      detail: "",
       score: folder ? 0.65 : 0.6,
       insert: escapePath(label) + (folder ? "" : " "),
       ...(folder ? ICONS.folder : ICONS.file),

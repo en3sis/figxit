@@ -32,26 +32,28 @@ const RESET = `${ESC}[0m`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
-  "arrow.down.circle.fill": ["↓", "\uf019", "v"],
-  "arrow.triangle.branch": ["⎇", "\ue725", "*"],
-  "arrowshape.turn.up.right.fill": ["↪", "\uf064", ">"],
+  "arrow.down.circle.fill": ["▼", "\uf0ab", "v"],
+  "arrow.triangle.branch": ["↱", "\uf126", "*"],
+  "arrowshape.turn.up.right.fill": ["▰", "\uf07b", "/"],
   "book.fill": ["≡", "\uf02d", "?"],
-  "checkmark.circle.fill": ["✓", "\uf058", "+"],
+  "checkmark.circle.fill": ["✔", "\uf058", "+"],
   "clock.arrow.circlepath": ["↺", "\uf1da", "h"],
   "cloud.fill": ["☁", "\uf0c2", "@"],
   "cylinder.fill": ["▤", "\uf1c0", "="],
-  "doc.fill": ["▫", "\uf15b", "-"],
+  "doc.fill": ["▱", "\uf15b", "-"],
   "flag.fill": ["⚑", "\uf024", "-"],
-  "folder.fill": ["▸", "\uf07b", "/"],
-  "hammer.fill": ["⚒", "\uf0ad", "#"],
-  "paperplane.fill": ["➤", "\uf1d8", ">"],
+  "folder.fill": ["▰", "\uf07b", "/"],
+  "gearshape.2.fill": ["⚙", "\uf013", "*"],
+  "hammer.fill": ["✚", "\uf1b2", "#"],
+  "paperplane.fill": ["▲", "\uf135", "^"],
   "play.fill": ["▶", "\uf04b", ">"],
   "questionmark.circle.fill": ["?", "\uf059", "?"],
-  return: ["↵", "\uf149", "<"],
+  return: ["⏎", "\uf149", "<"],
+  scope: ["◉", "\uf140", "o"],
   "stop.fill": ["■", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
-  "terminal.fill": ["›", "\uf120", "$"],
-  "trash.fill": ["✗", "\uf1f8", "x"],
+  "terminal.fill": ["❯", "\uf054", "$"],
+  "trash.fill": ["✖", "\uf1f8", "x"],
   "wand.and.stars": ["◆", "\uf0d0", "~"],
 };
 
@@ -60,7 +62,7 @@ export function plain(text: string): string {
 }
 
 export function glyph(icon: string | undefined, icons: Look["icons"]): string {
-  const found = GLYPHS[icon?.replace(/^sf:/, "") ?? ""];
+  const found = GLYPHS[icon?.startsWith("brand:") ? "terminal.fill" : (icon?.replace(/^sf:/, "") ?? "")];
   const column = icons === "unicode" ? 0 : icons === "nerd" ? 1 : 2;
   return found?.[column] ?? (icons === "ascii" ? "-" : "•");
 }
@@ -80,13 +82,33 @@ export function clip(text: string, width: number, ascii: boolean): string {
   return out + more;
 }
 
+function middle(text: string, width: number, more: string): string {
+  const chars = [...text];
+  const front = Math.ceil((width - 1) / 2);
+  const back = width - 1 - front;
+  return chars.slice(0, front).join("") + more + (back > 0 ? chars.slice(-back).join("") : "");
+}
+
+export function fit(text: string, width: number, ascii: boolean): string {
+  if (Bun.stringWidth(text) <= width) return text;
+  const parts = text.split("/");
+  if (parts.length < 2 || width < 4) return clip(text, width, ascii);
+  let at = parts.length - 1;
+  let tail = parts[at]!;
+  if (tail === "" && at > 0) tail = `${parts[--at]}/`;
+  if (Bun.stringWidth(tail) + 3 > width) return middle(tail, width, ascii ? "~" : "…");
+  while (at > 1 && Bun.stringWidth(parts[at - 1]!) + 1 + Bun.stringWidth(tail) + 3 <= width) tail = `${parts[--at]}/${tail}`;
+  return `${clip(parts.slice(0, at).join("/"), width - Bun.stringWidth(tail) - 1, ascii)}/${tail}`;
+}
+
 const BAR = ["▌", "|"];
 const RULE = ["─", "-"];
 const DOT = ["·", "."];
 const LEFT = 2;
 const EDGE = 2;
 const GAP = 3;
-const NAME_MAX = 24;
+const MARK = 4;
+const DETAIL_MIN = 12;
 const BADGE = " FIGXIT ";
 
 const join = (...codes: string[]) => codes.filter(Boolean).join(";");
@@ -144,12 +166,12 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
   const panel = sgr(colors.panel);
   const back = selected ? colors.band || colors.panel : colors.panel;
   const mark = glyph(row.icon, look.icons);
-  const name = clip(plain(row.label), nameWidth, ascii);
+  const name = fit(plain(row.label), nameWidth, ascii);
   const lead = LEFT + 2 + Bun.stringWidth(mark) + 1 + nameWidth;
   const room = width - EDGE - lead - GAP;
-  const detail = room > 0 ? clip(plain(row.detail ?? ""), room, ascii) : "";
+  const detail = room >= DETAIL_MIN ? clip(plain(row.detail ?? ""), room, ascii) : "";
   const tone = join(selected ? "1" : "", caution ? colors.danger : colors.text);
-  const hits = typedAt(plain(row.label), typed);
+  const hits = typedAt(name, typed);
   const label = [...name].map((char, at) => seg(char, hits.has(at) ? join("1", caution ? colors.danger : colors.accent) : tone, back)).join("");
   const parts = [
     seg(" ".repeat(LEFT), "", colors.panel),
@@ -242,7 +264,7 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const width = look.cols;
   const visible = lines.slice(0, count);
   const entries = visible.filter((row) => !row.heading);
-  const nameWidth = Math.max(1, Math.min(NAME_MAX, width - LEFT - EDGE - 4, Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label))))));
+  const nameWidth = Math.max(1, Math.min(width - LEFT - MARK - EDGE, Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label))))));
   const blank = `${sgr(look.palette.panel)}${fill(sgr(look.palette.panel), width)}`;
   const air = airy(look);
   const out = air ? [blank] : [];
