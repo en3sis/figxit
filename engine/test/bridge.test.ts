@@ -132,7 +132,7 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
   };
 }
 
-function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; locate?: (cols: string, lines: string) => Located } = {}) {
+function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; typing?: () => boolean; locate?: (cols: string, lines: string) => Located } = {}) {
   const engine: string[] = [];
   const drawn: string[] = [];
   const shell: string[] = [];
@@ -159,6 +159,7 @@ function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; loca
     },
     retype: (keys, until) => void retyped.push([keys.toString("latin1"), until]),
     draw: (text) => options.draw !== false && Boolean(drawn.push(text)),
+    ...(options.typing ? { typing: options.typing } : {}),
     ...(options.locate ? { locate: options.locate } : {}),
   });
   const tick = (ms: number) => {
@@ -1214,6 +1215,25 @@ describe("the inline list in bash", () => {
     bridge.fromEngine(line("P", 4, "git ", "new"));
     expect(drawn).toEqual(["new"]);
     expect(shell).toEqual([line("S", 1)]);
+  });
+
+  test("a frame that arrives while keys are waiting is drawn once they are read, unless the line has changed", () => {
+    let waiting = true;
+    const { bridge, drawn, tick } = rig({ typing: () => waiting });
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 6, "/", "make s", "80 24"));
+    bridge.fromEngine(line("P", 6, "make s", "smoke"));
+    expect(drawn).toEqual([]);
+    waiting = false;
+    tick(20);
+    expect(drawn).toEqual(["smoke"]);
+    waiting = true;
+    bridge.fromShell(line("E", 7, "/", "make st", "80 24"));
+    bridge.fromEngine(line("P", 7, "make st", "stats"));
+    bridge.fromShell(line("E", 8, "/", "make sta", "80 24"));
+    waiting = false;
+    tick(20);
+    expect(drawn).toEqual(["smoke"]);
   });
 
   test("with no way to check who owns the terminal, nothing is drawn and the shell never hears the list is open", () => {
