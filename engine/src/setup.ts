@@ -35,6 +35,7 @@ export interface Change {
   step?: Step;
   file: string;
   text: string;
+  value?: string;
   shell?: string;
   from?: string;
 }
@@ -108,7 +109,7 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
   });
   const current = settings().ui;
   const same = current.source === "user" && current.value === ui;
-  changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `ui = ${ui}` });
+  changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `ui = ${ui}`, value: ui });
   if (ui === "popup") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
     if (platform === "darwin") changes.push({ action: "run", file: "", text: "ask for Accessibility access", step: "access" });
@@ -138,7 +139,7 @@ function lastByte(file: string): number | null {
 
 export function apply(change: Change): string | null {
   try {
-    if (change.action === "write") return setSetting("ui", change.text.split(" = ")[1]!);
+    if (change.action === "write") return setSetting("ui", change.value!);
     if (change.action === "add") {
       mkdirSync(dirname(change.file), { recursive: true });
       const last = lastByte(change.file);
