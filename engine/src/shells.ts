@@ -157,6 +157,11 @@ export function init(shell: string | undefined): number {
     console.error("figxit init: give one of zsh, bash, fish. For example: figxit init zsh");
     return 2;
   }
+  const tree = join(import.meta.dir, "../..", entry.file);
+  if (!bundlePath() && !process.env.FIGXIT_APP && !Bun.main.startsWith("/$bunfs/") && existsSync(tree)) {
+    console.log(`source ${shellQuote(tree, shell)}`);
+    return 0;
+  }
   const app = bundlePath() ?? appPath();
   if (!app || !existsSync(join(app, "Contents/Resources", entry.file))) {
     console.error("figxit init: the Figxit shell files were not found. Reinstall Figxit, or run make build in a source checkout.");
