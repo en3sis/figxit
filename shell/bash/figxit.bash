@@ -17,7 +17,7 @@ unset _figxit_aliased
 [[ -z ${_figxit_sep-} ]] || return 0
 FIGXIT_HOME=${FIGXIT_HOME:-$(cd "${BASH_SOURCE[0]%/*}/../.." 2>/dev/null && pwd -P)}
 if (( BASH_VERSINFO[0] < 5 )); then
-  echo "figxit: bash 5 or later is needed, this shell is bash $BASH_VERSION" >&2
+  echo "figxit: bash 5 or later is needed, this shell is bash $BASH_VERSION. Install a newer bash (on macOS: brew install bash), then run figxit setup" >&2
   return 0
 fi
 

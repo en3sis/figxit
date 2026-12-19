@@ -91,6 +91,13 @@ function stateRows(): [boolean, string, string][] {
   ];
 }
 
+function integrationRow(): [boolean, string, string] {
+  if (process.env.FIGXIT_APP) return [true, "shell integration", "loaded"];
+  const found = setupIn(loginShell());
+  if (found) return [true, "shell integration", `set up in ${tilde(found.file)}, open a new terminal to load it`];
+  return [false, "shell integration", `not loaded, ${setupHint(loginShell())}`];
+}
+
 export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const app = appPath();
   const specs = specsDir();
@@ -124,11 +131,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [true, "list", `${ui.ui === "inline" ? "inline, in the terminal" : "popup (IDE-style)"}: ${ui.reason}`],
     [true, "updates", updateDetail(settings().updates.value, readState(), Date.now())],
     ...(ui.ui === "popup" ? [[true, "popup position", process.env.TMUX ? "from tmux" : "from the terminal, which must report its cursor position"] as [boolean, string, string]] : []),
-    [
-      Boolean(process.env.FIGXIT_APP),
-      "shell integration",
-      process.env.FIGXIT_APP ? "loaded" : `not loaded, ${setupHint(loginShell())}`,
-    ],
+    integrationRow(),
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
   const probe = fromApp ? null : (await request(HELPER_SOCK, { cmd: "probe" }, 300)).reply;

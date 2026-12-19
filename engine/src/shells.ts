@@ -159,7 +159,7 @@ export function init(shell: string | undefined): number {
   }
   const app = bundlePath() ?? appPath();
   if (!app || !existsSync(join(app, "Contents/Resources", entry.file))) {
-    console.error("figxit init: Figxit.app with its shell files was not found. Run make build first.");
+    console.error("figxit init: the Figxit shell files were not found. Reinstall Figxit, or run make build in a source checkout.");
     return 1;
   }
   console.log(shell === "fish" ? `set -gx FIGXIT_APP ${quoted(app, shell)}` : `export FIGXIT_APP=${quoted(app, shell)}`);

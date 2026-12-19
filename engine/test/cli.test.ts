@@ -133,6 +133,7 @@ test("doctor reads zsh's line from $ZDOTDIR and fish's from XDG_CONFIG_HOME", ()
     mkdirSync(join(work, "xdg/fish/conf.d"), { recursive: true });
     writeFileSync(join(work, ".zshenv"), 'export ZDOTDIR="$HOME/.config/zsh"\n');
     writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+    writeFileSync(join(work, ".bashrc"), 'eval "$(figxit init bash)"\n');
     writeFileSync(join(work, ".config/zsh/.zshrc"), `# eval "$('/Volumes/Figxit/Figxit.app/Contents/MacOS/figxit-engine' init zsh)"\neval "$(figxit init zsh)"\n`);
     writeFileSync(join(work, "xdg/fish/conf.d/figxit.fish"), "status is-interactive; and figxit init fish | source\n");
     const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
@@ -207,6 +208,7 @@ test("doctor stops waiting for a slow ~/.zshenv after 2 seconds", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-rc-"));
   try {
     writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+    writeFileSync(join(work, ".bashrc"), 'eval "$(figxit init bash)"\n');
     const plain = doctorZsh(work);
     writeFileSync(join(work, ".zshenv"), "trap '' TERM\nexport ZDOTDIR=\"$HOME/z\"\nrepeat 300 sleep 0.1\n");
     const slow = doctorZsh(work);
@@ -621,3 +623,17 @@ test("an unknown command prints one line and exits 2, and help exits 0", () => {
   expect({ code: unknown.exitCode, out: unknown.stdout.toString(), err: unknown.stderr.toString() }).toEqual({ code: 2, out: "", err: "figxit: unknown command 'frobnicate'. Run figxit help.\n" });
   expect(Bun.spawnSync([process.execPath, cli, "help"], { stdout: "pipe" }).exitCode).toBe(0);
 });
+
+test("doctor right after setup says the shell is set up and a new terminal loads it", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+    writeFileSync(join(work, ".bashrc"), 'eval "$(figxit init bash)"\n');
+    const env = { ...pinnedEnv(work), SHELL: "/bin/zsh", ZDOTDIR: work, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    delete (env as Record<string, string | undefined>).FIGXIT_APP;
+    const rows: { level: string; name: string; detail: string }[] = JSON.parse(Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe" }).stdout.toString());
+    expect(rows.find((row) => row.name === "shell integration")).toEqual({ level: "ok", name: "shell integration", detail: expect.stringMatching(/^set up in ~\/\.(zshrc|bashrc), open a new terminal to load it$/) });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
