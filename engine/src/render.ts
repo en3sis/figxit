@@ -55,8 +55,9 @@ export function depth(term: string, colorterm: string): Depth {
   return colorterm === "truecolor" || colorterm === "24bit" ? "true" : "256";
 }
 
-export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = ""): Look {
+export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", layout?: Look["layout"]): Look {
   const all = settings();
+  const shape = layout ?? (all.layout.value as Look["layout"]);
   const basic = basicTerminal(term);
   return {
     cols,
@@ -64,8 +65,8 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     rows: Number(all.rows.value),
     icons: basic && all.icons.source === "default" ? "ascii" : (all.icons.value as Look["icons"]),
     hints: all.hints.value === "on",
-    palette: palette(all.theme.value, depth(term, colorterm), undefined, background(colorfgbg), all.panel.value === "tint"),
+    palette: palette(all.theme.value, depth(term, colorterm), undefined, background(colorfgbg), all.panel.value === "tint" && shape !== "gutter"),
     enter: all.enter.value as Look["enter"],
-    layout: all.layout.value as Look["layout"],
+    layout: shape,
   };
 }

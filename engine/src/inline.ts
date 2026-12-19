@@ -186,7 +186,8 @@ export function rowText(row: Row, selected: boolean, look: Look, labelWidth: num
   const back = sgr(selected ? colors.select : gutter ? "" : colors.panel);
   const tone = caution && !selected ? sgr(colors.danger) : selected ? "" : sgr(colors.text);
   const icon = caution ? `${sgr(colors.danger)}${mark}${RESET}${back}${tone}` : mark;
-  const start = gutter ? `${RESET}${sgr(caution ? colors.danger : selected ? colors.accent : colors.dim)}${BAR[ascii ? 1 : 0]}${RESET}${back}${tone} ` : `${back}${tone}${" ".repeat(PAD)}`;
+  const bar = sgr([selected ? colors.select : "", caution ? colors.danger : selected ? colors.accent : colors.dim].filter(Boolean).join(";"));
+  const start = gutter ? `${RESET}${bar}${BAR[ascii ? 1 : 0]}${RESET}${back}${tone} ` : `${back}${tone}${" ".repeat(PAD)}`;
   const hits = gutter ? typedAt(plain(row.label), typed) : new Set<number>();
   const highlight = selected ? "1;4" : ["1", colors.accent].filter(Boolean).join(";");
   const name = marked(label, hits, highlight, `${back}${tone}`) + " ".repeat(Math.max(0, labelWidth - Bun.stringWidth(label)));
@@ -207,7 +208,7 @@ function fill(back: string, room: number): string {
 
 export function grouped<T extends { group?: string }>(items: T[]): T[] {
   if (!items.some((item) => item.group)) return items;
-  const buckets = new Map<string, T[]>();
+  const buckets = new Map<string, T[]>([["", []]]);
   for (const item of items) {
     const key = item.group ?? "";
     if (!buckets.has(key)) buckets.set(key, []);
