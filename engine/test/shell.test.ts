@@ -8479,3 +8479,103 @@ describe("zsh preview after the cursor", () => {
     }
   });
 });
+
+describe("terminal background", () => {
+  const SEP = "\x1f";
+  const dir = join(work, "shade");
+  const zdot = join(dir, "zdot");
+  mkdirSync(zdot, { recursive: true });
+  writeFileSync(join(zdot, ".zshrc"), ["PS1='> '", `source ${root}/shell/zsh/figxit.zsh`, ""].join("\n"));
+
+  async function hello(extra: Record<string, string>) {
+    let received = "";
+    let out = "";
+    const sock = join(dir, "e.sock");
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        open() {},
+        data(_socket, chunk) {
+          received += Buffer.from(chunk).toString();
+        },
+      },
+    });
+    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+      cwd: dir,
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_UI: "inline", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", ...extra },
+      terminal: {
+        cols: 80,
+        rows: 24,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString();
+          out += text;
+          if (text.includes(`${ESC}]11;?\x07`)) terminal.write(`${ESC}]11;rgb:f3f3/f4f4/f8f8\x07`);
+          if (text.includes(`${ESC}[5n`)) terminal.write(`${ESC}[0n`);
+          if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[5;3R`);
+        },
+      },
+    });
+    try {
+      for (const stop = performance.now() + 10000 * SCALE; !received.includes("\n"); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no hello: ${JSON.stringify(out.slice(-300))}`);
+      }
+      proc.terminal!.write("ls");
+      for (const stop = performance.now() + 10000 * SCALE; !received.includes(`${SEP}ls${SEP}`); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no line: ${JSON.stringify(received.slice(-300))}`);
+      }
+      const lines = received.split("\n");
+      return { fields: lines[0]!.split(SEP), asked: out.includes(`${ESC}]11;?`), line: lines.find((l) => l.startsWith("E"))!.split(SEP)[3] };
+    } finally {
+      proc.kill(9);
+      proc.terminal!.close();
+      server.stop(true);
+    }
+  }
+
+  test("zsh asks the terminal for its background when COLORFGBG is unset and sends the reply in the hello", async () => {
+    const { fields, asked, line } = await hello({});
+    expect(asked).toBe(true);
+    expect(fields.at(-2)).toBe("");
+    expect(fields.at(-1)).toBe("rgb:f3f3/f4f4/f8f8");
+    expect(line).toBe("ls");
+  });
+
+  test("zsh doesn't ask when COLORFGBG is set", async () => {
+    const { fields, asked } = await hello({ COLORFGBG: "0;15" });
+    expect(asked).toBe(false);
+    expect(fields.slice(-2)).toEqual(["0;15", ""]);
+  });
+
+  test.skipIf(!bash)("bash asks the terminal for its background and sends the reply in the hello", async () => {
+    const log = join(dir, "bridge.log");
+    const bridge = join(dir, "bridge");
+    const rc = join(dir, "rc.bash");
+    writeFileSync(log, "");
+    writeFileSync(bridge, '#!/bin/sh\ncat >>"$FX_LOG"\n', { mode: 0o755 });
+    writeFileSync(rc, `PS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);
+    let out = "";
+    const proc = Bun.spawn([bash!, "--noprofile", "--rcfile", rc, "-i"], {
+      cwd: dir,
+      env: { PATH: "/usr/bin:/bin", HOME: dir, FIGXIT_UI: "popup", FIGXIT_SOCK: join(dir, "b.sock"), FIGXIT_BRIDGE: bridge, FX_LOG: log, TERM: "xterm-256color" },
+      terminal: {
+        cols: 80,
+        rows: 24,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString();
+          out += text;
+          if (text.includes(`${ESC}]11;?\x07`)) terminal.write(`${ESC}]11;rgb:1616/1818/1d1d${ESC}\\`);
+          if (text.includes(`${ESC}[5n`)) terminal.write(`${ESC}[0n`);
+        },
+      },
+    });
+    try {
+      for (const stop = performance.now() + 10000 * SCALE; !readFileSync(log, "utf8").includes("\nL\n"); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no hello: ${JSON.stringify(out.slice(-300))}`);
+      }
+      expect(readFileSync(log, "utf8").split("\n")[0]!.split(SEP).at(-1)).toBe("rgb:1616/1818/1d1d");
+    } finally {
+      proc.kill(9);
+      proc.terminal!.close();
+    }
+  });
+});

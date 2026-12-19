@@ -12,6 +12,7 @@ export interface Hints {
   term: string;
   colorterm: string;
   colorfgbg: string;
+  shade: string;
 }
 
 export interface Choice {
@@ -20,11 +21,11 @@ export interface Choice {
 }
 
 export function hintsFrom(fields: string[]): Hints {
-  return { inline: fields[0] === "1", ui: fields[1] ?? "", ssh: Boolean(fields[2]), display: Boolean(fields[3]), term: fields[4] ?? "", colorterm: fields[5] ?? "", colorfgbg: fields[6] ?? "" };
+  return { inline: fields[0] === "1", ui: fields[1] ?? "", ssh: Boolean(fields[2]), display: Boolean(fields[3]), term: fields[4] ?? "", colorterm: fields[5] ?? "", colorfgbg: fields[6] ?? "", shade: fields[7] ?? "" };
 }
 
 export function envHints(env: Record<string, string | undefined> = process.env, inline = true): Hints {
-  return { inline, ui: env.FIGXIT_UI ?? "", ssh: Boolean(env.SSH_CONNECTION || env.SSH_TTY), display: Boolean(env.WAYLAND_DISPLAY || env.DISPLAY), term: env.TERM ?? "", colorterm: env.COLORTERM ?? "", colorfgbg: env.COLORFGBG ?? "" };
+  return { inline, ui: env.FIGXIT_UI ?? "", ssh: Boolean(env.SSH_CONNECTION || env.SSH_TTY), display: Boolean(env.WAYLAND_DISPLAY || env.DISPLAY), term: env.TERM ?? "", colorterm: env.COLORTERM ?? "", colorfgbg: env.COLORFGBG ?? "", shade: "" };
 }
 
 export function basicTerminal(term: string): boolean {
@@ -55,7 +56,7 @@ export function depth(term: string, colorterm: string): Depth {
   return colorterm === "truecolor" || colorterm === "24bit" ? "true" : "256";
 }
 
-export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = ""): Look {
+export function look(cols: number, lines: number, term: string, colorterm = "", colorfgbg = "", shade = ""): Look {
   const all = settings();
   const basic = basicTerminal(term);
   return {
@@ -64,7 +65,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
     icons: basic && all.icons.source === "default" ? "ascii" : (all.icons.value as Look["icons"]),
     hints: all.hints.value === "on",
-    palette: palette(all.theme.value, depth(term, colorterm), undefined, background(colorfgbg), all.panel.value === "tint"),
+    palette: palette(all.theme.value, depth(term, colorterm), undefined, background(colorfgbg, shade), all.panel.value === "tint"),
     enter: all.enter.value as Look["enter"],
   };
 }

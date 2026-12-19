@@ -166,9 +166,16 @@ export function palette(theme: string, depth: Depth, omarchy: () => Record<strin
   return brand(depth, background, tint);
 }
 
-export function background(colorfgbg: string): Background {
+export function background(colorfgbg: string, reply = ""): Background {
   const last = colorfgbg.split(";").at(-1) ?? "";
-  if (!/^\d+$/.test(last)) return "";
+  if (!/^\d+$/.test(last)) return shade(reply);
   const color = Number(last);
   return color <= 6 || color === 8 ? "dark" : "light";
+}
+
+function shade(reply: string): Background {
+  const rgb = /^rgba?:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})(\/|$)/i.exec(reply);
+  if (!rgb) return "";
+  const [r, g, b] = rgb.slice(1, 4).map((hex) => parseInt(hex, 16) / (16 ** hex.length - 1));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.5 ? "light" : "dark";
 }

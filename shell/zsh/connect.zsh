@@ -73,7 +73,32 @@ _figxit_connect() {
   zle -F $_figxit_fd _figxit_recv
   local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
   term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}${_figxit_sep}1${_figxit_sep}${FIGXIT_UI}${_figxit_sep}${SSH_CONNECTION:-$SSH_TTY}${_figxit_sep}${WAYLAND_DISPLAY:-$DISPLAY}${_figxit_sep}${TERM}${_figxit_sep}${COLORTERM}${_figxit_sep}${COLORFGBG}"
+  local typed=
+  _figxit_shade
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}${_figxit_sep}1${_figxit_sep}${FIGXIT_UI}${_figxit_sep}${SSH_CONNECTION:-$SSH_TTY}${_figxit_sep}${WAYLAND_DISPLAY:-$DISPLAY}${_figxit_sep}${TERM}${_figxit_sep}${COLORTERM}${_figxit_sep}${COLORFGBG}${_figxit_sep}${_figxit_bg}" || return
+  [[ -n $typed ]] && _figxit_retype $typed
+  return 0
+}
+
+_figxit_shade() {
+  emulate -L zsh
+  setopt extendedglob
+  [[ -n $_figxit_shaded ]] && return 0
+  _figxit_shaded=1
+  [[ -z $COLORFGBG && -t 0 && $TERM != (dumb|linux|vt[0-9]*|ansi|cons[0-9]*) ]] || return 0
+  local got= c
+  local -a match mbegin mend
+  local -F stop=$(( EPOCHREALTIME + _figxit_wait ))
+  print -n -- $'\e]11;?\a\e[5n' 2>/dev/null >/dev/tty || return 0
+  while (( EPOCHREALTIME < stop )); do
+    read -s -k 1 -t 0.02 c || continue
+    got+=$c
+    [[ $got == *$'\e[0n' ]] && break
+  done
+  if [[ $got == (#b)(*)$'\e]11;'([^$'\a\e']#)($'\a'|$'\e\\')(*) ]]; then
+    _figxit_bg=$match[2] got=$match[1]$match[4]
+  fi
+  typed=${got%$'\e[0n'}
 }
 
 _figxit_apply() {

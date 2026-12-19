@@ -57,6 +57,8 @@ _figxit_open() {
   (( ${#_figxit_run[@]} )) || _figxit_command
   (( ${#_figxit_run[@]} )) || return 1
   [[ -z ${_figxit_co_PID-} ]] || return 1
+  local typed=
+  _figxit_shade
   coproc _figxit_co { FIGXIT_HOME=$FIGXIT_HOME exec "${_figxit_run[@]}"; } 2>/dev/null
   [[ -n ${_figxit_co[1]-} ]] || return 1
   _figxit_pid=$_figxit_co_PID
@@ -64,7 +66,31 @@ _figxit_open() {
   disown "$_figxit_pid" 2>/dev/null
   local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
   term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}1${_figxit_sep}1${_figxit_sep}${FIGXIT_UI-}${_figxit_sep}${SSH_CONNECTION:-${SSH_TTY-}}${_figxit_sep}${WAYLAND_DISPLAY:-${DISPLAY-}}${_figxit_sep}${TERM-}${_figxit_sep}${COLORTERM-}${_figxit_sep}${COLORFGBG-}"
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}1${_figxit_sep}1${_figxit_sep}${FIGXIT_UI-}${_figxit_sep}${SSH_CONNECTION:-${SSH_TTY-}}${_figxit_sep}${WAYLAND_DISPLAY:-${DISPLAY-}}${_figxit_sep}${TERM-}${_figxit_sep}${COLORTERM-}${_figxit_sep}${COLORFGBG-}${_figxit_sep}${_figxit_bg}" || return
+  [[ -n $typed ]] && _figxit_retype "$typed"
+  return 0
+}
+
+_figxit_shade() {
+  [[ -n $_figxit_shaded ]] && return 0
+  _figxit_shaded=1
+  [[ -z ${COLORFGBG-} && -t 0 ]] || return 0
+  case ${TERM-} in
+    dumb | linux | vt[0-9]* | ansi | cons[0-9]* | '') return 0 ;;
+  esac
+  local LC_ALL=C got= c
+  local stop=$(( ${EPOCHREALTIME//[!0-9]} + 500000 ))
+  local reply=$'^(.*)\e\\]11;([^\a\e]*)(\a|\e\\\\)(.*)$'
+  { printf '\e]11;?\a\e[5n' >/dev/tty; } 2>/dev/null || return 0
+  while (( ${EPOCHREALTIME//[!0-9]} < stop )); do
+    IFS= read -rsN1 -t 0.02 c || continue
+    got+=$c
+    [[ $got == *$'\e[0n' ]] && break
+  done
+  if [[ $got =~ $reply ]]; then
+    _figxit_bg=${BASH_REMATCH[2]} got=${BASH_REMATCH[1]}${BASH_REMATCH[4]}
+  fi
+  typed=${got%$'\e[0n'}
 }
 
 _figxit_apply() {
