@@ -13,7 +13,7 @@ import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
 import { accent } from "./palette";
 import { chooseUi, depth, hintsFrom, look, type Hints } from "./render";
 import { background, check, install, notice, readState, type UpdateState } from "./update";
-import { writer, type Writer } from "./socket";
+import { reachable, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
 import { CAUTION } from "./verbs";
@@ -568,22 +568,13 @@ function fail(error: unknown) {
   process.exit(1);
 }
 
-async function answering(): Promise<boolean> {
-  try {
-    (await Bun.connect({ unix: SOCK, socket: { data() {} } })).end();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function daemon() {
   process.on("unhandledRejection", fail);
   process.on("uncaughtException", fail);
   mkdirSync(dirname(SOCK), { recursive: true, mode: 0o700 });
   chmodSync(dirname(SOCK), 0o700);
   const leftover = existsSync(SOCK);
-  if (await answering()) process.exit(3);
+  if (await reachable(SOCK)) process.exit(3);
   if (leftover) {
     try {
       unlinkSync(SOCK);
@@ -610,7 +601,7 @@ export async function daemon() {
     serve();
     chmodSync(SOCK, 0o600);
   } catch (error) {
-    if (await answering()) process.exit(3);
+    if (await reachable(SOCK)) process.exit(3);
     throw error;
   }
   history.refresh(0);

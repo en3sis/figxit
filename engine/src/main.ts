@@ -6,6 +6,7 @@ import { configCommand, settings } from "./config";
 import { readState, updateDetail } from "./update";
 import { launchApp } from "./launch";
 import { chooseUi, envHints } from "./render";
+import { reachable, request } from "./socket";
 import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
@@ -23,50 +24,6 @@ Usage:
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
 `;
-
-async function reachable(path: string): Promise<boolean> {
-  try {
-    const socket = await Bun.connect({ unix: path, socket: { data() {} } });
-    socket.end();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function probeHelper(): Promise<Record<string, unknown> | null> {
-  return new Promise((resolve) => {
-    let reply = "";
-    const timer = setTimeout(() => resolve(null), 300);
-    Bun.connect({
-      unix: HELPER_SOCK,
-      socket: {
-        open(socket) {
-          socket.write('{"cmd":"probe"}\n');
-        },
-        data(socket, chunk) {
-          reply += chunk.toString();
-          let newline: number;
-          while ((newline = reply.indexOf("\n")) >= 0) {
-            const line = reply.slice(0, newline);
-            reply = reply.slice(newline + 1);
-            let probe: Record<string, unknown> | null = null;
-            try {
-              probe = JSON.parse(line);
-            } catch {}
-            if (probe?.event !== undefined) continue;
-            clearTimeout(timer);
-            socket.end();
-            return resolve(probe);
-          }
-        },
-      },
-    }).catch(() => {
-      clearTimeout(timer);
-      resolve(null);
-    });
-  });
-}
 
 function accessDetail(allowed: boolean, splitSeen: boolean): string {
   if (process.platform !== "darwin") {
@@ -314,15 +271,7 @@ async function start(): Promise<number> {
 }
 
 async function tell(command: string): Promise<boolean> {
-  try {
-    const socket = await Bun.connect({ unix: HELPER_SOCK, socket: { data() {} } });
-    socket.write(`${JSON.stringify({ cmd: command })}\n`);
-    await Bun.sleep(100);
-    socket.end();
-    return true;
-  } catch {
-    return false;
-  }
+  return (await request(HELPER_SOCK, { cmd: command }, 1000)).reached;
 }
 
 async function prepare(step: "helper" | "access"): Promise<string | null> {
@@ -339,14 +288,10 @@ async function prepare(step: "helper" | "access"): Promise<string | null> {
 }
 
 async function open(): Promise<number> {
-  try {
-    const socket = await Bun.connect({ unix: HELPER_SOCK, socket: { data() {} } });
-    socket.write('{"cmd":"open"}\n');
-    await Bun.sleep(100);
-    socket.end();
+  if (await tell("open")) {
     console.log("figxit is running, Settings is open");
     return 0;
-  } catch {}
+  }
   const app = appPath();
   if (!app) {
     console.error("figxit open: Figxit.app was not found");
@@ -356,25 +301,8 @@ async function open(): Promise<number> {
 }
 
 async function quitHelper(): Promise<boolean | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), 1000);
-    Bun.connect({
-      unix: HELPER_SOCK,
-      socket: {
-        open(socket) {
-          socket.write('{"cmd":"quit"}\n');
-        },
-        data(socket) {
-          clearTimeout(timer);
-          socket.end();
-          resolve(true);
-        },
-      },
-    }).catch(() => {
-      clearTimeout(timer);
-      resolve(null);
-    });
-  });
+  const answer = await request(HELPER_SOCK, { cmd: "quit" }, 1000);
+  return answer.reached ? answer.reply !== null : null;
 }
 
 async function gone(path: string): Promise<boolean> {
@@ -509,7 +437,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ],
   ];
   const tmux = Bun.which("tmux", { PATH: `${process.env.PATH ?? ""}:/opt/homebrew/bin:/usr/local/bin` });
-  const probe = fromApp ? null : await probeHelper();
+  const probe = fromApp ? null : (await request(HELPER_SOCK, { cmd: "probe" }, 300)).reply;
   const access = probe ? Boolean(probe.axTrusted) : null;
   if (typeof probe?.placeable === "boolean") {
     const gnome = probe.desktop === "gnome";
