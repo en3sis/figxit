@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 import ServiceManagement
-import Sparkle
 
 private struct Extra: Decodable {
     let name: String
@@ -14,7 +13,6 @@ private struct Extra: Decodable {
 }
 
 final class SettingsWindow: NSObject {
-    var updater: SPUUpdater?
     var onMenuBarVisibilityChanged: ((Bool) -> Void)?
     private var window: NSWindow?
     private let keys = NSStackView()
@@ -75,7 +73,7 @@ final class SettingsWindow: NSObject {
         compact.state = ListMetrics.compactEnabled ? .on : .off
         theme.selectedSegment = PopupTheme.allCases.firstIndex(of: PopupTheme.current) ?? 0
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        updates.state = updater?.automaticallyChecksForUpdates == true ? .on : .off
+        updates.state = Self.configValue("updates") == "off" ? .off : .on
         let trusted = AXIsProcessTrusted()
         guard trusted != access else { return }
         access = trusted
@@ -172,16 +170,14 @@ final class SettingsWindow: NSObject {
                 trailing: [login]
             ),
         ]
-        if updater != nil {
-            rows.append(Panel.row(
-                icon: "sf:arrow.down.circle.fill",
-                tint: "34C759",
-                title: "Check for updates automatically",
-                tag: nil,
-                detail: "Figxit asks before it installs an update.",
-                trailing: [updates]
-            ))
-        }
+        rows.append(Panel.row(
+            icon: "sf:arrow.down.circle.fill",
+            tint: "34C759",
+            title: "Check for updates",
+            tag: nil,
+            detail: "Your terminal says when an update is out. Run figxit update to install it.",
+            trailing: [updates]
+        ))
         Panel.fill(app, rows)
 
         Panel.fill(experimental, [
@@ -363,8 +359,14 @@ final class SettingsWindow: NSObject {
     }
 
     @objc private func toggleUpdates() {
-        updater?.automaticallyChecksForUpdates = updates.state == .on
+        _ = Self.runEngine(["config", "set", "updates", updates.state == .on ? "notify" : "off"])
         reload()
+    }
+
+    private static func configValue(_ key: String) -> String? {
+        let result = runEngine(["config", "get", key])
+        guard result.ok else { return nil }
+        return String(data: result.output, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     @objc private func toggleLogin() {

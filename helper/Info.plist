@@ -18,12 +18,6 @@
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
-    <key>SUFeedURL</key>
-    <string>https://figxit.com/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>ELct6HzzeoXG9wxWTPyO1jeA3xh3C7w0JGw/Bl9+fWw=</string>
-    <key>SUEnableAutomaticChecks</key>
-    <true/>
     <key>LSUIElement</key>
     <true/>
 </dict>

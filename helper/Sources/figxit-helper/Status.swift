@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 import ServiceManagement
-import Sparkle
 
 enum Shell: String, CaseIterable {
     case zsh, bash, fish
@@ -851,7 +850,7 @@ final class SetupWindow: NSObject {
     }
 }
 
-final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
+final class StatusController: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let engine: EngineSupervisor?
     private let setup = SetupWindow()
@@ -863,14 +862,10 @@ final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
     private let restartItem = NSMenuItem(title: "Restart Engine", action: #selector(restart), keyEquivalent: "")
     private let accessItem = NSMenuItem(title: "Allow Accessibility for Panes and Editors…", action: #selector(allowAccess), keyEquivalent: "")
     private let dot = CALayer()
-    private var updater: SPUStandardUpdaterController?
 
     init(engine: EngineSupervisor?) {
         self.engine = engine
         super.init()
-        if engine != nil {
-            updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
-        }
         item.isVisible = Install.showMenuBarIcon
         settingsWindow.onMenuBarVisibilityChanged = { [weak self] visible in
             self?.item.isVisible = visible
@@ -903,15 +898,6 @@ final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
         menu.addItem(NSMenuItem(title: "Run Doctor…", action: #selector(doctor), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(settings), keyEquivalent: ","))
-        if let updater = updater {
-            let check = NSMenuItem(
-                title: "Check for Updates…",
-                action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
-                keyEquivalent: ""
-            )
-            check.target = updater
-            menu.addItem(check)
-        }
         menu.addItem(NSMenuItem(title: "What's New…", action: #selector(whatsNew), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "About Figxit", action: #selector(about), keyEquivalent: ""))
         menu.addItem(.separator())
@@ -978,10 +964,6 @@ final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
         refresh()
     }
 
-    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-        Install.markStopped(true)
-    }
-
     @objc private func togglePause() {
         guard let engine = engine else { return }
         if engine.paused { engine.resume() } else { engine.stop() }
@@ -1006,7 +988,6 @@ final class StatusController: NSObject, NSMenuDelegate, SPUUpdaterDelegate {
     }
 
     @objc private func settings() {
-        settingsWindow.updater = updater?.updater
         settingsWindow.show()
     }
 
