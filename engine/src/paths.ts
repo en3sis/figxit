@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync, type Stats } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { dlopen, FFIType, read } from "bun:ffi";
+import { dlopen, FFIType, read, type Pointer } from "bun:ffi";
 
 const STATE = join(homedir(), ".local/state/figxit");
 
@@ -114,9 +114,9 @@ function extendedAcl(path: string, uid: number | undefined): "none" | "set" | "u
       const id = new Uint32Array(1);
       const type = new Int32Array(1);
       for (let at = ACL_FIRST_ENTRY; lib.acl_get_entry(acl, at, entry) === 0; at = ACL_NEXT_ENTRY) {
-        const item = entry[0]!;
+        const item = Number(entry[0]!) as Pointer;
         if (lib.acl_get_tag_type(item, tag) !== 0 || lib.acl_get_permset(item, perms) !== 0) return "unknown";
-        if (tag[0] !== ACL_EXTENDED_ALLOW || !ACL_WRITES.some((perm) => lib.acl_get_perm_np(perms[0]!, perm) === 1)) continue;
+        if (tag[0] !== ACL_EXTENDED_ALLOW || !ACL_WRITES.some((perm) => lib.acl_get_perm_np(Number(perms[0]!) as Pointer, perm) === 1)) continue;
         const qualifier = lib.acl_get_qualifier(item);
         if (!qualifier) return "unknown";
         const resolved = lib.mbr_uuid_to_id(qualifier, id, type) === 0;
