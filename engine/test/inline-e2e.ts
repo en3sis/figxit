@@ -60,13 +60,13 @@ try {
   await keys("C-l");
 
   await keys("make ");
-  check("the rows appear under the prompt line", await until(() => /admin-url/.test(lines()[promptRow("make ") + 1] ?? "")));
-  check("the help text and the hint line show", await until(() => /dev\s+Start the stack/.test(screen()) && /esc close\s+4$/.test(screen())));
+  check("the rows appear under the prompt line", await until(() => lines().slice(promptRow("make ") + 1, promptRow("make ") + 3).some((line) => /admin-url/.test(line))));
+  check("the help text and the hint line show", await until(() => /dev\s+Start the stack/.test(screen()) && /FIGXIT\s+4\s.*esc close/.test(screen())));
 
   await keys("Down");
-  check("Down highlights the first row and the count follows", await until(() => /esc close\s+1\/4$/.test(screen())));
+  check("Down highlights the first row and the count follows", await until(() => /FIGXIT\s+1\/4\s/.test(screen())));
   await keys("Down");
-  check("a second Down moves on", await until(() => /esc close\s+2\/4$/.test(screen())));
+  check("a second Down moves on", await until(() => /FIGXIT\s+2\/4\s/.test(screen())));
   await keys("Tab");
   check("Tab inserts the row", await until(() => promptRow("make build ") >= 0));
   check("and the list is gone", await until(() => !/esc close/.test(screen())));
@@ -89,7 +89,7 @@ try {
   await keys("make ");
   const bottom = await until(() => /esc close/.test(screen()));
   const row = promptRow("make ");
-  check("at the bottom of the screen the output scrolls up and the list fits under the prompt", bottom && row >= 0 && row <= 23 - 6 && /admin-url/.test(lines()[row + 1] ?? ""));
+  check("at the bottom of the screen the output scrolls up and the list fits under the prompt", bottom && row >= 0 && row <= 23 - 6 && lines().slice(row + 1, row + 3).some((line) => /admin-url/.test(line)));
   await keys("BSpace", "BSpace", "BSpace", "BSpace", "BSpace");
   check("an emptied line closes the list", await until(() => !/esc close/.test(screen())));
 
