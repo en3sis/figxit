@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { figxitCommand, parseKeys, plan, popupNote, reviewLines, unresolved, setup, type Deps } from "../src/setup";
+import { parseKeys } from "../src/prompt";
+import { figxitCommand, plan, popupNote, reviewLines, unresolved, setup, type Deps } from "../src/setup";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
