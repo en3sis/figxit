@@ -556,7 +556,7 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
     writeFileSync(join(work, "extras.json"), JSON.stringify({ aws: { file: "aws.tar.gz", sha256: "0".repeat(64), bytes: 1, size: 1 } }));
     const env = { ...pinnedEnv(work), FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"), FIGXIT_EXTRAS_URL: server.url.href };
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
-      expect(await runCli(env, "extras", "add", name)).toEqual({ args: ["extras", "add", name], code: 1, stderr: `figxit: ${name} is not an extra\n` });
+      expect(await runCli(env, "extras", "add", name)).toEqual({ args: ["extras", "add", name], code: 1, stderr: `figxit extras: ${name} is not an extra. Run figxit extras to see the list\n` });
     }
     expect(requests).toEqual([]);
   } finally {
@@ -570,7 +570,7 @@ test("init refuses a shell name that only Object.prototype has", async () => {
   try {
     const env = { ...pinnedEnv(work), FIGXIT_APP: work };
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
-      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 1, stderr: "figxit init: give one of zsh, bash, fish. For example: figxit init zsh\n" });
+      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 2, stderr: "figxit init: give one of zsh, bash, fish. For example: figxit init zsh\n" });
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -614,4 +614,10 @@ test("start with ui = inline starts only the engine and leaves the app closed", 
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test("an unknown command prints one line and exits 2, and help exits 0", () => {
+  const unknown = Bun.spawnSync([process.execPath, cli, "frobnicate"], { stdout: "pipe", stderr: "pipe" });
+  expect({ code: unknown.exitCode, out: unknown.stdout.toString(), err: unknown.stderr.toString() }).toEqual({ code: 2, out: "", err: "figxit: unknown command 'frobnicate'. Run figxit help.\n" });
+  expect(Bun.spawnSync([process.execPath, cli, "help"], { stdout: "pipe" }).exitCode).toBe(0);
 });

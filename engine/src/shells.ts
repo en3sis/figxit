@@ -155,7 +155,7 @@ export function init(shell: string | undefined): number {
   const entry = shell && Object.hasOwn(SHELLS, shell) ? SHELLS[shell] : undefined;
   if (!entry) {
     console.error("figxit init: give one of zsh, bash, fish. For example: figxit init zsh");
-    return 1;
+    return 2;
   }
   const app = bundlePath() ?? appPath();
   if (!app || !existsSync(join(app, "Contents/Resources", entry.file))) {

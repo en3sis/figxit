@@ -31,10 +31,10 @@ async function extrasCommand(args: string[]): Promise<number> {
   if (action === "add" || action === "remove") {
     if (!name) {
       console.error(`Usage: figxit extras ${action} <name>`);
-      return 1;
+      return 2;
     }
     const error = action === "add" ? await addExtra(name) : removeExtra(name);
-    if (error) console.error(`figxit: ${error}`);
+    if (error) console.error(`figxit extras: ${error}`);
     return error ? 1 : 0;
   }
   const list = extras();
@@ -103,7 +103,13 @@ switch (command) {
   case "version":
     console.log(version);
     process.exit(0);
-  default:
+  case undefined:
+  case "help":
+  case "--help":
+  case "-h":
     console.log(HELP);
-    process.exit(command === undefined || command === "help" || command === "--help" ? 0 : 1);
+    process.exit(0);
+  default:
+    console.error(`figxit: unknown command '${command}'. Run figxit help.`);
+    process.exit(2);
 }

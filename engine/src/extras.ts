@@ -97,7 +97,7 @@ export function downloadable(buffer: string, cursor: number): ExtraState | null 
 }
 
 export async function addExtra(name: string): Promise<string | null> {
-  if (!Object.hasOwn(EXTRAS, name)) return `${name} is not an extra`;
+  if (!Object.hasOwn(EXTRAS, name)) return `${name} is not an extra. Run figxit extras to see the list`;
   const entry = manifest()[name];
   if (!entry) return `${name} is not an extra in this version of Figxit`;
   let data: Uint8Array;
@@ -185,7 +185,7 @@ async function install(name: string, dir: string, data: Uint8Array, hash: string
 }
 
 export function removeExtra(name: string): string | null {
-  if (!Object.hasOwn(EXTRAS, name)) return `${name} is not an extra`;
+  if (!Object.hasOwn(EXTRAS, name)) return `${name} is not an extra. Run figxit extras to see the list`;
   rmSync(join(extrasDir(), name), { recursive: true, force: true });
   return null;
 }
