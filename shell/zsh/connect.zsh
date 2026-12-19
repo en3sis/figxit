@@ -163,6 +163,15 @@ _figxit_unlight() {
   _figxit_hl=
 }
 
+_figxit_relight() {
+  [[ -n $_figxit_hl && -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] || return 0
+  local h
+  for h in $region_highlight; do
+    [[ ${h#* * } == "$_figxit_hl" ]] && return 0
+  done
+  region_highlight+=("$#BUFFER $(( $#BUFFER + $#POSTDISPLAY )) $_figxit_hl")
+}
+
 _figxit_unpreview() {
   [[ -n $WIDGET && -n $_figxit_post ]] || return 0
   [[ $POSTDISPLAY == "$_figxit_post" ]] && POSTDISPLAY=${${1:+$_figxit_saved}:-}

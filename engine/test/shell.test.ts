@@ -8477,8 +8477,9 @@ describe("zsh preview after the cursor", () => {
       `source ${root}/shell/zsh/figxit.zsh`,
       `_dump() { print -r -- "POST [$POSTDISPLAY] HL [$region_highlight]" >>${dump} }`,
       "_auto() { POSTDISPLAY=' auto' }",
-      "zle -N _dump; zle -N _auto",
-      "bindkey '^G' _dump; bindkey '^B' _auto",
+      "_wipe() { region_highlight=() }",
+      "zle -N _dump; zle -N _auto; zle -N _wipe",
+      "bindkey '^G' _dump; bindkey '^B' _auto; bindkey '^O' _wipe",
       "",
     ].join("\n"),
   );
@@ -8536,6 +8537,9 @@ describe("zsh preview after the cursor", () => {
       await Bun.sleep(100);
       await paint("lease");
       expect(out).toContain(`${ESC}[38;2;108;112;122ml`);
+      expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
+      proc.terminal!.write("\x0f");
+      await Bun.sleep(100);
       expect(await dumped()).toBe(`POST [lease] HL [7 12 fg=#6c707a${memo}]`);
       client!.write(`S${SEP}0\n`);
       await Bun.sleep(200);

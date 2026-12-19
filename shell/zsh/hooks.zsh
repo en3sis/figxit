@@ -16,6 +16,7 @@ _figxit_line_init() {
 }
 
 _figxit_redraw() {
+  _figxit_relight
   (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
   (( _figxit_drawn )) && _figxit_moved && _figxit_erase
