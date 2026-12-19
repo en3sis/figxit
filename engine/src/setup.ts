@@ -341,7 +341,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
       step: 3,
       total,
       question: "How should the list look?",
-      options: [{ text: "panel: a tinted panel under the prompt" }, { text: "gutter: a bar on the left of each row, like fzf" }],
+      options: [{ text: "panel: a tinted panel under the prompt" }, { text: "gutter: a bar on the selected row, like fzf" }],
       after: (cursor) => preview(layouts[cursor]!, io.width() - 3),
       multi: false,
       hint: "↑↓ move · enter choose · esc cancel",

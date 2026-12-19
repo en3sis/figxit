@@ -10,6 +10,7 @@ export interface Palette {
   panel: string;
   accent: string;
   heading: string;
+  band: string;
 }
 
 export type Background = "light" | "dark" | "";
@@ -92,16 +93,18 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
     panel: paint(panel, 48, depth),
     accent: paint(colors.accent ?? colors.blue, 38, depth) || brand(depth).accent,
     heading: paint(colors.bright_foreground ?? colors.foreground, 38, depth) || "1",
+    band: paint(colors.lighter_background ?? colors.selection, 48, depth),
   };
 }
 
-export function brand(depth: Depth, background: Background = ""): Palette {
-  if (depth === "basic") return { select: "44;37", text: "", dim: "2", danger: "31", panel: "", accent: "34", heading: "1" };
-  return { select: `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`, text: "", dim: "2", danger: "31", panel: background ? paint(PANEL[background], 48, depth) : "", accent: paint(BLUE, 38, depth), heading: "1" };
+export function brand(depth: Depth, background: Background = "", tint = true): Palette {
+  if (depth === "basic") return { select: "44;37", text: "", dim: "2", danger: "31", panel: "", accent: "34", heading: "1", band: "" };
+  const band = background ? paint(PANEL[background], 48, depth) : "";
+  return { select: `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`, text: "", dim: "2", danger: "31", panel: tint ? band : "", accent: paint(BLUE, 38, depth), heading: "1", band };
 }
 
 export function plainPalette(): Palette {
-  return { select: "7", text: "", dim: "2", danger: "31", panel: "", accent: "", heading: "1" };
+  return { select: "7", text: "", dim: "2", danger: "31", panel: "", accent: "", heading: "1", band: "" };
 }
 
 const OMARCHY = join(homedir(), ".local/state/omarchy/current");
@@ -134,7 +137,7 @@ export function palette(theme: string, depth: Depth, omarchy: () => Record<strin
     const colors = omarchy();
     if (colors) return themed(colors, depth, tint);
   }
-  return brand(depth, tint ? background : "");
+  return brand(depth, background, tint);
 }
 
 export function background(colorfgbg: string): Background {
