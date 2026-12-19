@@ -601,7 +601,7 @@ export async function daemon() {
   try {
     serve();
     chmodSync(SOCK, 0o600);
-    closeSync(starting);
+    if (starting !== null) closeSync(starting);
   } catch (error) {
     if (await reachable(SOCK)) process.exit(3);
     throw error;

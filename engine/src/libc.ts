@@ -1,5 +1,5 @@
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
-import { openSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 
 const MAC = process.platform === "darwin";
 const IOCTL = MAC ? "__ioctl" : "ioctl";
@@ -35,9 +35,13 @@ export function ignored(signal: number): boolean {
 
 const LOCK_EX = 2;
 
-export function lockFile(path: string): number {
-  const { flock } = dlopen(LIBC, { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } }).symbols;
-  const fd = openSync(path, "a", 0o600);
-  if (flock(fd, LOCK_EX) !== 0) throw new Error(`could not lock ${path}`);
-  return fd;
+export function lockFile(path: string): number | null {
+  let fd: number | null = null;
+  try {
+    const { flock } = dlopen(LIBC, { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } }).symbols;
+    fd = openSync(path, "a", 0o600);
+    if (flock(fd, LOCK_EX) === 0) return fd;
+  } catch {}
+  if (fd !== null) closeSync(fd);
+  return null;
 }
