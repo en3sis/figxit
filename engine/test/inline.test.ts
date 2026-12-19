@@ -145,7 +145,7 @@ describe("the inline list", () => {
   test("the prompt line never gets a background, and the panel covers the list to the last column", () => {
     const screen = drawn(ROWS, 1, { palette: brand("true", "light", true) }, ["$ git c"], [0, 7]);
     expect(screen.cells[0]!.some((cell) => cell.back)).toBe(false);
-    for (let row = 1; row <= 8; row++) expect(screen.cells[row]!.slice(0, LOOK.cols - 1).every((cell) => cell.back)).toBe(true);
+    for (let row = 1; row <= 8; row++) expect(screen.cells[row]!.slice(0, LOOK.cols).every((cell) => cell.back)).toBe(true);
     expect(screen.text(1)).toBe("");
     expect(screen.text(6)).toBe("");
     expect(screen.text(8)).toBe("");
@@ -176,6 +176,13 @@ describe("the inline list", () => {
     for (let row = 1; row <= 5; row++) expect(screen.cells[row]![23]!.char).toBe(" ");
     expect(screen.text(2)).toContain("…");
     expect(screen.text(4)).toBe("   FIGXIT   1/1");
+  });
+
+  test("old rows are cleared before drawing, so the last cell of the bottom row keeps the panel", () => {
+    const text = frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, palette: brand("true", "light", true) });
+    expect(text.indexOf("\x1b[J")).toBeLessThan(text.indexOf("checkout"));
+    expect(text.lastIndexOf("\x1b[J")).toBe(text.indexOf("\x1b[J"));
+    expect(text).toEndWith("\x1b[K\x1b[0m\x1b8\x1b[?7h");
   });
 
   test("escape sequences in a label or detail reach the terminal as spaces", () => {

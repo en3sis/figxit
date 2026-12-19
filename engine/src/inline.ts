@@ -267,7 +267,7 @@ export function frame(lines: Row[], selected: number, place: Place, look: Look):
   const rows = body(lines, selected, place, look);
   if (rows.length === 0) return "";
   const n = rows.length;
-  return `${ESC}[?7l${`${ESC}D`.repeat(n)}${ESC}[${n}A${ESC}7${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}[J${ESC}8${ESC}[?7h`;
+  return `${ESC}[?7l${`${ESC}D`.repeat(n)}${ESC}[${n}A${ESC}7${ESC}[1B\r${ESC}[J${ESC}8${rows.map((row) => `${ESC}[1B\r${row}`).join("")}${ESC}8${ESC}[?7h`;
 }
 
 export function preview(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): string {
