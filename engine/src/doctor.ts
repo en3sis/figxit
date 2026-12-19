@@ -4,7 +4,8 @@ import { settings, sourceText } from "./config";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
-import { appPath, atuinDb, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, shellHistoryPaths, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
+import { storeSummary } from "./history/command";
+import { appPath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, isExecutable, loginShell, MINIMUM, setupHint, setupIn, SHELLS, shellVersion } from "./shells";
 import { reachable, request } from "./socket";
 import { readState, updateDetail } from "./update";
@@ -131,8 +132,6 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const login = SHELLS[loginShell()]!;
   const ui = sessionUi();
   const helperUp = await reachable(HELPER_SOCK);
-  const atuin = atuinDb();
-  const histories = shellHistoryPaths().filter((path) => existsSync(path));
   const checks: [boolean | null, string, string][] = [
     [app !== null, "app bundle", app ?? "not found"],
     [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only IDE-style needs it"],
@@ -141,7 +140,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ...stateRows(),
     [specCount > 0, "completion specs", specs ? `${specCount} in ${specs}` : "not found"],
     ...userFileRows(),
-    [atuin !== null || histories.length > 0, "history", atuin ? `atuin, ${tilde(atuin)}` : histories.length > 0 ? `${histories.map(tilde).join(", ")}. With atuin, rows also rank by folder` : "none found, so commands you ran are not suggested"],
+    historyRow(),
     [shells > 0, "shells connected", shells > 0 ? String(shells) : `none, run ${login.reload} in each open terminal`],
   ];
   const shell: [boolean, string, string][] = [
@@ -172,4 +171,13 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   }
   for (const [ok, name, detail] of checks) console.log(`${ok ? "ok  " : "--  "} ${name.padEnd(18)} ${detail}`);
   return checks.every(([ok, name]) => ok || (ok !== null && optional.has(name))) ? 0 : 1;
+}
+
+function historyRow(): [boolean, string, string] {
+  if (!existsSync(HISTORY_DB)) return [false, "history", `${tilde(HISTORY_DB)} is made when the engine starts`];
+  try {
+    return [true, "history", storeSummary()];
+  } catch (error) {
+    return [false, "history", `can't read ${tilde(HISTORY_DB)}: ${(error as Error).message}`];
+  }
 }

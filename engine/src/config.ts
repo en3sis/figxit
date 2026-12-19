@@ -14,6 +14,8 @@ export const SETTINGS = {
   updates: { values: ["notify", "auto", "off"] },
   panel: { values: ["tint", "none"] },
   preview: { values: ["on", "off"] },
+  history: { values: ["on", "off"] },
+  "history-ignore": { values: [] },
   "popup-theme": { values: ["system", "light", "dark"] },
   compact: { values: ["off", "on"] },
   "editor-terminals": { values: ["off", "on"] },
@@ -76,6 +78,7 @@ export function isKey(key: string): key is Key {
 
 export function valid(key: Key, value: string): boolean {
   if (key === "rows") return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 20;
+  if (key === "history-ignore") return !/[\n#]/.test(value);
   return (SETTINGS[key].values as readonly string[]).includes(value);
 }
 
@@ -109,6 +112,7 @@ function read(path: string): Partial<Record<Key, string>> {
 
 function fallback(key: Key): string {
   if (key === "rows") return "6";
+  if (key === "history-ignore") return "";
   return SETTINGS[key].values[0]!;
 }
 
@@ -142,7 +146,11 @@ function shownValue(key: Key, value: string): string {
 }
 
 export function setSetting(key: Key, value: string): string | null {
-  if (!valid(key, value)) return key === "rows" ? "rows takes a number from 1 to 20" : `${key} takes one of: ${SETTINGS[key].values.join(", ")}`;
+  if (!valid(key, value)) {
+    if (key === "rows") return "rows takes a number from 1 to 20";
+    if (key === "history-ignore") return "history-ignore takes patterns separated by commas, with no # in them";
+    return `${key} takes one of: ${SETTINGS[key].values.join(", ")}`;
+  }
   const path = userConfig();
   let lines: string[] = [];
   try {

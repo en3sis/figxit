@@ -192,3 +192,29 @@ test("recording off keeps what is stored but adds nothing", () => {
   expect(ranked(history, ["pnpm"])).toEqual(["dev"]);
   history.close();
 });
+
+test("figxit history lists, searches and forgets stored commands, and clear asks first", () => {
+  const path = join(work, "state/history.db");
+  const history = new History(path);
+  history.open();
+  history.record(run("docker compose up", "/p", 0, Date.now() - 2000));
+  history.record(run("docker ps", "/p", 0, Date.now() - 1000));
+  history.record(run("make deploy", "/p", 2));
+  history.close();
+  const cli = (...args: string[]) => {
+    const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/main.ts"), "history", ...args], {
+      env: { ...process.env, FIGXIT_HISTORY_DB: path, FIGXIT_CONFIG: join(work, "config") },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
+  };
+  expect(cli("list").out.split("\n").filter(Boolean).map((line) => line.slice(18))).toEqual(["  0  docker compose up", "  0  docker ps", "  2  make deploy"]);
+  expect(cli("search", "docker").out).not.toContain("make deploy");
+  expect(cli("forget", "docker *").out).toBe("Forgot 2 commands.\n");
+  expect(cli("clear").code).toBe(2);
+  expect(cli("list").out).toContain("make deploy");
+  expect(cli("clear", "--yes").out).toBe("Deleted 1 command.\n");
+  expect(cli("forget").code).toBe(2);
+});

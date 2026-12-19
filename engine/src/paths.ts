@@ -10,6 +10,7 @@ export const HELPER_SOCK = process.env.FIGXIT_HELPER_SOCK ?? join(STATE, "helper
 export const SHELL_ALIASES = join(dirname(ENGINE_SOCK), "aliases");
 export const SOCKET_PATH_MAX = 103;
 export const ENGINE_ERROR = join(dirname(ENGINE_SOCK), "engine-error");
+export const HISTORY_DB = process.env.FIGXIT_HISTORY_DB ?? join(dirname(ENGINE_SOCK), "history.db");
 
 export function selfPath(): string {
   try {

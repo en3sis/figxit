@@ -56,3 +56,15 @@ test("uninstall without a terminal or --yes removes nothing, and an unknown opti
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toContain('eval "$(figxit init zsh)"\nexport');
   expect(existsSync(join(work, "state/updates.json"))).toBe(true);
 });
+
+test("uninstall keeps the command history, and --purge deletes it", () => {
+  for (const purge of [false, true]) {
+    const work = installed();
+    writeFileSync(join(work, "state/history.db"), "");
+    const result = run(work, purge ? ["--purge", "--yes"] : ["--yes"]);
+    expect(result.code).toBe(0);
+    expect(existsSync(join(work, "state/history.db"))).toBe(!purge);
+    expect(existsSync(join(work, "state/updates.json"))).toBe(false);
+    if (!purge) expect(result.out).toContain("and ~/state/history.db, your command history");
+  }
+});

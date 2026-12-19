@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { restart } from "./lifecycle";
-import { bundlePath, configDir, ENGINE_SOCK, tilde } from "./paths";
+import { bundlePath, configDir, ENGINE_SOCK, HISTORY_DB, tilde } from "./paths";
 import { setupsIn } from "./shells";
 import { install } from "./update";
 
@@ -41,7 +41,7 @@ function linuxSteps(): Step[] {
     .map((path) => ({ text: `delete ${tilde(path)}`, run: () => (rmSync(path, { recursive: true, force: true }), null) }));
 }
 
-export function steps(app = bundlePath(), kind = install(), platform = process.platform): Step[] {
+export function steps(app = bundlePath(), kind = install(), platform = process.platform, purge = false): Step[] {
   const all: Step[] = [];
   if (app && platform === "darwin") {
     all.push({
@@ -52,7 +52,11 @@ export function steps(app = bundlePath(), kind = install(), platform = process.p
   all.push({ text: "stop the engine and the IDE-style helper", run: restart });
   all.push(...shellSteps());
   const state = dirname(ENGINE_SOCK);
-  if (existsSync(state)) all.push({ text: `delete ${tilde(state)}`, run: () => (rmSync(state, { recursive: true, force: true }), null) });
+  if (existsSync(state)) {
+    const kept = purge ? [] : [HISTORY_DB, `${HISTORY_DB}-wal`, `${HISTORY_DB}-shm`].filter((path) => dirname(path) === state && existsSync(path));
+    const text = kept.length > 0 ? `delete ${tilde(state)}, except ${basename(HISTORY_DB)}, your command history` : `delete ${tilde(state)}`;
+    all.push({ text, run: () => (kept.length > 0 ? clearExcept(state, kept) : rmSync(state, { recursive: true, force: true }), null) });
+  }
   const installer = app && platform !== "darwin" && kind === "own" ? join(app, "Contents/Resources/install.sh") : null;
   if (installer && existsSync(installer)) {
     all.push({ text: `run ${tilde(installer)} --uninstall`, run: async () => ((await Bun.spawn(["sh", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
@@ -74,7 +78,7 @@ export async function uninstall(args: string[]): Promise<number> {
     return 2;
   }
   const purge = args.includes("--purge");
-  const plan = steps();
+  const plan = steps(undefined, undefined, undefined, purge);
   const settings = configDir();
   if (purge && existsSync(settings)) plan.push({ text: `delete ${tilde(settings)}, your settings`, run: () => (rmSync(settings, { recursive: true, force: true }), null) });
   console.log("figxit uninstall will:");
@@ -97,7 +101,14 @@ export async function uninstall(args: string[]): Promise<number> {
       console.error(`figxit uninstall: ${problem}`);
     }
   }
-  if (!purge) console.log(`Kept ${tilde(settings)}, your settings. Run figxit uninstall --purge to remove them too.`);
+  const history = existsSync(HISTORY_DB) ? `, and ${tilde(HISTORY_DB)}, your command history` : "";
+  if (!purge) console.log(`Kept ${tilde(settings)}, your settings${history}. Run figxit uninstall --purge to remove them too.`);
   if (!failed) console.log("Figxit is removed. Open a new terminal.");
   return failed ? 1 : 0;
+}
+
+function clearExcept(dir: string, kept: string[]) {
+  for (const name of readdirSync(dir)) {
+    if (!kept.includes(join(dir, name))) rmSync(join(dir, name), { recursive: true, force: true });
+  }
 }

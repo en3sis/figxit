@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { version } from "../package.json";
 import { configCommand } from "./config";
 import { doctor } from "./doctor";
+import { importOnce } from "./history/command";
 import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { access, applyInput, prepare, start, stop } from "./lifecycle";
 import { findShell, init, isExecutable, loginShell, setupFile, setupIn, SHELLS } from "./shells";
@@ -16,6 +17,7 @@ Usage:
   figxit setup       Set up your shells and pick how the list looks. Also: setup --shell zsh,bash --ui inline --yes
   figxit doctor      Check the installation
   figxit config      List the settings. Also: config get ui, config set ui popup
+  figxit history     The commands you ran. Also: history search <text>, forget <pattern>, import, stats, clear
   figxit update      Update Figxit, the IDE-style app included. Also: update --check
   figxit uninstall   Remove Figxit and its lines in your shell files. Keeps your settings. Also: uninstall --purge --yes
   figxit extras      List the extra completions you can download, like aws
@@ -113,8 +115,17 @@ switch (command) {
         doctor: () => doctor(false, false),
         nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
         prepare,
+        history: () => {
+          try {
+            return importOnce();
+          } catch {
+            return null;
+          }
+        },
       }),
     );
+  case "history":
+    process.exit((await import("./history/command")).historyCommand(process.argv.slice(3)));
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":

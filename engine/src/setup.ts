@@ -19,6 +19,7 @@ export interface Deps {
   prepare(step: Step): Promise<string | null>;
   doctor(): Promise<number>;
   nerdFont(): boolean;
+  history?(): string | null;
 }
 
 export interface Shell {
@@ -274,6 +275,8 @@ async function finish(changes: Change[], chosen: string[], deps: Deps, look: Loo
     } else console.log(change.action === "keep" ? paint(look.dim, `  ${lines[at]}`) : `${paint(look.accent, "✓")} ${lines[at]}`);
   }
   if (failed) return 1;
+  const imported = deps.history?.();
+  if (imported) console.log(`${paint(look.accent, "✓")} ${imported}`);
   const reload = chosen.includes(deps.loginShell()) || chosen.length === 0 ? deps.loginShell() : chosen[0];
   console.log(`\n${paint(look.accent, "✓")} Done. Open a new terminal, or run exec ${reload}\n`);
   if (changes.some((change) => change.key === "icons" && change.value === "nerd") && !deps.nerdFont()) console.log(`${fontHint()}\n`);
