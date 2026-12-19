@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, type GenContext, type Lookup } from "./generators";
-import type { History } from "./history";
+import type { History, TokenStat } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
 import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
@@ -164,6 +164,18 @@ function twinOf(merged: Map<string, Candidate>, token: string): Candidate | unde
     if (candidate.label !== token && candidate.label.toLowerCase() === lower && sameCommand(candidate.label, token)) return candidate;
   }
   return undefined;
+}
+
+const FIRST_WORDS_MS = 60_000;
+const firstSeen = new WeakMap<History, { key: string; at: number; stats: Map<string, TokenStat> }>();
+
+function firstWords(history: History, cwd: string, now: number): Map<string, TokenStat> {
+  const key = `${cwd}\0${history.entries.length}\0${history.entries.at(-1)?.ts ?? 0}`;
+  const hit = firstSeen.get(history);
+  if (hit && hit.key === key && Math.abs(now - hit.at) < FIRST_WORDS_MS) return hit.stats;
+  const stats = history.nextTokens([], cwd, repoRoot(cwd, now), now);
+  firstSeen.set(history, { key, at: now, stats });
+  return stats;
 }
 
 const locals = new Map<string, { at: number; names: Set<string> }>();
@@ -329,7 +341,7 @@ async function complete(
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
   if (stale()) return EMPTY;
-  const stats = history.nextTokens(words, cwd, repoRoot(cwd, now), now);
+  const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
   const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);

@@ -809,6 +809,26 @@ describe("matching", () => {
   });
 });
 
+describe("lists stay current between keys", () => {
+  test("a file added to the folder shows on the next key", async () => {
+    registerSpec("peek2", { name: "peek2", args: { name: "file", template: "filepaths" } });
+    const cwd = project({ "alpha.txt": "" });
+    const labels = async () => (await suggest("peek2 a", 7, cwd, historyOf([]), NOW))?.items.map((i) => i.label);
+    expect(await labels()).toEqual(["alpha.txt"]);
+    writeFileSync(join(cwd, "apple.txt"), "");
+    expect(await labels()).toEqual(["alpha.txt", "apple.txt"]);
+  });
+
+  test("a command run twice shows as a first word on the next key", async () => {
+    const cwd = project({});
+    const history = historyOf([["qzz build", cwd], ["qzz build", cwd]]);
+    expect((await suggest("qz", 2, cwd, history, NOW))?.items.map((i) => i.label)).toEqual(["qzz"]);
+    history.add("qzy run", cwd, NOW - 1000, 0);
+    history.add("qzy run", cwd, NOW - 500, 0);
+    expect((await suggest("qz", 2, cwd, history, NOW))?.items.map((i) => i.label).sort()).toEqual(["qzy", "qzz"]);
+  });
+});
+
 describe("commands", () => {
   test("shell keywords are not commands, and the command after them counts", async () => {
     const cwd = project({});

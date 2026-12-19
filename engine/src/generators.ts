@@ -297,6 +297,20 @@ export function pathExists(path: string, cwd: string): boolean {
   }
 }
 
+const listings = new Map<string, { mtime: number; entries: Dirent[] }>();
+const LISTINGS = 32;
+
+function listing(dir: string): Dirent[] {
+  const mtime = statSync(dir).mtimeMs;
+  const hit = listings.get(dir);
+  if (hit?.mtime === mtime) return hit.entries;
+  const entries = readdirSync(dir, { withFileTypes: true }).slice(0, MAX_SCAN);
+  listings.delete(dir);
+  if (listings.size >= LISTINGS) listings.delete(listings.keys().next().value!);
+  listings.set(dir, { mtime, entries });
+  return entries;
+}
+
 export function fileCandidates(prefix: string, cwd: string, foldersOnly: boolean, score: (label: string, prefix: string) => number): Candidate[] {
   const slash = prefix.lastIndexOf("/");
   const dirPart = prefix.slice(0, slash + 1);
@@ -304,7 +318,7 @@ export function fileCandidates(prefix: string, cwd: string, foldersOnly: boolean
   const dir = absolute(dirPart, cwd);
   const matches: [number, Dirent][] = [];
   try {
-    const entries = readdirSync(dir, { withFileTypes: true }).slice(0, MAX_SCAN);
+    const entries = listing(dir);
     const stop = Date.now() + SCAN_MS;
     for (let i = 0; i < entries.length; i++) {
       if (i >= MIN_SCAN && Date.now() > stop) break;

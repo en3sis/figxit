@@ -513,7 +513,7 @@ let focusSame = 0;
 let focusAt = 0;
 async function checkFocus() {
   const s = active;
-  if (!s || !s.visible || !s.tmux || focusBusy || Date.now() < focusAt) return;
+  if (!s || !s.visible || s.inline || !s.tmux || focusBusy || Date.now() < focusAt) return;
   focusBusy = true;
   const state = await tmuxQuery(s.tmux, FOCUS_FORMAT);
   focusBusy = false;
