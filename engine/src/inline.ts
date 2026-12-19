@@ -91,6 +91,7 @@ const PAD = 2;
 const GAP = "  ";
 const BAR = ["▌", "|"];
 const RULE = ["─", "-"];
+const SPAN = { min: 36, max: 72 };
 
 const keyGroups = (look: Look, caution: boolean): [string, string][] => [
   [look.icons === "ascii" ? "Up/Down" : "↑↓", "move"],
@@ -122,22 +123,45 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   return `${back}${" ".repeat(PAD)}${left}${muted(" ".repeat(gap) + count)}${fill(back, width - used - gap - count.length)}`;
 }
 
-export function closing(look: Look, place: Place, caution: boolean, width: number): string {
+const KINDS: [string, string[]][] = [
+  ["files", ["folder.fill", "doc.fill"]],
+  ["branches", ["arrow.triangle.branch"]],
+  ["tags", ["tag.fill"]],
+  ["history", ["clock.arrow.circlepath"]],
+  ["options", ["flag.fill"]],
+  ["targets", ["play.fill", "hammer.fill", "checkmark.circle.fill", "wand.and.stars", "trash.fill", "arrow.down.circle.fill", "paperplane.fill", "gearshape.2.fill", "book.fill", "cylinder.fill", "questionmark.circle.fill", "stop.fill"]],
+  ["commands", ["terminal.fill"]],
+];
+
+export function kindOf(rows: Row[]): string {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.heading || row.icon === "sf:return") continue;
+    const icon = row.icon?.replace(/^sf:/, "") ?? "";
+    const kind = row.group ? "targets" : row.icon?.startsWith("brand:") ? "commands" : KINDS.find(([, icons]) => icons.includes(icon))?.[0];
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1])[0];
+  return best?.[0] ?? "suggestions";
+}
+
+export function closing(look: Look, place: Place, caution: boolean, width: number, span = width, kind = "suggestions"): string {
   const ascii = look.icons === "ascii";
   const colors = look.palette;
-  const key = (text: string) => `${RESET}${sgr(colors.text)}${text}`;
   const muted = (text: string) => `${RESET}${sgr(colors.dim)}${text}`;
+  const rule = RULE[ascii ? 1 : 0]!;
   const groups = keyGroups(look, caution);
   const dot = ` ${ascii ? "." : "·"} `;
   const count = counter(place);
   const note = place.note ? clip(plain(place.note), Math.max(0, width - count.length - 12), ascii) : "";
-  const lead = `figxit ${count}${note ? ` ${note}` : ""} `;
+  const head = `figxit ${count}${note ? ` ${note}` : ""} ${rule.repeat(2)} ${kind} `;
+  const tail = Math.max(2, Math.min(span, width) - Bun.stringWidth(head));
+  const used = Bun.stringWidth(head) + tail;
   const size = (n: number) => groups.slice(0, n).reduce((sum, [name, action]) => sum + Bun.stringWidth(name) + 1 + action.length, 0) + Math.max(0, n - 1) * dot.length;
   let kept = groups.length;
-  while (kept > 0 && Bun.stringWidth(lead) + 3 + size(kept) > width) kept--;
-  const rule = Math.max(0, width - Bun.stringWidth(lead) - (kept ? size(kept) + 1 : 0));
-  const parts = groups.slice(0, kept).map(([name, action]) => `${key(name)}${muted(` ${action}`)}`);
-  const text = `${muted("figxit ")}${key(count)}${note ? muted(` ${note}`) : ""}${muted(` ${RULE[ascii ? 1 : 0]!.repeat(rule)}`)}${kept ? ` ${parts.join(muted(dot))}` : ""}`;
+  while (kept > 0 && used + 1 + size(kept) > width) kept--;
+  const hints = groups.slice(0, kept).map(([name, action]) => `${name} ${action}`).join(dot);
+  const text = `${muted("figxit ")}${RESET}${sgr(colors.text)}${count}${muted(`${note ? ` ${note}` : ""} ${rule.repeat(2)} ${kind} ${rule.repeat(tail)}`)}${kept ? muted(` ${hints}`) : ""}`;
   return `${text}${fill("", 0)}`;
 }
 
@@ -186,7 +210,7 @@ export function rowText(row: Row, selected: boolean, look: Look, labelWidth: num
   const back = sgr(selected ? colors.select : gutter ? "" : colors.panel);
   const tone = caution && !selected ? sgr(colors.danger) : selected ? "" : sgr(colors.text);
   const icon = caution ? `${sgr(colors.danger)}${mark}${RESET}${back}${tone}` : mark;
-  const bar = sgr([selected ? colors.select : "", caution ? colors.danger : selected ? colors.accent : colors.dim].filter(Boolean).join(";"));
+  const bar = sgr(selected ? [colors.select, caution ? colors.danger : ""].filter(Boolean).join(";") : caution ? colors.danger : colors.dim);
   const start = gutter ? `${RESET}${bar}${BAR[ascii ? 1 : 0]}${RESET}${back}${tone} ` : `${back}${tone}${" ".repeat(PAD)}`;
   const hits = gutter ? typedAt(plain(row.label), typed) : new Set<number>();
   const highlight = selected ? "1;4" : ["1", colors.accent].filter(Boolean).join(";");
@@ -257,7 +281,11 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const out = visible.map((row, at) => (row.heading ? headingText(row, look, width, indent) : rowText(row, at === selected, look, labelWidth, width, place.typed)));
   if (look.hints) {
     const caution = visible[selected]?.tint === CAUTION;
-    if (gutter) out.push(closing(look, place, caution, width));
+    if (gutter) {
+      const details = entries.map((row) => Bun.stringWidth(plain(row.detail ?? "")));
+      const span = indent + labelWidth + (Math.max(0, ...details) ? 2 + Math.max(0, ...details) : 0);
+      out.push(closing(look, place, caution, width, Math.max(SPAN.min, Math.min(SPAN.max, span)), kindOf(entries)));
+    }
     else {
       const back = sgr(look.palette.panel);
       out.push(`${back}${fill(back, width)}`, footer(look, place, caution, width));

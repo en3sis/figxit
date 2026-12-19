@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, frame, grouped, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, frame, grouped, kindOf, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
 import { chooseUi, hintsFrom, look } from "../src/render";
 import { parseConfig, setSetting } from "../src/config";
@@ -411,7 +411,7 @@ describe("the two layouts", () => {
     expect(lines.at(-1)).toMatch(/^  ↑↓ move  ·  tab insert  ·  enter run  ·  esc close +1\/5  $/);
   });
 
-  test("gutter: a bar on every row, headers without one, no tint, and a closing line with a rule that fills the width", () => {
+  test("gutter: a bar on every row, white on the band, red on production, headers without one, and no tint", () => {
     const colors = themes["en3sis light"](false);
     const lines = listOf(GROUPED, 1, { layout: "gutter", palette: colors });
     const text = lines.map(strip);
@@ -419,19 +419,42 @@ describe("the two layouts", () => {
     expect(text[1]).toMatch(/^▌ ▶ dev +Start the dev server$/);
     expect(text[2]).toMatch(/^▌ ✓ test +Run the tests +$/);
     expect(text[4]).toBe("    Deploy");
-    expect(text.at(-1)).toMatch(/^figxit 2\/5 ─+ ↑↓ move · tab insert · enter run · esc close$/);
-    expect(Bun.stringWidth(text.at(-1)!)).toBe(LOOK.cols - 1);
     expect(lines.filter((_, at) => at !== 2).join("")).not.toContain("\x1b[48;");
-    expect(lines[2]).toStartWith(`\x1b[0m\x1b[${colors.select};${colors.accent}m▌`);
+    expect(lines[2]).toStartWith(`\x1b[0m\x1b[${colors.select}m▌`);
+    expect(colors.select).toEndWith("38;2;255;255;255");
     expect(lines[1]).toStartWith(`\x1b[0m\x1b[${colors.dim}m▌`);
     expect(lines[5]).toStartWith(`\x1b[0m\x1b[${colors.danger}m▌`);
     expect(Bun.stringWidth(text[2]!)).toBe(LOOK.cols - 1);
+    const production = listOf(GROUPED, 3, { layout: "gutter", palette: colors });
+    expect(production[5]).toStartWith(`\x1b[0m\x1b[${colors.select};${colors.danger}m▌`);
+  });
+
+  test("gutter: the closing line names what the list holds, its rule stops at the list width, and the hints follow muted", () => {
+    const colors = themes["en3sis light"](false);
+    const wide = listOf(GROUPED, 1, { layout: "gutter", palette: colors, cols: 100 });
+    const last = strip(wide.at(-1)!);
+    expect(last).toMatch(/^figxit 2\/5 ── targets ─+ ↑↓ move · tab insert · enter run · esc close$/);
+    expect(Bun.stringWidth(last.split(" ↑↓")[0]!)).toBe(36);
+    expect(wide.at(-1)).toContain(`\x1b[${colors.dim}m ↑↓ move · tab insert`);
+    const narrow = strip(listOf(GROUPED, 1, { layout: "gutter", palette: colors }).at(-1)!);
+    expect(narrow).toMatch(/^figxit 2\/5 ── targets ─+ ↑↓ move · tab insert$/);
+    const long = [{ label: "deploy", detail: "x".repeat(120), icon: "sf:paperplane.fill" }];
+    expect(Bun.stringWidth(strip(listOf(long, 0, { layout: "gutter", palette: colors, cols: 200 }).at(-1)!).split(" ↑↓")[0]!)).toBe(72);
+  });
+
+  test("the closing line's label comes from the kind of rows", () => {
+    expect(kindOf(GROUPED)).toBe("targets");
+    expect(kindOf([{ label: "a", icon: "sf:doc.fill" }, { label: "b/", icon: "sf:folder.fill" }])).toBe("files");
+    expect(kindOf([{ label: "main", icon: "sf:arrow.triangle.branch" }])).toBe("branches");
+    expect(kindOf([{ label: "git status", icon: "sf:clock.arrow.circlepath" }])).toBe("history");
+    expect(kindOf([{ label: "status", icon: "brand:git" }, { label: "x", icon: "sf:terminal.fill" }])).toBe("commands");
+    expect(kindOf([{ label: "x" }])).toBe("suggestions");
   });
 
   test("gutter on the Linux console stays ASCII", () => {
     const lines = listOf(GROUPED, 0, { layout: "gutter", icons: "ascii", palette: palette("auto", "basic", () => null) });
     expect(lines.join("")).toMatch(/^[\x00-\x7f]*$/);
-    expect(strip(lines.at(-1)!)).toMatch(/^figxit 1\/5 -+ Up\/Down move \. tab insert/);
+    expect(strip(lines.at(-1)!)).toMatch(/^figxit 1\/5 -- targets -+ Up\/Down move/);
   });
 
   test("gutter highlights the typed letters: accent and bold, or underline and bold on the band", () => {
