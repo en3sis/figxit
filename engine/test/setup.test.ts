@@ -236,7 +236,7 @@ test("IDE-style names what it needs only where it needs it, and its steps show i
   expect(popupNote("linux", { HYPRLAND_INSTANCE_SIGNATURE: "abc" })).toBe("");
   expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "XFCE" })).toBe("needs KDE Plasma, GNOME or Hyprland");
   expect(popupNote("linux", {})).toBe("needs KDE Plasma, GNOME or Hyprland");
-  const steps = (platform: string) => reviewLines(plan([], "popup", ["figxit"], platform)).filter((line) => line.startsWith("then"));
+  const steps = (platform: NodeJS.Platform) => reviewLines(plan([], "popup", ["figxit"], platform)).filter((line) => line.startsWith("then"));
   expect(steps("darwin")).toEqual(["then   start the IDE-style helper", "then   ask for Accessibility access"]);
   expect(steps("linux")).toEqual(["then   start the IDE-style helper"]);
   expect(reviewLines(plan([], "inline", ["figxit"], "darwin")).some((line) => line.startsWith("then"))).toBe(false);

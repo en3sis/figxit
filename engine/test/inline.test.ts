@@ -141,14 +141,14 @@ describe("the inline list", () => {
     const screen = drawn(rows, 2, {}, ["$ x "], [0, 4]);
     const back = (row: number) => screen.cells[row]!.some((cell) => cell.back);
     expect([back(1), back(2), back(3)]).toEqual([false, false, true]);
-    const name = (row: { char: string }[]) => row.slice(row.findIndex((cell, at) => row.slice(at, at + 7).map((c) => c.char).join("") === "prod-db")).slice(0, 7);
-    const icon = (row: { char: string }[]) => row.find((cell) => cell.char.trim())!;
-    expect((icon(screen.cells[3]!) as { red: boolean }).red).toBe(true);
-    expect(name(screen.cells[3]!).some((cell) => (cell as { red: boolean }).red)).toBe(false);
+    const name = (row: Cell[]) => row.slice(row.findIndex((cell, at) => row.slice(at, at + 7).map((c) => c.char).join("") === "prod-db")).slice(0, 7);
+    const icon = (row: Cell[]) => row.find((cell) => cell.char.trim())!;
+    expect(icon(screen.cells[3]!).red).toBe(true);
+    expect(name(screen.cells[3]!).some((cell) => cell.red)).toBe(false);
     expect(screen.cells[1]!.some((cell) => cell.red)).toBe(false);
     expect(screen.text(5)).toContain("enter insert");
     const away = drawn(rows, 0, {}, ["$ x "], [0, 4]);
-    expect(name(away.cells[3]!).every((cell) => (cell as { red: boolean }).red)).toBe(true);
+    expect(name(away.cells[3]!).every((cell) => cell.red)).toBe(true);
   });
 
   test("no row is highlighted when nothing is chosen, and the hint shows the count", () => {
