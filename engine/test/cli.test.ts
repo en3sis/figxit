@@ -637,3 +637,20 @@ test("doctor right after setup says the shell is set up and a new terminal loads
     rmSync(work, { recursive: true, force: true });
   }
 }, 30000);
+
+test("doctor names the desktop the helper reports", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  const server = Bun.listen({
+    unix: join(work, "h.sock"),
+    socket: { data(socket) { socket.write('{"placeable":true,"desktop":"hyprland"}\n'); } },
+  });
+  try {
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const child = Bun.spawn([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe" });
+    const rows: { name: string; detail: string }[] = JSON.parse(await new Response(child.stdout).text());
+    expect(rows.find((row) => row.name === "desktop")?.detail).toBe("Hyprland");
+  } finally {
+    server.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);

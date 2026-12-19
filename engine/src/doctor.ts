@@ -91,6 +91,8 @@ function stateRows(): [boolean, string, string][] {
   ];
 }
 
+const DESKTOPS: Record<string, string> = { gnome: "GNOME", kde: "KDE Plasma", hyprland: "Hyprland" };
+
 function integrationRow(): [boolean, string, string] {
   if (process.env.FIGXIT_APP) return [true, "shell integration", "loaded"];
   const found = setupIn(loginShell());
@@ -140,8 +142,8 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     const gnome = probe.desktop === "gnome";
     const missing = gnome
       ? "the Figxit GNOME Shell extension is not loaded or is out of date. Log out and back in to load it"
-      : "the list needs KDE Plasma 6.6 or later or GNOME 50 on Wayland, so it does not show on this desktop";
-    checks.push([probe.placeable, "desktop", probe.placeable ? (gnome ? "GNOME" : "KDE Plasma") : missing]);
+      : "the popup needs KDE Plasma 6.6 or later, GNOME 50 or Hyprland on Wayland, so it does not show on this desktop";
+    checks.push([probe.placeable, "desktop", probe.placeable ? (Object.hasOwn(DESKTOPS, String(probe.desktop)) ? DESKTOPS[String(probe.desktop)]! : "KDE Plasma") : missing]);
   }
   checks.push(...shellRows(json), [tmux !== null, "tmux", tmux ?? "optional"]);
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
