@@ -262,6 +262,7 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
   };
 }
 
+const BRANCHES = new Set(["branch", "local branch", "current branch", "remote branch"]);
 const KINDS = new Set(["branch", "local branch", "folder", "file", "command", "history", "best match"]);
 
 function detailOf(item: Spec): string {
@@ -275,7 +276,7 @@ function hintIcon(item: Spec, fallback: Icon): Icon {
   if (item.type === "file") return ICONS.file;
   if (item.icon === ICONS.jump.icon) return ICONS.jump;
   if (item.icon === ICONS.best.icon) return ICONS.best;
-  if (typeof item.description === "string" && /\bbranch$/i.test(item.description.trim())) return ICONS.branch;
+  if (typeof item.description === "string" && BRANCHES.has(item.description.trim().toLowerCase())) return ICONS.branch;
   const hint = typeof item.icon === "string" ? item.icon : "";
   if (hint.includes("type=git")) return ICONS.branch;
   if (hint.includes("\u{1F3F7}")) return ICONS.tag;

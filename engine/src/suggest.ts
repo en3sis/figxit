@@ -1,10 +1,8 @@
 import { statSync } from "node:fs";
-import { dirname } from "node:path";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
 import type { History } from "./history";
-import { tilde } from "./paths";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
 import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
@@ -135,11 +133,6 @@ function pathLike(token: string): boolean {
   return token.includes("/") || token.startsWith(".") || token.startsWith("~");
 }
 
-function folderOf(name: string): string {
-  const found = Bun.which(name);
-  return found ? tilde(dirname(found)) : "";
-}
-
 function iconFor(label: string, depth: number, command: string | undefined): Icon {
   if (depth === 0) return commandIcon(label) ?? (label === "make" ? ICONS.target : ICONS.command);
   if (label.startsWith("-")) return ICONS.flag;
@@ -177,8 +170,9 @@ export async function suggest(
   aliases?: Aliases,
   stale = () => false,
   installed?: (command: string) => boolean,
+  folder?: (command: string) => string,
 ): Promise<Result> {
-  const result = await offer(buffer, cursor, cwd, history, now, aliases, stale);
+  const result = await offer(buffer, cursor, cwd, history, now, aliases, stale, folder);
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
   if (!missing) return result;
   const mark = (list: Suggestion | null): Suggestion | null =>
@@ -211,12 +205,13 @@ async function offer(
   now: number,
   aliases?: Aliases,
   stale = () => false,
+  folder?: (command: string) => string,
 ): Promise<Result> {
-  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale), buffer, cursor, cwd, history, now, aliases, stale);
+  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, folder), buffer, cursor, cwd, history, now, aliases, stale, folder);
   const head = buffer.slice(0, cursor);
   if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || !(await loadSpec(head))) return base;
 
-  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale);
+  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale, folder);
   const ahead = (list: Suggestion | null): Suggestion | null => {
     const rows = (list?.items ?? [])
       .filter((item) => item.pick && !item.run && !item.label.startsWith("-"))
@@ -244,6 +239,7 @@ async function inside(
   now: number,
   aliases?: Aliases,
   stale = () => false,
+  folder?: (command: string) => string,
 ): Promise<Result> {
   const named = (list: Suggestion | null): number => {
     if (!list) return -1;
@@ -255,7 +251,7 @@ async function inside(
   const merge = async (list: Suggestion | null, wait: boolean): Promise<Suggestion | null> => {
     const at = named(list);
     if (!list || at < 0) return list;
-    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale);
+    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale, folder);
     const found = await next;
     const inner = (wait && found.more ? await found.more : null) ?? found.now;
     if (!inner) return list;
@@ -282,6 +278,7 @@ async function complete(
   now: number,
   aliases?: Aliases,
   stale = () => false,
+  folder?: (command: string) => string,
 ): Promise<Result> {
   const after = buffer[cursor];
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
@@ -395,7 +392,7 @@ async function complete(
       }
       add({
         label: token,
-        detail: depth === 0 ? folderOf(token) : "",
+        detail: depth === 0 && !aliases?.get(token) ? (folder?.(token) ?? "") : "",
         pick: depth === 0,
         score: stat.score,
         ...iconFor(token, depth, command),

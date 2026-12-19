@@ -14,7 +14,7 @@ import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } fr
 import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../src/sources";
 import { matchScore, secretLike, suggest as suggestAsync, sameCommand } from "../src/suggest";
 import { execute, expandAlias, fileCandidates, lookup, type GenContext } from "../src/generators";
-import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
+import { aliasesFor, expandCommandWords, folderIn, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
@@ -303,6 +303,16 @@ test("history commands whose names differ only in case and run the same file sho
     process.env.PATH = saved;
     rmSync(bin, { recursive: true, force: true });
   }
+});
+
+test("a history command shows the folder it runs from in the shell's PATH, and functions, builtins and aliases show none", async () => {
+  const bin = temp(mkdtempSync(join(tmpdir(), "figxit-where-")));
+  for (const name of ["qwtool", "qwfunc", "qwalias"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
+  const history = historyOf(["qwtool", "qwfunc", "qwalias", "qwgone"].flatMap((name) => [[`${name} a`, "/"], [`${name} b`, "/"]] as [string, string][]));
+  const result = await suggestAsync("qw", 2, "/", history, NOW, aliasesFor(new Map([["qwalias", "ls"]])), undefined, undefined, folderIn({ path: bin, names: new Set(["qwfunc"]) }));
+  const list = result.more ? await result.more : result.now;
+  const detail = Object.fromEntries((list?.items ?? []).map((item) => [item.label, item.detail]));
+  expect(detail).toEqual({ qwtool: bin, qwfunc: "", qwalias: "", qwgone: "" });
 });
 
 describe("files in a folder", () => {

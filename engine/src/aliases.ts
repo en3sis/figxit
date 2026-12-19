@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
-import { SHELL_ALIASES, trusted, trustedPath, userAliasesFile } from "./paths";
+import { SHELL_ALIASES, tilde, trusted, trustedPath, userAliasesFile } from "./paths";
 import { commandWords, scan, WRAPPERS } from "./tokenize";
 
 export interface Aliases {
@@ -112,6 +112,14 @@ export function shellCommands(pid: string): Commands | null {
 
 export function installedIn(commands: Commands): (name: string) => boolean {
   return (name) => commands.names.has(name) || Bun.which(name, { PATH: commands.path }) !== null;
+}
+
+export function folderIn(commands: Commands): (name: string) => string {
+  return (name) => {
+    if (commands.names.has(name)) return "";
+    const found = Bun.which(name, { PATH: commands.path });
+    return found ? tilde(dirname(found)) : "";
+  };
 }
 
 export function userAliases(): ReadonlyMap<string, string> {
