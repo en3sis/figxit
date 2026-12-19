@@ -136,7 +136,7 @@ _figxit_draw() {
 
 _figxit_preview() {
   [[ -n $WIDGET ]] || return 0
-  local text=$1 room=$(( COLUMNS - (_figxit_pw + ${(m)#BUFFER}) % COLUMNS - 1 ))
+  local text=$1 room=$(( COLUMNS - (_figxit_prompt_width + ${(m)#BUFFER}) % COLUMNS - 1 ))
   while (( $#text && ${(m)#text} > room )); do text=${text[1,-2]}; done
   [[ $text == "$_figxit_post" && $POSTDISPLAY == "$_figxit_post" ]] && return 0
   if [[ -z $text ]]; then
