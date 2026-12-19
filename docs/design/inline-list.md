@@ -25,6 +25,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 ```
 
 - **Row:** 2 spaces, `▌`, space, icon, space, name padded to the name column, 3 spaces, description.
+- **Gutter:** terminals draw `▌` at full cell height, so the bars of rows in a run join into one line, broken only by group headers. That is the intended look.
 - **Name column:** the longest visible name, at most 24 columns. Longer names end in `…`.
 - **Description:** runs to 2 columns before the panel edge. A cut description always ends in `…`, at every width.
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
