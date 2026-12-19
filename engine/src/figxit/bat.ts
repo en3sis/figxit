@@ -1,7 +1,6 @@
 import type { Spec } from "../specs";
 
-// bat's --style takes a comma-separated list of these (bat --help, 0.26).
-const STYLES: [string, string][] = [
+const STYLE_COMPONENTS: [string, string][] = [
   ["default", "Recommended components (the default)"],
   ["full", "All components"],
   ["auto", "Same as default, unless the output is piped"],
@@ -23,7 +22,7 @@ const styleArg: Spec = {
     getQueryTerm: ",",
     custom: async (tokens: string[]) => {
       const chosen = new Set((tokens[tokens.length - 1] ?? "").split(",").slice(0, -1));
-      return STYLES.filter(([name]) => !chosen.has(name)).map(([name, description]) => ({ name, description }));
+      return STYLE_COMPONENTS.filter(([name]) => !chosen.has(name)).map(([name, description]) => ({ name, description }));
     },
   },
 };

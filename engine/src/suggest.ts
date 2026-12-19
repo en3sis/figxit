@@ -294,13 +294,12 @@ async function complete(
   const command = effectiveWords[0];
   const spec = expandedSpec ?? typedSpec;
   const project = projectCandidates(effectiveWords, prefix, cwd);
-  // `--opt=value`: complete the value as the option's argument, then put `--opt=` back in front.
-  const equals = spec ? OPTION_VALUE.exec(prefix) : null;
-  const optionHead = equals?.[0] ?? "";
+  const optionWithValue = spec ? OPTION_VALUE.exec(prefix) : null;
+  const optionHead = optionWithValue?.[0] ?? "";
   const valuePrefix = prefix.slice(optionHead.length);
-  const valueWords = equals ? [...effectiveWords, equals[1]!] : effectiveWords;
+  const valueWords = optionWithValue ? [...effectiveWords, optionWithValue[1]!] : effectiveWords;
   let position = spec ? await locate(spec, valueWords, cwd) : null;
-  if (equals) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
+  if (optionWithValue) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
   const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;

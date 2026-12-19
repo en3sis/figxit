@@ -51,9 +51,6 @@ _figxit_report() {
     print -n -- $3 >/dev/tty
     out=1 _figxit_asked=$2 _figxit_asked_at=$EPOCHREALTIME
   fi
-  # Inside _figxit_recv, a read through zle runs every fd handler, and zle then runs the others,
-  # like zsh-autosuggestions', a second time for the same event. Read the terminal directly
-  # instead, and take new queries from the engine by hand.
   [[ $1 == ask && -n $_figxit_from && -r $TTY ]] && exec {tty}<$TTY
   while (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask ]] && { _figxit_cut || _figxit_holding } }; do
     [[ -n $tty ]] && _figxit_queued

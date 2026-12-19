@@ -259,7 +259,6 @@ describe("ranking", () => {
     expect(matchScore("describe-instances", "instances")).toBeGreaterThan(
       matchScore("accept-reserved-instances-exchange-quote", "instances"),
     );
-    // coverage only reorders within a level: a long substring match still beats a tight fuzzy one
     expect(matchScore("redeploy-everything-now", "de")).toBeGreaterThan(matchScore("d-s-d", "dsd"));
     expect(matchScore("d-s-d", "dsd")).toBeGreaterThan(matchScore("dev-seed", "dsd"));
   });
@@ -1067,9 +1066,7 @@ describe("aliases", () => {
     });
     expect(labels(await suggest("vcs co ", 7, "/", historyOf([]), NOW))).toEqual(["dev", "main"]);
     expect(labels(await suggest("vcs co m", 8, "/", historyOf([]), NOW))).toEqual(["main"]);
-    // the flags of the alias count as typed
     expect(labels(await suggest("vcs amend -", 11, "/", historyOf([]), NOW))).toEqual(["--all"]);
-    // shell aliases, unknown words and alias loops stop at the alias
     expect(await suggest("vcs run ", 8, "/", historyOf([]), NOW)).toBeNull();
     expect(await suggest("vcs nope ", 9, "/", historyOf([]), NOW)).toBeNull();
     expect(await suggest("vcs self ", 9, "/", historyOf([]), NOW)).toBeNull();
@@ -1097,7 +1094,6 @@ describe("aliases", () => {
       },
     });
     expect(labels(await suggest("gitish figxit-test-sw ", 22, repo, historyOf([]), NOW))).toEqual(["main"]);
-    // the alias is local to the repository
     expect(await suggest("gitish figxit-test-sw ", 22, tmpdir(), historyOf([]), NOW)).toBeNull();
   });
 
