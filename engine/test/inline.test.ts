@@ -3,10 +3,10 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { frame, type Look, type Row } from "../src/inline";
+import { body, frame, grouped, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
-import { chooseUi, hintsFrom } from "../src/render";
-import { parseConfig } from "../src/config";
+import { chooseUi, hintsFrom, look } from "../src/render";
+import { parseConfig, setSetting } from "../src/config";
 import { CAUTION } from "../src/verbs";
 
 interface Cell {
@@ -371,5 +371,143 @@ describe("the tinted panel", () => {
 
   test("COLORFGBG tells a light terminal from a dark one", () => {
     expect([background("15;0"), background("0;15"), background("0;default;15"), background("7;8"), background("default;default"), background("")]).toEqual(["dark", "light", "light", "dark", "", ""]);
+  });
+});
+
+const GROUPED: Row[] = [
+  { label: "dev", detail: "Start the dev server", icon: "sf:play.fill", group: "Develop" },
+  { label: "test", detail: "Run the tests", icon: "sf:checkmark.circle.fill", group: "Develop" },
+  { label: "lint", detail: "Check the code", icon: "sf:wand.and.stars", group: "Develop" },
+  { label: "release", detail: "Publish a release", icon: "sf:paperplane.fill", group: "Deploy", tint: CAUTION },
+  { label: "stage", detail: "Deploy to staging", icon: "sf:paperplane.fill", group: "Deploy" },
+];
+const TOKYO_FULL = 'accent = "#7aa2f7"\nselection = "#292e42"\nforeground = "#a9b1d6"\ndark_foreground = "#565f89"\nbright_foreground = "#c0caf5"\nlighter_background = "#24283b"\nred = "#f7768e"\n';
+const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+
+function listOf(items: Row[], selected: number, extra: Partial<Look>, typed?: string, top = 0) {
+  const all = { ...LOOK, ...extra };
+  const view = windowed(items, selected, top, all.rows);
+  return body(view.lines, view.selected, { index: selected, total: items.length, typed }, all);
+}
+
+describe("the two layouts", () => {
+  const themes = {
+    "en3sis light": (tint: boolean) => palette("en3sis", "true", () => null, "light", tint),
+    Omarchy: (tint: boolean) => palette("auto", "true", () => parseColors(TOKYO_FULL), "", tint),
+  };
+  for (const [name, colors] of Object.entries(themes)) {
+    test(`panel, ${name}: SGR snapshot`, () => {
+      expect(listOf(GROUPED, 1, { layout: "panel", palette: colors(true) })).toMatchSnapshot();
+    });
+    test(`gutter, ${name}: SGR snapshot`, () => {
+      expect(listOf(GROUPED, 1, { layout: "gutter", palette: colors(false) }, "t")).toMatchSnapshot();
+    });
+  }
+
+  test("panel keeps the padding, a blank line before the footer and the counter on the right", () => {
+    const lines = listOf(GROUPED, 0, { layout: "panel", palette: themes["en3sis light"](true) }).map(strip);
+    expect(lines.slice(0, 3)).toEqual([expect.stringMatching(/^    Develop +$/), expect.stringMatching(/^  ▶ dev +Start the dev server +$/), expect.stringMatching(/^  ✓ test/)]);
+    expect(lines.at(-2)!.trim()).toBe("");
+    expect(lines.at(-1)).toMatch(/^  ↑↓ move  ·  tab insert  ·  enter run  ·  esc close +1\/5  $/);
+  });
+
+  test("gutter: a bar on every row, headers without one, no tint, and a closing line with a rule that fills the width", () => {
+    const colors = themes["en3sis light"](false);
+    const lines = listOf(GROUPED, 1, { layout: "gutter", palette: colors });
+    const text = lines.map(strip);
+    expect(text[0]).toBe("    Develop");
+    expect(text[1]).toMatch(/^▌ ▶ dev +Start the dev server$/);
+    expect(text[2]).toMatch(/^▌ ✓ test +Run the tests +$/);
+    expect(text[4]).toBe("    Deploy");
+    expect(text.at(-1)).toMatch(/^figxit 2\/5 ─+ ↑↓ move · tab insert · enter run · esc close$/);
+    expect(Bun.stringWidth(text.at(-1)!)).toBe(LOOK.cols - 1);
+    expect(lines.filter((_, at) => at !== 2).join("")).not.toContain("\x1b[48;");
+    expect(lines[2]).toStartWith(`\x1b[0m\x1b[${colors.select};${colors.accent}m▌`);
+    expect(lines[1]).toStartWith(`\x1b[0m\x1b[${colors.dim}m▌`);
+    expect(lines[5]).toStartWith(`\x1b[0m\x1b[${colors.danger}m▌`);
+    expect(Bun.stringWidth(text[2]!)).toBe(LOOK.cols - 1);
+  });
+
+  test("gutter on the Linux console stays ASCII", () => {
+    const lines = listOf(GROUPED, 0, { layout: "gutter", icons: "ascii", palette: palette("auto", "basic", () => null) });
+    expect(lines.join("")).toMatch(/^[\x00-\x7f]*$/);
+    expect(strip(lines.at(-1)!)).toMatch(/^figxit 1\/5 -+ Up\/Down move \. tab insert/);
+  });
+
+  test("gutter highlights the typed letters: accent and bold, or underline and bold on the band", () => {
+    const colors = themes["en3sis light"](false);
+    const attrOf = (line: string, char: string) => line.split(char)[0]!.match(/\x1b\[([0-9;]*)m$/)?.[1];
+    const plainRow = listOf(GROUPED, 0, { layout: "gutter", palette: colors }, "rel")[5]!;
+    expect(strip(plainRow)).toMatch(/^▌ ➤ release/);
+    expect(attrOf(plainRow, "r")).toBe(`1;${colors.accent}`);
+    expect(plainRow).toContain(`\x1b[1;${colors.accent}me\x1b[0m`);
+    expect(plainRow).toContain(`\x1b[1;${colors.accent}ml\x1b[0m`);
+    expect(plainRow).not.toContain(`\x1b[1;${colors.accent}ma`);
+    const band = listOf(GROUPED, 3, { layout: "gutter", palette: colors }, "rel")[5]!;
+    expect(band).toContain("\x1b[1;4mr\x1b[0m");
+    expect(listOf(GROUPED, 0, { layout: "panel", palette: colors }, "rel").join("")).not.toContain("\x1b[1;4m");
+  });
+
+  test("the typed letters are found as a prefix, inside the name, or spread out", () => {
+    expect([...typedAt("release", "rel")]).toEqual([0, 1, 2]);
+    expect([...typedAt("pre-release", "rel")]).toEqual([4, 5, 6]);
+    expect([...typedAt("Release", "RL")]).toEqual([0, 2]);
+    expect([...typedAt("dev", "x")]).toEqual([]);
+    expect([...typedAt("dev", "")]).toEqual([]);
+  });
+
+  test("the layout setting is read again for the next list, without a restart", () => {
+    const work = temp(mkdtempSync("/tmp/fx"));
+    const before = process.env.FIGXIT_CONFIG;
+    process.env.FIGXIT_CONFIG = join(work, "config");
+    try {
+      expect(look(80, 24, "xterm-256color").layout).toBe("panel");
+      setSetting("layout", "gutter");
+      expect(look(80, 24, "xterm-256color").layout).toBe("gutter");
+      setSetting("layout", "panel");
+      expect(look(80, 24, "xterm-256color").layout).toBe("panel");
+    } finally {
+      if (before === undefined) delete process.env.FIGXIT_CONFIG;
+      else process.env.FIGXIT_CONFIG = before;
+    }
+  });
+});
+
+describe("group headers", () => {
+  const labels = (view: { lines: Row[] }) => view.lines.map((row) => (row.heading ? `# ${row.label}` : row.label));
+
+  test("rows keep their groups together, ungrouped rows first, groups in the order they first appear", () => {
+    const mixed = [GROUPED[3]!, GROUPED[0]!, { label: "loose" }, GROUPED[4]!, GROUPED[1]!];
+    expect(grouped(mixed).map((row) => row.label)).toEqual(["loose", "release", "stage", "dev", "test"]);
+    expect(grouped(ROWS)).toBe(ROWS);
+  });
+
+  test("arrows land only on rows, and the counter counts only rows", () => {
+    for (let at = 0; at < GROUPED.length; at++) {
+      const view = windowed(GROUPED, at, 0, 6);
+      expect(view.lines[view.selected]).toBe(GROUPED[at]!);
+      expect(view.lines[view.selected]!.heading).toBeUndefined();
+    }
+    expect(strip(listOf(GROUPED, 2, {}).at(-1)!)).toMatch(/3\/5$/);
+  });
+
+  test("a header goes away when filtering empties its group", () => {
+    expect(labels(windowed(GROUPED.slice(0, 2), 0, 0, 6))).toEqual(["# Develop", "dev", "test"]);
+    expect(labels(windowed(GROUPED.slice(3), 0, 0, 6))).toEqual(["# Deploy", "release", "stage"]);
+  });
+
+  test("header lines count against rows, and the current group's header stays on top when scrolling", () => {
+    expect(labels(windowed(GROUPED, 0, 0, 4))).toEqual(["# Develop", "dev", "test", "lint"]);
+    const lint = windowed(GROUPED, 2, 0, 3);
+    expect(labels(lint)).toEqual(["# Develop", "test", "lint"]);
+    const release = windowed(GROUPED, 3, lint.top, 3);
+    expect(labels(release)).toEqual(["# Deploy", "release", "stage"]);
+    const stage = windowed(GROUPED, 4, release.top, 3);
+    expect(labels(stage)).toEqual(["# Deploy", "release", "stage"]);
+    const back = windowed(GROUPED, 1, stage.top, 3);
+    expect(labels(back)).toEqual(["# Develop", "test", "lint"]);
+    for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
+    const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
+    expect([screen.text(1), screen.text(2), screen.text(3)].map((line) => line.trim().split(/\s+/).slice(0, 2).join(" "))).toEqual(["Deploy", "➤ release", "➤ stage"]);
   });
 });
