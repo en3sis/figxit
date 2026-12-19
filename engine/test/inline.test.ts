@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, capacity, fit, frame, glyph, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, capacity, fit, footer, frame, glyph, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
-import { chooseUi, hintsFrom, look } from "../src/ui";
+import { chooseUi, hintsFrom, look, updateMark } from "../src/ui";
 import { parseConfig, setSetting } from "../src/config";
 import { parseMakefile } from "../src/sources";
 import { CAUTION } from "../src/verbs";
@@ -863,5 +863,51 @@ describe("the preview after the cursor", () => {
     expect(previewStyle(brand("256", "dark", true).dim)).toBe(`fg=${nearest256("#8a8f99")}`);
     expect(previewStyle(brand("basic").dim)).toBe("fg=8");
     expect(previewStyle(palette({ theme: "terminal", depth: "true", background: "dark", tint: true }, () => null).dim)).toBe("fg=8");
+  });
+});
+
+describe("the update in the footer", () => {
+  const LIGHT = brand("true", "light", true);
+  const at = (width: number, update: { state: "available" | "updated"; version: string } | null, caution = false, icons: Look["icons"] = "unicode") =>
+    footer({ ...LOOK, palette: LIGHT, icons }, { index: 0, total: 5, update }, caution, width);
+  const text = (line: string) => line.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
+  const AVAILABLE = { state: "available" as const, version: "2.1.0" };
+  const UPDATED = { state: "updated" as const, version: "2.1.0" };
+
+  test("an available update shows a box, the version and 'available' after the count, in the accent", () => {
+    const line = at(110, AVAILABLE);
+    expect(text(line)).toBe("FIGXIT   1/5  ▣ v2.1.0 available   ↑↓ move · tab insert · enter run · esc close");
+    expect(line).toContain(`\x1b[${LIGHT.accent}m▣ v2.1.0 available`);
+    expect(text(at(110, AVAILABLE, false, "nerd"))).toContain("\ued75 v2.1.0 available");
+    expect(text(at(110, AVAILABLE, false, "ascii"))).toContain("1/5  v2.1.0 available");
+  });
+
+  test("after an automatic update the footer says 'updated to' the version, muted", () => {
+    const line = at(110, UPDATED);
+    expect(text(line)).toContain("1/5  ▣ updated to v2.1.0   ↑↓ move");
+    expect(line).toContain(`\x1b[${LIGHT.dim}m▣ updated to v2.1.0`);
+  });
+
+  test("on narrow terminals the hints shorten first, then the box and version stay alone", () => {
+    expect(text(at(60, AVAILABLE))).toBe("FIGXIT   1/5  ▣ v2.1.0 available   tab · enter · esc");
+    expect(text(at(40, AVAILABLE))).toBe("FIGXIT   1/5  ▣ v2.1.0");
+    expect(text(at(40, UPDATED))).toBe("FIGXIT   1/5  ▣ v2.1.0");
+  });
+
+  test("on a selected production row 'enter insert' outranks the update, and stays alone at 40 columns", () => {
+    expect(text(at(60, AVAILABLE, true))).toBe("FIGXIT   1/5  ▣ v2.1.0   tab · enter insert · esc");
+    expect(text(at(40, AVAILABLE, true))).toBe("FIGXIT   1/5   enter insert");
+    expect(text(at(40, null, true))).toBe("FIGXIT   1/5   enter insert");
+  });
+
+  test("an update shows only when it is newer, 'updated' only for 3 list opens on the day it was applied, and nothing with updates off", () => {
+    const now = 1_800_000_000_000;
+    expect(updateMark({ latest: "2.1.0" }, "notify", 0, now, "2.0.0")).toEqual({ state: "available", version: "2.1.0" });
+    expect(updateMark({ latest: "2.1.0" }, "auto", 0, now, "2.1.0")).toBeNull();
+    expect(updateMark({ latest: "2.1.0" }, "off", 0, now, "2.0.0")).toBeNull();
+    const applied = { latest: "2.1.0", updated: "2.1.0", updatedAt: now - 1000 };
+    expect(updateMark(applied, "auto", 2, now, "2.1.0")).toEqual({ state: "updated", version: "2.1.0" });
+    expect(updateMark(applied, "auto", 3, now, "2.1.0")).toBeNull();
+    expect(updateMark({ ...applied, updatedAt: now - 2 * 86_400_000 }, "auto", 0, now, "2.1.0")).toBeNull();
   });
 });

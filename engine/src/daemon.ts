@@ -7,13 +7,13 @@ import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { settings } from "./config";
-import { capacity, frame, grouped, preview, previewStyle, windowed } from "./inline";
+import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { parseHello, SEP } from "./protocol";
-import { chooseUi, depth, hintsFrom, look, type Hints } from "./ui";
-import { check, DAY, install, notice, readState, startAutoUpdate, type Notice, type UpdateState } from "./update";
+import { chooseUi, depth, hintsFrom, look, updateMark, type Hints } from "./ui";
+import { check, DAY, install, readState, startAutoUpdate, stateFile, type Notice, type UpdateState } from "./update";
 import { reachable, request, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
@@ -71,6 +71,7 @@ interface Session {
   typed: string;
   hints: Hints | null;
   client: string;
+  update: Update | null;
   noticeShown: string | null;
   inline: boolean;
   forcedInline: boolean;
@@ -235,6 +236,23 @@ function fallBack(s: Session): boolean {
 }
 
 let updates: UpdateState = {};
+let updatesStamp = -1;
+let updatedOpens = 0;
+
+function currentUpdates(): UpdateState {
+  const stamp = statSync(stateFile(), { throwIfNoEntry: false })?.mtimeMs ?? -1;
+  if (stamp !== updatesStamp) {
+    updatesStamp = stamp;
+    updates = readState();
+  }
+  return updates;
+}
+
+function markForOpen(): Update | null {
+  const found = updateMark(currentUpdates(), settings().updates.value, updatedOpens, Date.now());
+  if (found?.state === "updated") updatedOpens++;
+  return found;
+}
 const installed = install();
 const HOUR = 60 * 60 * 1000;
 const STYLE_ASKED = join(dirname(ENGINE_SOCK), "style-asked");
@@ -286,7 +304,7 @@ function say(s: Session, found: Notice) {
 function announce(s: Session) {
   if (!s.hints?.inline) return;
   const now = Date.now();
-  const found = (settings().updates.value === "off" ? null : notice(updates, installed, now)) ?? chooseStyle(now);
+  const found = chooseStyle(now);
   if (found) return say(s, found);
   void askAccess(s, now).then((asked) => asked && say(s, asked));
 }
@@ -305,7 +323,8 @@ function drawInline(s: Session) {
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
-  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note, typed: s.typed }, shape);
+  if (!s.visible) s.update = markForOpen();
+  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note, typed: s.typed, update: s.update }, shape);
   if (!text) return hide(s);
   const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
   s.socket.write(`P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`);
@@ -695,6 +714,7 @@ function newSession(socket: Writer): Session {
     typed: "",
     hints: null,
     client: "",
+    update: null,
     inline: false,
     forcedInline: false,
     rows: VISIBLE,

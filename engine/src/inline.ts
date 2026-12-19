@@ -21,11 +21,17 @@ export interface Look {
   enter: "run" | "insert";
 }
 
+export interface Update {
+  state: "available" | "updated";
+  version: string;
+}
+
 export interface Place {
   index: number;
   total: number;
   note?: string;
   typed?: string;
+  update?: Update | null;
 }
 
 const ESC = "\x1b";
@@ -163,6 +169,14 @@ const keyGroups = (look: Look, caution: boolean): [string, string][] => {
   ];
 };
 
+const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "▣", ascii: "" };
+
+function updateMarks(icons: Look["icons"], update: Update): [string, string] {
+  const box = BOX[icons] ? `${BOX[icons]} ` : "";
+  const version = `v${update.version}`;
+  return [update.state === "available" ? `${box}${version} available` : `${box}updated to ${version}`, `${box}${version}`];
+}
+
 const counter = (place: Place) => (place.index >= 0 ? `${place.index + 1}/${place.total}` : String(place.total));
 
 function airy(look: Look): boolean {
@@ -249,15 +263,23 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   const groups = keyGroups(look, caution);
   const keyTone = join("1", colors.text);
   const short = groups.slice(1).map(([key, action], at): [string, string] => [key, at === 1 && caution ? action : ""]);
-  const count = counter(place);
-  const forms: [string, number][] = [
-    [groups.map(([key, action]) => `${seg(key, keyTone, panel)}${seg(` ${action}`, colors.dim, panel)}`).join(dot), groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + 1 + action.length, 0) + (groups.length - 1) * between.length],
-    [short.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot), short.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + action.length : 0), 0) + (short.length - 1) * between.length],
+  const hint = (list: [string, string][]): [string, number] => [
+    list.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot),
+    list.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + action.length : 0), 0) + (list.length - 1) * between.length,
   ];
+  const none: [string, number] = ["", 0];
+  const [full, brief, last] = [hint(groups), hint(short), hint([groups[2]!])];
+  const marks = place.update ? updateMarks(look.icons, place.update) : null;
+  const forms: [string, [string, number]][] = marks
+    ? [[marks[0], full], [marks[0], brief], [marks[1], brief], ...(caution ? ([[marks[1], last], ["", brief], ["", last]] as [string, [string, number]][]) : [[marks[1], none] as [string, [string, number]]]), ["", none]]
+    : [["", full], ["", brief], ...(caution ? [["", last] as [string, [string, number]]] : []), ["", none]];
+  const count = counter(place);
   const lead = LEFT + BADGE.length + 2 + count.length;
-  const [hints, size] = forms.find(([, size]) => lead + GAP + size <= width - EDGE) ?? ["", 0];
-  const used = lead + (hints ? GAP + size : 0);
-  const text = `${seg(" ".repeat(LEFT), "", panel)}${seg(BADGE, colors.badge, "")}${seg("  ", "", panel)}${seg(count, colors.text, panel)}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
+  const fits = ([mark, [, size]]: [string, [string, number]]) => lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (size ? GAP + size : 0) <= width - EDGE;
+  const [mark, [hints, size]] = forms.find(fits) ?? ["", none];
+  const markTone = place.update?.state === "available" ? colors.accent : colors.dim;
+  const used = lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (hints ? GAP + size : 0);
+  const text = `${seg(" ".repeat(LEFT), "", panel)}${seg(BADGE, colors.badge, "")}${seg("  ", "", panel)}${seg(count, colors.text, panel)}${mark ? seg("  ", "", panel) + seg(mark, markTone, panel) : ""}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
   return `${text}${fill(sgr(panel), width - used)}`;
 }
 

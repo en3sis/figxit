@@ -1,6 +1,8 @@
 import { nerdAvailable } from "./fonts";
 import { settings, sourceText, type Setting } from "./config";
-import type { Look } from "./inline";
+import { version } from "../package.json";
+import type { Look, Update } from "./inline";
+import { DAY, newer, type UpdateState } from "./update";
 import { background, palette, type Depth } from "./palette";
 
 export type Ui = "inline" | "popup";
@@ -75,4 +77,13 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls }),
     enter: all.enter.value as Look["enter"],
   };
+}
+
+export const UPDATED_OPENS = 3;
+
+export function updateMark(state: UpdateState, mode: string, opens: number, now: number, current = version): Update | null {
+  if (mode === "off") return null;
+  if (state.updated === current && state.updatedAt !== undefined && now - state.updatedAt < DAY && opens < UPDATED_OPENS) return { state: "updated", version: current };
+  if (state.latest && /^\d+\.\d+\.\d+$/.test(state.latest) && newer(state.latest, current)) return { state: "available", version: state.latest };
+  return null;
 }

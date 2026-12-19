@@ -1693,35 +1693,21 @@ describe.skipIf(process.platform !== "darwin")("a daemon whose IDE-style helper 
 });
 
 describe("a daemon that knows of a newer version", () => {
-  test("each inline shell gets one notice per version before its next prompt, and a popup-only shell gets none", async () => {
+  test("the list footer says the new version is available, and nothing is printed at the prompt", async () => {
     const work = mkdtempSync("/tmp/fx");
-    let asked = 0;
-    const server = Bun.serve({ port: 0, fetch: () => (asked++, new Response("99.0.0\n")) });
+    const server = Bun.serve({ port: 0, fetch: () => new Response("99.0.0\n") });
     const got: string[] = [];
     const started = await start(work, lines((reply) => got.push(reply)), { FIGXIT_BASE_URL: `http://localhost:${server.port}` });
-    const other: string[] = [];
-    const toOther = lines((reply) => other.push(reply));
-    const second = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
-    const plain: string[] = [];
-    const toPlain = lines((reply) => plain.push(reply));
-    const third = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toPlain(chunk) } });
     const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");
+    writeFileSync(join(work, "Makefile"), "deploy:\n\ttrue\ndev:\n\ttrue\n");
     try {
       expect(await poll(() => (JSON.parse(readFileSync(join(work, "updates.json"), "utf8")).latest === "99.0.0" ? true : undefined))).toBe(true);
-      started.shell!.write(`${hello}\nL\nL\n`);
-      second.write(`${hello}\nL\n`);
-      third.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\nL\n`);
-      const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-      expect(notice).toBe(`M${SEP}\x1b[2mFigxit \x1b[0m\x1b[1m99.0.0\x1b[0m\x1b[2m is out: figxit update\x1b[0m`);
-      expect(await poll(() => other.find((reply) => reply.startsWith(`M${SEP}`)))).toBe(notice);
-      started.shell!.write("L\n");
+      started.shell!.write(`${hello}\nL\n${line("E", 6, work, "make d", "120 30")}\n`);
+      const painted = await poll(() => got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+      expect(plain(painted)).toMatch(/FIGXIT +\d+\/\d+ {2}(\S )?v99\.0\.0 available {3}/);
       await Bun.sleep(300);
-      expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);
-      expect(plain.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
-      expect(asked).toBe(1);
+      expect(got.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
     } finally {
-      second.end();
-      third.end();
       started.shell?.end();
       started.daemon.kill();
       await started.daemon.exited;
