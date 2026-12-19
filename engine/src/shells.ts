@@ -158,7 +158,8 @@ export function init(shell: string | undefined): number {
     return 2;
   }
   const tree = join(import.meta.dir, "../..", entry.file);
-  if (!bundlePath() && !process.env.FIGXIT_APP && !Bun.main.startsWith("/$bunfs/") && existsSync(tree)) {
+  if (!bundlePath() && !Bun.main.startsWith("/$bunfs/") && existsSync(tree)) {
+    console.log(shell === "fish" ? "set -e FIGXIT_APP" : "unset FIGXIT_APP");
     console.log(`source ${shellQuote(tree, shell)}`);
     return 0;
   }
