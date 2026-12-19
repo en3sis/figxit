@@ -35,11 +35,11 @@ export const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
-  "arrow.down.circle.fill": ["▼", "\uf0ab", "v"],
+  "arrow.down.circle.fill": ["▼", "\uf063", "v"],
   "arrow.triangle.branch": ["➦", "\uf126", "*"],
   "arrowshape.turn.up.right.fill": ["▰", "\uf07b", "/"],
   "book.fill": ["●", "\uf02d", "?"],
-  "checkmark.circle.fill": ["✔", "\uf058", "+"],
+  "checkmark.circle.fill": ["✔", "\uf00c", "+"],
   "clock.arrow.circlepath": ["◕", "\uf1da", "h"],
   "cloud.fill": ["☁", "\uf0c2", "@"],
   "cylinder.fill": ["◼", "\uf1c0", "="],
@@ -50,12 +50,12 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "hammer.fill": ["✚", "\uf1b2", "#"],
   "paperplane.fill": ["▲", "\uf135", "^"],
   "play.fill": ["▶", "\uf04b", ">"],
-  "questionmark.circle.fill": ["●", "\uf059", "?"],
-  return: ["➥", "\uf0a9", "<"],
-  scope: ["◉", "\uf140", "o"],
+  "questionmark.circle.fill": ["●", "\uf128", "?"],
+  return: ["➥", "\uf061", "<"],
+  scope: ["◉", "\uf005", "o"],
   "stop.fill": ["■", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
-  "terminal.fill": ["❯", "\uf138", "$"],
+  "terminal.fill": ["❯", "\u{f0142}", "$"],
   "trash.fill": ["✖", "\uf1f8", "x"],
   "wand.and.stars": ["◆", "\uf0d0", "~"],
 };

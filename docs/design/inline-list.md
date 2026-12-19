@@ -52,29 +52,29 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals and `unicode` elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` asks which set to use, with the detected one preselected. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Unicode set uses only heavy, filled glyphs.
+`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals and `unicode` elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` asks which set to use, with the detected one preselected. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Unicode set uses only heavy, filled glyphs. Nerd glyphs are plain shapes: no glyph inside a circle or a box (a chevron, not a circled chevron; a check, not a check in a circle), so every icon has the weight of a bold `›`.
 
 | Row | `nerd` | `unicode` | `ascii` |
 | --- | --- | --- | --- |
-| typed line | `U+F0A9` circle arrow right | `➥` | `<` |
-| command | `U+F138` circle chevron right | `❯` | `$` |
-| help, docs | `U+F059` question, `U+F02D` book | `●` | `?` |
+| typed line | `U+F061` arrow right | `➥` | `<` |
+| command | `U+F0142` chevron right | `❯` | `$` |
+| help, docs | `U+F128` question, `U+F02D` book | `●` | `?` |
 | run | `U+F04B` play | `▶` | `>` |
-| test | `U+F058` check | `✔` | `+` |
+| test | `U+F00C` check | `✔` | `+` |
 | stop | `U+F04D` stop | `■` | `x` |
 | clean | `U+F1F8` trash | `✖` | `x` |
 | build | `U+F1B2` cube | `✚` | `#` |
 | check | `U+F0D0` magic | `◆` | `~` |
-| install | `U+F0AB` arrow down | `▼` | `v` |
+| install | `U+F063` arrow down | `▼` | `v` |
 | release | `U+F135` rocket | `▲` | `^` |
 | generate | `U+F013` gear | `➲` | `*` |
 | folder, `z` folder | well-known folders get their own, else `U+F07B` folder | `▰` | `/` |
 | file | its type, else `U+F15B` file | `▮` | `-` |
-| `z` best match | `U+F140` bullseye | `◉` | `o` |
+| `z` best match | `U+F005` star | `◉` | `o` |
 | history | `U+F1DA` history | `◕` | `h` |
 | local branch | `U+F126` fork | `➦` | `*` |
 | remote branch, remote | `U+F0C2` cloud | `☁` | `@` |
-| current branch | `U+F058` check | `✔` | `+` |
+| current branch | `U+F00C` check | `✔` | `+` |
 
 Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote branch has the same name) and put the current branch last, since checking it out does nothing.
 
