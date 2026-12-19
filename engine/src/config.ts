@@ -60,6 +60,14 @@ export function parseConfig(text: string): Partial<Record<Key, string>> {
   return found;
 }
 
+export function invalidLines(text: string): string[] {
+  return text.split("\n").flatMap((raw, at) => {
+    const match = /^([a-z-]+)\s*=\s*(.*)$/.exec(raw.replace(/#.*/, "").trim());
+    if (!match || !isKey(match[1]!) || valid(match[1], match[2]!.trim())) return [];
+    return [`line ${at + 1}: ${match[1]} = ${match[2]!.trim()} is not valid, so it is ignored`];
+  });
+}
+
 function read(path: string): Partial<Record<Key, string>> {
   try {
     return parseConfig(readFileSync(path, "utf8"));
@@ -70,7 +78,6 @@ function read(path: string): Partial<Record<Key, string>> {
 
 function fallback(key: Key): string {
   if (key === "rows") return "6";
-  if (key === "hints") return "on";
   return SETTINGS[key].values[0]!;
 }
 
@@ -128,6 +135,13 @@ export function configCommand(args: string[]): number {
   const all = settings();
   if (action === undefined || action === "list") {
     for (const name of Object.keys(SETTINGS) as Key[]) console.log(`${name} = ${shownValue(name, all[name].value)}`.padEnd(26) + `  ${sourceText(all[name])}`);
+    for (const path of [systemConfig(), userConfig()]) {
+      let text = "";
+      try {
+        text = readFileSync(path, "utf8");
+      } catch {}
+      for (const problem of invalidLines(text)) console.error(`figxit config: ${tilde(path)}, ${problem}`);
+    }
     return 0;
   }
   if ((action === "get" || action === "set") && (key === undefined || !isKey(key))) {

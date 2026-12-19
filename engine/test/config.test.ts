@@ -21,6 +21,13 @@ describe("figxit config keys", () => {
     expect(run("set", "compact", "on")).toMatchObject({ code: 2, err: expect.stringContaining("figxit config: unknown key 'compact'. Keys: ui, rows") });
   });
 
+  test("list names a line whose value is not valid, and keeps the default", () => {
+    writeFileSync(join(work, "config"), "# mine\nui = popop\n");
+    const list = run("list");
+    expect(list.out).toMatch(/^ui = inline +default$/m);
+    expect(list.err).toBe("figxit config: ~/config, line 2: ui = popop is not valid, so it is ignored");
+  });
+
   test("a missing key or value is a usage error", () => {
     expect(run("get").code).toBe(2);
     expect(run("set", "ui").code).toBe(2);
