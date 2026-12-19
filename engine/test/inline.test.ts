@@ -527,6 +527,49 @@ describe("every theme and mode", () => {
   }
 });
 
+describe("the same at every width", () => {
+  const MAKEFILE = "##@ Develop\ndev: ## Start the dev server, watch every file in the project and reload the browser on change\ntest: ## Run the tests\n##@ Deploy\nrelease: ## [prod] Publish a release\nstage: ## Deploy to staging\nlint: ## Check the code\n";
+  const items = grouped(parseMakefile(MAKEFILE));
+  const release = items.findIndex((item) => item.label === "release");
+  const modes = [brand("true", "light", true), palette("auto", "true", () => parseColors(TOKYO_FULL), "", true), palette("terminal", "256", () => null, "dark", true), brand("basic")];
+
+  for (const cols of [40, 60, 80, 120]) {
+    test(`${cols} columns: headers sit on the bar column and run to 2 before the edge, descriptions end in …, the selected name is bold`, () => {
+      for (const colors of modes) {
+        const lines = listOf(items, release, { palette: colors, cols, rows: 10 });
+        const text = lines.map(strip);
+        for (const line of text.filter((line) => /^  [A-Z]+ ─/.test(line))) expect(line.trimEnd()).toHaveLength(cols - 3);
+        const dev = text.find((line) => line.includes(" dev "))!;
+        expect(dev.trimEnd()).toEndWith("…");
+        if (cols <= 80) expect(Bun.stringWidth(dev.trimEnd())).toBe(cols - 3);
+        const row = lines.find((line) => strip(line).includes("release"))!;
+        expect(row).toContain(`\x1b[${["1", colors.danger].join(";")}mr`);
+      }
+    });
+  }
+
+  test("footer keys are bold ink in the full and short forms, actions muted and never bold, the count ink", () => {
+    for (const colors of [brand("true", "light", true), brand("basic"), palette("terminal", "true", () => null, "", false)]) {
+      const key = ["1", colors.text].filter(Boolean).join(";");
+      for (const cols of [50, 80]) {
+        const footer = listOf(items, 0, { palette: colors, cols, rows: 10 }).find((line) => line.includes("FIGXIT"))!;
+        expect(footer).toContain(`\x1b[${key}mtab`);
+        expect(footer).toContain(`\x1b[${key}menter`);
+        expect(footer).toContain(`\x1b[${key}mesc`);
+        expect(footer).not.toMatch(/\x1b\[1[;m][^\x1b]*(move|insert|run|close)/);
+        expect(strip(footer)).toContain(`   1/${items.length}   `);
+        expect(footer).not.toMatch(/\x1b\[1(;[0-9;]*)?m1\//);
+      }
+    }
+  });
+
+  test("the count counts rows only: the last of five reads 5/5", () => {
+    const five = GROUPED.slice(0, 5);
+    const footer = listOf(five, 4, { palette: brand("true"), cols: 80, rows: 10 }).map(strip).find((line) => line.includes("FIGXIT"))!;
+    expect(footer).toContain(" 5/5 ");
+  });
+});
+
 describe("group headers", () => {
   const labels = (view: { lines: Row[] }) => view.lines.map((row) => (row.heading ? `# ${row.label}` : row.label));
 

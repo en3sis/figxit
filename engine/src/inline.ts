@@ -152,7 +152,7 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
   const name = clip(plain(row.label), nameWidth, ascii);
   const lead = LEFT + 2 + Bun.stringWidth(mark) + 1 + nameWidth;
   const room = width - EDGE - lead - GAP;
-  const detail = room > 3 ? clip(plain(row.detail ?? ""), room, ascii) : "";
+  const detail = room > 0 ? clip(plain(row.detail ?? ""), room, ascii) : "";
   const tone = join(selected ? "1" : "", caution ? colors.danger : colors.text);
   const hits = typedAt(plain(row.label), typed);
   const label = [...name].map((char, at) => seg(char, hits.has(at) ? join("1", colors.accent) : tone, back)).join("");
@@ -188,10 +188,11 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   const panel = colors.panel;
   const dot = seg(` ${DOT[look.icons === "ascii" ? 1 : 0]} `, colors.faint, panel);
   const groups = keyGroups(look, caution);
+  const keyTone = join("1", colors.text);
   const count = counter(place);
   const forms: [string, number][] = [
-    [groups.map(([key, action]) => `${seg(key, colors.text, panel)}${seg(` ${action}`, colors.dim, panel)}`).join(dot), groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + 1 + action.length, 0) + (groups.length - 1) * 3],
-    [groups.slice(1).map(([key]) => seg(key, colors.text, panel)).join(dot), groups.slice(1).reduce((sum, [key]) => sum + key.length, 0) + (groups.length - 2) * 3],
+    [groups.map(([key, action]) => `${seg(key, keyTone, panel)}${seg(` ${action}`, colors.dim, panel)}`).join(dot), groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + 1 + action.length, 0) + (groups.length - 1) * 3],
+    [groups.slice(1).map(([key]) => seg(key, keyTone, panel)).join(dot), groups.slice(1).reduce((sum, [key]) => sum + key.length, 0) + (groups.length - 2) * 3],
   ];
   const lead = LEFT + BADGE.length + 2 + count.length;
   const [hints, size] = forms.find(([, size]) => lead + GAP + size <= width - EDGE) ?? ["", 0];
