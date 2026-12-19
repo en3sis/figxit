@@ -31,7 +31,7 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   expect(result.out).toContain("✓ then   start the IDE-style helper");
   if (process.platform === "darwin") {
     expect(result.out).toContain("✓ then   ask for Accessibility access");
-    expect(told.split("\n")[0]).toBe('{"cmd":"access"}');
+    expect(told).toContain('{"cmd":"access"}');
   } else expect(told).not.toContain("access");
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
@@ -41,16 +41,18 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   if (fish) expect(readFileSync(join(work, "config/fish/conf.d/figxit.fish"), "utf8")).toBe("status is-interactive; and figxit init fish | source\n");
 });
 
-test.skipIf(process.platform !== "darwin")("--yes keeps IDE-style for someone who used the Figxit app before, and moves Enter from its Settings into the config", async () => {
+test.skipIf(process.platform !== "darwin")("--yes keeps IDE-style for someone who used the Figxit app before, and moves its settings into the config", async () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
-  writeFileSync(join(work, "earlier.plist"), "");
+  writeFileSync(join(work, "earlier.plist"), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>theme</key><string>dark</string><key>compact</key><true/><key>editorTree</key><false/></dict></plist>');
   writeFileSync(join(work, "enter-inserts"), "");
+  writeFileSync(join(work, "zed-input"), "");
   const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (socket) => void socket.write("{}\n") } });
   const result = run(work, ["--shell", "zsh", "--yes"], true, { FIGXIT_EARLIER_APP: join(work, "earlier.plist") });
   helper.stop(true);
   expect(result.code).toBe(0);
-  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = popup\nenter = insert\n");
+  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("popup-theme = dark\ncompact = on\nzed-terminals = on\nenter = insert\nui = popup\n");
   expect(existsSync(join(work, "enter-inserts"))).toBe(false);
+  expect(existsSync(join(work, "zed-input"))).toBe(false);
 });
 
 test("a second run keeps the lines that are already there", () => {

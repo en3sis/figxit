@@ -13,13 +13,17 @@ describe("figxit config keys", () => {
     return { code: out.exitCode, out: out.stdout.toString().trim(), err: out.stderr.toString().trim() };
   };
 
-  test("keys no helper reads are hidden from list, refused by set, and ignored in the file", () => {
+  test("IDE-style keys are read from the file and set like any other, and an unknown key is refused", () => {
     writeFileSync(join(work, "config"), "compact = on\npopup-theme = dark\nrows = 4\n");
     const list = run("list");
     expect(list.code).toBe(0);
-    expect(list.out).toContain("rows = 4");
-    expect(list.out).not.toMatch(/compact|popup-theme|editor-terminals/);
-    expect(run("set", "compact", "on")).toMatchObject({ code: 2, err: expect.stringContaining("figxit config: unknown key 'compact'. Keys: ui, rows") });
+    expect(list.out).toMatch(/^compact = on +set in ~\/config$/m);
+    expect(list.out).toMatch(/^popup-theme = dark +set in ~\/config$/m);
+    expect(list.out).toMatch(/^editor-terminals = off +default$/m);
+    expect(run("set", "editor-terminals", "on").code).toBe(0);
+    expect(readFileSync(join(work, "config"), "utf8")).toContain("editor-terminals = on\n");
+    expect(run("set", "popup-theme", "blue")).toMatchObject({ code: 2, err: "figxit config: popup-theme takes one of: system, light, dark" });
+    expect(run("set", "glass", "on")).toMatchObject({ code: 2, err: expect.stringContaining("figxit config: unknown key 'glass'. Keys: ui, rows") });
   });
 
   test("list names a line whose value is not valid, and keeps the default", () => {

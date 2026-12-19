@@ -4,10 +4,8 @@ import { join } from "node:path";
 const UNIT = "figxit-helper";
 const SESSION = ["WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"];
 
-export async function launchApp(app: string, { background = true, args = [] as string[] } = {}): Promise<number> {
-  if (process.platform === "darwin") {
-    return run(["open", ...(background ? ["-g"] : []), app, ...(args.length ? ["--args", ...args] : [])]);
-  }
+export async function launchApp(app: string): Promise<number> {
+  if (process.platform === "darwin") return run(["open", "-g", app]);
   const helper = join(app, "Contents/MacOS/figxit-helper");
   try {
     accessSync(helper, constants.X_OK);
@@ -20,13 +18,13 @@ export async function launchApp(app: string, { background = true, args = [] as s
     session.push(...Object.entries(bundle).map(([name, value]) => `--setenv=${name}=${value}`));
     const service = ["systemd-run", "--user", `--unit=${UNIT}`, "--collect", "--quiet", "--property=Type=exec", ...session];
     for (let attempt = 0; attempt < 30; attempt++) {
-      if ((await run([...service, "--", helper, ...args])) === 0) return 0;
+      if ((await run([...service, "--", helper])) === 0) return 0;
       if (!(await unitExists())) break;
       await Bun.sleep(100);
     }
     if (await unitExists()) return 0;
   }
-  return run(["setsid", "-f", helper, ...args], "/", bundle);
+  return run(["setsid", "-f", helper], "/", bundle);
 }
 
 async function bundledQt(app: string, helper: string): Promise<Record<string, string>> {

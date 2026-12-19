@@ -1,6 +1,6 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { settings, setSetting, userConfig, valid, type Key } from "./config";
+import { adoptEarlier, settings, setSetting, userConfig, valid, type Key } from "./config";
 import { fontHint } from "./fonts";
 import { glyph } from "./inline";
 import { selfCommand, tilde } from "./paths";
@@ -96,7 +96,6 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
     return { action: "add", file: shell.file, text, shell: shell.name };
   });
   changes.push(setting("ui", ui));
-  if (settings().enter.source === "helper") changes.push(setting("enter", "insert"));
   if (icons) changes.push(setting("icons", icons));
   if (ui === "popup") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
@@ -312,6 +311,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   }
   const login = deps.loginShell();
   const wanted = flags.shells ?? [login];
+  adoptEarlier();
   const ui = flags.ui ?? settings().ui.value;
   const command = figxitCommand(deps.which("figxit"));
   const missing = unresolved(command, deps);

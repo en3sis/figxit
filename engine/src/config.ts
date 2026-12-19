@@ -14,6 +14,10 @@ export const SETTINGS = {
   updates: { values: ["notify", "auto", "off"] },
   panel: { values: ["tint", "none"] },
   preview: { values: ["on", "off"] },
+  "popup-theme": { values: ["system", "light", "dark"] },
+  compact: { values: ["off", "on"] },
+  "editor-terminals": { values: ["off", "on"] },
+  "zed-terminals": { values: ["off", "on"] },
 } as const;
 
 export type Key = keyof typeof SETTINGS;
@@ -38,6 +42,32 @@ export function enterFlag(): string {
 
 export function earlierApp(): string {
   return process.env.FIGXIT_EARLIER_APP ?? join(homedir(), "Library/Preferences/dev.figxit.helper.plist");
+}
+
+export function adoptEarlier(): void {
+  const state = dirname(ENGINE_SOCK);
+  const marker = join(state, "earlier-adopted");
+  if (process.platform !== "darwin" || !existsSync(earlierApp()) || existsSync(marker)) return;
+  const read = (key: string) => {
+    const result = Bun.spawnSync(["defaults", "read", earlierApp(), key], { stdout: "pipe", stderr: "ignore" });
+    return result.exitCode === 0 ? result.stdout.toString().trim() : null;
+  };
+  const current = settings();
+  const found: [Key, string | null][] = [
+    ["popup-theme", read("theme")],
+    ["compact", read("compact") === "1" ? "on" : null],
+    ["editor-terminals", read("editorTree") === "1" ? "on" : null],
+    ["zed-terminals", existsSync(join(state, "zed-input")) ? "on" : null],
+    ["enter", existsSync(enterFlag()) ? "insert" : null],
+  ];
+  for (const [key, value] of found) {
+    if (value && valid(key, value) && current[key].source !== "user" && current[key].source !== "system") setSetting(key, value);
+  }
+  try {
+    rmSync(join(state, "zed-input"), { force: true });
+    mkdirSync(state, { recursive: true });
+    writeFileSync(marker, "");
+  } catch {}
 }
 
 export function isKey(key: string): key is Key {

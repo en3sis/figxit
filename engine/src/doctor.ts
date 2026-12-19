@@ -15,9 +15,9 @@ function accessDetail(allowed: boolean, splitSeen: boolean): string {
       ? 'AT-SPI is on, the popup works in editor terminals that show their text area to it (VS Code: "force-renderer-accessibility": true in ~/.vscode/argv.json)'
       : "AT-SPI is off, the popup stays hidden in editor terminals, optional";
   }
-  if (allowed) return "allowed, the popup works in split panes (Cmd+D), and in VS Code and Cursor once their setting is on in Figxit Settings";
-  const hidden = "not allowed, the popup stays hidden in split panes (Cmd+D) and editor terminals";
-  return splitSeen ? `${hidden}. One was used: open Figxit Setup and click Allow… on Panes and editors` : `${hidden}, optional`;
+  if (allowed) return "allowed, the popup works in split panes (Cmd+D), and in VS Code and Cursor with figxit config set editor-terminals on";
+  const hidden = "not allowed, the popup stays hidden in split panes (Cmd+D) and editor terminals. Run figxit access";
+  return splitSeen ? hidden : `${hidden}, optional`;
 }
 
 function shellRows(short: boolean): [boolean | null, string, string][] {
