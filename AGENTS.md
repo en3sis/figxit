@@ -57,7 +57,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/shells.ts` | Finding shells, rc files and init lines, `figxit init` |
 | `engine/src/lifecycle.ts` | `figxit start`, `stop`, `open`, and the steps setup runs for the popup |
 | `engine/src/doctor.ts` | `figxit doctor` |
-| `engine/src/setup.ts` | `figxit setup`: flags, plan, apply, and the step-by-step prompt |
+| `engine/src/setup.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply, and its step-by-step prompt |
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
 | `engine/src/update.ts` | `figxit update` and the daily check |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
@@ -119,7 +119,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 - **Exit codes:**
   - 0: ok;
   - 1: failure;
-  - 2: usage error (an unknown command or key, or a missing or invalid argument). Exception: `figxit setup` still exits 1 on a bad flag;
+  - 2: usage error (an unknown command or key, or a missing or invalid argument);
   - 130: setup interrupted with Ctrl-C.
   - Setup's Cancel exits 1.
 - **Errors** start with `figxit <command>:`, go to stderr, and say what to run next.

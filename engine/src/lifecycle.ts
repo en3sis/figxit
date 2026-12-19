@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { settings } from "./config";
 import { launchApp } from "./launch";
-import { appPath, ENGINE_SOCK, HELPER_SOCK } from "./paths";
+import { appPath, ENGINE_SOCK, HELPER_SOCK, selfCommand } from "./paths";
 import { chooseUi, envHints } from "./ui";
 import { reachable, request } from "./socket";
 
@@ -16,7 +16,7 @@ async function startEngine(): Promise<number> {
     return 0;
   }
   rmSync(join(dirname(ENGINE_SOCK), "stopped"), { force: true });
-  const self = Bun.main.startsWith("/$bunfs/") ? [process.execPath] : [process.execPath, Bun.main];
+  const self = selfCommand();
   Bun.spawn(Bun.which("setsid") ? ["setsid", "-f", ...self, "daemon"] : [...self, "daemon"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", cwd: "/" }).unref();
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(100);

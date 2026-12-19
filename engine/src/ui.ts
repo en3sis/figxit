@@ -65,7 +65,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
     icons: basic && all.icons.source === "default" ? "ascii" : (all.icons.value as Look["icons"]),
     hints: all.hints.value === "on",
-    palette: palette(all.theme.value, depth(term, colorterm), undefined, background(colorfgbg, shade), all.panel.value === "tint"),
+    palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint" }),
     enter: all.enter.value as Look["enter"],
   };
 }

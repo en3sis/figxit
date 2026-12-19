@@ -19,6 +19,10 @@ export function selfPath(): string {
   }
 }
 
+export function selfCommand(main = Bun.main, runtime = process.execPath): string[] {
+  return main.startsWith("/$bunfs/") ? [runtime] : [runtime, main];
+}
+
 export function bundlePath(): string | null {
   return /^(.+\.app)\/Contents\/MacOS\//.exec(selfPath())?.[1] ?? null;
 }

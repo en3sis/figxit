@@ -193,7 +193,7 @@ describe("the inline list", () => {
   });
 
   test("on the Linux console the list uses only ASCII and the eight basic colors", () => {
-    const text = frame(ROWS, 1, { index: 1, total: 4 }, { ...LOOK, icons: "ascii", palette: palette("auto", "basic", () => ({ selection: "#123456" })) });
+    const text = frame(ROWS, 1, { index: 1, total: 4 }, { ...LOOK, icons: "ascii", palette: palette({ theme: "auto", depth: "basic" }, () => ({ selection: "#123456" })) });
     expect(text).toMatch(/^[\x00-\x7f]*$/);
     expect(text).toContain("\x1b[1;7m FIGXIT ");
     expect(text).toContain("\x1b[34m|");
@@ -344,7 +344,7 @@ describe("the colors of the inline list", () => {
   });
 
   test("Omarchy: lighter_background panel, the accent mixed 20% into it for the band, and the badge text in the theme background", () => {
-    const colors = palette("auto", "true", () => parseColors(TOKYO_FULL), "", true);
+    const colors = palette({ theme: "auto", depth: "true", tint: true }, () => parseColors(TOKYO_FULL));
     expect(colors).toMatchObject({ panel: "48;2;36;40;59", band: "48;2;53;64;97", accent: "38;2;122;162;247", badge: "1;48;2;122;162;247;38;2;26;27;38", text: "38;2;169;177;214", danger: "38;2;247;118;142" });
   });
 
@@ -366,10 +366,10 @@ describe("the colors of the inline list", () => {
 
   test("auto uses the Omarchy theme when there is one, en3sis uses the brand, terminal uses only reverse video and dim", () => {
     const omarchy = () => parseColors(COLORS);
-    expect(palette("auto", "true", omarchy).accent).toBe("38;2;137;180;250");
-    expect(palette("auto", "true", () => null)).toEqual(brand("true"));
-    expect(palette("en3sis", "true", omarchy)).toEqual(brand("true"));
-    expect(palette("terminal", "true", omarchy)).toEqual(plainPalette());
+    expect(palette({ theme: "auto", depth: "true" }, omarchy).accent).toBe("38;2;137;180;250");
+    expect(palette({ theme: "auto", depth: "true" }, () => null)).toEqual(brand("true"));
+    expect(palette({ theme: "en3sis", depth: "true" }, omarchy)).toEqual(brand("true"));
+    expect(palette({ theme: "terminal", depth: "true" }, omarchy)).toEqual(plainPalette());
   });
 
   test("Omarchy descriptions on the panel are lifted to 4.5:1 contrast", () => {
@@ -382,15 +382,15 @@ describe("the colors of the inline list", () => {
   });
 
   test("no panel or band for an unknown background or 8 colors, 256-color grays for the terminal theme, and panel = none drops only the panel", () => {
-    expect(palette("terminal", "true", () => parseColors(TOKYO_FULL), "dark", true)).toMatchObject({ panel: "48;5;235", band: "48;5;237", accent: "34", faint: "90", danger: "31" });
-    expect(palette("terminal", "true", () => null, "light", true)).toMatchObject({ panel: "48;5;255", band: "48;5;253" });
-    expect(palette("terminal", "true", () => null, "", true)).toMatchObject({ panel: "", band: "", accent: "34", dim: "2" });
-    expect(palette("en3sis", "true", () => null, "", true)).toMatchObject({ accent: "34", danger: "31", badge: "1;44;37" });
-    expect(palette("en3sis", "true", () => null, "", true)).toMatchObject({ panel: "", band: "" });
-    expect(palette("en3sis", "basic", () => null, "dark", true)).toMatchObject({ panel: "", band: "" });
-    expect(palette("en3sis", "true", () => null, "dark", false)).toMatchObject({ panel: "", band: "48;2;26;37;68" });
-    expect(palette("auto", "true", () => parseColors(TOKYO_FULL), "", false).panel).toBe("");
-    expect(palette("en3sis", "256", () => null, "dark", true).panel).toBe(`48;5;${nearest256("#16181d")}`);
+    expect(palette({ theme: "terminal", depth: "true", background: "dark", tint: true }, () => parseColors(TOKYO_FULL))).toMatchObject({ panel: "48;5;235", band: "48;5;237", accent: "34", faint: "90", danger: "31" });
+    expect(palette({ theme: "terminal", depth: "true", background: "light", tint: true }, () => null)).toMatchObject({ panel: "48;5;255", band: "48;5;253" });
+    expect(palette({ theme: "terminal", depth: "true", tint: true }, () => null)).toMatchObject({ panel: "", band: "", accent: "34", dim: "2" });
+    expect(palette({ theme: "en3sis", depth: "true", tint: true }, () => null)).toMatchObject({ accent: "34", danger: "31", badge: "1;44;37" });
+    expect(palette({ theme: "en3sis", depth: "true", tint: true }, () => null)).toMatchObject({ panel: "", band: "" });
+    expect(palette({ theme: "en3sis", depth: "basic", background: "dark", tint: true }, () => null)).toMatchObject({ panel: "", band: "" });
+    expect(palette({ theme: "en3sis", depth: "true", background: "dark" }, () => null)).toMatchObject({ panel: "", band: "48;2;26;37;68" });
+    expect(palette({ theme: "auto", depth: "true" }, () => parseColors(TOKYO_FULL)).panel).toBe("");
+    expect(palette({ theme: "en3sis", depth: "256", background: "dark", tint: true }, () => null).panel).toBe(`48;5;${nearest256("#16181d")}`);
   });
 
   test("COLORFGBG tells a light terminal from a dark one", () => {
@@ -422,7 +422,7 @@ function listOf(items: Row[], selected: number, extra: Partial<Look>, typed?: st
 
 describe("the design", () => {
   const LIGHT = brand("true", "light", true);
-  const OMARCHY = palette("auto", "true", () => parseColors(TOKYO_FULL), "", true);
+  const OMARCHY = palette({ theme: "auto", depth: "true", tint: true }, () => parseColors(TOKYO_FULL));
 
   for (const [name, colors] of [["en3sis light", LIGHT], ["Omarchy", OMARCHY]] as const) {
     test(`${name}: SGR snapshot`, () => {
@@ -530,14 +530,14 @@ describe("every theme and mode", () => {
   const items = grouped(parseMakefile(MAKEFILE));
   const release = items.findIndex((item) => item.label === "release");
   const modes: [string, ReturnType<typeof brand>, string][] = [
-    ["en3sis light", palette("en3sis", "true", () => null, "light", true), "38;2;217;45;32"],
-    ["en3sis dark", palette("en3sis", "true", () => null, "dark", true), "38;2;255;107;94"],
-    ["Omarchy", palette("auto", "true", () => parseColors(TOKYO_FULL), "", true), "38;2;247;118;142"],
-    ["terminal", palette("terminal", "true", () => null, "dark", true), "31"],
-    ["panel none", palette("en3sis", "true", () => null, "light", false), "38;2;217;45;32"],
-    ["unknown background", palette("en3sis", "true", () => null, "", true), "31"],
-    ["256 colors", palette("en3sis", "256", () => null, "dark", true), `38;5;${nearest256("#ff6b5e")}`],
-    ["8 colors", palette("auto", "basic", () => parseColors(TOKYO_FULL), "dark", true), "31"],
+    ["en3sis light", palette({ theme: "en3sis", depth: "true", background: "light", tint: true }, () => null), "38;2;217;45;32"],
+    ["en3sis dark", palette({ theme: "en3sis", depth: "true", background: "dark", tint: true }, () => null), "38;2;255;107;94"],
+    ["Omarchy", palette({ theme: "auto", depth: "true", tint: true }, () => parseColors(TOKYO_FULL)), "38;2;247;118;142"],
+    ["terminal", palette({ theme: "terminal", depth: "true", background: "dark", tint: true }, () => null), "31"],
+    ["panel none", palette({ theme: "en3sis", depth: "true", background: "light" }, () => null), "38;2;217;45;32"],
+    ["unknown background", palette({ theme: "en3sis", depth: "true", tint: true }, () => null), "31"],
+    ["256 colors", palette({ theme: "en3sis", depth: "256", background: "dark", tint: true }, () => null), `38;5;${nearest256("#ff6b5e")}`],
+    ["8 colors", palette({ theme: "auto", depth: "basic", background: "dark", tint: true }, () => parseColors(TOKYO_FULL)), "31"],
   ];
 
   for (const [name, colors, red] of modes) {
@@ -566,7 +566,7 @@ describe("the same at every width", () => {
   const MAKEFILE = "##@ Develop\ndev: ## Start the dev server, watch every file in the project, reload the browser on change and keep the logs of every request in a file\ntest: ## Run the tests\n##@ Deploy\nrelease: ## [prod] Publish a release\nstage: ## Deploy to staging\nlint: ## Check the code\n";
   const items = grouped(parseMakefile(MAKEFILE));
   const release = items.findIndex((item) => item.label === "release");
-  const modes = [brand("true", "light", true), palette("auto", "true", () => parseColors(TOKYO_FULL), "", true), palette("terminal", "256", () => null, "dark", true), brand("basic")];
+  const modes = [brand("true", "light", true), palette({ theme: "auto", depth: "true", tint: true }, () => parseColors(TOKYO_FULL)), palette({ theme: "terminal", depth: "256", background: "dark", tint: true }, () => null), brand("basic")];
 
   for (const cols of [40, 60, 80, 120]) {
     test(`${cols} columns: headers sit on the bar column and run to 2 before the edge, descriptions end in …, the selected name is bold`, () => {
@@ -584,7 +584,7 @@ describe("the same at every width", () => {
   }
 
   test("footer keys are bold ink in the full and short forms, actions muted and never bold, the count ink", () => {
-    for (const colors of [brand("true", "light", true), brand("basic"), palette("terminal", "true", () => null, "", false)]) {
+    for (const colors of [brand("true", "light", true), brand("basic"), palette({ theme: "terminal", depth: "true" }, () => null)]) {
       const key = ["1", colors.text].filter(Boolean).join(";");
       for (const cols of [50, 80]) {
         const footer = listOf(items, 0, { palette: colors, cols, rows: 10 }).find((line) => line.includes("FIGXIT"))!;
@@ -735,6 +735,6 @@ describe("the preview after the cursor", () => {
     expect(previewStyle(brand("true", "light", true).dim)).toBe("fg=#6c707a");
     expect(previewStyle(brand("256", "dark", true).dim)).toBe(`fg=${nearest256("#8a8f99")}`);
     expect(previewStyle(brand("basic").dim)).toBe("fg=8");
-    expect(previewStyle(palette("terminal", "true", () => null, "dark", true).dim)).toBe("fg=8");
+    expect(previewStyle(palette({ theme: "terminal", depth: "true", background: "dark", tint: true }, () => null).dim)).toBe("fg=8");
   });
 });

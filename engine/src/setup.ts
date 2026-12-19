@@ -1,9 +1,9 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { settings, setSetting, userConfig, valid } from "./config";
-import { accent, palette } from "./palette";
-import { depth } from "./ui";
+import { selfCommand, tilde } from "./paths";
+import { shellQuote } from "./shells";
+import { ask, lookNow, screen, terminal, type Io, type Look } from "./prompt";
 
 export interface Deps {
   names: string[];
@@ -35,24 +35,10 @@ export interface Change {
   step?: Step;
   file: string;
   text: string;
+  value?: string;
   shell?: string;
   from?: string;
 }
-
-export interface Io {
-  keys: AsyncIterator<string>;
-  write(text: string): void;
-  width(): number;
-}
-
-interface Look {
-  accent: string;
-  select: string;
-  dim: string;
-  color: boolean;
-}
-
-type Segment = [string, string];
 
 export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--yes]
 
@@ -60,8 +46,6 @@ With no options, figxit setup asks which shells load figxit and how the list loo
   --shell   Shells to set up, comma separated. Default: your login shell
   --ui      inline (default) or popup, the IDE-style list
   --yes     Apply without asking. Needed when input is not a terminal`;
-
-const shown = (path: string) => (path.startsWith(homedir() + "/") ? "~" + path.slice(homedir().length) : path);
 
 export function detect(deps: Deps): Shell[] {
   const login = deps.loginShell();
@@ -80,8 +64,7 @@ function runs(path: string, deps: Pick<Deps, "executable">): boolean {
 
 export function figxitCommand(onPath: string | null, main = Bun.main, runtime = process.execPath): string[] {
   if (onPath) return ["figxit"];
-  if (main.startsWith("/$bunfs/")) return [runtime];
-  return [runtime, main];
+  return selfCommand(main, runtime);
 }
 
 export function unresolved(command: string[], deps: Pick<Deps, "executable">): string | null {
@@ -89,13 +72,8 @@ export function unresolved(command: string[], deps: Pick<Deps, "executable">): s
   return command.find((path) => !path.startsWith("/") || !runs(path, deps)) ?? null;
 }
 
-function quote(word: string, shell: string): string {
-  if (/^[\w./+-]+$/.test(word)) return word;
-  return shell === "fish" ? `'${word.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : `'${word.replaceAll("'", "'\\''")}'`;
-}
-
 export function initLine(shell: string, command: string[]): string {
-  const quoted = command.map((word) => quote(word, shell)).join(" ");
+  const quoted = command.map((word) => (/^[\w./+-]+$/.test(word) ? word : shellQuote(word, shell))).join(" ");
   return shell === "fish" ? `status is-interactive; and ${quoted} init fish | source` : `eval "$(${quoted} init ${shell})"`;
 }
 
@@ -108,7 +86,7 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
   });
   const current = settings().ui;
   const same = current.source === "user" && current.value === ui;
-  changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `ui = ${ui}` });
+  changes.push({ action: same ? "keep" : "write", file: userConfig(), text: `ui = ${ui}`, value: ui });
   if (ui === "popup") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
     if (platform === "darwin") changes.push({ action: "run", file: "", text: "ask for Accessibility access", step: "access" });
@@ -138,7 +116,7 @@ function lastByte(file: string): number | null {
 
 export function apply(change: Change): string | null {
   try {
-    if (change.action === "write") return setSetting("ui", change.text.split(" = ")[1]!);
+    if (change.action === "write") return setSetting("ui", change.value!);
     if (change.action === "add") {
       mkdirSync(dirname(change.file), { recursive: true });
       const last = lastByte(change.file);
@@ -147,122 +125,21 @@ export function apply(change: Change): string | null {
     if (change.action === "fix") {
       const lines = readFileSync(change.file, "latin1").split("\n");
       const at = lines.findIndex((line) => !line.trimStart().startsWith("#") && line.includes(change.from!) && line.includes(`init ${change.shell}`));
-      if (at < 0) return `the old figxit line in ${shown(change.file)} was not found`;
+      if (at < 0) return `the old figxit line in ${tilde(change.file)} was not found`;
       lines[at] = Buffer.from(change.text).toString("latin1");
       writeFileSync(change.file, lines.join("\n"), "latin1");
     }
     return null;
   } catch (error) {
-    return `can't write ${shown(change.file)}: ${(error as Error).message}`;
+    return `can't write ${tilde(change.file)}: ${(error as Error).message}`;
   }
 }
 
 const VERBS = { add: "add to", fix: "fix in", keep: "keep", write: "write", run: "then" };
 
 export function reviewLines(changes: Change[]): string[] {
-  const wide = Math.max(...changes.map((change) => shown(change.file).length));
-  return changes.map((change) => (change.action === "run" ? `${VERBS.run.padEnd(6)} ${change.text}` : `${VERBS[change.action].padEnd(6)} ${shown(change.file).padEnd(wide)}  ${change.text}`));
-}
-
-export function parseKeys(text: string): string[] {
-  const keys: string[] = [];
-  let at = 0;
-  while (at < text.length) {
-    const sequence = /^\x1b(?:\[[0-9;]*([A-Za-z~])|O([A-Za-z]))/.exec(text.slice(at));
-    if (sequence) {
-      const final = sequence[1] ?? sequence[2];
-      keys.push(final === "A" ? "up" : final === "B" ? "down" : "other");
-      at += sequence[0].length;
-      continue;
-    }
-    const char = text[at++]!;
-    if (char === "\r" || char === "\n") keys.push("enter");
-    else if (char === " ") keys.push("space");
-    else if (char === "\x03") keys.push("interrupt");
-    else if (char === "\x1b" || char === "\x04" || char === "q") keys.push("cancel");
-    else if (char === "k") keys.push("up");
-    else if (char === "j") keys.push("down");
-    else keys.push("other");
-  }
-  return keys;
-}
-
-function lookNow(color: boolean): Look {
-  const theme = settings().theme.value;
-  const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
-  const colors = palette(theme, level);
-  return { accent: accent(theme, level), select: colors.select, dim: colors.dim, color };
-}
-
-function render(segments: Segment[], width: number, look: Look): string {
-  let left = width;
-  let out = "";
-  for (const [code, text] of segments) {
-    if (left <= 0) break;
-    const part = [...text].slice(0, left).join("");
-    left -= [...part].length;
-    out += look.color && code ? `\x1b[${code}m${part}\x1b[0m` : part;
-  }
-  return out;
-}
-
-function screen(io: Io) {
-  let drawn = 0;
-  const home = () => (drawn > 1 ? `\x1b[${drawn - 1}F` : "\r") + "\x1b[J";
-  return {
-    draw(lines: string[]) {
-      io.write(home() + lines.join("\r\n"));
-      drawn = lines.length;
-    },
-    erase() {
-      if (drawn) io.write(home());
-      drawn = 0;
-    },
-  };
-}
-
-interface Question {
-  step: number;
-  question: string;
-  before?: Segment[][];
-  options: { text: string; note?: string; more?: string; locked?: boolean }[];
-  multi: boolean;
-  hint: string;
-}
-
-type Answer = { cursor: number; picked: Set<number> } | "cancel" | "interrupt";
-
-async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, step: Question, cursor: number, picked: Set<number>): Promise<Answer> {
-  const wide = Math.max(...step.options.map((option) => option.text.length)) + (step.multi ? 6 : 2);
-  for (;;) {
-    const lines: Segment[][] = [
-      [[look.accent, "figxit setup"], ["", "  "], [look.dim, `step ${step.step} of 3`]],
-      [],
-      [[look.accent, step.question]],
-      [],
-      ...(step.before ? [...step.before, []] : []),
-      ...step.options.flatMap((option, at): Segment[][] => {
-        const mark = step.multi ? (picked.has(at) ? "[x] " : "[ ] ") : "";
-        const here = at === cursor;
-        const row: Segment[] = [[here ? look.select : "", `${here ? ">" : " "} ${mark}${option.text}`.padEnd(wide)]];
-        if (option.note) row.push([look.dim, `  ${option.note}`]);
-        return option.more ? [row, [[look.dim, `  ${step.multi ? "    " : ""}${option.more}`]]] : [row];
-      }),
-      [],
-      [[look.dim, step.hint]],
-    ];
-    draw.draw(lines.map((line) => render(line, io.width() - 1, look)));
-    const { value: key, done } = await io.keys.next();
-    if (done || key === "cancel") return "cancel";
-    if (key === "interrupt") return "interrupt";
-    if (key === "up") cursor = (cursor + step.options.length - 1) % step.options.length;
-    if (key === "down") cursor = (cursor + 1) % step.options.length;
-    if (key === "space" && step.multi && !step.options[cursor]!.locked) {
-      if (picked.has(cursor)) picked.delete(cursor);
-      else picked.add(cursor);
-    }
-    if (key === "enter") return { cursor, picked };
-  }
+  const wide = Math.max(...changes.map((change) => tilde(change.file).length));
+  return changes.map((change) => (change.action === "run" ? `${VERBS.run.padEnd(6)} ${change.text}` : `${VERBS[change.action].padEnd(6)} ${tilde(change.file).padEnd(wide)}  ${change.text}`));
 }
 
 function shellNote(shell: Shell): string {
@@ -282,7 +159,7 @@ export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string
   const first = await ask(io, look, draw, {
     step: 1,
     question: "Which shells should load figxit?",
-    options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${shown(shell.file)}`, note: shellNote(shell), locked: shell.old })),
+    options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${tilde(shell.file)}`, note: shellNote(shell), locked: shell.old })),
     multi: true,
     hint: "↑↓ move · space toggle · enter next · esc cancel",
   }, 0, new Set(shells.flatMap((shell, at) => (wanted.includes(shell.name) && !shell.old ? [at] : []))));
@@ -342,23 +219,6 @@ function parseFlags(args: string[]): Flags | string {
   return flags;
 }
 
-function terminal(): { io: Io; restore(): void } {
-  process.stdin.setRawMode(true);
-  process.stdout.write("\x1b[?25l");
-  const restore = () => {
-    process.stdout.write("\x1b[0m\x1b[?25h");
-    try {
-      process.stdin.setRawMode(false);
-    } catch {}
-    process.stdin.pause();
-  };
-  for (const signal of ["SIGTERM", "SIGHUP"] as const) process.once(signal, () => (restore(), process.exit(143)));
-  async function* keys() {
-    for await (const chunk of process.stdin) yield* parseKeys(chunk.toString());
-  }
-  return { io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80 }, restore };
-}
-
 async function finish(changes: Change[], chosen: string[], deps: Deps, look: Look, command: string[]): Promise<number> {
   const paint = (code: string, text: string) => (look.color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
   for (const change of changes) {
@@ -388,7 +248,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const flags = parseFlags(args);
   if (typeof flags === "string") {
     console.error(`figxit setup: ${flags}\n\n${USAGE}`);
-    return 1;
+    return 2;
   }
   if (flags.help) {
     console.log(USAGE);
@@ -402,7 +262,11 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const shells = detect(deps);
   for (const name of flags.shells ?? []) {
     const shell = shells.find((found) => found.name === name);
-    const problem = !deps.names.includes(name) ? `${name} is not supported, use ${deps.names.join(", ")}` : !shell ? `${name} was not found` : shell.old ? `${name} ${shell.version} is too old` : null;
+    if (!deps.names.includes(name)) {
+      console.error(`figxit setup: ${name} is not supported, use ${deps.names.join(", ")}`);
+      return 2;
+    }
+    const problem = !shell ? `${name} was not found` : shell.old ? `${name} ${shell.version} is too old` : null;
     if (problem) {
       console.error(`figxit setup: ${problem}`);
       return 1;

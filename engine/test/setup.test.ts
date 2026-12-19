@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { figxitCommand, parseKeys, plan, popupNote, reviewLines, unresolved, setup, type Deps } from "../src/setup";
+import { parseKeys } from "../src/prompt";
+import { figxitCommand, plan, popupNote, reviewLines, unresolved, setup, type Deps } from "../src/setup";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -52,7 +53,9 @@ test("a second run keeps the lines that are already there", () => {
 
 test("--layout is no longer an option", () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
-  expect(run(work, ["--layout", "gutter", "--yes"]).err).toContain("unknown option --layout");
+  const result = run(work, ["--layout", "gutter", "--yes"]);
+  expect(result.code).toBe(2);
+  expect(result.err).toContain("unknown option --layout");
   expect(readdirSync(work)).toEqual([]);
 });
 
@@ -95,9 +98,9 @@ test("without a terminal or --yes, and with an unknown shell, nothing is written
   expect(plain.code).toBe(1);
   expect(plain.err).toContain("pass --yes");
   const unknown = run(work, ["--shell", "zsh,tcsh", "--yes"]);
-  expect(unknown.code).toBe(1);
+  expect(unknown.code).toBe(2);
   expect(unknown.err).toBe("figxit setup: tcsh is not supported, use zsh, bash, fish\n");
-  expect(run(work, ["--ui", "floating", "--yes"]).code).toBe(1);
+  expect(run(work, ["--ui", "floating", "--yes"]).code).toBe(2);
   expect(readdirSync(work)).toEqual([]);
 });
 
