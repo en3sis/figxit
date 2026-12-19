@@ -158,9 +158,9 @@ export class Bridge {
   private typing = false;
   private reports = true;
   private paused = false;
-  private again = false;
-  private asked: string | null = null;
-  private next: string | null = null;
+  private retried = false;
+  private askedSeq: string | null = null;
+  private queuedSeq: string | null = null;
   private settle: (() => void) | null = null;
   private expire: (() => void) | null = null;
   private accepting: string | null = null;
@@ -170,7 +170,7 @@ export class Bridge {
   private edit: string | null = null;
   private drawn = false;
   private inline = false;
-  private told = false;
+  private shownSent = false;
 
   constructor(private wires: Wires) {}
 
@@ -219,7 +219,7 @@ export class Bridge {
         this.erase();
         this.idle();
         this.wires.engine(line);
-        if (this.plain && !this.wires.locate) this.wires.shell(`Z${SEP}${this.asked === null ? 0 : 1}`);
+        if (this.plain && !this.wires.locate) this.wires.shell(`Z${SEP}${this.askedSeq === null ? 0 : 1}`);
         return;
       case "c":
         this.report(f.slice(1));
@@ -253,13 +253,13 @@ export class Bridge {
     this.inline = true;
     if (this.edit === null || `${point}${SEP}${text}` !== this.edit || !this.typing || !this.wires.draw?.(frame ?? "")) return;
     this.drawn = true;
-    if (!this.told) this.wires.shell(`S${SEP}1`);
-    this.told = true;
+    if (!this.shownSent) this.wires.shell(`S${SEP}1`);
+    this.shownSent = true;
   }
 
   private erase(text = ERASE) {
     this.edit = null;
-    this.told = false;
+    this.shownSent = false;
     if (this.drawn) this.wires.draw?.(text);
     this.drawn = false;
   }
@@ -271,7 +271,7 @@ export class Bridge {
 
   private idle() {
     this.typing = false;
-    this.next = null;
+    this.queuedSeq = null;
     this.settle?.();
     this.settle = null;
   }
@@ -287,34 +287,34 @@ export class Bridge {
       return;
     }
     if (!this.plain || !this.reports || this.paused || !this.typing) return this.empty(seq);
-    this.next = seq;
-    if (this.asked !== null) return;
+    this.queuedSeq = seq;
+    if (this.askedSeq !== null) return;
     this.settle ??= this.wires.delay(() => {
       this.settle = null;
-      const wanted = this.next;
-      this.next = null;
+      const wanted = this.queuedSeq;
+      this.queuedSeq = null;
       if (wanted === null) return;
       if (!this.wires.tty(QUERY)) return this.empty(wanted);
-      this.asked = wanted;
+      this.askedSeq = wanted;
       this.expire = this.wires.delay(() => this.report([]), REPORT_MS);
     }, SETTLE_MS);
   }
 
   private report(fields: string[]) {
-    const seq = this.asked;
+    const seq = this.askedSeq;
     if (seq === null) return;
-    this.asked = null;
+    this.askedSeq = null;
     this.expire?.();
     this.expire = null;
-    const retry = fields[0] === "again" && !this.again;
-    this.again = retry;
-    if (retry) this.next ??= seq;
+    const retry = fields[0] === "again" && !this.retried;
+    this.retried = retry;
+    if (retry) this.queuedSeq ??= seq;
     else if (fields.length < 2) {
       if (fields.length === 0) this.paused = true;
       if (fields[0] === "end") this.reports = false;
       this.empty(seq);
     } else this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
-    if (this.next !== null) this.ask(this.next);
+    if (this.queuedSeq !== null) this.ask(this.queuedSeq);
   }
 }
 
