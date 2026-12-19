@@ -301,7 +301,7 @@ describe("figxit config", () => {
       expect(get({})).toMatch(/^ui = inline +default$/);
       writeFileSync(join(fresh, "dev.figxit.helper.plist"), "");
       const earlier = get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") });
-      if (process.platform === "darwin") expect(earlier).toMatch(/^ui = popup +kept from the Figxit app you used before$/);
+      if (process.platform === "darwin") expect(earlier).toMatch(/^ui = popup \(IDE-style\) +kept from the Figxit app you used before$/);
       else expect(earlier).toMatch(/^ui = inline +default$/);
       writeFileSync(join(fresh, "figxit-config"), "ui = inline\n");
       expect(get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") })).toMatch(/^ui = inline +set in /);
@@ -320,8 +320,8 @@ describe("figxit config", () => {
 
   test("a bad value is refused and changes nothing", () => {
     const before = readFileSync(join(work, "config"), "utf8");
-    expect(run("set", "rows", "0")).toMatchObject({ code: 1, err: "figxit config: rows takes a number from 1 to 20" });
-    expect(run("set", "theme", "pink").code).toBe(1);
+    expect(run("set", "rows", "0")).toMatchObject({ code: 2, err: "figxit config: rows takes a number from 1 to 20" });
+    expect(run("set", "theme", "pink").code).toBe(2);
     expect(readFileSync(join(work, "config"), "utf8")).toBe(before);
   });
 

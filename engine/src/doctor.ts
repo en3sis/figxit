@@ -111,7 +111,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const looked = atuinPaths().map(tilde).join(", ");
   const checks: [boolean | null, string, string][] = [
     [app !== null, "app bundle", app ?? "not found"],
-    [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only the popup needs it"],
+    [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only IDE-style needs it"],
     [await reachable(ENGINE_SOCK), "engine", ENGINE_SOCK],
     ...engineErrorRows(),
     ...stateRows(),
@@ -121,7 +121,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [shells > 0, "shells connected", shells > 0 ? String(shells) : `none, run ${login.reload} in each open terminal`],
   ];
   const shell: [boolean, string, string][] = [
-    [true, "list", `${ui.ui === "inline" ? "inline, in the terminal" : "popup"}: ${ui.reason}`],
+    [true, "list", `${ui.ui === "inline" ? "inline, in the terminal" : "popup (IDE-style)"}: ${ui.reason}`],
     [true, "updates", updateDetail(settings().updates.value, readState(), Date.now())],
     ...(ui.ui === "popup" ? [[true, "popup position", process.env.TMUX ? "from tmux" : "from the terminal, which must report its cursor position"] as [boolean, string, string]] : []),
     [

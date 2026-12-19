@@ -10,16 +10,13 @@ export const SETTINGS = {
   icons: { values: ["unicode", "nerd", "ascii"] },
   hints: { values: ["on", "off"] },
   theme: { values: ["auto", "omarchy", "en3sis", "terminal"] },
-  compact: { values: ["off", "on"] },
-  "popup-theme": { values: ["system", "light", "dark"] },
-  "editor-terminals": { values: ["off", "on"] },
   updates: { values: ["notify", "auto", "off"] },
   panel: { values: ["tint", "none"] },
   preview: { values: ["on", "off"] },
 } as const;
 
 export type Key = keyof typeof SETTINGS;
-export type Source = "default" | "system" | "user" | "settings" | "env" | "earlier";
+export type Source = "default" | "system" | "user" | "helper" | "env" | "earlier";
 
 export interface Setting {
   value: string;
@@ -84,7 +81,7 @@ export function settings(): Record<Key, Setting> {
   for (const key of Object.keys(SETTINGS) as Key[]) {
     if (user[key] !== undefined) all[key] = { value: user[key]!, source: "user" };
     else if (system[key] !== undefined) all[key] = { value: system[key]!, source: "system" };
-    else if (key === "enter" && existsSync(enterFlag())) all[key] = { value: "insert", source: "settings" };
+    else if (key === "enter" && existsSync(enterFlag())) all[key] = { value: "insert", source: "helper" };
     else if (key === "ui" && process.platform === "darwin" && existsSync(earlierApp())) all[key] = { value: "popup", source: "earlier" };
     else all[key] = { value: fallback(key), source: "default" };
   }
@@ -96,10 +93,14 @@ export function settings(): Record<Key, Setting> {
 export function sourceText(setting: Setting): string {
   if (setting.source === "user") return `set in ${tilde(userConfig())}`;
   if (setting.source === "system") return `set in ${systemConfig()}`;
-  if (setting.source === "settings") return `from ${tilde(enterFlag())}`;
+  if (setting.source === "helper") return "set in Figxit Settings";
   if (setting.source === "env") return "set by FIGXIT_THEME";
   if (setting.source === "earlier") return "kept from the Figxit app you used before";
   return "default";
+}
+
+function shownValue(key: Key, value: string): string {
+  return key === "ui" && value === "popup" ? "popup (IDE-style)" : value;
 }
 
 export function setSetting(key: Key, value: string): string | null {
@@ -126,12 +127,13 @@ export function configCommand(args: string[]): number {
   const [action, key, value] = args;
   const all = settings();
   if (action === undefined || action === "list") {
-    for (const name of Object.keys(SETTINGS) as Key[]) console.log(`${name} = ${all[name].value}`.padEnd(26) + `  ${sourceText(all[name])}`);
+    for (const name of Object.keys(SETTINGS) as Key[]) console.log(`${name} = ${shownValue(name, all[name].value)}`.padEnd(26) + `  ${sourceText(all[name])}`);
     return 0;
   }
   if ((action === "get" || action === "set") && (key === undefined || !isKey(key))) {
-    console.error(`figxit config: give one of ${Object.keys(SETTINGS).join(", ")}`);
-    return 1;
+    const keys = Object.keys(SETTINGS).join(", ");
+    console.error(key === undefined ? `figxit config: give a key: ${keys}` : `figxit config: unknown key '${key}'. Keys: ${keys}`);
+    return 2;
   }
   if (action === "get") {
     console.log(all[key as Key].value);
@@ -140,8 +142,8 @@ export function configCommand(args: string[]): number {
   if (action === "set" && value !== undefined) {
     const error = setSetting(key as Key, value);
     if (error) console.error(`figxit config: ${error}`);
-    return error ? 1 : 0;
+    return error ? (valid(key as Key, value) ? 1 : 2) : 0;
   }
   console.error("Usage: figxit config list | get <key> | set <key> <value>");
-  return 1;
+  return 2;
 }
