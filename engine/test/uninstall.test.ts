@@ -1,0 +1,49 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pinnedEnv } from "./env";
+import { temp } from "./temp";
+
+const cli = join(import.meta.dir, "../src/main.ts");
+
+function run(work: string, args: string[]) {
+  const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "state/e.sock"), FIGXIT_HELPER_SOCK: join(work, "state/h.sock") };
+  const result = Bun.spawnSync([process.execPath, cli, "uninstall", ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
+}
+
+function installed() {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-uninstall-")));
+  writeFileSync(join(work, ".zshrc"), 'alias g=git\neval "$(figxit init zsh)"\n# eval "$(figxit init zsh)"\nexport EDITOR=vim\n');
+  mkdirSync(join(work, "config/fish/conf.d"), { recursive: true });
+  writeFileSync(join(work, "config/fish/conf.d/figxit.fish"), "status is-interactive; and figxit init fish | source\n");
+  mkdirSync(join(work, "state/aliases"), { recursive: true });
+  writeFileSync(join(work, "state/updates.json"), "{}");
+  mkdirSync(join(work, "config/figxit"), { recursive: true });
+  writeFileSync(join(work, "config/figxit/config"), "ui = inline\n");
+  return work;
+}
+
+test("uninstall --yes removes only the lines setup wrote, the fish file and the state folder, and keeps the settings", () => {
+  const work = installed();
+  const result = run(work, ["--yes"]);
+  expect(result.err).toBe("");
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("remove the figxit line from ~/.zshrc");
+  expect(result.out).toContain("Kept ~/config/figxit, your settings.");
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\n# eval "$(figxit init zsh)"\nexport EDITOR=vim\n');
+  expect(existsSync(join(work, "config/fish/conf.d/figxit.fish"))).toBe(false);
+  expect(existsSync(join(work, "state"))).toBe(false);
+  expect(readFileSync(join(work, "config/figxit/config"), "utf8")).toBe("ui = inline\n");
+});
+
+test("uninstall without a terminal or --yes removes nothing, and an unknown option is a usage error", () => {
+  const work = installed();
+  const plain = run(work, []);
+  expect(plain.code).toBe(2);
+  expect(plain.err).toContain("pass --yes");
+  expect(run(work, ["--force"]).code).toBe(2);
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toContain('eval "$(figxit init zsh)"\nexport');
+  expect(existsSync(join(work, "state/updates.json"))).toBe(true);
+});

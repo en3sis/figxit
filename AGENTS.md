@@ -75,6 +75,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
 | `engine/src/update.ts` | `figxit update` (on macOS it replaces Figxit.app with the signed `figxit-macos.tar.gz` of the release) and the daily check |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
+| `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the app and its settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |

@@ -85,15 +85,20 @@ function setupCommand(text: string, shell: string): string | null {
   return null;
 }
 
-export function setupIn(name: string): { file: string; command: string } | null {
+export function setupsIn(name: string): { file: string; command: string }[] {
+  const found: { file: string; command: string }[] = [];
   for (const rc of RC[name]!) {
     const file = join(rcDir(name), rc);
     try {
       const command = setupCommand(readFileSync(file, "utf8"), name);
-      if (command !== null) return { file, command };
+      if (command !== null) found.push({ file, command });
     } catch {}
   }
-  return null;
+  return found;
+}
+
+export function setupIn(name: string): { file: string; command: string } | null {
+  return setupsIn(name)[0] ?? null;
 }
 
 export function shellQuote(value: string, shell?: string): string {

@@ -17,6 +17,7 @@ Usage:
   figxit doctor      Check the installation
   figxit config      List the settings. Also: config get ui, config set ui popup
   figxit update      Update Figxit, the IDE-style app included. Also: update --check
+  figxit uninstall   Remove Figxit and its lines in your shell files. Keeps your settings. Also: uninstall --yes
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
@@ -77,6 +78,8 @@ switch (command) {
     process.exit(await extrasCommand(process.argv.slice(3)));
   case "update":
     process.exit(await (await import("./update")).update(process.argv.slice(3)));
+  case "uninstall":
+    process.exit(await (await import("./uninstall")).uninstall(process.argv.slice(3)));
   case "config":
     process.exit(configCommand(process.argv.slice(3)));
   case "setup":

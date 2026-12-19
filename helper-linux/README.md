@@ -78,11 +78,7 @@ Open a new terminal and type a command. The first prompt starts the helper as th
 
 The theme, compact, tray and update settings are kept in `~/.config/figxit/helper.conf`.
 
-`helper-linux/install.sh --build` only builds into `dist/linux`, and `helper-linux/install.sh --uninstall` stops Figxit and removes it. Without the source, uninstall with the copy that comes with the app:
-
-```bash
-~/.local/lib/figxit/Figxit.app/Contents/Resources/install.sh --uninstall
-```
+`helper-linux/install.sh --build` only builds into `dist/linux`. `figxit uninstall` removes the figxit lines from your shell files and runs the app's own `install.sh --uninstall`, which stops Figxit and removes it.
 
 `make linux` builds the release archives for both architectures in Docker, into `dist/linux-release`. `bundle.sh` copies Qt, LayerShellQt, and their libraries into `Contents/Frameworks`, and Qt's Wayland plugins into `Contents/PlugIns`. Libraries every desktop has, like glibc, Mesa, Wayland, and fontconfig, stay out. `launchApp` uses the bundled ones only when `ldd` says the helper does not load with the system's.
 

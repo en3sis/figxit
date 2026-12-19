@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import ApplicationServices
 
 final class EngineSupervisor {
@@ -439,6 +440,12 @@ func snapshot(itemsPath: String, outPath: String, dark: Bool, scale: CGFloat, no
 }
 
 let app = NSApplication.shared
+if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "uninstall" {
+    Caret.turnOff()
+    try? SMAppService.mainApp.unregister()
+    UserDefaults.standard.removePersistentDomain(forName: "dev.figxit.helper")
+    exit(0)
+}
 if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "snapshot" {
     snapshot(
         itemsPath: CommandLine.arguments[2],
