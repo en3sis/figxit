@@ -2,7 +2,7 @@ import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncate
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { canonical, FIONREAD, LIBC, openIoctl, TIOCSTI, type Ioctl } from "./libc";
-import { ENGINE_SOCK } from "./paths";
+import { ENGINE_SOCK, SOCKET_PATH_MAX } from "./paths";
 import { writer, type Writer } from "./socket";
 
 const SEP = "\x1f";
@@ -332,7 +332,7 @@ export function launcher(sock: string, env: Record<string, string | undefined>, 
   let wait = RETRY_MS;
   return {
     launch(now = Date.now()) {
-      if (now < at || Buffer.byteLength(sock) > 103 || stopped(dirname(sock))) return;
+      if (now < at || Buffer.byteLength(sock) > SOCKET_PATH_MAX || stopped(dirname(sock))) return;
       at = now + wait;
       wait = Math.min(wait * 2, LAUNCH_MS);
       const home = env.FIGXIT_HOME;

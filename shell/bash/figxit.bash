@@ -26,7 +26,7 @@ _figxit_sock=${FIGXIT_SOCK:-$HOME/.local/state/figxit/engine.sock}
 (
   LC_ALL=C
   (( ${#_figxit_sock} > 103 )) || exit 0
-  echo "figxit: the socket path $_figxit_sock is ${#_figxit_sock} bytes, macOS allows 103, so Figxit can't start" >&2
+  echo "figxit: the socket path $_figxit_sock is ${#_figxit_sock} bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK to a shorter path" >&2
   exit 1
 ) || return 0
 _figxit_out= _figxit_in= _figxit_pid= _figxit_last= _figxit_cell= _figxit_pushed=

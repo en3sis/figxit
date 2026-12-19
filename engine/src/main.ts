@@ -6,7 +6,7 @@ import { configCommand, settings } from "./config";
 import { readState, updateDetail } from "./update";
 import { launchApp } from "./launch";
 import { chooseUi, envHints } from "./render";
-import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
+import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
 
@@ -465,7 +465,7 @@ function stateRows(): [boolean, string, string][] {
   const longest = Math.max(Buffer.byteLength(ENGINE_SOCK), Buffer.byteLength(HELPER_SOCK));
   return [
     [writable, "state folder", writable ? tilde(dir) + created : problem],
-    [longest <= 103, "socket path", `${longest} bytes, macOS allows 103${longest <= 103 ? "" : ", so Figxit can't start"}`],
+    [longest <= SOCKET_PATH_MAX, "socket path", longest <= SOCKET_PATH_MAX ? `${longest} bytes, the limit is ${SOCKET_PATH_MAX}` : `${longest} bytes, over the limit of ${SOCKET_PATH_MAX}, so Figxit can't start. Set FIGXIT_SOCK and FIGXIT_HELPER_SOCK to shorter paths`],
   ];
 }
 

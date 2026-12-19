@@ -269,12 +269,12 @@ test("doctor says when the state folder can't be created and when a socket path 
     const state = join(locked, "figxit");
     expect(rows(state, "h.sock")).toEqual([
       { level: "bad", name: "state folder", detail: "~/locked/figxit can't be created, ~/locked is not writable" },
-      { level: "ok", name: "socket path", detail: `${state.length + 7} bytes, macOS allows 103` },
+      { level: "ok", name: "socket path", detail: `${state.length + 7} bytes, the limit is 103` },
     ]);
     const long = "x".repeat(110 - work.length - 1);
     expect(rows(work, long)).toEqual([
       { level: "ok", name: "state folder", detail: "~" },
-      { level: "bad", name: "socket path", detail: "110 bytes, macOS allows 103, so Figxit can't start" },
+      { level: "bad", name: "socket path", detail: "110 bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK and FIGXIT_HELPER_SOCK to shorter paths" },
     ]);
   } finally {
     chmodSync(locked, 0o755);
