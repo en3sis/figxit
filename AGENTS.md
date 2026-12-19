@@ -1,0 +1,141 @@
+# Figxit
+
+Figxit is autocomplete for the terminal on macOS and Linux. As you type in zsh, bash or fish, it lists commands, subcommands, options, files and history. The list has two styles, which you pick in `figxit setup` or with `figxit config set ui`:
+
+- **inline** (default): drawn under the prompt by the shell itself. Works over SSH, in tmux and on the Linux console.
+- **popup** ("IDE-style" in prose and UI text): a floating list at the cursor, drawn by a small native helper app.
+
+Read this file before changing Figxit.
+
+## Architecture
+
+```
+shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix socket──>  popup helper (Swift / Qt)
+        <── inline frames, accept replies ──        <── shown / hidden events ──
+```
+
+- **Engine** (`engine/src`, TypeScript on Bun, compiled to `figxit-engine`). One daemon per user serves every shell on `~/.local/state/figxit/engine.sock`. It parses the line, loads the completion specs, ranks history (it reads atuin when present) and decides what to show. The same binary is the `figxit` CLI.
+- **Shell integration** (`shell/zsh`, `shell/bash`, `shell/fish`). Each shell sends what you type and asks for cursor positions, binds Tab, Enter, Up, Down and Esc while a list is open, and applies the row you accept. Bash and fish reach the engine through a `bridge` process (`figxit-engine bridge`); zsh connects directly.
+- **Inline renderer** (`engine/src/inline.ts`, `palette.ts`, `render.ts`). The engine builds the whole frame as escape sequences and sends it in a `P` line. zsh prints it to the tty, and in bash the bridge draws it. Fish has no inline list yet: fish sessions always use the popup.
+- **Popup helpers.** Only IDE-style needs one. Each listens on `~/.local/state/figxit/helper.sock`:
+  - macOS: `helper/` (Swift, `figxit-helper`, uses Accessibility);
+  - Linux: `helper-linux/` (Qt 6, layer-shell on KDE Plasma and Hyprland, a Shell extension on GNOME).
+- **Socket protocol, shell and engine.** Lines of fields separated by `\x1f` (`SEP` in `engine/src/protocol.ts`).
+  - Shell to engine:
+    - `H` hello (pid, tmux, PATH, terminal, then the UI hints from field 10 on; parsed by `parseHello`);
+    - `E` edit (cursor, cwd, line, size);
+    - `L` new prompt;
+    - `K` key (up, down, esc);
+    - `A` accept with Tab, `R` accept with Enter;
+    - `X` line ran, `N` hide;
+    - `C` cursor reply;
+    - `U` aliases or commands changed;
+    - `T` quit.
+  - Engine to shell:
+    - `S` list shown or hidden;
+    - `P` inline frame;
+    - `M` notice printed at the next prompt;
+    - `Q` cursor question;
+    - `A` accept reply.
+  - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`) run only between bash and its bridge.
+- **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `open`, `access`, `quit`. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked.
+- **State folder** `~/.local/state/figxit/`:
+  - the sockets, plus `engine.sock.lock`, which the engine holds while it starts;
+  - `stopped` (set by `figxit stop`, so nothing autostarts);
+  - `shells` (count of connected shells);
+  - `aliases/` (one file per shell pid);
+  - `engine-error` (the last crash);
+  - `updates.json` and `update.log`;
+  - `enter-inserts`, written by the macOS Settings window.
+- **Socket path limit.** Socket paths over 103 bytes are refused on both platforms (`SOCKET_PATH_MAX`).
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `engine/src/main.ts` | CLI entry: help text and the command switch |
+| `engine/src/shells.ts` | Finding shells, rc files and init lines, `figxit init` |
+| `engine/src/lifecycle.ts` | `figxit start`, `stop`, `open`, and the steps setup runs for the popup |
+| `engine/src/doctor.ts` | `figxit doctor` |
+| `engine/src/setup.ts` | `figxit setup`: flags, plan, apply, and the 3-step prompt |
+| `engine/src/config.ts` | Config keys, files, `figxit config` |
+| `engine/src/update.ts` | `figxit update` and the daily check |
+| `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
+| `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
+| `engine/src/bridge.ts` | The bash bridge |
+| `engine/src/protocol.ts` | `SEP` and `parseHello` |
+| `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `history.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking, history |
+| `engine/src/inline.ts`, `palette.ts`, `render.ts` | The inline list: frames, colors and themes, choosing inline or popup |
+| `engine/src/geometry.ts`, `helper.ts`, `launch.ts` | Popup placement (tmux, herdr, terminal reports), the helper client, launching the app |
+| `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
+| `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
+| `engine/test/` | Bun tests. `e2e.ts`, `inline-e2e.ts` and `bundle.ts` are scripts, not `bun test` files |
+| `shell/<shell>/figxit.<shell>` | Entry file each shell sources. It loads `connect`, `cursor` (zsh and bash), `keys`, `bind` and `hooks` |
+| `helper/` | macOS popup helper (SwiftPM) |
+| `helper-linux/` | Linux popup helper (CMake, Qt 6), its `install.sh` and `get.sh` |
+| `scripts/` | `dev.sh`, `shell.sh`, `vm.sh`, `build.sh`, `dmg.sh`, `linux.sh` |
+
+## Run it
+
+Everything goes through the Makefile at the root. Run `make help` for the full list.
+
+- `make dev` runs the engine from source with reload. It builds and opens the popup helper only when `ui = popup`. Ctrl-C stops it.
+- `make shell` opens a zsh that loads this tree's shell scripts, with no change to your dotfiles. `make shell SH=bash` opens bash.
+- `make vm` copies the tree to `~/figxit-dev` on the Omarchy VM (`VM=omarchy`) and runs `bun install` there. Then, on the VM, run `make dev` and `make -C ~/figxit-dev shell`.
+- `make test` runs `cd engine && bun test`, then the Swift tests (macOS).
+- `cd engine && bun run check` type-checks the engine with tsc.
+- `make e2e` runs `engine/test/e2e.ts` for zsh, bash and fish, with and without tmux.
+- To test the inline list end to end in tmux: `cd engine && FIGXIT_E2E_SHELL=zsh bun run test/inline-e2e.ts`, or set `FIGXIT_E2E_SHELL=bash`.
+- `make smoke` builds the app, then tests the bundle and the `figxit` command.
+- Linux helper:
+  - `cmake -S helper-linux -B helper-linux/build`
+  - `cmake --build helper-linux/build`
+  - `ctest --test-dir helper-linux/build`
+  - Only on Linux: see the platform rules below.
+
+## Config
+
+The config is the file `~/.config/figxit/config`, in `key = value` lines. A system-wide `/etc/figxit/config` applies under it. Change values with `figxit config list | get <key> | set <key> <value>`. An invalid line is ignored, and `config list` names it.
+
+| Key | Values (default first) | Meaning |
+|---|---|---|
+| `ui` | `inline`, `popup` | Style of the list. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app defaults to `popup`. On Linux, popup falls back to inline over SSH, on the console and with no display |
+| `rows` | 1 to 20 (6) | Rows in the inline list |
+| `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. The macOS Settings window can also set `insert` |
+| `icons` | `unicode`, `nerd`, `ascii` | Row icons. `ascii` on basic terminals when left at the default |
+| `hints` | `on`, `off` | Key hints under the inline list |
+| `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
+| `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background (Linux installs of our own only) |
+| `panel` | `tint`, `none` | Tinted background behind the inline list |
+
+Planned keys, not read yet, so not accepted: `compact`, `popup-theme`, `editor-terminals`. They come back when a helper reads the config file.
+
+Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_APP`.
+
+## CLI conventions
+
+- **Exit codes:**
+  - 0: ok;
+  - 1: failure;
+  - 2: usage error (unknown command, key or flag, or a missing or invalid argument);
+  - 130: setup interrupted with Ctrl-C.
+  - Setup's Cancel exits 1.
+- **Errors** start with `figxit <command>:`, go to stderr, and say what to run next.
+- **Naming:** `popup` is the config value and the flag (`--ui popup`). Prose and UI text say "IDE-style". Doctor and `config list` show `popup (IDE-style)`.
+
+## Conventions
+
+- No code comments. Names and structure carry the meaning.
+- Lean code: no abstraction with one caller, and no dead options.
+- Product copy is plain and concrete, with no em dashes, no filler and no slogans.
+- Tests: keep a test only if it guards real behaviour, can fail, has a plain name, and is not a duplicate. Name tests by what the user sees, not by protocol letters or internals.
+- Commits are small, signed, and have a short one-line message. No `Co-Authored-By` or "Generated with" lines.
+- Keep abuse limits, cost thresholds and probe results out of committed files.
+- Nothing is pushed or opened as a pull request without asking.
+
+## Platforms
+
+- macOS: the popup is `helper/`. It needs Accessibility access for split panes and editor terminals. `make test` runs the Swift tests.
+- Linux: the popup is `helper-linux/`. It supports KDE Plasma 6.6 or later, GNOME 50 and Hyprland, all on Wayland. Updates come from GitHub releases through `get.sh`.
+- Run Linux-only code paths only in an OrbStack container from `ubuntu:26.04`, or on the Omarchy VM (`ssh omarchy`, no sudo). Never run them on the Mac.
+- Bun on macOS sends Linux signal numbers for `Subprocess.kill("SIGSTOP")` and `kill("SIGCONT")`. In tests, use `process.kill(pid, …)` instead.
