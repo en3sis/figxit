@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import { settings } from "./config";
-import { ENGINE_SOCK, executable } from "./paths";
+import { ENGINE_SOCK, selfPath } from "./paths";
 
 export const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 export const DAY = 24 * 60 * 60 * 1000;
@@ -50,7 +50,7 @@ export function releaseBase(): string {
   return process.env.FIGXIT_BASE_URL ?? RELEASES;
 }
 
-export function install(path = executable(), compiled = Bun.main.startsWith("/$bunfs/")): Install {
+export function install(path = selfPath(), compiled = Bun.main.startsWith("/$bunfs/")): Install {
   if (!compiled) return "source";
   if (/\/Cellar\/|^\/opt\/homebrew\/|^\/home\/linuxbrew\/\.linuxbrew\//.test(path)) return "brew";
   if (path.startsWith("/usr/") && !path.startsWith("/usr/local/")) return "package";

@@ -191,7 +191,7 @@ function loginShell(): string {
   return Object.hasOwn(SHELLS, name) ? name : "zsh";
 }
 
-function executable(path: string): boolean {
+function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
     return statSync(path).isFile();
@@ -213,7 +213,7 @@ function findShell(name: string): { path: string; version: string; old: boolean;
   const login = loginShell() === name && loginPath().endsWith(`/${name}`) ? [loginPath()] : [];
   const seen = new Set<string>();
   const found = [...login, ...dirs.map((dir) => join(dir, name))].filter((path) => {
-    if (!executable(path)) return false;
+    if (!isExecutable(path)) return false;
     const real = realpathSync(path);
     return !seen.has(real) && Boolean(seen.add(real));
   });
@@ -240,7 +240,7 @@ function shellRows(short: boolean): [boolean | null, string, string][] {
     }
     const found = setupIn(name);
     const file = found ? tilde(found.file) : undefined;
-    if (found && found.command.startsWith("/") && !executable(found.command)) {
+    if (found && found.command.startsWith("/") && !isExecutable(found.command)) {
       rows.push([null, name, `${place}, ${file} points to a missing Figxit at ${found.command}`]);
       continue;
     }
@@ -596,7 +596,7 @@ switch (command) {
         setupFile,
         setupIn,
         loginShell,
-        executable,
+        executable: isExecutable,
         which: (name: string) => Bun.which(name),
         initFails: (command: string[], shell: string) => {
           const result = Bun.spawnSync([...command, "init", shell], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });

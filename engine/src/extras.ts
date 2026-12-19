@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { executable } from "./paths";
+import { selfPath } from "./paths";
 
 export const EXTRAS: Record<string, string> = {
   aws: "AWS CLI",
@@ -52,7 +52,7 @@ function valid(entry: any): entry is Extra {
 }
 
 export function manifest(): Record<string, Extra> {
-  const path = process.env.FIGXIT_EXTRAS_MANIFEST ?? join(dirname(executable()), "../Resources/extras.json");
+  const path = process.env.FIGXIT_EXTRAS_MANIFEST ?? join(dirname(selfPath()), "../Resources/extras.json");
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
     return Object.fromEntries(Object.entries(parsed).filter(([name, entry]) => Object.hasOwn(EXTRAS, name) && valid(entry))) as Record<string, Extra>;
