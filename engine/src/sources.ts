@@ -17,6 +17,7 @@ export interface Candidate {
   likely?: boolean;
   matched?: boolean;
   download?: string;
+  group?: string;
 }
 
 export interface SourceResult {
@@ -55,8 +56,8 @@ function cached(path: string, build: (text: string) => Candidate[]): Candidate[]
   }
 }
 
-function describe(section: string, help: string): string {
-  const text = section && help ? `${section} · ${help}` : section || help || "make target";
+function describe(help: string): string {
+  const text = help || "make target";
   return text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text;
 }
 
@@ -87,11 +88,13 @@ export function parseMakefile(text: string, read: (name: string) => string | nul
       const flagged = help !== noted || cautious(match[1]!);
       const existing = seen.get(match[1]!);
       if (existing) {
-        if (help) existing.detail = describe(section, help);
+        if (help) existing.detail = describe(help);
+        if (section) existing.group = section;
         if (flagged) existing.tint = CAUTION;
         continue;
       }
-      const candidate: Candidate = { label: match[1]!, detail: describe(section, help), score: 1, ...verbIcon(match[1]!) };
+      const candidate: Candidate = { label: match[1]!, detail: describe(help), score: 1, ...verbIcon(match[1]!) };
+      if (section) candidate.group = section;
       if (flagged) candidate.tint = CAUTION;
       seen.set(match[1]!, candidate);
     }

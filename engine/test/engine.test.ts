@@ -580,7 +580,8 @@ describe("Makefile and package.json", () => {
     const files: Record<string, string> = { "a.mk": "##@ Release\nrelease: ## Publish\n", "b.mk": "deploy:\n" };
     const targets = parseMakefile("##@ Build\nbuild:\n-include a.mk\ninclude b.mk missing.mk # local\nsinclude $(HOME)/x.mk *.mk\nlint:\n", (name) => files[name] ?? null);
     expect(targets.map((t) => t.label)).toEqual(["build", "release", "deploy", "lint"]);
-    expect(targets.map((t) => t.detail)).toEqual(["Build", "Release · Publish", "make target", "Build"]);
+    expect(targets.map((t) => t.detail)).toEqual(["make target", "Publish", "make target", "make target"]);
+    expect(targets.map((t) => t.group)).toEqual(["Build", "Release", undefined, "Build"]);
   });
 
   test("follows includes from the Makefile folder and sees when they change", () => {
@@ -607,9 +608,10 @@ describe("Makefile and package.json", () => {
     }
   }, 15000);
 
-  test("adds the ##@ section to the help text", () => {
+  test("puts the ##@ section in the group, not in the help text", () => {
     const targets = parseMakefile("##@ Build\nbuild: ## Build the project\ninstall:\n##@ Tests\ntest-e2e: deps ## Run the e2e tests\n");
-    expect(targets.map((t) => t.detail)).toEqual(["Build · Build the project", "Build", "Tests · Run the e2e tests"]);
+    expect(targets.map((t) => t.detail)).toEqual(["Build the project", "make target", "Run the e2e tests"]);
+    expect(targets.map((t) => t.group)).toEqual(["Build", "Build", "Tests"]);
   });
 
   test("finds the verb in a target or script name", () => {
