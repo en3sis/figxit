@@ -64,10 +64,11 @@ _figxit_open() {
   disown "$_figxit_pid" 2>/dev/null
   local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
   term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}1"
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}1${_figxit_sep}1${_figxit_sep}${FIGXIT_UI-}${_figxit_sep}${SSH_CONNECTION:-${SSH_TTY-}}${_figxit_sep}${WAYLAND_DISPLAY:-${DISPLAY-}}${_figxit_sep}${TERM-}${_figxit_sep}${COLORTERM-}${_figxit_sep}${COLORFGBG-}"
 }
 
 _figxit_apply() {
+  [[ $1 == M"$_figxit_sep"* ]] && _figxit_notice=${1#*"$_figxit_sep"} && return
   [[ $1 == S"$_figxit_sep"* ]] && _figxit_visible=${1#*"$_figxit_sep"}
   [[ $1 == S"$_figxit_sep"1 ]] && _figxit_shown=1
 }

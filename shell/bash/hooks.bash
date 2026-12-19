@@ -101,6 +101,7 @@ _figxit_prompt() {
   _figxit_open || return 0
   [[ ${TERM-} == dumb || -n ${STY-} || ${PS0-} == *$'\e[?1004l' ]] || PS0+=$'\e[?1004l'
   _figxit_drain
+  [[ -n $_figxit_notice ]] && printf '%s\n' "$_figxit_notice" >/dev/tty && _figxit_notice=
   _figxit_aliases
   _figxit_commands
   _figxit_send L

@@ -132,8 +132,9 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
   };
 }
 
-function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: string, lines: string) => Located } = {}) {
+function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; locate?: (cols: string, lines: string) => Located } = {}) {
   const engine: string[] = [];
+  const drawn: string[] = [];
   const shell: string[] = [];
   const tty: string[] = [];
   const retyped: [string, number][] = [];
@@ -157,6 +158,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
       return () => void (timer.live = false);
     },
     retype: (keys, until) => void retyped.push([keys.toString("latin1"), until]),
+    draw: (text) => options.draw !== false && Boolean(drawn.push(text)),
     ...(options.locate ? { locate: options.locate } : {}),
   });
   const tick = (ms: number) => {
@@ -165,7 +167,7 @@ function rig(options: { connected?: boolean; tty?: boolean; locate?: (cols: stri
       timer.run();
     }
   };
-  return { bridge, engine, shell, tty, retyped, tick, writable: (on: boolean) => void (writable = on) };
+  return { bridge, engine, shell, tty, drawn, retyped, tick, writable: (on: boolean) => void (writable = on) };
 }
 
 function bareBridge(background = false) {
@@ -994,7 +996,7 @@ describe("bash bridge", () => {
       app.connected();
       for (now = 42000; now <= 48000; now += 3000) app.launch(now);
       expect(launched).toEqual([0, 3000, 9000, 21000, 42000, 45000]);
-      expect(commands.at(-1)).toEqual(["open", "-g", "/x/Figxit.app"]);
+      expect(commands.at(-1)).toEqual(["/x/Figxit.app/Contents/MacOS/figxit-engine", "start"]);
     } finally {
       rmSync(state, { recursive: true, force: true });
     }
@@ -1182,4 +1184,70 @@ describe("fish bridge", () => {
       await fish.stop();
     }
   }, 20000);
+});
+
+describe("the inline list in bash", () => {
+  const BASH = line("H", 1, "", "", "/bin", "", "", "", "", 1, 1, "", "", "", "xterm");
+  const ERASE = "\x1b7\x1b[1B\r\x1b[J\x1b8";
+
+  test("draws the frame of the latest line, tells the shell once, and never hands the frame to it", () => {
+    const { bridge, drawn, shell } = rig();
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 3, "/", "git", "80 24"));
+    bridge.fromEngine(line("P", 3, "git", "frame"));
+    bridge.fromEngine(line("S", 1));
+    bridge.fromEngine(line("P", 3, "git", "moved"));
+    expect(drawn).toEqual(["frame", "moved"]);
+    expect(shell).toEqual([line("S", 1)]);
+  });
+
+  test("a frame for an older line is not drawn and closes nothing, and the next frame opens the list", () => {
+    const { bridge, drawn, shell, engine } = rig();
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 3, "/", "git", "80 24"));
+    bridge.fromShell(line("E", 4, "/", "git ", "80 24"));
+    bridge.fromEngine(line("P", 3, "git", "old"));
+    bridge.fromEngine(line("S", 1));
+    expect(drawn).toEqual([]);
+    expect(shell).toEqual([]);
+    expect(engine).not.toContain("N");
+    bridge.fromEngine(line("P", 4, "git ", "new"));
+    expect(drawn).toEqual(["new"]);
+    expect(shell).toEqual([line("S", 1)]);
+  });
+
+  test("with no way to check who owns the terminal, nothing is drawn and the shell never hears the list is open", () => {
+    const { bridge, shell } = rig({ draw: false });
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 3, "/", "git", "80 24"));
+    bridge.fromEngine(line("P", 3, "git", "frame"));
+    bridge.fromEngine(line("S", 1));
+    expect(shell).toEqual([]);
+  });
+
+  test("Enter erases a drawn list before the shell gets its reply, and a late frame is not drawn", () => {
+    const { bridge, drawn, shell } = rig();
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 3, "/", "git", "80 24"));
+    bridge.fromEngine(line("P", 3, "git", "frame"));
+    bridge.fromShell("X");
+    expect(drawn).toEqual(["frame", ERASE]);
+    expect(shell.at(-1)).toBe(line("Z", 0));
+    bridge.fromEngine(line("P", 3, "git", "late"));
+    expect(drawn.at(-1)).toBe(ERASE);
+  });
+
+  test("a hide erases the list once, and a new prompt after Ctrl-C clears below the cursor", () => {
+    const { bridge, drawn } = rig();
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 3, "/", "git", "80 24"));
+    bridge.fromEngine(line("P", 3, "git", "frame"));
+    bridge.fromEngine(line("S", 0));
+    bridge.fromEngine(line("S", 0));
+    expect(drawn).toEqual(["frame", ERASE]);
+    bridge.fromShell(line("E", 4, "/", "git ", "80 24"));
+    bridge.fromEngine(line("P", 4, "git ", "again"));
+    bridge.fromShell("L");
+    expect(drawn.slice(2)).toEqual(["again", "\x1b[J"]);
+  });
 });

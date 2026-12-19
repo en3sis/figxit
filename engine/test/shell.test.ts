@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
 import { QUERY } from "../src/bridge";
-import { pinnedEnv } from "./env";
+import { pinnedEnv, SOME_DISPLAY } from "./env";
 import { temp } from "./temp";
 
 const root = join(import.meta.dir, "../..");
@@ -342,7 +342,7 @@ describe("focus reports", () => {
     const env: Record<string, string | undefined> = {
       ...process.env,
       HOME: dir,
-      FIGXIT_SOCK: engineSock,
+      FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: engineSock,
       FIGXIT_HELPER_SOCK: helperSock,
       FIGXIT_ATUIN_DB: join(dir, "none.db"),
       FIGXIT_EXTRAS_DIR: join(dir, "extras"),
@@ -519,7 +519,7 @@ describe("focus reports", () => {
         XDG_CONFIG_HOME: join(dir, "config"),
         XDG_DATA_HOME: join(dir, "data"),
         INPUTRC: "/dev/null",
-        FIGXIT_SOCK: engineSock,
+        FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: engineSock,
         FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
         TERM: shell === "fish" ? "xterm" : "xterm-256color",
         LANG: "en_US.UTF-8",
@@ -1094,7 +1094,7 @@ describe("focus reports", () => {
     test.skipIf(skip)(
       `${shell}: without the engine's socket, focus reports stay off`,
       async () => {
-        const z = await start(shell, { FIGXIT_SOCK: join(dir, "none.sock") });
+        const z = await start(shell, { FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: join(dir, "none.sock") });
         try {
           z.type(`echo ready-${product}`);
           await until("typed line", () => (z.out().includes("ready-") ? true : undefined));
@@ -1112,7 +1112,7 @@ describe("focus reports", () => {
       `${shell}: a shell that runs one command with -c and exits writes nothing to the terminal`,
       async () => {
         const command = shell === "bash" ? [bash!, "--noprofile", "--rcfile", bashrc, "-i", "-c", "echo done"] : shell === "fish" ? [fish!, "-i", "-c", "echo done"] : ["zsh", "-d", "-i", "-c", "echo done"];
-        const env = { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), FIGXIT_SOCK: engineSock, TERM: "xterm-256color", LANG: "en_US.UTF-8" };
+        const env = { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, XDG_CONFIG_HOME: join(dir, "config"), XDG_DATA_HOME: join(dir, "data"), FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: engineSock, TERM: "xterm-256color", LANG: "en_US.UTF-8" };
         const run = Bun.spawn(command, { cwd: proj, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true });
         await run.exited;
         const err = await new Response(run.stderr).text();
@@ -1131,7 +1131,7 @@ describe("focus reports", () => {
           ZDOTDIR: zdot,
           XDG_CONFIG_HOME: join(dir, "config"),
           XDG_DATA_HOME: join(dir, "data"),
-          FIGXIT_SOCK: engineSock,
+          FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: engineSock,
           FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
           TERM: "xterm-256color",
           LANG: "en_US.UTF-8",
@@ -1434,7 +1434,7 @@ describe("focus reports", () => {
     "zsh: a shell that first reaches the engine partway through a line closes its popup on a switch",
     async () => {
       const late = join(dir, "late.sock");
-      const z = await start("zsh", { FIGXIT_SOCK: late });
+      const z = await start("zsh", { FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: late });
       try {
         Bun.spawnSync(["ln", "-s", engineSock, late]);
         await Bun.sleep(3100);
@@ -3295,7 +3295,7 @@ describe("aliases defined before Figxit", () => {
 
   function load(command: string[], aliases: string, source: string, dump: string, check: string) {
     const script = [aliases, source, source, dump, "echo --", check, ""].join("\n");
-    const run = Bun.spawnSync([...command, script], { cwd: dir, env: { ...env, FIGXIT_SOCK: join(dir, "none.sock") } });
+    const run = Bun.spawnSync([...command, script], { cwd: dir, env: { ...env, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: join(dir, "none.sock") } });
     const [functions, after] = run.stdout.toString().split("--\n");
     return { functions, after, errors: run.stderr.toString().replace(/^bash: (cannot set terminal process group|no job control in this shell).*\n/gm, "") };
   }
@@ -3354,7 +3354,7 @@ describe("aliases defined before Figxit", () => {
         },
       },
     });
-    const term = terminal(["zsh", "-d", "-i"], { ZDOTDIR: zdot, FIGXIT_SOCK: sock });
+    const term = terminal(["zsh", "-d", "-i"], { ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock });
     const z = {
       ...term,
       sent: () => received.split("\n").slice(0, -1).map((line) => line.split(SEP)),
@@ -3445,7 +3445,7 @@ describe("aliases defined before Figxit", () => {
         const log = join(dir, `bridge${run}.log`);
         writeFileSync(rc, `PS1='> '\n${kill}\nsource ${root}/shell/bash/figxit.bash\n`);
         writeFileSync(log, "");
-        const b = terminal([bash!, "--noprofile", "--rcfile", rc, "-i"], { FIGXIT_SOCK: join(dir, "b", "e.sock"), FIGXIT_BRIDGE: bridge, FX_LOG: log });
+        const b = terminal([bash!, "--noprofile", "--rcfile", rc, "-i"], { FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: join(dir, "b", "e.sock"), FIGXIT_BRIDGE: bridge, FX_LOG: log });
         const kinds = () => readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => line.split(SEP)[0]);
         try {
           await until("line start", () => kinds().includes("L"), () => `${JSON.stringify(kinds())} ${JSON.stringify(b.screen().slice(-300))}`);
@@ -3596,7 +3596,7 @@ describe("zsh widgets that Figxit wraps", () => {
     });
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: dir,
-      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", FX_OUT: log, ...env },
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", FX_OUT: log, ...env },
       terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
     });
     const output = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
@@ -4202,7 +4202,7 @@ describe("zsh with an engine that stops reading", () => {
     });
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: work,
-      env: { PATH: "/usr/bin:/bin", HOME: work, ZDOTDIR: zdot, FIGXIT_SOCK: sock, TERM: "xterm", LANG: "en_US.UTF-8" },
+      env: { PATH: "/usr/bin:/bin", HOME: work, ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, TERM: "xterm", LANG: "en_US.UTF-8" },
       terminal: {
         cols: 120,
         rows: 35,
@@ -4471,7 +4471,7 @@ describe("zsh with the engine", () => {
         })
       : null;
     const sock = join(state, "e.sock");
-    const env = { ...pinnedEnv(state), FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") };
+    const env = { ...pinnedEnv(state), FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") };
     const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
     let screen = "";
     const until = async (what: string, ok: () => boolean, ms = 10000) => {
@@ -4482,7 +4482,7 @@ describe("zsh with the engine", () => {
     await until("engine socket", () => readdirSync(state).includes("e.sock"));
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: dir,
-      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_SOCK: sock, TERM: "xterm", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, TERM: "xterm", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
       terminal: {
         cols: 120,
         rows: 35,
@@ -4614,8 +4614,7 @@ describe("zsh launching the app", () => {
   const zdot = join(work, "launch-zdot");
   mkdirSync(shim);
   mkdirSync(zdot);
-  const mac = process.platform === "darwin";
-  const launched = mac ? join(shim, "open") : join(work, "Fake.app/Contents/MacOS/figxit-engine");
+  const launched = join(work, "Fake.app/Contents/MacOS/figxit-engine");
   mkdirSync(dirname(launched), { recursive: true });
   writeFileSync(launched, '#!/bin/sh\necho "start $*" >> "$OPEN_LOG"\nsleep 5\necho end >> "$OPEN_LOG"\n', { mode: 0o755 });
   writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
@@ -4641,12 +4640,11 @@ describe("zsh launching the app", () => {
       [
         `typeset -g _figxit_sock=${join(state, folder, "engine.sock")} _figxit_fd= FIGXIT_APP=${state}/Fake.app`,
         "typeset -gi _figxit_retry=0 _figxit_relaunch=0 _figxit_delay=3 up=0",
-        "OSTYPE=darwin",
         body("shell/zsh/connect.zsh", "_figxit_launch"),
         "zsocket() { (( up )) && REPLY=7 }",
         "zle() { : }",
         "_figxit_send() { : }",
-        `open() { print -r -- $EPOCHSECONDS >> ${log} }`,
+        `function ${state}/Fake.app/Contents/MacOS/figxit-engine { [[ $1 == start ]] && print -r -- $EPOCHSECONDS >> ${log} }`,
         body("shell/zsh/connect.zsh", "_figxit_start"),
         body("shell/zsh/connect.zsh", "_figxit_connect"),
         ...steps(state),
@@ -4690,7 +4688,7 @@ describe("zsh launching the app", () => {
     let out = "";
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: work,
-      env: { PATH: `${shim}:/usr/bin:/bin`, HOME: work, ZDOTDIR: zdot, FIGXIT_SOCK: sock, FIGXIT_APP: join(work, "Fake.app"), OPEN_LOG: log, TERM: "xterm", LANG: "en_US.UTF-8" },
+      env: { PATH: `${shim}:/usr/bin:/bin`, HOME: work, ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_APP: join(work, "Fake.app"), OPEN_LOG: log, TERM: "xterm", LANG: "en_US.UTF-8" },
       terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
     });
     return {
@@ -4707,7 +4705,7 @@ describe("zsh launching the app", () => {
   test("launches the app in the background, so the prompt and typed keys do not wait for open", async () => {
     const shell = await open(join(work, "none.sock"));
     try {
-      expect(await until(() => shell.log().startsWith(mac ? `start -g ${join(work, "Fake.app")}` : "start start"))).toBe(true);
+      expect(await until(() => shell.log().startsWith("start start"))).toBe(true);
       expect(await until(() => shell.out().includes("> "))).toBe(true);
       shell.write("echo up-$((6*7))\r");
       expect(await until(() => shell.out().includes("up-42"))).toBe(true);
@@ -4744,7 +4742,7 @@ describe("a socket path over 103 bytes", () => {
     test.skipIf(!shell)(`${name} prints one line and stays off, and counts the path in bytes`, () => {
       const run = (sock: string) => {
         const result = Bun.spawnSync([shell!, flag, "-i", "-c", `source ${root}/shell/${name}/figxit.${name}; ${off}`], {
-          env: { PATH: "/usr/bin:/bin", HOME: home, LANG: "en_US.UTF-8", FIGXIT_SOCK: sock },
+          env: { PATH: "/usr/bin:/bin", HOME: home, LANG: "en_US.UTF-8", FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock },
           stdin: "ignore",
           stdout: "pipe",
           stderr: "pipe",
@@ -4783,7 +4781,7 @@ describe("bash and fish with the engine", () => {
       },
     });
     const sock = join(state, "e.sock");
-    const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env: { ...pinnedEnv(state), FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") }, stdout: "ignore", stderr: "ignore" });
+    const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env: { ...pinnedEnv(state), FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") }, stdout: "ignore", stderr: "ignore" });
     let screen = "";
     let scanned = 0;
     let row = 30;
@@ -4805,7 +4803,7 @@ describe("bash and fish with the engine", () => {
         LC_ALL: "en_US.UTF-8",
         INPUTRC: join(dir, "inputrc"),
         FX_MODE: mode,
-        FIGXIT_SOCK: sock,
+        FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock,
         FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
       },
       terminal: {
@@ -4973,7 +4971,7 @@ describe.skipIf(!bash)("bash with the bridge", () => {
         TERM: "xterm-256color",
         LANG: "en_US.UTF-8",
         INPUTRC: "/dev/null",
-        FIGXIT_SOCK: sock,
+        FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock,
         FIGXIT_HELPER_SOCK: join(dir, "h.sock"),
         FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
         FX_OUT: out,
@@ -5550,7 +5548,7 @@ describe.skipIf(!bash)("bash readline commands", () => {
         LC_ALL: "en_US.UTF-8",
         TERM: "xterm-256color",
         INPUTRC: options.inputrc ? join(dir, options.inputrc) : "/dev/null",
-        FIGXIT_SOCK: join(dir, "e.sock"),
+        FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: join(dir, "e.sock"),
         FIGXIT_BRIDGE: `${process.execPath} ${join(root, "engine/src/main.ts")} bridge`,
         VISUAL: join(dir, "editor"),
         FX_OUT: log,
@@ -6526,7 +6524,7 @@ describe("Tab and Enter", () => {
         if (text.includes(`${ESC}[0c`)) term.write(`${ESC}[?62;22c`);
       },
     };
-    const env = { HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8", FIGXIT_SOCK: sock, FX_OUT: out };
+    const env = { HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8", FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FX_OUT: out };
     const proc =
       shell === "zsh"
         ? Bun.spawn(["zsh", "-d", "-i"], { cwd: dir, env: { ...env, PATH: process.env.PATH, ZDOTDIR: zdot }, terminal })
@@ -6681,6 +6679,10 @@ describe.skipIf(!fish)("fish cursor query", () => {
     const env: Record<string, string> = { PATH: "/usr/bin:/bin", HOME: home, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, TERM: "xterm", LANG: "en_US.UTF-8", FX_DIR: home, FX_OUT: out };
     if (options.bridge) {
       writeFileSync(join(home, "stopped"), "");
+      env.FIGXIT_UI = "popup";
+    env.FIGXIT_BASE_URL = "http://127.0.0.1:9";
+    env.FIGXIT_EARLIER_APP = "/nonexistent";
+    Object.assign(env, SOME_DISPLAY);
       env.FIGXIT_SOCK = join(home, "e.sock");
       env.FIGXIT_HELPER_SOCK = join(home, "h.sock");
       env.FIGXIT_BRIDGE = `${process.execPath} ${root}/engine/src/main.ts bridge`;
@@ -7324,7 +7326,7 @@ describe.skipIf(!bash)("bash numeric arguments", () => {
         LC_ALL: "en_US.UTF-8",
         TERM: "xterm-256color",
         INPUTRC: mode === "vi" ? vi : "/dev/null",
-        FIGXIT_SOCK: join(dir, "e.sock"),
+        FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: join(dir, "e.sock"),
         FX_MODE: mode,
         FX_OUT: out,
         FX_RC: extra,
@@ -7624,7 +7626,7 @@ describe("a late reply to Tab or Enter", () => {
         HOME: dir,
         ZDOTDIR: dir,
         INPUTRC: "/dev/null",
-        FIGXIT_SOCK: sock,
+        FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock,
         FIGXIT_BRIDGE: `${process.execPath} run ${root}/engine/src/main.ts bridge`,
         TERM: "xterm",
         LANG: "en_US.UTF-8",
@@ -7730,7 +7732,7 @@ describe.skipIf(!bash)("bash typing burst", () => {
     let screen = "";
     const proc = Bun.spawn([bash!, "--noprofile", "--rcfile", rc, "-i"], {
       cwd: dir,
-      env: { PATH: "/usr/bin:/bin", HOME: dir, LC_ALL: "en_US.UTF-8", TERM: "xterm-256color", INPUTRC: join(dir, "inputrc"), FIGXIT_SOCK: join(dir, "e.sock"), FX_OUT: out, FX_ENGINE: engine, ...env },
+      env: { PATH: "/usr/bin:/bin", HOME: dir, LC_ALL: "en_US.UTF-8", TERM: "xterm-256color", INPUTRC: join(dir, "inputrc"), FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: join(dir, "e.sock"), FX_OUT: out, FX_ENGINE: engine, ...env },
       terminal: {
         cols: 120,
         rows: 35,

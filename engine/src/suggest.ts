@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, type GenContext, type Lookup } from "./generators";
@@ -140,6 +141,25 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
 }
 
 const COMMAND = /^[\w.+-]+$/;
+
+export function sameCommand(a: string, b: string, path = process.env.PATH): boolean {
+  const [first, second] = [Bun.which(a, { PATH: path ?? "" }), Bun.which(b, { PATH: path ?? "" })];
+  if (!first || !second) return false;
+  try {
+    const [x, y] = [statSync(first, { bigint: true }), statSync(second, { bigint: true })];
+    return x.ino === y.ino && x.dev === y.dev;
+  } catch {
+    return false;
+  }
+}
+
+function twinOf(merged: Map<string, Candidate>, token: string): Candidate | undefined {
+  const lower = token.toLowerCase();
+  for (const candidate of merged.values()) {
+    if (candidate.label !== token && candidate.label.toLowerCase() === lower && sameCommand(candidate.label, token)) return candidate;
+  }
+  return undefined;
+}
 
 export async function suggest(
   buffer: string,
@@ -362,6 +382,11 @@ async function complete(
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;
       if (pathLike(token) && stat.local === 0) continue;
       if (depth === 0 && (stat.count < 2 || RESERVED.has(token))) continue;
+      const twin = depth === 0 ? twinOf(merged, token) : undefined;
+      if (twin) {
+        twin.score += stat.score;
+        continue;
+      }
       add({
         label: token,
         detail: depth === 0 ? "command" : "history",

@@ -78,13 +78,14 @@ export class Helper {
     if (this.socket || (await this.open())) this.socket?.write(JSON.stringify(message) + "\n");
   }
 
-  async send(message: object): Promise<void> {
+  async send(message: object): Promise<boolean> {
     if (!this.socket) {
       this.connecting ??= this.connect().finally(() => {
         this.connecting = null;
       });
-      if (!(await this.connecting)) return;
+      if (!(await this.connecting)) return false;
     }
     this.socket?.write(JSON.stringify(message) + "\n");
+    return this.socket !== null;
   }
 }

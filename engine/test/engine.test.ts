@@ -4,7 +4,7 @@ process.env.FIGXIT_USER_ALIASES = "/nonexistent/figxit-user-aliases";
 
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane } from "../src/geometry";
@@ -12,7 +12,7 @@ import { brandIcon, ICONS } from "../src/brands";
 import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
 import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../src/sources";
-import { matchScore, secretLike, suggest as suggestAsync } from "../src/suggest";
+import { matchScore, secretLike, suggest as suggestAsync, sameCommand } from "../src/suggest";
 import { execute, expandAlias, fileCandidates, lookup, type GenContext } from "../src/generators";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
@@ -285,6 +285,25 @@ describe("ranking", () => {
     const history = historyOf([["Stra\u00dfe", "/"], ["Stra\u00dfe", "/"], ["strassen-tool", "/"], ["strassen-tool", "/"]]);
     expect(((await suggest("strasse", 7, "/", history, NOW))?.items ?? []).map((i) => i.label)).toEqual(["strassen-tool"]);
   });
+});
+
+test("history commands whose names differ only in case and run the same file show as one row", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "figxit-case-"));
+  const saved = process.env.PATH;
+  try {
+    writeFileSync(join(bin, "qtool"), "#!/bin/sh\n", { mode: 0o755 });
+    if (!existsSync(join(bin, "QTOOL"))) linkSync(join(bin, "qtool"), join(bin, "QTOOL"));
+    writeFileSync(join(bin, "QTOOLX"), "#!/bin/sh\n", { mode: 0o755 });
+    process.env.PATH = `${bin}:${saved}`;
+    const history = historyOf([["qtool a", "/"], ["qtool b", "/"], ["QTOOL a", "/"], ["QTOOL b", "/"], ["qtoolx", "/"], ["qtoolx", "/"], ["QTOOLX", "/"], ["QTOOLX", "/"]]);
+    const labels = ((await suggest("qt", 2, "/", history, NOW))?.items ?? []).map((i) => i.label).sort();
+    expect(labels.filter((label) => label.toLowerCase() === "qtool")).toHaveLength(1);
+    expect(labels.filter((label) => label.toLowerCase() === "qtoolx").length).toBe(existsSync(join(bin, "qtoolx")) ? 1 : 2);
+    expect(sameCommand("ls", "cat", "/bin")).toBe(false);
+  } finally {
+    process.env.PATH = saved;
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 describe("files in a folder", () => {

@@ -1,7 +1,6 @@
 import { accessSync, appendFileSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, watch, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { launchApp } from "./launch";
 import { canonical, FIONREAD, LIBC, openIoctl, TIOCSTI, type Ioctl } from "./libc";
 import { ENGINE_SOCK } from "./paths";
 import { writer, type Writer } from "./socket";
@@ -26,6 +25,7 @@ const MAX_INPUT = 1024;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
+export const ERASE = "\x1b7\x1b[1B\r\x1b[J\x1b8";
 const KEYS: Record<string, string> = {
   "\r": "enter",
   "\n": "enter",
@@ -65,6 +65,7 @@ export interface Wires {
   locate?: (cols: string, lines: string, hold: () => void) => Located;
   resume?: () => void;
   retype?: (keys: Buffer, until: number) => void;
+  draw?: (text: string) => boolean;
 }
 
 export function parseReports(raw: string, cols: string, lines: string, cell: string, marked = false): { fields: string[] | null; cell: string; typed: string } {
@@ -166,6 +167,10 @@ export class Bridge {
   private located: string[] | null = null;
   private expected: string | null = null;
   private position: string[] | null = null;
+  private edit: string | null = null;
+  private drawn = false;
+  private inline = false;
+  private told = false;
 
   constructor(private wires: Wires) {}
 
@@ -177,6 +182,7 @@ export class Bridge {
         this.plain = !(f[2] && f[3]) || f[9] === "1";
         break;
       case "E":
+        this.edit = `${f[1] ?? ""}${SEP}${f[3] ?? ""}`;
         this.typing = true;
         this.position = this.expected === null || f[1] === this.expected ? this.located : null;
         this.located = null;
@@ -199,15 +205,18 @@ export class Bridge {
         return;
       }
       case "L":
+        this.erase("\x1b[J");
         this.idle();
         this.paused = false;
         this.wires.resume?.();
         if (f[1]) this.wires.shell(`s${SEP}${f[1]}`);
         break;
       case "N":
+        this.edit = null;
         this.idle();
         break;
       case "X":
+        this.erase();
         this.idle();
         this.wires.engine(line);
         if (this.plain && !this.wires.locate) this.wires.shell(`Z${SEP}${this.asked === null ? 0 : 1}`);
@@ -224,15 +233,35 @@ export class Bridge {
   }
 
   fromEngine(line: string) {
+    if (line.startsWith(`P${SEP}`)) return this.paint(line);
+    if (line === `S${SEP}1` && this.inline) return;
+    if (line === `S${SEP}0`) this.erase();
     if (line.startsWith(`Q${SEP}`)) this.ask(line.slice(2));
     else if (line.startsWith(`A${SEP}`) && this.accepting !== null) this.answer(line.slice(2));
     else this.wires.shell(line);
   }
 
   lost() {
+    this.erase();
     this.idle();
     if (this.accepting !== null) this.answer(`${this.accepting}${SEP}-1${SEP}`);
     this.wires.shell(`S${SEP}0`);
+  }
+
+  private paint(line: string) {
+    const [, point, text, frame] = line.split(SEP);
+    this.inline = true;
+    if (this.edit === null || `${point}${SEP}${text}` !== this.edit || !this.typing || !this.wires.draw?.(frame ?? "")) return;
+    this.drawn = true;
+    if (!this.told) this.wires.shell(`S${SEP}1`);
+    this.told = true;
+  }
+
+  private erase(text = ERASE) {
+    this.edit = null;
+    this.told = false;
+    if (this.drawn) this.wires.draw?.(text);
+    this.drawn = false;
   }
 
   private answer(rest: string) {
@@ -298,7 +327,7 @@ function stopped(dir: string): boolean {
   }
 }
 
-export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void, open = (app: string) => spawn(["open", "-g", app])) {
+export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void, open = (app: string) => spawn([join(app, "Contents/MacOS/figxit-engine"), "start"])) {
   let at = 0;
   let wait = RETRY_MS;
   return {
@@ -323,7 +352,7 @@ function system() {
   try {
     const { symbols } = dlopen(LIBC, {
       select: { args: [FFIType.i32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
-      signal: { args: [FFIType.i32, FFIType.ptr], returns: FFIType.ptr },
+      signal: { args: [FFIType.i32, FFIType.u64], returns: FFIType.u64 },
       tcgetpgrp: { args: [FFIType.i32], returns: FFIType.i32 },
       getpgid: { args: [FFIType.i32], returns: FFIType.i32 },
     });
@@ -544,7 +573,7 @@ export async function bridge(args: string[]) {
   const calls = system();
   for (const signal of [SIGTTIN, SIGTTOU]) calls?.signal(signal, SIG_IGN);
   const tty = terminal(dir ? 0 : parent, calls);
-  const app = launcher(ENGINE_SOCK, process.env, (command) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }), (path) => void launchApp(path));
+  const app = launcher(ENGINE_SOCK, process.env, (command) => Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }));
 
   function leave(clean: boolean) {
     if (dir && clean) rmSync(dir, { recursive: true, force: true });
@@ -569,6 +598,7 @@ export async function bridge(args: string[]) {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
+    draw: (text) => calls !== null && tty.write(text),
     ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype }),
   });
 

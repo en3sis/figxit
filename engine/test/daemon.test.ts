@@ -760,6 +760,52 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", 0, "build "));
   }, 20000);
 
+  test("an inline session gets its list as a frame for its edit, without the helper or a cursor query", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    const from = shown.length;
+    a.send("L", line("E", 6, cwd, "make d", "120 30"));
+    const painted = await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+    expect(painted).toContain("deploy");
+    expect(painted).toContain("dev");
+    expect(painted).not.toContain("\n");
+    expect(await until(() => a.got.find((reply) => reply === line("S", 1)))).toBeDefined();
+    a.send(line("K", "down"));
+    const moved = await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1));
+    expect(moved).toContain("2/");
+    expect(moved).toContain("\x1b[48;5;27;38;5;231m");
+    expect(await a.accept()).toBe(line("A", 1, "dev "));
+    expect(shown.slice(from).length).toBe(0);
+    expect(a.queries()).toBe(0);
+    a.end();
+  });
+
+  test("an inline session that types on before its frame arrives still gets the frame of its latest line", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    a.send("L", line("E", 6, cwd, "make d", "120 30"));
+    await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+    a.send(line("E", 7, cwd, "make de", "120 30"));
+    expect(await until(() => a.got.find((reply) => reply.startsWith(line("P", 7, "make de", ""))))).toContain("deploy");
+    a.end();
+  });
+
+  test("an inline session in a truecolor terminal gets the selected row in 24-bit color", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color", "truecolor"));
+    a.send("L", line("E", 6, cwd, "make d", "120 30"));
+    await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+    a.send(line("K", "down"));
+    expect(await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;23;100;255;38;2;255;255;255m");
+    a.end();
+  });
+
+  test("an inline session with the cursor before the end of the line gets no list", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    a.send("L", line("E", 5, cwd, "make d", "120 30"));
+    await Bun.sleep(300);
+    expect(a.got.some((reply) => reply.startsWith(`P${SEP}`))).toBe(false);
+    expect(a.state()).not.toBe(line("S", 1));
+    a.end();
+  });
+
   test("Enter with no helper: the line runs as typed", async () => {
     helper?.stop(true);
     rmSync(join(work, "h.sock"), { force: true });
@@ -1581,6 +1627,45 @@ describe("a daemon whose history is still loading", () => {
       started.daemon.kill();
       helper.stop(true);
       await started.daemon.exited;
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 30000);
+});
+
+describe("a daemon that knows of a newer version", () => {
+  test("each inline shell gets one notice per version before its next prompt, and a popup-only shell gets none", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    let asked = 0;
+    const server = Bun.serve({ port: 0, fetch: () => (asked++, new Response("99.0.0\n")) });
+    const got: string[] = [];
+    const started = await start(work, lines((reply) => got.push(reply)), { FIGXIT_BASE_URL: `http://localhost:${server.port}` });
+    const other: string[] = [];
+    const toOther = lines((reply) => other.push(reply));
+    const second = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
+    const plain: string[] = [];
+    const toPlain = lines((reply) => plain.push(reply));
+    const third = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toPlain(chunk) } });
+    const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");
+    try {
+      expect(await until(() => (JSON.parse(readFileSync(join(work, "updates.json"), "utf8")).latest === "99.0.0" ? true : undefined))).toBe(true);
+      started.shell!.write(`${hello}\nL\nL\n`);
+      second.write(`${hello}\nL\n`);
+      third.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\nL\n`);
+      const notice = await until(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
+      expect(notice).toBe(`M${SEP}\x1b[2mFigxit \x1b[0m\x1b[1m99.0.0\x1b[0m\x1b[2m is out: figxit update\x1b[0m`);
+      expect(await until(() => other.find((reply) => reply.startsWith(`M${SEP}`)))).toBe(notice);
+      started.shell!.write("L\n");
+      await Bun.sleep(300);
+      expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);
+      expect(plain.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
+      expect(asked).toBe(1);
+    } finally {
+      second.end();
+      third.end();
+      started.shell?.end();
+      started.daemon.kill();
+      await started.daemon.exited;
+      server.stop(true);
       rmSync(work, { recursive: true, force: true });
     }
   }, 30000);

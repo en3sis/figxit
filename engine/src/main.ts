@@ -2,7 +2,10 @@ import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, re
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
+import { configCommand, settings } from "./config";
+import { readState, updateDetail } from "./update";
 import { launchApp } from "./launch";
+import { chooseUi, envHints } from "./render";
 import { appPath, atuinDb, atuinPaths, bundlePath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, specsDir, userAliasesFile, userSpecsDir } from "./paths";
 
 const HELP = `figxit ${version}
@@ -12,8 +15,10 @@ Usage:
   figxit start       Start the popup helper and the engine
   figxit open        Show the menu bar icon and open Settings
   figxit stop        Stop them
+  figxit setup       Set up your shells and pick how the list looks. Also: setup --shell zsh,bash --ui inline --yes
   figxit doctor      Check the installation
-  figxit update      Install the latest version on Linux. On macOS, the app updates itself
+  figxit config      List the settings. Also: config get ui, config set ui popup
+  figxit update      Install the latest version. Also: update --check
   figxit extras      List the extra completions you can download, like aws
   figxit extras add aws     Download one. Also: extras remove aws
   figxit --version   Print the version
@@ -150,7 +155,7 @@ function setupCommand(text: string, shell: string): string | null {
     if (line.trimStart().startsWith("#")) continue;
     for (const match of line.matchAll(pattern)) {
       const command = unquoted(match[1]!, shell);
-      if (["figxit", "figxit-engine"].includes(command.split("/").pop()!)) return command;
+      if (["figxit", "figxit-engine"].includes(command.split("/").pop()!) || command.endsWith("/engine/src/main.ts")) return command;
     }
   }
   return null;
@@ -260,13 +265,38 @@ function init(shell: string | undefined): number {
   return 0;
 }
 
+function sessionUi() {
+  return chooseUi(envHints(), settings().ui);
+}
+
+async function startEngine(): Promise<number> {
+  if (await reachable(ENGINE_SOCK)) {
+    console.log("figxit is running");
+    return 0;
+  }
+  rmSync(join(dirname(ENGINE_SOCK), "stopped"), { force: true });
+  const self = Bun.main.startsWith("/$bunfs/") ? [process.execPath] : [process.execPath, Bun.main];
+  Bun.spawn(Bun.which("setsid") ? ["setsid", "-f", ...self, "daemon"] : [...self, "daemon"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", cwd: "/" }).unref();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await Bun.sleep(100);
+    if (await reachable(ENGINE_SOCK)) {
+      console.log("figxit started");
+      return 0;
+    }
+  }
+  console.error("figxit start: the engine did not start");
+  return 1;
+}
+
 async function start(): Promise<number> {
+  if (sessionUi().ui === "inline") return startEngine();
   if (await reachable(HELPER_SOCK)) {
     console.log("figxit is running");
     return 0;
   }
   const app = appPath();
   if (!app) {
+    if (process.platform !== "darwin") return startEngine();
     console.error("figxit start: Figxit.app was not found");
     return 1;
   }
@@ -278,8 +308,34 @@ async function start(): Promise<number> {
       return 0;
     }
   }
+  if (process.platform !== "darwin") return startEngine();
   console.error("figxit start: the helper did not start");
   return 1;
+}
+
+async function tell(command: string): Promise<boolean> {
+  try {
+    const socket = await Bun.connect({ unix: HELPER_SOCK, socket: { data() {} } });
+    socket.write(`${JSON.stringify({ cmd: command })}\n`);
+    await Bun.sleep(100);
+    socket.end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function prepare(step: "helper" | "access"): Promise<string | null> {
+  if (step === "access") return (await tell("access")) ? null : "the popup helper did not answer, so open Figxit and allow Accessibility there";
+  if (await reachable(HELPER_SOCK)) return null;
+  const app = appPath();
+  if (!app) return "Figxit.app was not found, so the popup helper was not started";
+  await launchApp(app);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await Bun.sleep(100);
+    if (await reachable(HELPER_SOCK)) return null;
+  }
+  return "the popup helper did not start. Run figxit doctor to see why";
 }
 
 async function open(): Promise<number> {
@@ -428,11 +484,13 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     if (await reachable(ENGINE_SOCK)) shells = Number(readFileSync(join(dirname(ENGINE_SOCK), "shells"), "utf8")) || 0;
   } catch {}
   const login = SHELLS[loginShell()]!;
+  const ui = sessionUi();
+  const helperUp = await reachable(HELPER_SOCK);
   const atuin = atuinDb();
   const looked = atuinPaths().map((path) => path.replace(homedir(), "~")).join(", ");
   const checks: [boolean | null, string, string][] = [
     [app !== null, "app bundle", app ?? "not found"],
-    [await reachable(HELPER_SOCK), "popup helper", HELPER_SOCK],
+    [helperUp, "popup helper", helperUp || ui.ui === "popup" ? HELPER_SOCK : "not running, only the popup needs it"],
     [await reachable(ENGINE_SOCK), "engine", ENGINE_SOCK],
     ...engineErrorRows(),
     ...stateRows(),
@@ -442,7 +500,9 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     [shells > 0, "shells connected", shells > 0 ? String(shells) : `none, run ${login.reload} in each open terminal`],
   ];
   const shell: [boolean, string, string][] = [
-    [true, "popup position", process.env.TMUX ? "from tmux" : "from the terminal, which must report its cursor position"],
+    [true, "list", `${ui.ui === "inline" ? "inline, in the terminal" : "popup"}: ${ui.reason}`],
+    [true, "updates", updateDetail(settings().updates.value, readState(), Date.now())],
+    ...(ui.ui === "popup" ? [[true, "popup position", process.env.TMUX ? "from tmux" : "from the terminal, which must report its cursor position"] as [boolean, string, string]] : []),
     [
       Boolean(process.env.FIGXIT_APP),
       "shell integration",
@@ -463,7 +523,7 @@ async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
-  const optional = new Set(["atuin history", "tmux", ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
+  const optional = new Set(["atuin history", "tmux", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   if (json) {
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;
@@ -527,6 +587,26 @@ switch (command) {
     process.exit(await extrasCommand(process.argv.slice(3)));
   case "update":
     process.exit(await (await import("./update")).update(process.argv.slice(3)));
+  case "config":
+    process.exit(configCommand(process.argv.slice(3)));
+  case "setup":
+    process.exit(
+      await (await import("./setup")).setup(process.argv.slice(3), {
+        names: Object.keys(SHELLS),
+        findShell,
+        setupFile,
+        setupIn,
+        loginShell,
+        executable,
+        which: (name: string) => Bun.which(name),
+        initFails: (command: string[], shell: string) => {
+          const result = Bun.spawnSync([...command, "init", shell], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+          return result.exitCode === 0 ? null : result.stderr.toString().trim() || `exit ${result.exitCode}`;
+        },
+        doctor: () => doctor(false, false),
+        prepare,
+      }),
+    );
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":

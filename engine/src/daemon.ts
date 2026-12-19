@@ -6,8 +6,13 @@ import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
+import { settings } from "./config";
+import { frame } from "./inline";
 import { ignored } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, SHELL_ALIASES } from "./paths";
+import { accent } from "./palette";
+import { chooseUi, depth, hintsFrom, look, type Hints } from "./render";
+import { background, check, install, notice, readState, type UpdateState } from "./update";
 import { writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
@@ -23,7 +28,6 @@ const CURSOR_MS = 500;
 const LOADING_MS = 300;
 const ORIGIN_MS = 1000;
 const WATCH_MS = 2000;
-const ENTER_INSERTS = join(dirname(SOCK), "enter-inserts");
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const PROMPTS = join(dirname(SOCK), "extra-prompts");
 const PROMPT_LIMIT = 5;
@@ -64,6 +68,12 @@ interface Session {
   aliases: ReadonlyMap<string, string>;
   commands: Commands | null;
   note: string | undefined;
+  hints: Hints | null;
+  noticed: string | null;
+  inline: boolean;
+  fallen: boolean;
+  rows: number;
+  edit: string;
 }
 
 const history = new History();
@@ -184,7 +194,7 @@ function setVisible(s: Session, visible: boolean) {
 function close(s: Session) {
   s.items = [];
   s.anchorKey = null;
-  if (s.visible || active === s) helper.send({ cmd: "hide" });
+  if (!s.inline && (s.visible || active === s)) helper.send({ cmd: "hide" });
   setVisible(s, false);
 }
 
@@ -199,18 +209,80 @@ function chosen(s: Session, item: Candidate | undefined): boolean {
 
 function follow(s: Session) {
   if (s.selected < s.scroll) s.scroll = s.selected;
-  if (s.selected >= s.scroll + VISIBLE) s.scroll = s.selected - VISIBLE + 1;
+  if (s.selected >= s.scroll + s.rows) s.scroll = s.selected - s.rows + 1;
+}
+
+function sizeOf(s: Session): [number, number] {
+  const [cols, lines] = s.size.split(" ").map(Number);
+  return [cols || 80, lines || 24];
+}
+
+function choose(s: Session) {
+  if (!s.hints || s.fallen) return;
+  s.inline = chooseUi(s.hints, settings().ui).ui === "inline";
+  s.rows = s.inline ? Number(settings().rows.value) : VISIBLE;
+}
+
+function fallBack(s: Session): boolean {
+  if (s.inline || process.platform === "darwin" || !s.hints?.inline || s.hints.ui === "popup") return false;
+  s.inline = s.fallen = true;
+  s.rows = Number(settings().rows.value);
+  if (active === s && s.visible) helper.send({ cmd: "hide" });
+  return true;
+}
+
+let updates: UpdateState = {};
+const installed = install();
+const HOUR = 60 * 60 * 1000;
+
+async function checkUpdates() {
+  updates = await check(Date.now());
+  background(updates, installed);
+}
+
+function announce(s: Session) {
+  if (!s.hints?.inline || settings().updates.value === "off") return;
+  const found = notice(updates, installed, Date.now());
+  if (!found || s.noticed === found.key) return;
+  s.noticed = found.key;
+  const term = s.hints.term;
+  const shape = look(80, 24, term, s.hints.colorterm);
+  const sgr = (codes: string, text: string) => (codes ? `\x1b[${codes}m${text}\x1b[0m` : text);
+  const bright = accent(settings().theme.value, depth(term, s.hints.colorterm));
+  s.socket.write(`M${SEP}${sgr(shape.palette.dim, found.before)}${sgr(bright, found.version)}${sgr(shape.palette.dim, found.after)}\n`);
+}
+
+function drawInline(s: Session) {
+  const [cols, lines] = sizeOf(s);
+  const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "");
+  s.rows = Math.max(1, Math.min(shape.rows, lines - 2 - (shape.hints ? 2 : 0)));
+  follow(s);
+  const selected = chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1;
+  const text = frame(s.items.slice(s.scroll, s.scroll + s.rows), selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note }, shape);
+  if (!text) return hide(s);
+  s.socket.write(`P${SEP}${s.edit}${SEP}${text}\n`);
+  setVisible(s, true);
+  s.fresh = s.showSeq === s.seq;
 }
 
 function render(s: Session, scrolled = false) {
-  if (typist !== s || !s.anchor || s.items.length === 0) return;
+  if (typist !== s || s.items.length === 0) return;
+  if (s.inline) {
+    active = s;
+    s.showId = ++shows;
+    s.showSeq = s.seq;
+    return drawInline(s);
+  }
+  if (!s.anchor) return;
   follow(s);
   const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;
   if (!scrolled) s.fresh = false;
-  helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 });
+  void helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 }).then((sent) => {
+    if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
+  });
 }
 
 function present(s: Session, result: Suggestion, keep: boolean, buffer: string, cursor: number) {
@@ -278,12 +350,14 @@ async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
 }
 
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
+  if (s.inline) return true;
   const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
   if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
   if (seq !== s.seq) return false;
   if (!grid) {
+    if (fallBack(s)) return true;
     hide(s);
     return false;
   }
@@ -297,6 +371,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   const seq = ++s.seq;
   s.fresh = false;
   s.navigated = false;
+  if (s.inline && (cursor !== buffer.length || buffer.includes("\n"))) return hide(s);
   const result = await suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined);
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
@@ -372,7 +447,8 @@ function navigate(s: Session, direction: string) {
   s.navigated = true;
   const scroll = s.scroll;
   follow(s);
-  if (s.anchor && s.scroll === scroll) helper.send({ cmd: "select", selected: s.selected - s.scroll });
+  if (s.inline) render(s, true);
+  else if (s.anchor && s.scroll === scroll) helper.send({ cmd: "select", selected: s.selected - s.scroll });
   else render(s, true);
 }
 
@@ -393,7 +469,7 @@ function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = f
     hide(s);
     return;
   }
-  const run = typedOnly && runs && item.tint !== CAUTION && !existsSync(ENTER_INSERTS);
+  const run = typedOnly && runs && item.tint !== CAUTION && settings().enter.value !== "insert";
   s.socket.write(`${head}${SEP}${s.remove}${SEP}${item.insert ?? item.label + " "}${run ? `${SEP}1` : ""}\n`);
   hide(s);
 }
@@ -420,6 +496,8 @@ function onLine(s: Session, line: string, latest: boolean) {
       s.pid = f[1] ?? "";
       s.aliases = shellAliases(s.pid);
       s.commands = shellCommands(s.pid);
+      s.hints = f.length > 10 ? hintsFrom(f.slice(10)) : null;
+      choose(s);
       break;
     case "U":
       s.aliases = shellAliases(s.pid);
@@ -435,12 +513,15 @@ function onLine(s: Session, line: string, latest: boolean) {
       s.line = "";
       s.prompted = null;
       hide(s);
+      choose(s);
+      announce(s);
       break;
     case "E":
       s.size = f[4] ?? "";
       s.line = (f[3] ?? "").replaceAll("\x1e", "\n");
       s.cwd = f[2] ?? "";
       s.point = utf16Index(s.line, Number(f[1]) || 0);
+      s.edit = `${f[1] ?? ""}${SEP}${f[3] ?? ""}`;
       if (latest) run(s);
       else s.fresh = false;
       break;
@@ -526,6 +607,9 @@ export async function daemon() {
   }
   history.refresh(0);
   setInterval(checkFocus, FOCUS_MS);
+  updates = readState();
+  void checkUpdates();
+  setInterval(checkUpdates, HOUR);
   updateExtras();
 }
 
@@ -568,6 +652,12 @@ function serve() {
           aliases: new Map(),
           commands: null,
           note: undefined,
+          hints: null,
+          inline: false,
+          fallen: false,
+          rows: VISIBLE,
+          edit: "",
+          noticed: null,
         };
       },
       data(socket, chunk) {
@@ -593,7 +683,7 @@ function serve() {
         sweepAliases();
         if (active === s) {
           active = null;
-          helper.send({ cmd: "hide" });
+          if (!s.inline) helper.send({ cmd: "hide" });
         }
       },
       error() {},

@@ -16,11 +16,7 @@ _figxit_send() {
 }
 
 _figxit_launch() {
-  if [[ $OSTYPE == darwin* ]]; then
-    open -g $1 &>/dev/null &!
-  else
-    $1/Contents/MacOS/figxit-engine start &>/dev/null &!
-  fi
+  $1/Contents/MacOS/figxit-engine start &>/dev/null &!
 }
 
 _figxit_start() {
@@ -77,12 +73,23 @@ _figxit_connect() {
   zle -F $_figxit_fd _figxit_recv
   local term=${TERM_PROGRAM:-${KITTY_WINDOW_ID:+kitty}}
   term=${term:-${ALACRITTY_WINDOW_ID:+alacritty}}
-  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}"
+  _figxit_send "H${_figxit_sep}$$${_figxit_sep}${TMUX%%,*}${_figxit_sep}${TMUX_PANE}${_figxit_sep}${PATH}${_figxit_sep}${term}${_figxit_sep}${HERDR_PANE_ID}${_figxit_sep}${HERDR_SOCKET_PATH}${_figxit_sep}${HERDR_BIN_PATH}${_figxit_sep}${_figxit_sep}1${_figxit_sep}${FIGXIT_UI}${_figxit_sep}${SSH_CONNECTION:-$SSH_TTY}${_figxit_sep}${WAYLAND_DISPLAY:-$DISPLAY}${_figxit_sep}${TERM}${_figxit_sep}${COLORTERM}${_figxit_sep}${COLORFGBG}"
 }
 
 _figxit_apply() {
   local -a f
   f=("${(@ps:$_figxit_sep:)1}")
+  if [[ $f[1] == M ]]; then
+    _figxit_notice=$f[2]
+    return
+  fi
+  if [[ $f[1] == P ]]; then
+    _figxit_inline=1
+    _figxit_paint "$f[2]$_figxit_sep$f[3]" $f[4]
+    return
+  fi
+  [[ $1 == S${_figxit_sep}0 ]] && _figxit_erase
+  [[ $1 == S${_figxit_sep}1 ]] && (( _figxit_inline )) && return
   [[ $f[1] == S ]] && _figxit_visible=$f[2] && _figxit_lone $_figxit_visible
   [[ $1 == S${_figxit_sep}1 ]] && _figxit_shown=1
 }
@@ -108,7 +115,42 @@ _figxit_recv() {
   (( _figxit_stalled )) && zle _figxit_redraw "${last[@]}"
   if [[ $line == Q$_figxit_sep* ]]; then
     zle _figxit_ask "${last[@]}" -- ${line#*$_figxit_sep}
+  elif [[ $line == P$_figxit_sep* ]]; then
+    zle _figxit_draw "${last[@]}" -- $line
   else
     _figxit_apply $line
   fi
+}
+
+_figxit_paint() {
+  [[ $1 == "$CURSOR$_figxit_sep$BUFFER" && -n $2 && $BUFFER != *$'\n'* ]] && _figxit_editing && (( CURSOR == $#BUFFER && ! _figxit_held && ! _figxit_stale )) || return 0
+  print -rn -- $2 >/dev/tty
+  _figxit_drawn=1 _figxit_dw=${(m)#BUFFER} _figxit_shown=1
+  (( _figxit_visible )) || { _figxit_visible=1; _figxit_lone 1 }
+}
+
+_figxit_draw() {
+  _figxit_apply $1
+}
+
+_figxit_erase() {
+  (( _figxit_drawn )) || return 0
+  _figxit_drawn=0
+  print -rn -- $'\e7\e[1B\r\e[J\e8' >/dev/tty
+}
+
+_figxit_moved() {
+  _figxit_editing || return 0
+  (( CURSOR != $#BUFFER )) && return 0
+  [[ $BUFFER == *$'\n'* ]] && return 0
+  (( (_figxit_pw + ${(m)#BUFFER}) / COLUMNS != (_figxit_pw + _figxit_dw) / COLUMNS ))
+}
+
+_figxit_measure() {
+  emulate -L zsh
+  setopt extendedglob
+  local p=${(%%)PS1}
+  p=${p##*$'\n'}
+  p=${p//$'\e'\[[0-9;?]#[@-~]/}
+  _figxit_pw=${(m)#p}
 }

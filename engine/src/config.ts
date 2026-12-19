@@ -1,0 +1,146 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { configDir, ENGINE_SOCK } from "./paths";
+
+export const SETTINGS = {
+  ui: { values: ["inline", "popup"] },
+  rows: { values: [] },
+  enter: { values: ["run", "insert"] },
+  icons: { values: ["unicode", "nerd", "ascii"] },
+  hints: { values: ["on", "off"] },
+  theme: { values: ["auto", "omarchy", "en3sis", "terminal"] },
+  compact: { values: ["off", "on"] },
+  "popup-theme": { values: ["system", "light", "dark"] },
+  "editor-terminals": { values: ["off", "on"] },
+  updates: { values: ["notify", "auto", "off"] },
+  panel: { values: ["tint", "none"] },
+} as const;
+
+export type Key = keyof typeof SETTINGS;
+export type Source = "default" | "system" | "user" | "settings" | "env" | "earlier";
+
+export interface Setting {
+  value: string;
+  source: Source;
+}
+
+export function userConfig(): string {
+  return process.env.FIGXIT_CONFIG ?? join(configDir(), "config");
+}
+
+export function systemConfig(): string {
+  return process.env.FIGXIT_SYSTEM_CONFIG ?? "/etc/figxit/config";
+}
+
+export function enterFlag(): string {
+  return join(dirname(ENGINE_SOCK), "enter-inserts");
+}
+
+export function earlierApp(): string {
+  return process.env.FIGXIT_EARLIER_APP ?? join(homedir(), "Library/Preferences/dev.figxit.helper.plist");
+}
+
+export function isKey(key: string): key is Key {
+  return Object.hasOwn(SETTINGS, key);
+}
+
+export function valid(key: Key, value: string): boolean {
+  if (key === "rows") return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 20;
+  return (SETTINGS[key].values as readonly string[]).includes(value);
+}
+
+export function parseConfig(text: string): Partial<Record<Key, string>> {
+  const found: Partial<Record<Key, string>> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/#.*/, "").trim();
+    const match = /^([a-z-]+)\s*=\s*(.*)$/.exec(line);
+    if (!match) continue;
+    const [, key, value] = match;
+    if (isKey(key!) && valid(key, value!.trim())) found[key] = value!.trim();
+  }
+  return found;
+}
+
+function read(path: string): Partial<Record<Key, string>> {
+  try {
+    return parseConfig(readFileSync(path, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function fallback(key: Key): string {
+  if (key === "rows") return "6";
+  if (key === "hints") return "on";
+  return SETTINGS[key].values[0]!;
+}
+
+export function settings(): Record<Key, Setting> {
+  const system = read(systemConfig());
+  const user = read(userConfig());
+  const all = {} as Record<Key, Setting>;
+  for (const key of Object.keys(SETTINGS) as Key[]) {
+    if (user[key] !== undefined) all[key] = { value: user[key]!, source: "user" };
+    else if (system[key] !== undefined) all[key] = { value: system[key]!, source: "system" };
+    else if (key === "enter" && existsSync(enterFlag())) all[key] = { value: "insert", source: "settings" };
+    else if (key === "ui" && process.platform === "darwin" && existsSync(earlierApp())) all[key] = { value: "popup", source: "earlier" };
+    else all[key] = { value: fallback(key), source: "default" };
+  }
+  const theme = process.env.FIGXIT_THEME;
+  if (theme && valid("theme", theme)) all.theme = { value: theme, source: "env" };
+  return all;
+}
+
+export function sourceText(setting: Setting): string {
+  if (setting.source === "user") return `set in ${userConfig().replace(homedir(), "~")}`;
+  if (setting.source === "system") return `set in ${systemConfig()}`;
+  if (setting.source === "settings") return `from ${enterFlag().replace(homedir(), "~")}`;
+  if (setting.source === "env") return "set by FIGXIT_THEME";
+  if (setting.source === "earlier") return "kept from the Figxit app you used before";
+  return "default";
+}
+
+export function setSetting(key: Key, value: string): string | null {
+  if (!valid(key, value)) return key === "rows" ? "rows takes a number from 1 to 20" : `${key} takes one of: ${SETTINGS[key].values.join(", ")}`;
+  const path = userConfig();
+  let lines: string[] = [];
+  try {
+    lines = readFileSync(path, "utf8").split("\n");
+    if (lines.at(-1) === "") lines.pop();
+  } catch {}
+  const at = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=`).test(line));
+  if (at >= 0) lines[at] = `${key} = ${value}`;
+  else lines.push(`${key} = ${value}`);
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, lines.join("\n") + "\n");
+    return null;
+  } catch (error) {
+    return `can't write ${path}: ${(error as Error).message}`;
+  }
+}
+
+export function configCommand(args: string[]): number {
+  const [action, key, value] = args;
+  const all = settings();
+  if (action === undefined || action === "list") {
+    for (const name of Object.keys(SETTINGS) as Key[]) console.log(`${name} = ${all[name].value}`.padEnd(26) + `  ${sourceText(all[name])}`);
+    return 0;
+  }
+  if ((action === "get" || action === "set") && (key === undefined || !isKey(key))) {
+    console.error(`figxit config: give one of ${Object.keys(SETTINGS).join(", ")}`);
+    return 1;
+  }
+  if (action === "get") {
+    console.log(all[key as Key].value);
+    return 0;
+  }
+  if (action === "set" && value !== undefined) {
+    const error = setSetting(key as Key, value);
+    if (error) console.error(`figxit config: ${error}`);
+    return error ? 1 : 0;
+  }
+  console.error("Usage: figxit config list | get <key> | set <key> <value>");
+  return 1;
+}

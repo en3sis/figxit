@@ -5,6 +5,8 @@ _figxit_editing() {
 _figxit_line_init() {
   _figxit_last= _figxit_typed= _figxit_cleared=
   _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
+  _figxit_stale=1
+  _figxit_measure
   _figxit_lone 0
   _figxit_editing || return 0
   _figxit_connect || return 0
@@ -16,6 +18,7 @@ _figxit_line_init() {
 _figxit_redraw() {
   (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
+  (( _figxit_drawn )) && _figxit_moved && _figxit_erase
   if ! _figxit_editing; then
     { [[ -n $_figxit_last ]] || (( _figxit_visible )) } && _figxit_send N
     _figxit_last= _figxit_visible=0
@@ -43,7 +46,7 @@ _figxit_redraw() {
   [[ $LASTWIDGET == figxit-focus && $_figxit_cleared == "$CURSOR$_figxit_sep$BUFFER" ]] && return 0
   if [[ $LASTWIDGET == clear-screen ]]; then
     _figxit_send N
-    _figxit_last= _figxit_shown=0 _figxit_cleared="$CURSOR$_figxit_sep$BUFFER"
+    _figxit_last= _figxit_shown=0 _figxit_cleared="$CURSOR$_figxit_sep$BUFFER" _figxit_drawn=0
     return 0
   fi
   if [[ $KEYMAP == vicmd ]]; then
@@ -55,10 +58,12 @@ _figxit_redraw() {
   _figxit_last=$state _figxit_restore=0 _figxit_cleared=
   local line="E${_figxit_sep}${CURSOR}${_figxit_sep}${PWD}${_figxit_sep}${BUFFER//$'\n'/$'\x1e'}${_figxit_sep}${COLUMNS} ${LINES}"
   (( $#line * 4 < 2048 )) || () { setopt localoptions nomultibyte; (( $#1 < 2048 )) } "$line" || line=N
-  _figxit_send "$line" || _figxit_last=
+  _figxit_send "$line" && _figxit_stale=0 || _figxit_last=
 }
 
 _figxit_hold() {
+  _figxit_stale=1
+  _figxit_erase
   (( _figxit_held )) || _figxit_send N
   _figxit_held=1 _figxit_last=$BUFFER
   _figxit_watch 0
@@ -79,6 +84,8 @@ _figxit_watch() {
 }
 
 _figxit_line_finish() {
+  _figxit_stale=1
+  _figxit_erase
   if [[ -n $_figxit_last ]] || (( _figxit_visible )) || { (( _figxit_stalled )) && _figxit_editing }; then
     _figxit_send X || { (( _figxit_stalled )) && _figxit_close }
   fi
@@ -109,6 +116,8 @@ _figxit_preexec() {
 }
 
 _figxit_precmd() {
+  (( _figxit_drawn )) && _figxit_drawn=0 && print -rn -- $'\e[J' >/dev/tty
+  [[ -n $_figxit_notice ]] && print -r -- $_figxit_notice >/dev/tty && _figxit_notice=
   (( _figxit_reports == 0 )) && _figxit_reports=1
   (( _figxit_timed )) || _figxit_keytimeout
   _figxit_connect && _figxit_bind

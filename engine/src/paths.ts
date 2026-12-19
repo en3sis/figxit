@@ -32,7 +32,7 @@ export function appPath(): string | null {
   return candidates.find((path) => path && existsSync(path)) ?? null;
 }
 
-function configDir(): string {
+export function configDir(): string {
   return join(absolute(process.env.XDG_CONFIG_HOME) ?? join(homedir(), ".config"), "figxit");
 }
 

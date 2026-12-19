@@ -307,7 +307,7 @@ test("make dev exits 0 and removes the stopped flag it wrote when it ends, even 
     writeFileSync(join(work, "repo/scripts/build.sh"), "#!/bin/sh\n", { mode: 0o755 });
     writeFileSync(join(work, "bin/pkill"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     writeFileSync(join(work, "bin/open"), "#!/bin/sh\n", { mode: 0o755 });
-    writeFileSync(join(work, "bin/bun"), '#!/bin/sh\n: >"$HOME/bun-running"\nexec sleep 30\n', { mode: 0o755 });
+    writeFileSync(join(work, "bin/bun"), '#!/bin/sh\n[ "$2" = config ] && { echo inline; exit 0; }\n: >"$HOME/bun-running"\nexec sleep 30\n', { mode: 0o755 });
     const state = join(work, ".local/state/figxit");
     const session = async () => {
       rmSync(join(work, "bun-running"), { force: true });
@@ -600,3 +600,18 @@ test("doctor reads a login shell named like an Object.prototype member as zsh", 
     rmSync(work, { recursive: true, force: true });
   }
 }, 30000);
+
+test("start with ui = inline starts only the engine and leaves the app closed", () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-start-"));
+  try {
+    const opened = join(work, "opened");
+    writeFileSync(join(work, "open"), `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
+    const env = { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_APP: join(work, "Figxit.app"), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), PATH: `${work}:${process.env.PATH}` };
+    const start = Bun.spawnSync([process.execPath, cli, "start"], { env, stdout: "pipe", stderr: "pipe" });
+    expect(start.stdout.toString()).toBe("figxit started\n");
+    expect(existsSync(opened)).toBe(false);
+    expect(Bun.spawnSync([process.execPath, cli, "stop"], { env }).exitCode).toBe(0);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
