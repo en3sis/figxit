@@ -7,6 +7,7 @@ import { parseAliases } from "../src/aliases";
 import { QUERY } from "../src/bridge";
 import { pinnedEnv, SOME_DISPLAY } from "./env";
 import { temp } from "./temp";
+import { until } from "./wait";
 
 const root = join(import.meta.dir, "../..");
 const work = temp(mkdtempSync("/tmp/fx"));
@@ -4118,14 +4119,6 @@ describe("zsh with an engine that stops reading", () => {
   writeFileSync(join(work, "stallmarker-file"), "");
   let engines = 0;
 
-  async function until(done: () => boolean, ms = 10000) {
-    const stop = performance.now() + ms;
-    while (!done()) {
-      if (performance.now() > stop) return false;
-      await Bun.sleep(10);
-    }
-    return true;
-  }
 
   async function start(paused: boolean) {
     let client: Socket | undefined;
@@ -4566,14 +4559,6 @@ describe("zsh launching the app", () => {
   writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
   let runs = 0;
 
-  async function until(done: () => boolean, ms = 10000) {
-    const stop = performance.now() + ms;
-    while (!done()) {
-      if (performance.now() > stop) return false;
-      await Bun.sleep(10);
-    }
-    return true;
-  }
 
   async function launches(steps: (state: string) => string[], expected: number, prepare: (state: string) => void = () => {}, folder = "") {
     const state = join(work, `launch${++runs}`);
@@ -7526,14 +7511,6 @@ describe("a late reply to Tab or Enter", () => {
   writeFileSync(join(dir, "bashrc"), `PS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);
   let engines = 0;
 
-  async function until(done: () => boolean, ms = 10000) {
-    const stop = performance.now() + ms;
-    while (!done()) {
-      if (performance.now() > stop) return false;
-      await Bun.sleep(10);
-    }
-    return true;
-  }
 
   async function late(name: "zsh" | "bash", key: string, second: string) {
     const sock = join(dir, `e${++engines}.sock`);

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
+import { until } from "./wait";
 
 const root = join(import.meta.dir, "../..");
 const work = mkdtempSync("/tmp/fx-");
@@ -88,10 +89,6 @@ const keys = async (...args: string[]) => {
 };
 const screen = () => tmux("capture-pane", "-p", "-t", "main").stdout.toString().trimEnd();
 const lastLine = () => screen().split("\n").at(-1) ?? "";
-const until = async (ok: () => boolean, ms = 10000) => {
-  for (const stop = performance.now() + ms; !ok() && performance.now() < stop; ) await Bun.sleep(50);
-  return ok();
-};
 const drawn = async (ok: () => boolean) => {
   let last = screen();
   for (let since = performance.now(); !ok() && performance.now() - since < 30000; ) {

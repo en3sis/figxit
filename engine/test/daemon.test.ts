@@ -6,6 +6,7 @@ import { utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
 import { drain, send } from "./send";
 import { temp } from "./temp";
+import { poll } from "./wait";
 
 const plain = (text?: string) => (text ?? "").replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78D]/g, "");
 
@@ -19,14 +20,6 @@ function lines(receive: (text: string) => void) {
     pending += decoder.decode(chunk, { stream: true });
     for (let newline: number; (newline = pending.indexOf("\n")) >= 0; pending = pending.slice(newline + 1)) receive(pending.slice(0, newline));
   };
-}
-
-async function until<T>(find: () => T | undefined, ms = 8000): Promise<T | undefined> {
-  for (const stop = Date.now() + ms; Date.now() < stop; await Bun.sleep(10)) {
-    const found = find();
-    if (found !== undefined) return found;
-  }
-  return undefined;
 }
 
 const SPECS = {
@@ -214,19 +207,19 @@ describe("daemon", () => {
     return edit(text, cursor, dir);
   }
 
-  const show = (from: number) => until(() => shown.slice(from).find((message) => message.cmd === "show"));
+  const show = (from: number) => poll(() => shown.slice(from).find((message) => message.cmd === "show"));
   const labels = (message: any) => message?.items.map((item: any) => item.label);
 
   function accept(request = "A"): Promise<string | undefined> {
     const from = replies.length;
     write(`${request}\n`);
-    return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
+    return poll(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
 
   function enter(): Promise<string | undefined> {
     const from = replies.length;
     write(`${line("R", 1)}\n`);
-    return until(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
+    return poll(() => replies.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
   }
 
   const E = (text: string, at = cwd) => line("E", [...text].length, at, text, "120 30");
@@ -255,7 +248,7 @@ describe("daemon", () => {
       accept(request = "A") {
         const from = got.length;
         socket!.write(`${request}\n`);
-        return until(() => got.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
+        return poll(() => got.slice(from).find((reply) => reply.startsWith(`A${SEP}`)));
       },
       hold: () => void (held = true),
       end: () => socket!.end(),
@@ -263,24 +256,24 @@ describe("daemon", () => {
   }
 
   type Session = Awaited<ReturnType<typeof session>>;
-  const hidden = (s: Session) => until(() => (s.state() === line("S", 0)) || undefined);
+  const hidden = (s: Session) => poll(() => (s.state() === line("S", 0)) || undefined);
   const counted = () => Number(readFileSync(join(work, "shells"), "utf8"));
 
   function down(): Promise<unknown> {
     const from = shown.length;
     write(`${line("K", "down")}\n`);
-    return until(() => shown.slice(from).find((message) => message.cmd === "select"));
+    return poll(() => shown.slice(from).find((message) => message.cmd === "select"));
   }
 
-  const marked = (name: string) => until(() => (existsSync(join(work, name)) ? true : undefined));
+  const marked = (name: string) => poll(() => (existsSync(join(work, name)) ? true : undefined));
 
   async function finish(name: string) {
     writeFileSync(join(work, `${name}-go`), "");
     await marked(`${name}-done`);
   }
 
-  const told = (from: number, visible: number) => until(() => replies.slice(from).find((reply) => reply === line("S", visible)));
-  const hideAfter = (from: number) => until(() => shown.slice(from).find((message) => message.cmd === "hide"));
+  const told = (from: number, visible: number) => poll(() => replies.slice(from).find((reply) => reply === line("S", visible)));
+  const hideAfter = (from: number) => poll(() => shown.slice(from).find((message) => message.cmd === "hide"));
 
   test("the list says when its command is not installed, once the shell has reported its commands", async () => {
     const report = join(work, "aliases", `${process.pid}.commands`);
@@ -318,7 +311,7 @@ describe("daemon", () => {
     const tab = replies.length;
     const from = shown.length;
     shell?.write(`${line("E", 7, cwd, "make de", "120 30")}\nA\n${line("E", 8, cwd, "make dep", "120 30")}\n`);
-    expect(await until(() => replies.slice(tab).find((reply) => reply.startsWith(`A${SEP}`)))).toBe(line("A", -1, ""));
+    expect(await poll(() => replies.slice(tab).find((reply) => reply.startsWith(`A${SEP}`)))).toBe(line("A", -1, ""));
     expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["deploy"]);
   }, 20000);
 
@@ -326,7 +319,7 @@ describe("daemon", () => {
     expect((await show(type("pwc v")))?.items.map((item: any) => item.label)).toEqual(["vz"]);
     const from = shown.length;
     shell?.write(`${line("E", 5, cwd, "pwc w", "120 30")}\nN\n`);
-    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await poll(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
     expect((await show(edit("pwc s")))?.items.map((item: any) => item.label)).toEqual(["sz"]);
     const passes = readFileSync(join(work, "passes"), "utf8").split("\n");
     expect(passes.slice(passes.indexOf("v"))).toEqual(["v", "s", ""]);
@@ -336,7 +329,7 @@ describe("daemon", () => {
     expect((await show(type("pwc m")))?.items.map((item: any) => item.label)).toEqual(["mz"]);
     const from = shown.length;
     shell?.write(`${line("E", 6, cwd, "pwc mn", "120 30")}\n${line("E", 7, cwd, "pwc mno", "120 30")}\n`);
-    const next = await until(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
+    const next = await poll(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
     expect({ cmd: next?.cmd, labels: next?.items?.map((item: any) => item.label) }).toEqual({ cmd: "show", labels: ["mnoz"] });
     await Bun.sleep(500);
     expect(shown.slice(from).filter((message) => message.cmd === "hide")).toEqual([]);
@@ -353,7 +346,7 @@ describe("daemon", () => {
   test("an emoji before a finished word: the popup closes, and Tab changes nothing", async () => {
     expect((await show(type("echo 🎉 && make dep")))?.items[0]?.label).toBe("deploy");
     const from = edit("echo 🎉 && make dep ");
-    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await poll(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
@@ -361,7 +354,7 @@ describe("daemon", () => {
     expect((await show(type("make ")))?.items[0]?.label).toBe("build");
     const from = shown.length;
     shell?.write(`${line("N", "blur")}\n`);
-    expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await poll(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
     expect(await accept()).toBe(line("A", -1, ""));
   }, 20000);
 
@@ -372,10 +365,10 @@ describe("daemon", () => {
       a.send("L", E("slowcmd ", late));
       expect(await a.accept()).toBe(line("A", -1, ""));
       b.send("L", E("make d"));
-      expect((await until(() => b.shows()[0]))?.items.map((item: any) => item.label)).toEqual(["deploy", "dev"]);
+      expect((await poll(() => b.shows()[0]))?.items.map((item: any) => item.label)).toEqual(["deploy", "dev"]);
       writeFileSync(join(late, "gate"), "");
       b.send(E("slowcmd ", late));
-      expect(await until(() => b.shows().find((message) => message.items[0]?.label === "one"))).toBeDefined();
+      expect(await poll(() => b.shows().find((message) => message.items[0]?.label === "one"))).toBeDefined();
       expect(a.shows()).toEqual([]);
       expect(a.got).not.toContain(line("S", 1));
       expect(await b.accept()).toBe(line("A", 0, "one "));
@@ -393,10 +386,10 @@ describe("daemon", () => {
       for (const input of [line("K", "up"), line("K", "down"), "A", line("R", 1), "N", "X"]) {
         const from = shown.length;
         a.send("L", E("make d"));
-        await until(() => (a.state() === line("S", 1)) || undefined);
+        await poll(() => (a.state() === line("S", 1)) || undefined);
         b.send(input);
         expect([input, await hidden(a)]).toEqual([input, true]);
-        expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+        expect(await poll(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
       }
     } finally {
       a.end();
@@ -409,10 +402,10 @@ describe("daemon", () => {
     let b: Session | undefined;
     try {
       a.send("L", E("make d"));
-      await until(() => a.shows()[0]);
-      expect(await until(() => (counted() === 2) || undefined)).toBe(true);
+      await poll(() => a.shows()[0]);
+      expect(await poll(() => (counted() === 2) || undefined)).toBe(true);
       b = await session(13, `${HELLO}\nL`);
-      expect(await until(() => (counted() === 3) || undefined)).toBe(true);
+      expect(await poll(() => (counted() === 3) || undefined)).toBe(true);
       expect(a.state()).toBe(line("S", 1));
       expect(await a.accept()).toBe(line("A", 1, "deploy "));
     } finally {
@@ -426,16 +419,16 @@ describe("daemon", () => {
     const b = await session(13);
     try {
       b.send("L", E("make d"));
-      await until(() => (b.state() === line("S", 1)) || undefined);
+      await poll(() => (b.state() === line("S", 1)) || undefined);
       b.send(line("N", "blur"));
       expect(await hidden(b)).toBe(true);
       b.send(E("make d"));
-      expect(await until(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
-      expect(await until(() => (counted() === 3) || undefined)).toBe(true);
+      expect(await poll(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await poll(() => (counted() === 3) || undefined)).toBe(true);
       const from = shown.length;
       a.send(line("N", "blur"));
       a.end();
-      expect(await until(() => (counted() === 2) || undefined)).toBe(true);
+      expect(await poll(() => (counted() === 2) || undefined)).toBe(true);
       expect(shown.slice(from)).toEqual([]);
       expect(b.state()).toBe(line("S", 1));
       expect(await b.accept()).toBe(line("A", 1, "deploy "));
@@ -458,9 +451,9 @@ describe("daemon", () => {
     const b = await session(13);
     try {
       a.send("L", E(`${name} `));
-      expect((await until(() => a.shows()[0]))?.items[0]?.label).toBe(`Download ${name} completions`);
+      expect((await poll(() => a.shows()[0]))?.items[0]?.label).toBe(`Download ${name} completions`);
       a.send("A");
-      expect(await until(() => a.shows().find((message) => message.items[0]?.label === `Downloading ${name} completions…`))).toBeDefined();
+      expect(await poll(() => a.shows().find((message) => message.items[0]?.label === `Downloading ${name} completions…`))).toBeDefined();
       expect(await dismiss(a, b)).toBeDefined();
       const shows = a.shows().length;
       const states = a.got.length;
@@ -469,7 +462,7 @@ describe("daemon", () => {
       for (let label = "Downloading"; label.startsWith("Downloading"); ) {
         const from = b.shows().length;
         b.send(E(`${name} `));
-        label = (await until(() => b.shows()[from]))?.items[0]?.label ?? "";
+        label = (await poll(() => b.shows()[from]))?.items[0]?.label ?? "";
       }
       expect(a.shows().slice(shows)).toEqual([]);
       expect(a.got.slice(states)).not.toContain(line("S", 1));
@@ -492,7 +485,7 @@ describe("daemon", () => {
       (a) => {
         const from = shown.length;
         a.end();
-        return until(() => shown.slice(from).find((message) => message.cmd === "hide"));
+        return poll(() => shown.slice(from).find((message) => message.cmd === "hide"));
       },
     ],
   ] as [string, (a: Session, b: Session) => Promise<unknown>][]) {
@@ -507,11 +500,11 @@ describe("daemon", () => {
     const a = await session(3);
     try {
       a.send("L", E("az "));
-      expect((await until(() => a.shows()[0]))?.items[0]?.label).toBe("Download az completions");
+      expect((await poll(() => a.shows()[0]))?.items[0]?.label).toBe("Download az completions");
       a.send("A");
-      expect(await until(() => a.shows().find((message) => message.items[0]?.label === "Downloading az completions…"))).toBeDefined();
+      expect(await poll(() => a.shows().find((message) => message.items[0]?.label === "Downloading az completions…"))).toBeDefined();
       release();
-      expect(await until(() => a.shows().find((message) => !message.items[0]?.label.startsWith("Download")))).toBeDefined();
+      expect(await poll(() => a.shows().find((message) => !message.items[0]?.label.startsWith("Download")))).toBeDefined();
       expect(a.state()).toBe(line("S", 1));
     } finally {
       release();
@@ -531,7 +524,7 @@ describe("daemon", () => {
       ] as const) {
         const from = d.shows().length;
         d.send(E(text));
-        await until(() => d.shows()[from]);
+        await poll(() => d.shows()[from]);
         expect([text, d.queries()]).toEqual([text, queries]);
       }
     } finally {
@@ -543,9 +536,9 @@ describe("daemon", () => {
     const d = await session(23);
     try {
       d.send("L", E("make d"));
-      await until(() => d.shows()[0]);
+      await poll(() => d.shows()[0]);
       d.send("N", E("make de"));
-      await until(() => d.shows()[1]);
+      await poll(() => d.shows()[1]);
       expect(d.queries()).toBe(2);
     } finally {
       d.end();
@@ -565,16 +558,16 @@ describe("daemon", () => {
     const t = await session(27, line("H", process.pid, join(work, "tmux.sock"), "%1", `${bin}:${process.env.PATH ?? ""}`, ""));
     try {
       t.send("L", E("make d"));
-      await until(() => t.shows()[0]);
+      await poll(() => t.shows()[0]);
       const before = checks();
       await Bun.sleep(5000);
       expect(t.state()).toBe(line("S", 1));
       expect(checks() - before).toBeLessThanOrEqual(10);
       const from = t.shows().length;
       t.send(E("make de"));
-      await until(() => t.shows()[from]);
+      await poll(() => t.shows()[from]);
       const after = checks();
-      expect(await until(() => (checks() > after) || undefined, 2000)).toBe(true);
+      expect(await poll(() => (checks() > after) || undefined, 2000)).toBe(true);
     } finally {
       t.end();
     }
@@ -639,7 +632,7 @@ describe("daemon", () => {
     }
     socket?.write(line("H", process.pid, "", "", process.env.PATH ?? "", "") + "\n");
     socket?.write(`L\n${line("E", 8, join(dir, "proj"), "make dep", "120 30")}\n`);
-    await until(() => (events.includes("show") ? true : undefined));
+    await poll(() => (events.includes("show") ? true : undefined));
     const after = () => (events.includes("close") ? events.slice(events.lastIndexOf("show")) : undefined);
     const close = () => {
       socket?.end();
@@ -674,7 +667,7 @@ describe("daemon", () => {
       try {
         stop(engine, socket);
         expect(await Promise.race([engine.exited, Bun.sleep(8000).then(() => "still running")])).toBe(0);
-        expect(await until(after)).toEqual(["show", "hide", "close"]);
+        expect(await poll(after)).toEqual(["show", "hide", "close"]);
       } finally {
         close();
       }
@@ -686,8 +679,8 @@ describe("daemon", () => {
     try {
       expect(alive()).toBe(true);
       engine.kill("SIGKILL");
-      expect(await until(() => (alive() ? undefined : "gone"))).toBe("gone");
-      expect(await until(after)).toEqual(["show", "hide", "close"]);
+      expect(await poll(() => (alive() ? undefined : "gone"))).toBe("gone");
+      expect(await poll(after)).toEqual(["show", "hide", "close"]);
     } finally {
       if (pid > 0 && alive()) process.kill(pid, "SIGKILL");
       close();
@@ -702,7 +695,7 @@ describe("daemon", () => {
       for (const text of ["make de", "make d"]) {
         const count = shows().length;
         socket?.write(`${line("E", text.length, join(dir, "proj"), text, "120 30")}\n`);
-        await until(() => (shows().length > count ? true : undefined));
+        await poll(() => (shows().length > count ? true : undefined));
       }
       expect(shows()).toEqual(["show", "show", "show"]);
       expect(alive()).toBe(true);
@@ -723,7 +716,7 @@ describe("daemon", () => {
     const shownAt = shown.length;
     paused.write(`${line("E", 18, cwd, "echo 🎉 && make dep", "120 30")}\n`);
     expect((await show(shownAt))?.items.length).toBe(1);
-    expect(await until(() => (got.includes(line("S", 1)) ? true : undefined))).toBe(true);
+    expect(await poll(() => (got.includes(line("S", 1)) ? true : undefined))).toBe(true);
     const twoAt = shown.length;
     paused.write(`${line("E", 17, cwd, "echo 🎉 && make de", "120 30")}\n`);
     expect((await show(twoAt))?.items.length).toBe(2);
@@ -731,9 +724,9 @@ describe("daemon", () => {
     const sentinel = shown.length;
     paused.pause();
     paused.write("A\n".repeat(3000));
-    expect(await until(() => shown.slice(sentinel).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await poll(() => shown.slice(sentinel).find((message) => message.cmd === "hide"))).toBeDefined();
     paused.resume();
-    const all = await until(() => (got.length >= from + 3001 ? got.slice(from) : undefined));
+    const all = await poll(() => (got.length >= from + 3001 ? got.slice(from) : undefined));
     paused.end();
     expect(all?.length).toBe(3001);
     expect(all).toEqual([line("A", 2, "deploy "), line("S", 0), ...Array<string>(2999).fill(line("A", -1, ""))]);
@@ -747,7 +740,7 @@ describe("daemon", () => {
     const reply = await accept();
     toEngine?.resume();
     expect(reply).toBe(line("A", 2, "deploy "));
-    const got = await until(() => (shown.length >= from + 401 ? shown.slice(from) : undefined));
+    const got = await poll(() => (shown.length >= from + 401 ? shown.slice(from) : undefined));
     expect(got?.length).toBe(401);
     expect(got?.map((message) => message.cmd)).toEqual([...Array<string>(400).fill("select"), "hide"]);
   }, 20000);
@@ -766,13 +759,13 @@ describe("daemon", () => {
     const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
     const from = shown.length;
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
-    const painted = await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+    const painted = await poll(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     expect(plain(painted)).toContain("deploy");
     expect(plain(painted)).toContain("dev");
     expect(painted).not.toContain("\n");
-    expect(await until(() => a.got.find((reply) => reply === line("S", 1)))).toBeDefined();
+    expect(await poll(() => a.got.find((reply) => reply === line("S", 1)))).toBeDefined();
     a.send(line("K", "down"));
-    const moved = await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1));
+    const moved = await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1));
     expect(plain(moved)).toContain("2/");
     expect(moved!.split("\x1b[34m▌")).toHaveLength(2);
     expect(plain(moved!.slice(moved!.indexOf("\x1b[34m▌"))).split("\r")[0]).toMatch(/^▌ \S+ dev /);
@@ -785,18 +778,18 @@ describe("daemon", () => {
   test("an inline session that types on before its frame arrives still gets the frame of its latest line", async () => {
     const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
-    await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+    await poll(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("E", 7, cwd, "make de", "120 30"));
-    expect(plain(await until(() => a.got.find((reply) => reply.startsWith(line("P", 7, "make de", "")))))).toContain("deploy");
+    expect(plain(await poll(() => a.got.find((reply) => reply.startsWith(line("P", 7, "make de", "")))))).toContain("deploy");
     a.end();
   });
 
   test("an inline session in a truecolor terminal on a light background gets the selected row in 24-bit color", async () => {
     const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color", "truecolor", "0;15"));
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
-    await until(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
+    await poll(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("K", "down"));
-    expect(await until(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;228;236;255m\x1b[38;2;23;100;255m▌");
+    expect(await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;228;236;255m\x1b[38;2;23;100;255m▌");
     a.end();
   });
 
@@ -815,7 +808,7 @@ describe("daemon", () => {
     const a = await session(3);
     try {
       a.send("L", E("make dep"));
-      await until(() => a.queries() || undefined);
+      await poll(() => a.queries() || undefined);
       expect([await a.accept(line("R", 1)), await a.accept(line("R", 1))]).toEqual([line("A", -1, ""), line("A", -1, "")]);
       expect(a.got).not.toContain(line("S", 1));
     } finally {
@@ -840,7 +833,7 @@ describe("daemon", () => {
       const a = await session(3);
       try {
         a.send("L", E("make dep"));
-        await until(() => a.shows()[0]);
+        await poll(() => a.shows()[0]);
         expect(await a.accept(line("R", 1))).toBe(line("A", -1, ""));
         expect(a.got).not.toContain(line("S", 1));
       } finally {
@@ -855,7 +848,7 @@ describe("daemon", () => {
     const a = await session(3);
     try {
       a.send("L", E("make dep"));
-      await until(() => (a.state() === line("S", 1)) || undefined);
+      await poll(() => (a.state() === line("S", 1)) || undefined);
       helper?.stop(true);
       expect(await hidden(a)).toBe(true);
       expect(await a.accept(line("R", 1))).toBe(line("A", -1, ""));
@@ -875,15 +868,15 @@ describe("daemon", () => {
       const b = other ? await session(13) : a;
       try {
         a.send("L", E("make d"));
-        const old = await until(() => a.shows()[0]);
-        await until(() => (a.state() === line("S", 1)) || undefined);
+        const old = await poll(() => a.shows()[0]);
+        await poll(() => (a.state() === line("S", 1)) || undefined);
         b.send(other ? "L" : "N");
         if (!other) await hidden(a);
         answer = (message) => (message.cmd === "show" ? event("hidden", old.id) + event("shown", message.id) : "");
         const from = b.shows().length;
         b.send(E("make de"));
-        await until(() => b.shows()[from]);
-        expect(await until(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
+        await poll(() => b.shows()[from]);
+        expect(await poll(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
         expect(await b.accept()).toBe(line("A", 2, "deploy "));
       } finally {
         answer = confirm;
@@ -898,12 +891,12 @@ describe("daemon", () => {
     try {
       answer = () => "";
       a.send("L", E("make d"));
-      const old = await until(() => a.shows()[0]);
+      const old = await poll(() => a.shows()[0]);
       a.hold();
       a.send(`${E("make d")}\n${E("make de")}`);
-      await until(() => a.queries() === 2 || undefined);
+      await poll(() => a.queries() === 2 || undefined);
       toEngine?.write(event("shown", old.id));
-      expect(await until(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await poll(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
       expect(await a.accept()).toBe(line("A", -1, ""));
     } finally {
       answer = confirm;
@@ -916,10 +909,10 @@ describe("daemon", () => {
     try {
       answer = () => "";
       a.send("L", E("make d"));
-      const show = await until(() => a.shows()[0]);
+      const show = await poll(() => a.shows()[0]);
       const from = shown.length;
       a.send(line("N", "blur"));
-      expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+      expect(await poll(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
       toEngine?.write(event("shown", show.id));
       expect([await a.accept(), await a.accept()]).toEqual([line("A", -1, ""), line("A", -1, "")]);
       expect(a.got).not.toContain(line("S", 1));
@@ -935,13 +928,13 @@ describe("daemon", () => {
     try {
       answer = () => "";
       a.send("L", E("make d"));
-      const show = await until(() => a.shows()[0]);
-      expect(await until(() => (counted() === 3) || undefined)).toBe(true);
+      const show = await poll(() => a.shows()[0]);
+      expect(await poll(() => (counted() === 3) || undefined)).toBe(true);
       b.send(line("N", "blur"));
       b.end();
-      expect(await until(() => (counted() === 2) || undefined)).toBe(true);
+      expect(await poll(() => (counted() === 2) || undefined)).toBe(true);
       toEngine?.write(event("shown", show.id));
-      expect(await until(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await poll(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
       expect(await a.accept()).toBe(line("A", 1, "deploy "));
     } finally {
       answer = confirm;
@@ -956,11 +949,11 @@ describe("daemon", () => {
     const a = await session(3);
     try {
       a.send("L", E("slowmix ", mix));
-      expect((await until(() => a.shows()[0]))?.items.map((item: any) => item.label)).toEqual(["zeta"]);
-      await until(() => (a.state() === line("S", 1)) || undefined);
+      expect((await poll(() => a.shows()[0]))?.items.map((item: any) => item.label)).toEqual(["zeta"]);
+      await poll(() => (a.state() === line("S", 1)) || undefined);
       answer = () => "";
       writeFileSync(join(mix, "gate"), "");
-      await until(() => a.shows()[1]);
+      await poll(() => a.shows()[1]);
       expect(await a.accept()).toBe(line("A", -1, ""));
     } finally {
       answer = confirm;
@@ -976,10 +969,10 @@ describe("daemon", () => {
     try {
       answer = () => "";
       a.send("L", E("make d"));
-      await until(() => a.shows()[0]);
+      await poll(() => a.shows()[0]);
       const from = shown.length;
       a.send(E("slowcmd ", slow));
-      expect(await until(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
+      expect(await poll(() => shown.slice(from).find((message) => message.cmd === "hide"))).toBeDefined();
     } finally {
       answer = confirm;
       writeFileSync(join(slow, "gate"), "");
@@ -995,15 +988,15 @@ describe("daemon", () => {
     try {
       answer = () => "";
       a.send("L", E("make d"));
-      await until(() => a.shows()[0]);
+      await poll(() => a.shows()[0]);
       const from = shown.length;
       a.send(E("slowcmd ", quick));
-      const next = await until(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
+      const next = await poll(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
       expect(next?.items?.[0]?.label).toBe("one");
       await Bun.sleep(500);
       expect(shown.slice(from).filter((message) => message.cmd === "hide")).toEqual([]);
       toEngine?.write(event("shown", next.id));
-      expect(await until(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
+      expect(await poll(() => (a.state() === line("S", 1)) || undefined)).toBe(true);
       expect(await a.accept()).toBe(line("A", 0, "one "));
     } finally {
       answer = confirm;
@@ -1018,12 +1011,12 @@ describe("daemon", () => {
     const b = await session(13);
     try {
       a.send("L", E("make d"));
-      await until(() => (a.state() === line("S", 1)) || undefined);
+      await poll(() => (a.state() === line("S", 1)) || undefined);
       a.send(E("slowcmd ", slow));
       expect(await a.accept()).toBe(line("A", -1, ""));
       b.send("L", E("make d"));
-      const next = await until(() => b.shows()[0]);
-      expect(await until(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
+      const next = await poll(() => b.shows()[0]);
+      expect(await poll(() => (b.state() === line("S", 1)) || undefined)).toBe(true);
       await Bun.sleep(500);
       expect(shown.slice(shown.indexOf(next)).filter((message) => message.cmd === "hide")).toEqual([]);
       expect(b.state()).toBe(line("S", 1));
@@ -1044,14 +1037,14 @@ describe("daemon", () => {
     writeFileSync(gone, "x=y\n");
     const other = await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } });
     other.end();
-    expect(await until(() => (existsSync(gone) ? undefined : true))).toBe(true);
+    expect(await poll(() => (existsSync(gone) ? undefined : true))).toBe(true);
     expect(existsSync(kept)).toBe(true);
   }, 20000);
 
   test("the popup stays open while the next list of folders loads", async () => {
     expect((await show(type("z al")))?.items.map((item: any) => item.label)).toEqual(["/tmp/alpha", "/tmp/alps"]);
     const from = edit("z alp");
-    const next = await until(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
+    const next = await poll(() => shown.slice(from).find((message) => message.cmd === "show" || message.cmd === "hide"));
     expect(next?.cmd).toBe("show");
   }, 20000);
 
@@ -1139,7 +1132,7 @@ describe("daemon", () => {
     expect(await down()).toBeDefined();
     const from = shown.length;
     await finish("cached");
-    expect(labels(await until(() => shown.slice(from).find((message) => message.cmd === "show")))).toEqual(["pc"]);
+    expect(labels(await poll(() => shown.slice(from).find((message) => message.cmd === "show")))).toEqual(["pc"]);
     expect(await accept()).toBe(line("A", 1, "pc "));
   }, 20000);
 
@@ -1148,9 +1141,9 @@ describe("daemon", () => {
     try {
       const asked = queries.length;
       const from = type("make ");
-      const first = await until(() => queries[asked]);
+      const first = await poll(() => queries[asked]);
       edit("make d");
-      const second = await until(() => queries[asked + 1]);
+      const second = await poll(() => queries[asked + 1]);
       shell?.write(`${line("C", first!, 5, 10, 120, 30, "")}\n${line("C", second!, 5, COL, 120, 30, "")}\n`);
       const message = await show(from);
       expect(labels(message)).toEqual(["deploy", "dev"]);
@@ -1226,7 +1219,7 @@ describe("daemon", () => {
     const next = async () => {
       const from = t.shows().length;
       t.send("L", E("make d"));
-      const message = await until(() => t.shows()[from]);
+      const message = await poll(() => t.shows()[from]);
       expect(message?.pid).toBe(4242);
       clients.push(message?.client);
     };
@@ -1257,7 +1250,7 @@ describe("daemon", () => {
     socket = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => receive(chunk) } });
     try {
       socket.write(`${line("H", 4343, join(work, "tmux.sock"), "%3", `${bin}:${join(work, "bin")}:${process.env.PATH ?? ""}`, "")}\nL\n${E("make d")}\n`);
-      const message = await until(() => shown.slice(from).find((message) => message.cmd === "show" && message.pid === 4343));
+      const message = await poll(() => shown.slice(from).find((message) => message.cmd === "show" && message.pid === 4343));
       expect(message?.grid.row).toBe(4);
       expect(message?.client).toBe(3333);
     } finally {
@@ -1267,17 +1260,17 @@ describe("daemon", () => {
 
   test("a list that loads after the popup closed still shows, and Tab takes its row", async () => {
     expect((await show(type("z sl")))?.items.map((item: any) => item.label)).toEqual(["/tmp/alpha", "/tmp/alps"]);
-    await until(() => (replies.at(-1) === line("S", 1) ? true : undefined));
+    await poll(() => (replies.at(-1) === line("S", 1) ? true : undefined));
     const said = replies.length;
     const from = edit("z slow");
-    const hidden = await until(() => {
+    const hidden = await poll(() => {
       const at = shown.findIndex((message, index) => index >= from && message.cmd === "hide");
       return at < 0 ? undefined : at;
     });
     expect(hidden).toBeDefined();
     expect((await show(hidden! + 1))?.items.map((item: any) => item.label)).toEqual(["/tmp/slow"]);
     const states = () => replies.slice(said).filter((reply) => reply.startsWith(`S${SEP}`));
-    expect(await until(() => (states().length >= 2 ? states() : undefined))).toEqual([line("S", 0), line("S", 1)]);
+    expect(await poll(() => (states().length >= 2 ? states() : undefined))).toEqual([line("S", 0), line("S", 1)]);
     expect(await accept()).toBe(line("A", 4, "/tmp/slow "));
   }, 20000);
 
@@ -1314,7 +1307,7 @@ describe("daemon", () => {
     await show(type("rm logs/agz"));
     const from = shown.length;
     shell?.write(`${line("K", "down")}\n`);
-    expect((await until(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
+    expect((await poll(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
     expect(await enter()).toBe(line("A", 8, "logs/api.1.gz ", 1));
   }, 20000);
 
@@ -1340,7 +1333,7 @@ describe("daemon", () => {
     await show(type("rm -"));
     const from = shown.length;
     shell?.write(`${line("K", "down")}\n`);
-    expect((await until(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
+    expect((await poll(() => shown.slice(from).find((message) => message.cmd === "select")))?.selected).toBe(0);
     expect(await enter()).toBe(line("A", 1, "-d ", 1));
     const message = await show(type("git --b"));
     expect(message?.selected).toBe(0);
@@ -1360,7 +1353,7 @@ describe("daemon", () => {
     const from = type("pwr ");
     expect((await show(from))?.items.map((item: any) => item.label)).toEqual(["old-a", "old-b"]);
     shell?.write(`${line("K", "down")}\n`);
-    const message = await until(() => shown.slice(from).find((message) => message.cmd === "show" && message.items[0]?.label === "new-a"));
+    const message = await poll(() => shown.slice(from).find((message) => message.cmd === "show" && message.items[0]?.label === "new-a"));
     expect(message?.items.map((item: any) => item.label)).toEqual(["new-a", "new-b"]);
     expect(message?.selected).toBe(-1);
     expect(await accept()).toBe(line("A", 0, "new-a "));
@@ -1387,7 +1380,7 @@ describe("daemon", () => {
   test("a user spec that throws while the line is read: the popup closes, and a line typed right after still completes", async () => {
     expect((await show(type("pwt ")))?.items.map((item: any) => item.label)).toEqual(["ok"]);
     const hidden = edit("pwt -");
-    expect(await until(() => shown.slice(hidden).find((message) => message.cmd === "hide"))).toBeDefined();
+    expect(await poll(() => shown.slice(hidden).find((message) => message.cmd === "hide"))).toBeDefined();
     const from = shown.length;
     shell?.write(`L\n${line("E", 5, cwd, "pwt -", "120 30")}\nL\n${line("E", 5, cwd, "make ", "120 30")}\n`);
     const message = await show(from);
@@ -1464,7 +1457,7 @@ describe("daemons that start at the same time", () => {
     const work = mkdtempSync("/tmp/fx");
     writeFileSync(join(work, "stopped"), "");
     const killed = Bun.spawn([process.execPath, "-e", `Bun.listen({ unix: ${JSON.stringify(join(work, "e.sock"))}, socket: { data() {} } }); setInterval(() => {}, 1000);`]);
-    expect(await until(() => (existsSync(join(work, "e.sock")) || undefined))).toBe(true);
+    expect(await poll(() => (existsSync(join(work, "e.sock")) || undefined))).toBe(true);
     killed.kill("SIGKILL");
     await killed.exited;
     const daemon = spawn(work);
@@ -1522,9 +1515,9 @@ describe("a daemon that starts next to a folder named like an exited shell's pid
       expect(existsSync(file)).toBe(false);
       writeFileSync(later, "x=y\n");
       (await Bun.connect({ unix: join(work, "e.sock"), socket: { data() {} } })).end();
-      expect(await until(() => (existsSync(later) ? undefined : true))).toBe(true);
+      expect(await poll(() => (existsSync(later) ? undefined : true))).toBe(true);
       shell?.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\n${line("E", 5, work, "make ", "120 30")}\n`);
-      const message = await until(() => shown.find((message) => message.cmd === "show"));
+      const message = await poll(() => shown.find((message) => message.cmd === "show"));
       expect(message?.items.map((item: any) => item.label)).toEqual(["build"]);
     } finally {
       shell?.end();
@@ -1576,9 +1569,9 @@ describe("a daemon that reads Ghostty's padding", () => {
       (work) => `touch "${join(work, "asked")}"\ni=0\nwhile [ ! -e "${join(work, "release")}" ] && [ $i -lt 300 ]; do sleep 0.02; i=$((i + 1)); done\n${padding}`,
       async ({ work, replies, ghostty, other }) => {
         ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
-        expect(await until(() => (existsSync(join(work, "asked")) ? true : undefined))).toBe(true);
+        expect(await poll(() => (existsSync(join(work, "asked")) ? true : undefined))).toBe(true);
         other.write("A\n");
-        expect(await until(() => replies.find((reply) => reply.startsWith(`A${SEP}`)), 3000)).toBe(line("A", -1, ""));
+        expect(await poll(() => replies.find((reply) => reply.startsWith(`A${SEP}`)), 3000)).toBe(line("A", -1, ""));
       },
     ), 30000);
 
@@ -1587,11 +1580,11 @@ describe("a daemon that reads Ghostty's padding", () => {
       (work) => `${padding}exec 1>&-\ntouch "${join(work, "answered")}"\n`,
       async ({ work, shown, replies, ghostty, other }) => {
         ghostty.write(connect);
-        await until(() => (existsSync(join(work, "answered")) ? true : undefined), 3000);
+        await poll(() => (existsSync(join(work, "answered")) ? true : undefined), 3000);
         other.write("A\n");
-        await until(() => replies.find((reply) => reply.startsWith(`A${SEP}`)));
+        await poll(() => replies.find((reply) => reply.startsWith(`A${SEP}`)));
         ghostty.write(`${line("E", 5, work, "make ", "120 30")}\n`);
-        const message = await until(() => shown.find((message) => message.cmd === "show"));
+        const message = await poll(() => shown.find((message) => message.cmd === "show"));
         expect([message?.grid.padX, message?.grid.padY]).toEqual([7, 9]);
       },
     ), 30000);
@@ -1615,7 +1608,7 @@ describe("a daemon whose history is still loading", () => {
     shell = started.shell;
     try {
       expect(shell).toBeDefined();
-      const writer = await until(() => {
+      const writer = await poll(() => {
         try {
           return openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK);
         } catch {
@@ -1624,7 +1617,7 @@ describe("a daemon whose history is still loading", () => {
       });
       if (writer !== undefined) closeSync(writer);
       shell?.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\n${line("E", 5, work, "make ", "120 30")}\n`);
-      const message = await until(() => shown.find((message) => message.cmd === "show"));
+      const message = await poll(() => shown.find((message) => message.cmd === "show"));
       expect(message?.items.map((item: any) => item.label)).toEqual(["build"]);
     } finally {
       shell?.end();
@@ -1651,13 +1644,13 @@ describe("a daemon that knows of a newer version", () => {
     const third = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toPlain(chunk) } });
     const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");
     try {
-      expect(await until(() => (JSON.parse(readFileSync(join(work, "updates.json"), "utf8")).latest === "99.0.0" ? true : undefined))).toBe(true);
+      expect(await poll(() => (JSON.parse(readFileSync(join(work, "updates.json"), "utf8")).latest === "99.0.0" ? true : undefined))).toBe(true);
       started.shell!.write(`${hello}\nL\nL\n`);
       second.write(`${hello}\nL\n`);
       third.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "")}\nL\n`);
-      const notice = await until(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
+      const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
       expect(notice).toBe(`M${SEP}\x1b[2mFigxit \x1b[0m\x1b[1m99.0.0\x1b[0m\x1b[2m is out: figxit update\x1b[0m`);
-      expect(await until(() => other.find((reply) => reply.startsWith(`M${SEP}`)))).toBe(notice);
+      expect(await poll(() => other.find((reply) => reply.startsWith(`M${SEP}`)))).toBe(notice);
       started.shell!.write("L\n");
       await Bun.sleep(300);
       expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);
