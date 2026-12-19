@@ -248,7 +248,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const flags = parseFlags(args);
   if (typeof flags === "string") {
     console.error(`figxit setup: ${flags}\n\n${USAGE}`);
-    return 1;
+    return 2;
   }
   if (flags.help) {
     console.log(USAGE);
@@ -262,7 +262,11 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
   const shells = detect(deps);
   for (const name of flags.shells ?? []) {
     const shell = shells.find((found) => found.name === name);
-    const problem = !deps.names.includes(name) ? `${name} is not supported, use ${deps.names.join(", ")}` : !shell ? `${name} was not found` : shell.old ? `${name} ${shell.version} is too old` : null;
+    if (!deps.names.includes(name)) {
+      console.error(`figxit setup: ${name} is not supported, use ${deps.names.join(", ")}`);
+      return 2;
+    }
+    const problem = !shell ? `${name} was not found` : shell.old ? `${name} ${shell.version} is too old` : null;
     if (problem) {
       console.error(`figxit setup: ${problem}`);
       return 1;
