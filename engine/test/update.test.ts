@@ -80,9 +80,9 @@ describe("update checks", () => {
     expect(await run.exited).toBe(1);
   });
 
-  test("auto installs only an install of its own on Linux, and tries each version once", () => {
+  test("auto installs only an install of its own or a Homebrew cask, and tries each version once", () => {
     writeFileSync(process.env.FIGXIT_CONFIG!, "updates = auto\n");
-    expect([autoInstalls("own", "linux"), autoInstalls("own", "darwin"), autoInstalls("brew", "linux"), autoInstalls("package", "linux"), autoInstalls("source", "linux")]).toEqual([true, false, false, false, false]);
+    expect([autoInstalls("own", "linux"), autoInstalls("own", "darwin"), autoInstalls("cask", "darwin"), autoInstalls("brew", "linux"), autoInstalls("package", "linux"), autoInstalls("source", "linux")]).toEqual([true, true, true, false, false, false]);
     expect(startAutoUpdate({ latest: "99.0.0" }, "brew", state)).toBe(false);
     expect(startAutoUpdate({ latest: "99.0.0", attempted: "99.0.0" }, "own", state)).toBe(false);
     writeFileSync(process.env.FIGXIT_CONFIG!, "updates = notify\n");

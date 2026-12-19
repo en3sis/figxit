@@ -96,7 +96,7 @@ export function due(state: UpdateState, now: number): boolean {
 }
 
 export function autoInstalls(kind: Install, platform = process.platform): boolean {
-  return kind === "own" && platform !== "darwin";
+  return kind === "own" || (kind === "cask" && platform === "darwin");
 }
 
 export type Notice = { key: string; version: string; before: string; after: string };
@@ -227,7 +227,11 @@ export async function update(args: string[]): Promise<number> {
       console.log(`Figxit ${latest} is out: ${upgradeCommand(kind)}`);
       return 0;
     }
-    if (kind === "cask") return await Bun.spawn(["brew", "upgrade", "--cask", "figxit"], { stdio: ["inherit", "inherit", "inherit"] }).exited;
+    if (kind === "cask") {
+      const code = await Bun.spawn(["brew", "upgrade", "--cask", "figxit"], { stdio: ["ignore", "inherit", "inherit"] }).exited;
+      if (code === 0) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
+      return code;
+    }
     if (process.platform === "darwin") return await updateMac(latest, base);
     console.log(`Updating Figxit ${version} to ${latest}`);
     const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
