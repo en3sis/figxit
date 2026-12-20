@@ -173,7 +173,8 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
-  const optional = new Set(["history", "last error", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
+  const shellsSeen = existsSync(join(dirname(ENGINE_SOCK), "shells"));
+  const optional = new Set(["history", "last error", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...(shellsSeen ? [] : ["shells connected"]), ...Object.keys(SHELLS)]);
   if (json) {
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;

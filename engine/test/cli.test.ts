@@ -633,6 +633,23 @@ test("doctor reads a login shell named like an Object.prototype member as zsh", 
   }
 }, 30000);
 
+test("doctor counts no connected shell as a problem only after a shell has connected once", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
+    const level = async () => {
+      const child = Bun.spawn([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" });
+      const rows: { name: string; level: string }[] = JSON.parse(await new Response(child.stdout).text());
+      return rows.find((row) => row.name === "shells connected")?.level;
+    };
+    expect(await level()).toBe("off");
+    writeFileSync(join(work, "shells"), "0\n");
+    expect(await level()).toBe("bad");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
+
 test("start with ui = inline starts only the engine and leaves the app closed", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-start-"));
   try {
