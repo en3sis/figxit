@@ -59,6 +59,7 @@ export class History {
   private store: Store | null = null;
   private ignored: ((line: string) => boolean)[] = [];
   size = 0;
+  version = 0;
   recording = true;
   source: string | null = null;
 
@@ -82,6 +83,7 @@ export class History {
   rebuild() {
     this.tree = new Map();
     this.size = 0;
+    this.version++;
     this.origin = Date.now();
     if (!this.store) return;
     for (const row of this.store.rows()) this.index(row.command, row.cwd, row.root, row.ts, row.exit);
@@ -135,6 +137,7 @@ export class History {
     const b = weight * Math.pow(2, (ts - this.origin) / HALF_LIFE);
     const failed = exit !== 0 && exit !== -1 ? 1 : 0;
     this.size++;
+    this.version++;
     for (const words of historySegments(command)) {
       let level = this.tree;
       for (let depth = 0; depth < words.length && depth < MAX_DEPTH; depth++) {

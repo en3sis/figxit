@@ -171,7 +171,7 @@ const FIRST_WORDS_MS = 60_000;
 const firstSeen = new WeakMap<History, { key: string; at: number; stats: Map<string, TokenStat> }>();
 
 function firstWords(history: History, cwd: string, now: number): Map<string, TokenStat> {
-  const key = `${cwd}\0${history.entries.length}\0${history.entries.at(-1)?.ts ?? 0}`;
+  const key = `${cwd}\0${history.version}`;
   const hit = firstSeen.get(history);
   if (hit && hit.key === key && Math.abs(now - hit.at) < FIRST_WORDS_MS) return hit.stats;
   const stats = history.nextTokens([], cwd, repoRoot(cwd, now), now);
