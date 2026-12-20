@@ -87,7 +87,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
 | `docs/design/matching.md` | Which rows match what you typed, their order, and the list on a complete command |
-| `engine/src/geometry.ts`, `helper.ts`, `launch.ts` | Popup placement (tmux, herdr, terminal reports), the helper client, launching the app |
+| `engine/src/popup/` | IDE-style only: `index.ts` (the one entry the daemon imports: placing and showing the popup), `geometry.ts` (tmux, herdr, terminal reports), `helper.ts` (the helper client), `launch.ts` (launching the app). The helper never starts an engine: `figxit start` and the shell do |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
 | `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
 | `engine/test/` | Bun tests. `e2e.ts`, `inline-e2e.ts` and `bundle.ts` are scripts, not `bun test` files |

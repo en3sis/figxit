@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { settings } from "./config";
-import { launchApp } from "./launch";
+import { launchApp } from "./popup/launch";
 import { appPath, ENGINE_SOCK, HELPER_SOCK, selfCommand } from "./paths";
 import { chooseUi, envHints } from "./ui";
 import { reachable, request } from "./socket";
@@ -30,26 +30,20 @@ async function startEngine(): Promise<number> {
 }
 
 export async function start(): Promise<number> {
-  if (sessionUi().ui === "inline") return startEngine();
-  if (await reachable(HELPER_SOCK)) {
-    console.log("figxit is running");
-    return 0;
-  }
+  const engine = await startEngine();
+  if (engine !== 0 || sessionUi().ui === "inline" || (await reachable(HELPER_SOCK))) return engine;
   const app = appPath();
   if (!app) {
-    if (process.platform !== "darwin") return startEngine();
+    if (process.platform !== "darwin") return 0;
     console.error("figxit start: Figxit.app was not found");
     return 1;
   }
   await launchApp(app);
   for (let attempt = 0; attempt < 30; attempt++) {
     await Bun.sleep(100);
-    if (await reachable(HELPER_SOCK)) {
-      console.log("figxit started");
-      return 0;
-    }
+    if (await reachable(HELPER_SOCK)) return 0;
   }
-  if (process.platform !== "darwin") return startEngine();
+  if (process.platform !== "darwin") return 0;
   console.error("figxit start: the helper did not start");
   return 1;
 }

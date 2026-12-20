@@ -1,4 +1,13 @@
-import type { HerdrTarget, TmuxTarget } from "./geometry";
+export interface TmuxTarget {
+  socket: string;
+  pane: string;
+}
+
+export interface HerdrTarget {
+  bin: string;
+  socket: string;
+  pane: string;
+}
 
 export const SEP = "\x1f";
 

@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { launchApp } from "./launch";
-import { appPath, HELPER_SOCK } from "./paths";
-import { writer, type Writer } from "./socket";
+import { appPath, HELPER_SOCK } from "../paths";
+import { writer, type Writer } from "../socket";
 
 const SOCK = HELPER_SOCK;
 

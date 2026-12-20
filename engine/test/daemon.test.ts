@@ -668,19 +668,6 @@ describe("daemon", () => {
     }, 20000);
   }
 
-  test("an engine the helper started exits when the helper is gone, and hides the popup first", async () => {
-    const { engine, pid, alive, after, close } = await background("FIGXIT_PARENT=$$ ");
-    try {
-      expect(alive()).toBe(true);
-      engine.kill("SIGKILL");
-      expect(await poll(() => (alive() ? undefined : "gone"))).toBe("gone");
-      expect(await poll(after)).toEqual(["show", "hide", "close"]);
-    } finally {
-      if (pid > 0 && alive()) process.kill(pid, "SIGKILL");
-      close();
-    }
-  }, 20000);
-
   test("an engine started in the background with SIGINT ignored, as the bridge starts it, keeps serving after SIGINT", async () => {
     const { dir, socket, events, pid, alive, close } = await background("");
     const shows = () => events.slice(events.indexOf("show"));

@@ -1,8 +1,7 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
-import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
-import { Helper } from "./helper";
+import { helper, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
@@ -12,7 +11,7 @@ import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { shellEnv, type ShellEnv } from "./generators";
-import { parseEnv, parseHello, SEP } from "./protocol";
+import { parseEnv, parseHello, SEP, type HerdrTarget, type TmuxTarget } from "./protocol";
 import { chooseUi, depth, hintsFrom, look, updateMark, type Hints } from "./ui";
 import { check, DAY, install, readState, startAutoUpdate, stateFile, type Notice, type UpdateState } from "./update";
 import { reachable, request, writer, type Writer } from "./socket";
@@ -29,13 +28,9 @@ function envFrom(vars: Record<string, string | undefined>): ShellEnv {
 
 const SOCK = ENGINE_SOCK;
 const VISIBLE = 8;
-const SETTLE_MS = 12;
 const FOCUS_MS = 250;
 const FOCUS_MAX_MS = 4000;
-const CURSOR_MS = 500;
 const LOADING_MS = 300;
-const ORIGIN_MS = 1000;
-const WATCH_MS = 2000;
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const PROMPTS = join(dirname(SOCK), "extra-prompts");
 const PROMPT_LIMIT = 5;
@@ -90,7 +85,6 @@ interface Session {
 }
 
 const history = new History(HISTORY_DB);
-const helper = new Helper();
 let active: Session | null = null;
 let typist: Session | null = null;
 let shells = 0;
@@ -101,11 +95,6 @@ const failures = new Map<string, string>();
 
 export function utf16Index(text: string, chars: number): number {
   return [...text].slice(0, Math.max(0, chars)).join("").length;
-}
-
-function pidOf(text: string): number | undefined {
-  const pid = Number(text);
-  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
 }
 
 function prompts(): Record<string, number> {
@@ -336,9 +325,6 @@ function announce(s: Session) {
   void askAccess(s, now).then((asked) => asked && say(s, asked));
 }
 
-const POPUP_DETAIL = 64;
-const short = (text: string) => (text.length > POPUP_DETAIL ? `${text.slice(0, POPUP_DETAIL - 1)}…` : text);
-
 function askClient(s: Session) {
   if (s.tmux && !s.client) void tmuxQuery(s.tmux, "#{client_termname} #{client_termtype}").then((found) => (s.client = found?.trim() ?? ""));
 }
@@ -369,12 +355,11 @@ function render(s: Session, scrolled = false) {
   }
   if (!s.anchor) return;
   follow(s);
-  const items = s.items.slice(s.scroll, s.scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail: short([group, detail].filter(Boolean).join(" · ")), icon, tint }));
   active = s;
   s.showId = ++shows;
   s.showSeq = s.seq;
   if (!scrolled) s.fresh = false;
-  void helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 }).then((sent) => {
+  void show(s, s.items.slice(s.scroll, s.scroll + VISIBLE), chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1).then((sent) => {
     if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
   });
 }
@@ -393,73 +378,13 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   s.scroll = 0;
 }
 
-function shellGrid(s: Session, seq: number): Promise<Grid | null> {
-  s.cursor?.(null);
-  return new Promise((resolve) => {
-    const done = (grid: Grid | null) => {
-      clearTimeout(timer);
-      if (s.cursor === done) s.cursor = null;
-      resolve(grid);
-    };
-    const timer = setTimeout(() => done(null), CURSOR_MS);
-    s.cursor = done;
-    s.socket.write(`Q${SEP}${seq}\n`);
-  });
-}
-
-function adopt(s: Session, origin: Origin | null): Origin | null {
-  if (origin && JSON.stringify(origin) !== JSON.stringify(s.origin)) {
-    if (s.origin) s.anchorKey = null;
-    s.origin = origin;
-  }
-  return origin;
-}
-
-async function tmuxSettled(s: Session, seq: number): Promise<Grid | null> {
-  await Bun.sleep(SETTLE_MS);
-  if (seq !== s.seq || !s.tmux) return null;
-  const place = await tmuxPlace(s.tmux);
-  if (!place) return null;
-  adopt(s, place.origin);
-  return place.grid;
-}
-
-async function fetchOrigin(s: Session): Promise<Origin | null> {
-  if (!s.tmux) return null;
-  s.originAt = Date.now();
-  return adopt(s, await tmuxOrigin(s.tmux));
-}
-
-async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
-  const cursor = await shellGrid(s, seq);
-  if (seq !== s.seq || !s.tmux) return null;
-  if (!cursor) return tmuxSettled(s, seq);
-  const cached = s.origin && placeInPane(s.origin, cursor);
-  if (cached) {
-    if (Date.now() - s.originAt > ORIGIN_MS) fetchOrigin(s);
-    return cached;
-  }
-  const origin = await fetchOrigin(s);
-  if (seq !== s.seq) return null;
-  return (origin && placeInPane(origin, cursor)) ?? tmuxSettled(s, seq);
-}
-
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
   if (s.inline) return true;
-  const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
-  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
-  let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
-  if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
-  if (seq !== s.seq) return false;
-  if (!grid) {
-    if (fallBack(s)) return true;
-    hide(s);
-    return false;
-  }
-  grid.col = Math.max(0, grid.col - s.width + s.lead);
-  s.anchorKey = key;
-  s.anchor = grid;
-  return true;
+  const placed = await place(s, seq, `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`);
+  if (placed !== null) return placed;
+  if (fallBack(s)) return true;
+  hide(s);
+  return false;
 }
 
 async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
@@ -691,12 +616,6 @@ export async function daemon() {
   sweepAliases();
   process.on("SIGTERM", quit);
   if (!ignored(constants.signals.SIGINT)) process.on("SIGINT", quit);
-  const parent = Number(process.env.FIGXIT_PARENT);
-  if (parent) {
-    setInterval(() => {
-      if (process.ppid !== parent) quit();
-    }, WATCH_MS);
-  }
   count(0);
   helper.sendIfConnected({ cmd: "hide" });
   try {

@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { resolveCommand } from "./paths";
+import { resolveCommand } from "../paths";
+import type { HerdrTarget, TmuxTarget } from "../protocol";
 
 export interface Grid {
   cols: number;
@@ -21,17 +22,6 @@ export interface Origin {
   cols: number;
   rows: number;
   client?: number;
-}
-
-export interface TmuxTarget {
-  socket: string;
-  pane: string;
-}
-
-export interface HerdrTarget {
-  bin: string;
-  socket: string;
-  pane: string;
 }
 
 export interface HerdrUi {

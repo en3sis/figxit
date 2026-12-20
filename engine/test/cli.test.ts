@@ -7,7 +7,7 @@ import { figxit } from "../src/figxit/figxit";
 import { pinnedEnv } from "./env";
 
 const cli = join(import.meta.dir, "../src/main.ts");
-const launcher = [process.execPath, "-e", `import { launchApp } from ${JSON.stringify(join(import.meta.dir, "../src/launch.ts"))}; process.exit(await launchApp(process.env.FIGXIT_APP));`];
+const launcher = [process.execPath, "-e", `import { launchApp } from ${JSON.stringify(join(import.meta.dir, "../src/popup/launch.ts"))}; process.exit(await launchApp(process.env.FIGXIT_APP));`];
 const fish = Bun.which("fish");
 
 test("the helper app is launched in the background and its exit code comes back", () => {

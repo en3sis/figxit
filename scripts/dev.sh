@@ -41,11 +41,11 @@ trap '[ -n "$kept" ] || rm -f "$state/stopped" || true; stop_helper; exit 0' INT
 
 if [ "$ui" = popup ]; then
   if [ "$(uname)" = Darwin ]; then
-    env=(--env FIGXIT_NO_ENGINE=1)
+    env=()
     for name in FIGXIT_SOCK FIGXIT_HELPER_SOCK; do
       [ -z "${!name:-}" ] || env+=(--env "$name=${!name}")
     done
-    open -g -n "${env[@]}" "$APP"
+    open -g -n ${env[@]+"${env[@]}"} "$APP"
   else
     FIGXIT_DEBUG=1 FIGXIT_NO_ENGINE=1 "$build/figxit-helper" 2>"$state/helper.log" &
     helper=$!

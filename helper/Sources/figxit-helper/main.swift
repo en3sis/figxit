@@ -2,131 +2,11 @@ import AppKit
 import ServiceManagement
 import ApplicationServices
 
-final class EngineSupervisor {
-    private let url: URL
-    private var child: pid_t = 0
-    private var retry: DispatchWorkItem?
-    private var failures = 0
-    private var duplicate = false
-    private var stopping = false
-    var paused: Bool { stopping }
-    var running: Bool { child != 0 }
-    var gaveUp: Bool { failures >= 5 && !duplicate }
-    var onChange: (() -> Void)?
-    var onStop: (() -> Void)?
-
-    init?(url: URL? = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("figxit-engine")) {
-        guard ProcessInfo.processInfo.environment["FIGXIT_NO_ENGINE"] == nil, let url = url,
-              FileManager.default.isExecutableFile(atPath: url.path)
-        else { return nil }
-        self.url = url
-    }
-
-    func start() {
-        guard child == 0 else { return }
-        retry?.cancel()
-        let started = Date()
-        guard let pid = spawn() else { return exited(after: 0) }
-        child = pid
-        onChange?()
-        let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
-        source.setEventHandler { [weak self] in
-            source.cancel()
-            var status: Int32 = 0
-            waitpid(pid, &status, 0)
-            guard let self = self, self.child == pid else { return }
-            self.child = 0
-            self.exited(after: Date().timeIntervalSince(started), code: status >> 8)
-        }
-        source.resume()
-    }
-
-    private func spawn() -> pid_t? {
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-        var all = sigset_t()
-        var none = sigset_t()
-        sigfillset(&all)
-        sigemptyset(&none)
-        posix_spawnattr_setsigdefault(&attributes, &all)
-        posix_spawnattr_setsigmask(&attributes, &none)
-        posix_spawnattr_setpgroup(&attributes, 0)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP))
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
-        var environment = ProcessInfo.processInfo.environment
-        environment["FIGXIT_PARENT"] = String(getpid())
-        let arguments = [strdup(url.path), strdup("daemon"), nil]
-        let variables = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer { (arguments + variables).forEach { free($0) } }
-        var pid: pid_t = 0
-        return posix_spawn(&pid, url.path, &actions, &attributes, arguments, variables) == 0 ? pid : nil
-    }
-
-    private func exited(after seconds: TimeInterval, code: Int32 = 0) {
-        defer { onChange?() }
-        guard !stopping else { return }
-        duplicate = code == 3
-        if !duplicate { onStop?() }
-        failures = seconds < 5 ? failures + 1 : 0
-        guard failures < 5 else { return }
-        let retry = DispatchWorkItem { [weak self] in self?.start() }
-        self.retry = retry
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(failures)), execute: retry)
-    }
-
-    func stop() {
-        stopping = true
-        retry?.cancel()
-        terminate()
-        onStop?()
-    }
-
-    func quit() {
-        let pid = child
-        stop()
-        guard pid != 0 else { return }
-        let deadline = Date() + 1
-        while Date() < deadline {
-            if waitpid(pid, nil, WNOHANG) != 0 { return }
-            usleep(10_000)
-        }
-        kill(pid, SIGKILL)
-    }
-
-    func resume() {
-        guard stopping else { return }
-        stopping = false
-        failures = 0
-        start()
-    }
-
-    func restart() {
-        guard !stopping else { return }
-        failures = 0
-        if child != 0 { terminate() } else { start() }
-    }
-
-    private func terminate() {
-        let pid = child
-        guard pid != 0 else { return }
-        kill(pid, SIGTERM)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            if self?.child == pid { kill(pid, SIGKILL) }
-        }
-    }
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let engine = EngineSupervisor()
     private var signals: [DispatchSourceSignal] = []
     private let popup = PopupController()
     private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, items: [Item], note: String?, selected: Int, caret: Int, id: Int)?
+    private var shownBy: Int32?
     private var seen: [Int: (window: Int?, floating: Bool)] = [:]
     private var hosts: [pid_t: Terminal?] = [:]
     private let caret: CaretClient
@@ -147,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let server = SocketServer(path: Self.socketPath, handler: { [weak self] in self?.handle($0, from: $1) }, closed: { [weak self] in self?.caret.closed($0) })
+        let server = SocketServer(path: Self.socketPath, handler: { [weak self] in self?.handle($0, from: $1) }, closed: { [weak self] in self?.closed($0) })
         switch server.start() {
         case .listening:
             break
@@ -161,15 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.server = server
         caret.send = server.send
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
-        if engine != nil { Install.markStopped(false) }
         Caret.apply { _ in }
-        engine?.onStop = { [weak self] in
-            guard let self = self else { return }
-            if let id = self.shown?.id { return self.dismiss(id) }
-            self.forget()
-            self.popup.hide()
-        }
-        engine?.start()
         for number in [SIGINT, SIGTERM] {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
@@ -186,7 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        engine?.quit()
         unlink(Self.socketPath)
     }
 
@@ -205,6 +76,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func watch() {
         guard watcher == nil else { return }
         watcher = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.checkWindow() }
+    }
+
+    private func closed(_ client: Int32) {
+        caret.closed(client)
+        guard client == shownBy, let id = shown?.id else { return }
+        dismiss(id)
     }
 
     private func forget() {
@@ -355,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 placement = placed
             }
             shown = (target.terminal, target.floating, target.window?.id, target.window?.frame, grid, items, request.note, request.selected ?? 0, request.caret ?? 0, id)
+            shownBy = client
             watch()
             guard let placement = placement else {
                 placeAtCaret()
