@@ -11,7 +11,7 @@ pkill -x figxit-helper || true
 pkill -f "src/main.ts daemon" || true
 
 mkdir -p "$state"
-FIGXIT_DEBUG=1 FIGXIT_NO_ENGINE=1 "$build/figxit-helper" 2>"$state/helper.log" &
+FIGXIT_DEBUG=1 "$build/figxit-helper" 2>"$state/helper.log" &
 helper=$!
 echo "helper log: $state/helper.log"
 trap 'kill "$helper" 2>/dev/null; exit 0' INT TERM EXIT

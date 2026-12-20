@@ -1,5 +1,4 @@
 #include "backends.h"
-#include "engine.h"
 #include "focus.h"
 #include "helper.h"
 #include "locator.h"
@@ -8,10 +7,7 @@
 #include "server.h"
 #include "surface.h"
 #include "preferences.h"
-#include "settingswindow.h"
 #include "theme.h"
-#include "tray.h"
-#include "updater.h"
 
 #include <QApplication>
 #include <QDir>
@@ -22,8 +18,6 @@
 #include <QPainter>
 #include <QScreen>
 #include <QSocketNotifier>
-#include <QStyle>
-#include <QStyleFactory>
 #include <QTimer>
 #include <csignal>
 #include <cstdio>
@@ -61,31 +55,6 @@ static int snapshot(const QStringList &args)
     list.paint(painter, size, palette);
     painter.end();
     return image.save(args.at(at + 2)) ? 0 : 3;
-}
-
-static void useDesktopLook(const QPalette &palette)
-{
-    if (QStyle *breeze = QStyleFactory::create(QStringLiteral("Breeze"))) QApplication::setStyle(breeze);
-    else QApplication::setStyle(QStringLiteral("Fusion"));
-    QApplication::setPalette(palette);
-}
-
-static int snapshotSettings(const QStringList &args)
-{
-    const qsizetype at = args.indexOf(QStringLiteral("--snapshot-settings"));
-    if (at + 1 >= args.size()) {
-        std::fprintf(stderr, "usage: figxit-helper --snapshot-settings out.png [--light | --dark]\n");
-        return 2;
-    }
-    const bool dark = args.contains(QStringLiteral("--dark"));
-    useDesktopLook(dark || args.contains(QStringLiteral("--light")) ? breezePalette(dark) : desktopPalette());
-    Preferences preferences;
-    SettingsWindow window(&preferences, QString(), args.contains(QStringLiteral("--accessibility")));
-    window.adjustSize();
-    QPixmap pixmap(window.size() * 2);
-    pixmap.setDevicePixelRatio(2);
-    window.render(&pixmap);
-    return pixmap.save(args.at(at + 1)) ? 0 : 3;
 }
 
 static bool lockInstance(const QString &socket)
@@ -139,14 +108,10 @@ static int locate()
     return qApp->exec();
 }
 
-static void markStopped(const QString &socket, bool stopped)
+static void markStopped(const QString &socket)
 {
     QFile flag(QFileInfo(socket).absolutePath() + QStringLiteral("/stopped"));
-    if (stopped) {
-        if (flag.open(QIODevice::WriteOnly)) flag.close();
-    } else {
-        flag.remove();
-    }
+    if (flag.open(QIODevice::WriteOnly)) flag.close();
 }
 
 static QString locatorName(const QString &socket)
@@ -163,7 +128,7 @@ int main(int argc, char **argv)
             if (qstrcmp(argv[i], name) == 0) return true;
         return false;
     };
-    const bool snapshotting = hasArg("--snapshot") || hasArg("--snapshot-settings");
+    const bool snapshotting = hasArg("--snapshot");
     const bool locating = hasArg("--locate");
     if (snapshotting) qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("QT_QPA_PLATFORMTHEME", "generic");
@@ -184,7 +149,6 @@ int main(int argc, char **argv)
     QGuiApplication::setApplicationName(QStringLiteral("figxit-helper"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Figxit"));
     QGuiApplication::setQuitOnLastWindowClosed(false);
-    if (hasArg("--snapshot-settings")) return snapshotSettings(QGuiApplication::arguments());
     if (snapshotting) return snapshot(QGuiApplication::arguments());
     quitOnSignals(app);
     if (locating) return locate();
@@ -197,56 +161,15 @@ int main(int argc, char **argv)
     QObject::connect(&helper, &Helper::shown, &server, [&server](int id) { server.broadcast(popupEvent(QStringLiteral("shown"), id)); });
     QObject::connect(&helper, &Helper::hidden, &server, [&server](int id) { server.broadcast(popupEvent(QStringLiteral("hidden"), id)); });
     QObject::connect(&helper, &Helper::quitRequested, &app, [&socket] {
-        markStopped(socket, true);
+        markStopped(socket);
         QTimer::singleShot(0, qApp, &QCoreApplication::quit);
     });
     Preferences preferences;
     helper.setPreferences(&preferences);
-    const QString enginePath = QApplication::applicationDirPath() + QStringLiteral("/figxit-engine");
-    Tray tray;
-    Updater updater(enginePath, &preferences);
-    QObject::connect(&updater, &Updater::found, &tray, [&tray](const QString &version) {
-        tray.offerUpdate(version);
-        tray.notify(QStringLiteral("Figxit %1 is available").arg(version), QStringLiteral("Click to update. Figxit restarts when it is done."));
-    });
-    QObject::connect(&updater, &Updater::upToDate, &tray, [&tray](bool manual) {
-        if (manual) tray.notify(QStringLiteral("Figxit is up to date"), QString());
-    });
-    QObject::connect(&updater, &Updater::failed, &tray, [&tray](bool manual) {
-        if (manual) tray.notify(QStringLiteral("Could not check for updates"), QStringLiteral("Run figxit update in a terminal to see why."));
-    });
-    QObject::connect(&tray, &Tray::checkRequested, &updater, [&updater] { updater.check(true); });
-    QObject::connect(&tray, &Tray::updateRequested, &updater, [&tray, &updater] {
-        if (!updater.install()) tray.notify(QStringLiteral("Could not start the update"), QStringLiteral("Run figxit update in a terminal."));
-    });
-    updater.start();
-    std::unique_ptr<SettingsWindow> settings;
-    const auto showSettings = [&] {
-        if (!settings) {
-            useDesktopLook(desktopPalette());
-            settings = std::make_unique<SettingsWindow>(&preferences, enginePath, helper.tracksFocus());
-            QObject::connect(settings.get(), &SettingsWindow::trayChanged, &tray, &Tray::setVisible);
-        }
-        settings->reload();
-        settings->show();
-        settings->raise();
-        settings->activateWindow();
-    };
-    QObject::connect(&helper, &Helper::openRequested, &app, showSettings);
-    QObject::connect(&tray, &Tray::settingsRequested, &app, showSettings);
-    QObject::connect(&tray, &Tray::quitRequested, &helper, [&helper] { helper.handle(QByteArrayLiteral(R"({"cmd":"quit"})")); });
-    tray.setVisible(preferences.tray());
-    if (QApplication::arguments().contains(QStringLiteral("--show-menu-bar"))) showSettings();
     if (!server.start()) {
         std::fprintf(stderr, "figxit-helper: cannot listen at %s\n", qPrintable(socket));
         return 1;
     }
     desktopPalette();
-    const std::unique_ptr<EngineSupervisor> engine = EngineSupervisor::create();
-    if (engine) {
-        markStopped(socket, false);
-        QObject::connect(engine.get(), &EngineSupervisor::stopped, &helper, &Helper::engineStopped);
-        engine->start();
-    }
     return app.exec();
 }

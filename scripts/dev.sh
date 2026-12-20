@@ -47,7 +47,7 @@ if [ "$ui" = popup ]; then
     done
     open -g -n ${env[@]+"${env[@]}"} "$APP"
   else
-    FIGXIT_DEBUG=1 FIGXIT_NO_ENGINE=1 "$build/figxit-helper" 2>"$state/helper.log" &
+    FIGXIT_DEBUG=1 "$build/figxit-helper" 2>"$state/helper.log" &
     helper=$!
     echo "helper log: $state/helper.log"
   fi

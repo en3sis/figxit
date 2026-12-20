@@ -53,11 +53,6 @@ void Helper::setPreferences(const Preferences *preferences)
     m_popup.setPreferences(preferences);
 }
 
-bool Helper::tracksFocus() const
-{
-    return m_focus != nullptr;
-}
-
 QByteArray Helper::handle(const QByteArray &line)
 {
     const std::optional<Request> request = Request::parse(line);
@@ -95,10 +90,6 @@ QByteArray Helper::handle(const QByteArray &line)
     }
     if (cmd == QLatin1String("hide")) {
         forget(false);
-        return statusReply(true);
-    }
-    if (cmd == QLatin1String("open")) {
-        Q_EMIT openRequested();
         return statusReply(true);
     }
     if (cmd == QLatin1String("quit")) {
@@ -176,11 +167,6 @@ QString Helper::place()
                      rect.height());
     }
     return {};
-}
-
-void Helper::engineStopped()
-{
-    if (m_shown) forget(true);
 }
 
 void Helper::windowChanged()

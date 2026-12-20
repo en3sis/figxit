@@ -32,14 +32,11 @@ public:
 
     QByteArray handle(const QByteArray &line);
     void setPreferences(const Preferences *preferences);
-    bool tracksFocus() const;
-    void engineStopped();
 
 Q_SIGNALS:
     void shown(int id);
     void hidden(int id);
     void quitRequested();
-    void openRequested();
 
 private:
     struct Shown {

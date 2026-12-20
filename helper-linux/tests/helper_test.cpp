@@ -4,6 +4,7 @@
 #include "../src/popup.h"
 #include "../src/surface.h"
 
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -185,16 +186,6 @@ private Q_SLOTS:
         QVERIFY(!rig.window.isVisible());
     }
 
-    void listClosesWhenTheEngineStops()
-    {
-        Rig rig;
-        rig.locator->current = konsole;
-        QVERIFY(ok(rig.send(showRequest)));
-        rig.helper->engineStopped();
-        QVERIFY(!rig.window.isVisible());
-        QCOMPARE(rig.hidden->count(), 1);
-    }
-
     void gridOutOfRangeIsRefusedAndClosesTheList()
     {
         Rig rig;
@@ -278,25 +269,20 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.at(2).height(), rig.surface->places.at(1).height());
     }
 
-    void openAsksForSettings()
-    {
-        Rig rig;
-        QSignalSpy opened(rig.helper.get(), &Helper::openRequested);
-        QVERIFY(ok(rig.send(R"({"cmd":"open"})")));
-        QCOMPARE(opened.count(), 1);
-    }
-
     void compactListIsSmallerWhenItOpens()
     {
         QTemporaryDir dir;
-        Preferences preferences({dir.filePath(QStringLiteral("config")), dir.filePath(QStringLiteral("state")), dir.filePath(QStringLiteral("autostart"))});
+        Preferences preferences(dir.path());
         Rig rig;
         rig.helper->setPreferences(&preferences);
         rig.locator->current = konsole;
         QVERIFY(ok(rig.send(showRequest)));
         const QSize regular = rig.surface->places.at(0).size();
         rig.send(R"({"cmd":"hide"})");
-        preferences.setCompact(true);
+        QFile conf(dir.filePath(QStringLiteral("helper.conf")));
+        QVERIFY(conf.open(QIODevice::WriteOnly));
+        conf.write("[General]\ncompact=true\n");
+        conf.close();
         QVERIFY(ok(rig.send(showRequest)));
         const QSize compact = rig.surface->places.at(1).size();
         QVERIFY(compact.height() < regular.height());
