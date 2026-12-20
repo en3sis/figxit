@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, MAC_ARCHIVE, newer, notice, readState, replaceApp, updateDetail, upgradeCommand } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, MAC_ARCHIVE, newer, readState, replaceApp, updateDetail, upgradeCommand } from "../src/update";
 
 describe("update", () => {
   test("compares versions by number", () => {
@@ -95,25 +95,6 @@ describe("update checks", () => {
     published = "<html>";
     expect(await check(Date.now(), base, state)).toEqual({});
     expect(() => readFileSync(state)).toThrow();
-  });
-});
-
-describe("the update notice", () => {
-  const now = 1_000_000_000_000;
-
-  test("names a newer version and the command that installs it", () => {
-    expect(notice({ latest: "99.0.0" }, "own", now)).toEqual({ key: "99.0.0", version: "99.0.0", before: "Figxit ", after: " is out: figxit update" });
-    expect(notice({ latest: "99.0.0" }, "brew", now)?.after).toBe(" is out: brew upgrade figxit");
-    expect(notice({ latest: "99.0.0" }, "package", now)?.after).toBe(" is out: update Figxit with your system's package manager");
-    expect(notice({ latest: version }, "own", now)).toBeNull();
-    expect(notice({ latest: "99.0.0; rm -rf ~" }, "own", now)).toBeNull();
-    expect(notice({}, "own", now)).toBeNull();
-  });
-
-  test("says the update finished for a day after it ran", () => {
-    const updated = { updated: version, updatedAt: now, latest: version };
-    expect(notice(updated, "own", now + 1000)?.after).toBe(". Open a new terminal to use it.");
-    expect(notice(updated, "own", now + DAY)).toBeNull();
   });
 });
 

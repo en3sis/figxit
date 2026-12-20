@@ -101,16 +101,6 @@ export function autoInstalls(kind: Install, platform = process.platform): boolea
 
 export type Notice = { key: string; version: string; before: string; after: string };
 
-export function notice(state: UpdateState, kind: Install, now: number, current = version): Notice | null {
-  if (state.updated && state.updated === current && state.updatedAt !== undefined && now - state.updatedAt < DAY) {
-    return { key: `updated ${current}`, version: current, before: "Figxit updated to ", after: ". Open a new terminal to use it." };
-  }
-  if (state.latest && VERSION.test(state.latest) && newer(state.latest, current)) {
-    return { key: state.latest, version: state.latest, before: "Figxit ", after: ` is out: ${upgradeCommand(kind)}` };
-  }
-  return null;
-}
-
 export async function check(now: number, base = releaseBase(), file = stateFile()): Promise<UpdateState> {
   const state = readState(file);
   const mode = settings().updates.value;
