@@ -44,6 +44,14 @@ No row is selected, so the typed line runs as it is:
 
 There is no "run as typed" row.
 
+## Which row is selected
+
+Enter never runs something you didn't type or pick:
+
+- **The current word is empty** (after a space, or a complete command): no row is selected. Enter runs the line as typed and Down selects the first row. After a space Tab inserts the first row; on a complete command Tab adds the space.
+- **At least one letter of the word is typed:** the best match is selected, so `cargo a` then Enter inserts `add`.
+- **Production rows:** a selected production row inserts on Enter and never runs.
+
 ## When no list shows
 
 - Nothing is typed.

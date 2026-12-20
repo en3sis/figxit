@@ -217,7 +217,7 @@ function hide(s: Session) {
 }
 
 function chosen(s: Session, item: Candidate | undefined): boolean {
-  return item !== undefined && (s.navigated || (!s.whole && Boolean(item.run || item.likely || (item.pick && s.remove > 0))));
+  return item !== undefined && (s.navigated || (!s.whole && s.remove > 0 && Boolean(item.run || item.likely || item.pick)));
 }
 
 function follow(s: Session) {
