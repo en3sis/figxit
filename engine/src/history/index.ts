@@ -11,6 +11,7 @@ export interface TokenStat {
   score: number;
   count: number;
   local: number;
+  near: number;
   failed: number;
 }
 
@@ -173,7 +174,7 @@ export class History {
       const near = repo ? child.places?.get(repo) : undefined;
       const local = here ? value(here, fade) : 0;
       const score = value(child.all, fade) + (repo ? 2 * (near ? value(near, fade) : 0) + 8 * local : 10 * local);
-      stats.set(token, { score, count: child.all.count, local: here?.count ?? 0, failed: child.failed });
+      stats.set(token, { score, count: child.all.count, local: here?.count ?? 0, near: near?.count ?? here?.count ?? 0, failed: child.failed });
     }
     return stats;
   }

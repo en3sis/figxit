@@ -95,6 +95,7 @@ test("a command used in this folder, then one used in this repository, ranks abo
   history.add("make test", "/repo/web", now - DAY, 0, "/repo");
   history.add("make build", "/repo/api", now - DAY, 0, "/repo");
   expect(ranked(history, ["make"], "/repo/web", "/repo")).toEqual(["test", "build", "lint"]);
+  expect(history.nextTokens(["make"], "/repo/web", "/repo").get("build")).toMatchObject({ count: 1, local: 0, near: 1 });
   const fresh = new History();
   for (let i = 0; i < 3; i++) fresh.add("git stash", "/p", now - 200 * DAY - i, 0, null);
   fresh.add("git switch", "/p", now - DAY, 0, null);
