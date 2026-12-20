@@ -245,6 +245,12 @@ describe("the inline list", () => {
     expect(footOf("logo", "ascii")).toStartWith(">=   1/4");
   });
 
+  test("the logo's bars are drawn in a lighter tone of the accent than the chevron", () => {
+    const text = frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, badge: "logo", palette: brand("true", "light", true) });
+    expect(text).toContain("38;2;255;255;255m❯");
+    expect(text).toContain("38;2;127;170;255m≡");
+  });
+
   test("with hints off there is no footer", () => {
     const screen = drawn(ROWS, 0, { hints: false }, ["$"], [0, 1]);
     expect(screen.text(5)).toContain("clean");
@@ -461,9 +467,9 @@ describe("figxit config", () => {
 describe("the colors of the inline list", () => {
   const COLORS = 'accent = "#89b4fa"\nselection = "#45475a"\nforeground = "#cdd6f4"\nbright_foreground = "#ffffff"\ndark_foreground = "#7f849c"\nred = "#f38ba8"\nmode = "dark"\n';
 
-  test("en3sis: surface-muted panel, accent band, faint rules and a blue FIGXIT badge with white text", () => {
-    expect(brand("true", "light", true)).toMatchObject({ panel: "48;2;243;244;248", band: "48;2;228;236;255", faint: "38;2;211;214;222", accent: "38;2;23;100;255", badge: "1;48;2;23;100;255;38;2;255;255;255", dim: "38;2;108;112;122", danger: "38;2;217;45;32" });
-    expect(brand("true", "dark", true)).toMatchObject({ panel: "48;2;22;24;29", band: "48;2;26;37;68", faint: "38;2;44;48;57", accent: "38;2;77;139;255", dim: "38;2;138;143;153", danger: "38;2;255;107;94" });
+  test("en3sis is drawn like an Omarchy theme: surface-muted panel, accent band, a blue FIGXIT badge and logo bars in a lighter blue", () => {
+    expect(brand("true", "light", true)).toMatchObject({ panel: "48;2;243;244;248", band: "48;2;199;215;249", accent: "38;2;23;100;255", badge: "1;48;2;23;100;255;38;2;255;255;255", logo: "38;2;127;170;255", dim: "38;2;103;105;108", danger: "38;2;217;45;32" });
+    expect(brand("true", "dark", true)).toMatchObject({ panel: "48;2;22;24;29", band: "48;2;33;47;74", accent: "38;2;77;139;255", dim: "38;2;162;163;165", danger: "38;2;255;107;94" });
     expect(brand("256", "light").badge).toBe("1;48;5;27;38;5;231");
   });
 
@@ -512,7 +518,7 @@ describe("the colors of the inline list", () => {
     expect(palette({ theme: "en3sis", depth: "true", tint: true }, () => null)).toMatchObject({ accent: "34", danger: "31", badge: "1;7" });
     expect(palette({ theme: "en3sis", depth: "true", tint: true }, () => null)).toMatchObject({ panel: "", band: "" });
     expect(palette({ theme: "en3sis", depth: "basic", background: "dark", tint: true }, () => null)).toMatchObject({ panel: "", band: "" });
-    expect(palette({ theme: "en3sis", depth: "true", background: "dark" }, () => null)).toMatchObject({ panel: "", band: "48;2;26;37;68" });
+    expect(palette({ theme: "en3sis", depth: "true", background: "dark" }, () => null)).toMatchObject({ panel: "", band: "48;2;33;47;74" });
     expect(palette({ theme: "auto", depth: "true" }, () => parseColors(TOKYO_FULL)).panel).toBe("");
     expect(palette({ theme: "en3sis", depth: "256", background: "dark", tint: true }, () => null).panel).toBe(`48;5;${nearest256("#16181d")}`);
   });
@@ -740,7 +746,7 @@ describe("the same at every width", () => {
     const footer = (selected: number) => strip(listOf(rows, selected, { palette: brand("true"), cols: 50, rows: 10 }).at(-2)!);
     expect(footer(0)).toBe("   FIGXIT   1/2   tab · enter insert · esc");
     expect(footer(1)).toBe("   FIGXIT   2/2   tab · enter · esc");
-    expect(listOf(rows, 0, { palette: brand("true", "light", true), cols: 50, rows: 10 }).find((line) => line.includes("FIGXIT"))).toContain(`\x1b[1menter\x1b[0m\x1b[48;2;243;244;248m\x1b[38;2;108;112;122m insert`);
+    expect(listOf(rows, 0, { palette: brand("true", "light", true), cols: 50, rows: 10 }).find((line) => line.includes("FIGXIT"))).toContain(`\x1b[1menter\x1b[0m\x1b[48;2;243;244;248m\x1b[38;2;103;105;108m insert`);
   });
 
   test("the count counts rows only: the last of five reads 5/5", () => {
@@ -869,8 +875,8 @@ describe("the preview after the cursor", () => {
   });
 
   test("uses the muted color of the theme, and fg=8 without one", () => {
-    expect(previewStyle(brand("true", "light", true).dim)).toBe("fg=#6c707a");
-    expect(previewStyle(brand("256", "dark", true).dim)).toBe(`fg=${nearest256("#8a8f99")}`);
+    expect(previewStyle(brand("true", "light", true).dim)).toBe("fg=#67696c");
+    expect(previewStyle(brand("256", "dark", true).dim)).toBe(`fg=${nearest256("#a2a3a5")}`);
     expect(previewStyle(brand("basic").dim)).toBe("fg=8");
     expect(previewStyle(palette({ theme: "terminal", depth: "true", background: "dark", tint: true }, () => null).dim)).toBe("fg=8");
   });

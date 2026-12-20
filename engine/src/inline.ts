@@ -145,12 +145,14 @@ const EDGE = 2;
 const GAP = 3;
 const MARK = 4;
 const DETAIL_MIN = 12;
-function badgeText(look: Pick<Look, "badge" | "icons">): string {
-  const logo = look.icons === "ascii" ? ">=" : "❯≡";
-  const badge = look.badge ?? "logo-name";
-  if (badge === "none") return "";
-  if (badge === "logo") return ` ${logo} `;
-  return badge === "name" ? " FIGXIT " : ` ${logo} FIGXIT `;
+export function badge(look: Pick<Look, "badge" | "icons" | "palette">): [string, number] {
+  const kind = look.badge ?? "logo-name";
+  if (kind === "none") return ["", 0];
+  const colors = look.palette;
+  const [chevron, bars] = look.icons === "ascii" ? [">", "="] : ["❯", "≡"];
+  const logo = `${seg(chevron, colors.badge, "")}${seg(bars, join(colors.badge, colors.logo), "")}`;
+  const parts = kind === "name" ? [seg(" FIGXIT ", colors.badge, "")] : [seg(" ", colors.badge, ""), logo, seg(kind === "logo" ? " " : " FIGXIT ", colors.badge, "")];
+  return [parts.join(""), kind === "name" ? 8 : kind === "logo" ? 4 : 11];
 }
 
 const join = (...codes: string[]) => codes.filter(Boolean).join(";");
@@ -262,32 +264,50 @@ function noteLine(look: Look, note: string, width: number): string {
   return `${seg(" ".repeat(LEFT), "", look.palette.panel)}${seg(text, look.palette.dim, look.palette.panel)}${fill(sgr(look.palette.panel), width - LEFT - Bun.stringWidth(text))}`;
 }
 
-export function footer(look: Look, place: Place, caution: boolean, width: number): string {
+function hintText(look: Look, groups: [string, string][]): [string, number] {
   const colors = look.palette;
   const panel = colors.panel;
   const between = look.icons === "nerd" ? "  " : ` ${DOT[look.icons === "ascii" ? 1 : 0]} `;
   const dot = seg(between, colors.faint, panel);
-  const groups = keyGroups(look, caution);
   const keyTone = join("1", colors.text);
-  const short = groups.slice(1).map(([key, action], at): [string, string] => [key, at === 1 && caution ? action : ""]);
-  const hint = (list: [string, string][]): [string, number] => [
-    list.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot),
-    list.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + action.length : 0), 0) + (list.length - 1) * between.length,
+  return [
+    groups.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot),
+    groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + Bun.stringWidth(action) : 0), 0) + (groups.length - 1) * between.length,
   ];
+}
+
+export function keyBar(look: Look, groups: [string, string][], width: number): string {
+  const panel = look.palette.panel;
+  const [mark, size] = badge(look);
+  const [hints, room] = hintText(look, groups);
+  const fits = size + (size ? 2 : 0) + room <= width;
+  const used = size + (size && fits ? 2 : 0) + (fits ? room : 0);
+  return `${mark}${fits ? `${size ? seg("  ", "", panel) : ""}${hints}` : ""}${fill(sgr(panel), width - used)}`;
+}
+
+export function keyName(icons: Look["icons"], key: "move" | "tab" | "enter" | "esc"): string {
+  return KEYS[icons][["move", "tab", "enter", "esc"].indexOf(key)]!;
+}
+
+export function footer(look: Look, place: Place, caution: boolean, width: number): string {
+  const colors = look.palette;
+  const panel = colors.panel;
+  const groups = keyGroups(look, caution);
+  const short = groups.slice(1).map(([key, action], at): [string, string] => [key, at === 1 && caution ? action : ""]);
   const none: [string, number] = ["", 0];
-  const [full, brief, last] = [hint(groups), hint(short), hint([groups[2]!])];
+  const [full, brief, last] = [hintText(look, groups), hintText(look, short), hintText(look, [groups[2]!])];
   const marks = place.update ? updateMarks(look.icons, place.update) : null;
   const forms: [string, [string, number]][] = marks
     ? [[marks[0], full], [marks[0], brief], [marks[1], brief], ...(caution ? ([[marks[1], last], ["", brief], ["", last]] as [string, [string, number]][]) : [[marks[1], none] as [string, [string, number]]]), ["", none]]
     : [["", full], ["", brief], ...(caution ? [["", last] as [string, [string, number]]] : []), ["", none]];
   const count = counter(place);
-  const badge = badgeText(look);
-  const lead = LEFT + (badge ? Bun.stringWidth(badge) + 2 : 0) + count.length;
+  const [shownBadge, badgeWidth] = badge(look);
+  const lead = LEFT + (badgeWidth ? badgeWidth + 2 : 0) + count.length;
   const fits = ([mark, [, size]]: [string, [string, number]]) => lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (size ? GAP + size : 0) <= width - EDGE;
   const [mark, [hints, size]] = forms.find(fits) ?? ["", none];
   const markTone = place.update?.state === "available" ? colors.accent : colors.dim;
   const used = lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (hints ? GAP + size : 0);
-  const text = `${seg(" ".repeat(LEFT), "", panel)}${badge ? seg(badge, colors.badge, "") + seg("  ", "", panel) : ""}${seg(count, colors.text, panel)}${mark ? seg("  ", "", panel) + seg(mark, markTone, panel) : ""}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
+  const text = `${seg(" ".repeat(LEFT), "", panel)}${badgeWidth ? shownBadge + seg("  ", "", panel) : ""}${seg(count, colors.text, panel)}${mark ? seg("  ", "", panel) + seg(mark, markTone, panel) : ""}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
   return `${text}${fill(sgr(panel), width - used)}`;
 }
 

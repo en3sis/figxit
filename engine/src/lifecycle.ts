@@ -67,12 +67,12 @@ export async function askAccess(): Promise<void> {
 }
 
 export async function statusLine(): Promise<string> {
-  if (!(await reachable(ENGINE_SOCK))) return "! engine not running, open a new terminal to start it";
+  if (!(await reachable(ENGINE_SOCK))) return "! Engine not running · open a new terminal to start it";
   let shells = 0;
   try {
     shells = Number(readFileSync(join(dirname(ENGINE_SOCK), "shells"), "utf8")) || 0;
   } catch {}
-  return `✓ engine running · ${shells} shell${shells === 1 ? "" : "s"} connected · v${version}`;
+  return `✓ Engine running · ${shells} shell${shells === 1 ? "" : "s"} · v${version}`;
 }
 
 async function allowAccess(wait: boolean): Promise<boolean> {

@@ -1,6 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import EN3SIS_DARK from "./themes/en3sis-dark.toml" with { type: "text" };
+import EN3SIS_LIGHT from "./themes/en3sis-light.toml" with { type: "text" };
 
 export interface Palette {
   select: string;
@@ -12,6 +14,7 @@ export interface Palette {
   band: string;
   accent: string;
   badge: string;
+  logo: string;
   folder: string;
   files?: Record<string, string>;
 }
@@ -22,10 +25,7 @@ export type Depth = "true" | "256" | "basic";
 
 const BLUE = "#1764ff";
 const WHITE = "#ffffff";
-const EN3SIS = {
-  light: { panel: "#f3f4f8", band: "#e4ecff", accent: "#1764ff", muted: "#6c707a", faint: "#d3d6de", red: "#d92d20" },
-  dark: { panel: "#16181d", band: "#1a2544", accent: "#4d8bff", muted: "#8a8f99", faint: "#2c3039", red: "#ff6b5e" },
-};
+const EN3SIS = { light: parseColors(EN3SIS_LIGHT), dark: parseColors(EN3SIS_DARK) };
 const GRAYS = { light: { panel: 255, band: 253 }, dark: { panel: 235, band: 237 } };
 
 function rgb(hex: string): [number, number, number] | null {
@@ -104,30 +104,18 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
     accent: paint(accent, 38, depth) || brand(depth).accent,
     folder: paint(colors.color4 ?? colors.blue ?? accent, 38, depth) || "34",
     badge: paint(accent, 48, depth) ? join("1", paint(accent, 48, depth), paint(colors.background ?? "#000000", 38, depth)) : brand(depth).badge,
+    logo: accent ? paint(mix(accent, colors.background ?? "#000000", 0.45), 38, depth) : "",
   };
 }
 
 function fallback(depth: Depth, select: string): Palette {
-  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7", folder: "34" };
+  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7", logo: "", folder: "34" };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {
   if (depth === "basic") return fallback(depth, "44;37");
-  const select = `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`;
-  if (!background) return fallback(depth, select);
-  const colors = EN3SIS[background];
-  return {
-    select,
-    text: "",
-    dim: paint(colors.muted, 38, depth),
-    faint: paint(colors.faint, 38, depth),
-    danger: paint(colors.red, 38, depth),
-    panel: tint ? paint(colors.panel, 48, depth) : "",
-    band: paint(colors.band, 48, depth),
-    accent: paint(colors.accent, 38, depth),
-    folder: paint(colors.accent, 38, depth),
-    badge: `1;${paint(colors.accent, 48, depth)};${paint(WHITE, 38, depth)}`,
-  };
+  if (!background) return fallback(depth, `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`);
+  return themed(EN3SIS[background], depth, tint);
 }
 
 export function foreground(code: string): string {

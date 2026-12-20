@@ -1,0 +1,13 @@
+mode = "dark"
+
+accent = "#4d8bff"
+selection = "#1764ff"
+
+background = "#0a0c0e"
+lighter_background = "#16181d"
+
+dark_foreground = "#a2a3a5"
+bright_foreground = "#ffffff"
+
+red = "#ff6b5e"
+blue = "#4d8bff"

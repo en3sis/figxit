@@ -34,7 +34,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
 - **Footer:** 2 spaces, the badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys in bold ink, actions muted and never bold. The keys follow the icon set, so the footer has the same weight as the rows. With `nerd` they are Nerd keyboard glyphs (`U+F0DC` up and down, `U+F0312` tab, `U+F0311` return, `U+F12B7` esc), 2 spaces apart. With `unicode` and `ascii` they are words (`↑↓`, `tab`, `enter`, `esc`, and `Up/Down` in ascii) with a faint `·` between hints, because Unicode has no heavy tab or esc symbol. When the full hints don't fit, it shows `tab · enter · esc` (the three glyphs in Nerd mode) with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone; other rows show no hints.
-- **Badge:** the logo, a chevron and three bars, drawn as `❯≡` (`>=` with ASCII icons), then `FIGXIT`, as ` ❯≡ FIGXIT `. The `badge` setting picks `logo-name` (the default), `logo` (` ❯≡ `), `name` (` FIGXIT `) or `none`, where the count starts the footer.
+- **Badge:** the logo, a chevron and three bars, drawn as `❯≡` (`>=` with ASCII icons), then `FIGXIT`, as ` ❯≡ FIGXIT `. As in the app icon, the logo has two tones: the chevron in the badge text color, the bars in the accent mixed 45% toward the theme background. With one-tone badges (reverse video), both are the badge text color. The `badge` setting picks `logo-name` (the default), `logo` (` ❯≡ `), `name` (` FIGXIT `) or `none`, where the count starts the footer.
 - **Update:** updates never print at the prompt; the footer carries them, 2 spaces after the count, not bold.
   - **Available** (`updates = notify`, a Homebrew install, or `auto` before the update is applied): a box, the version and `available`, in the accent: `▣ v2.1.0 available`.
   - **Updated** (after `auto` applied it): `▣ updated to v2.1.0`, muted, on the first 3 list opens within a day of the update.
@@ -104,15 +104,16 @@ Group headers and production rows never depend on the theme, the panel setting o
 
 | Mode | Panel | Band | Accent | Muted / faint | Red |
 | --- | --- | --- | --- | --- | --- |
-| en3sis light | `#f3f4f8` | `#e4ecff` | `#1764ff` | `#6c707a` / `#d3d6de` | `#d92d20` |
-| en3sis dark | `#16181d` | `#1a2544` | `#4d8bff` | `#8a8f99` / `#2c3039` | `#ff6b5e` |
+| en3sis light | `#f3f4f8` | `#c7d7f9` | `#1764ff` | `#67696c` / `#adafb2` | `#d92d20` |
+| en3sis dark | `#16181d` | `#212f4a` | `#4d8bff` | `#a2a3a5` / `#5c5e61` | `#ff6b5e` |
 | Omarchy | `lighter_background` | `accent` mixed 20% into the panel | `accent` | `color8` (or `dark_foreground`), raised to 4.5:1 on the panel / muted mixed 50% into the panel | `color1` (or `red`) |
 | `theme = terminal`, background known | 256-color gray 255 light / 235 dark | gray 253 / 237 | ANSI blue (34) | dim (2) / bright black (90) | ANSI red (31) |
 | `panel = none` | none | as the theme | as the theme | as the theme | as the theme |
 | Unknown background or 8 colors | none | none: bar plus bold | ANSI blue (34) | dim (2) | ANSI red (31) |
 
-- Ink is the terminal foreground, or `foreground` on Omarchy.
-- Badge: accent fill with bold text, white for en3sis, `background` for Omarchy. With an unknown background, on 8 colors and in the terminal theme it is reverse video (7) and bold, so it uses the terminal's own ink and background and always has contrast.
+- en3sis is an Omarchy-format theme, `engine/src/themes/en3sis-light.toml` and `en3sis-dark.toml`, with values from the en3sis design tokens. It goes through the same rules as an Omarchy theme, so the en3sis rows above are those rules applied to its files.
+- Ink is the terminal foreground, or `foreground` on Omarchy. The en3sis files set no `foreground`, so en3sis keeps the terminal's ink.
+- Badge: accent fill with bold text in the theme's `background` (white for en3sis light). With an unknown background, on 8 colors and in the terminal theme it is reverse video (7) and bold, so it uses the terminal's own ink and background and always has contrast.
 - en3sis light or dark comes from `COLORFGBG`, else from the terminal's reply to an OSC 11 query (zsh and bash ask once per shell). Omarchy colors come from `~/.local/state/omarchy/current/theme/colors.toml`. Without truecolor, each color maps to the nearest 256-color index.
 - The Linux console uses ASCII: `|` for the bar, `-` for rules, `.` between hints, `~` for a cut, `Up/Down` for the arrows.
 
@@ -121,7 +122,7 @@ Group headers and production rows never depend on the theme, the panel setting o
 While the list is open in zsh, the rest of the selected name shows after the cursor in the muted color, like an autosuggestion. Typing `make re` with `release` selected shows `make re▊lease`, with `lease` muted. The cursor stays right after the typed text and never moves to the end of the preview.
 
 - Only when the name starts with the typed word. Fuzzy matches and download rows show none.
-- Color: the theme's muted color (`fg=#6c707a` for en3sis light, the nearest index on 256 colors), and `fg=8` where the muted color is dim (2), since zsh highlighting has no dim.
+- Color: the theme's muted color (`fg=#67696c` for en3sis light, the nearest index on 256 colors), and `fg=8` where the muted color is dim (2), since zsh highlighting has no dim.
 - It replaces a zsh-autosuggestions suggestion while the list is open and puts it back when the list closes with the line unchanged.
 - Typing the next letter of the preview keeps the rest of it at once, before the engine answers. Any other edit clears it.
 - It never wraps: it is cut to the space left on the line.

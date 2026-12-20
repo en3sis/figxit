@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { ICONS } from "./brands";
 import { settings, setSetting, unsetSetting, type Key } from "./config";
-import { body, type Look as ListLook, type Row } from "./inline";
+import { body, keyBar, keyName, type Look as ListLook, type Row } from "./inline";
 import { omarchyColors, palette, type Background, type Palette } from "./palette";
 import { tilde } from "./paths";
 import type { Io } from "./prompt";
@@ -55,10 +55,10 @@ function current(key: Key): string {
 
 export function themeNote(value: string): string {
   const omarchy = omarchyColors() !== null;
-  if (value === "auto") return omarchy ? "uses the Omarchy theme" : "uses en3sis, no Omarchy theme found";
-  if (value === "omarchy") return omarchy ? "follows the Omarchy theme" : "no Omarchy theme found, shows en3sis";
-  if (value === "terminal") return "the terminal's own colors";
-  return "Figxit's colors";
+  if (value === "auto") return omarchy ? "Colors of the current Omarchy theme" : "en3sis colors, since no Omarchy theme is set";
+  if (value === "omarchy") return omarchy ? "Colors of the current Omarchy theme" : "No Omarchy theme is set, so en3sis colors";
+  if (value === "terminal") return "The 16 colors of your terminal";
+  return "Blue accent on a gray panel";
 }
 
 function sections(deps: MenuDeps, state: State): Section[] {
@@ -71,46 +71,48 @@ function sections(deps: MenuDeps, state: State): Section[] {
   const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Simple", ascii: "ASCII" };
   const ENTER = { run: "Runs the line", insert: "Inserts the row" };
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
+  const iconsInUse = ICON_SETS[iconSet(current("icons"), false, () => nerd)];
+  const themeInUse = current("theme") === "terminal" ? "terminal" : current("theme") !== "en3sis" && omarchyColors() ? "Omarchy" : "en3sis";
+  const count = patterns().length;
   const loaded = state.shells.filter((shell) => shell.found && !shell.stale).map((shell) => shell.name);
   const stale = state.shells.some((shell) => shell.stale);
-  const ignore = settings()["history-ignore"].value;
   const all: Section[] = [
     {
       name: "Shells",
       items: state.shells.map((shell): Item => ({ kind: "shell", shell })),
-      summary: stale ? "! a line points to a missing figxit" : loaded.length ? `${loaded.join(", ")} load${loaded.length === 1 ? "s" : ""} figxit` : "no shell loads figxit",
+      summary: stale ? "! A shell line points to a missing figxit" : loaded.length ? `${list(loaded)} load${loaded.length === 1 ? "s" : ""} Figxit` : "No shell loads Figxit",
       problem: stale || loaded.length === 0,
     },
     {
       name: "Look",
       items: [
-        value("ui", "List style", UI, (ui) => (ui === "inline" ? "under the prompt, works over SSH and in tmux" : (process.platform === "linux" && popupNote(process.platform)) || "a floating list at the cursor")),
+        value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt. Works over SSH and in tmux" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor, drawn by the Figxit app")),
         value("theme", "Theme", THEMES, themeNote),
         value("icons", "Icons", ICON_SETS, (icons) =>
-          icons === "auto" ? (nerd ? "Nerd Font icons, a Nerd Font was found" : "simple symbols, no Nerd Font found") : icons === "nerd" && !nerd ? "needs a Nerd Font, none found" : icons === "ascii" ? "for basic terminals" : "",
+          icons === "auto" ? (nerd ? "Nerd Font icons, since a Nerd Font is installed" : "Simple symbols, since no Nerd Font is installed") : icons === "nerd" ? (nerd ? "Icons from your Nerd Font" : "Needs a Nerd Font, and none is installed") : icons === "ascii" ? "Plain letters, for basic terminals" : "Symbols that every font has",
         ),
-        value("panel", "Panel", { tint: "Tint", none: "None" }, () => "background behind the list"),
-        value("hints", "Key hints", ON_OFF, () => "keys under the list"),
-        value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, () => "before the count under the list"),
-        value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "follows the terminal height" : "rows at most")),
-        value("preview", "Preview", ON_OFF, () => "rest of the selected name after the cursor, zsh"),
+        value("panel", "Panel", { tint: "Tint", none: "None" }, (panel) => (panel === "tint" ? "Shaded background behind the list" : "No background behind the list")),
+        value("hints", "Key hints", ON_OFF, (hints) => (hints === "on" ? "Keys and what they do, under the list" : "No keys under the list")),
+        value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, (badge) => (badge === "none" ? "Nothing before the count under the list" : "Shown before the count under the list")),
+        value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the terminal height, at least 8" : `${rows} rows at most`)),
+        value("preview", "Preview", ON_OFF, (preview) => (preview === "on" ? "Shows the rest of the selected name after the cursor, in zsh" : "Nothing after the cursor")),
       ],
-      summary: `${shown("ui", UI)} · ${shown("theme", THEMES)} theme · ${shown("icons", ICON_SETS)} icons`,
+      summary: `${shown("ui", UI)} list, ${themeInUse} colors, ${iconsInUse === "Simple" ? "simple" : iconsInUse} icons`,
     },
     {
       name: "Keys",
-      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "on a selected row: insert it, then run" : "on a selected row: insert it only"))],
-      summary: `Enter ${shown("enter", ENTER).toLowerCase()}`,
+      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the selected row and runs the line" : "Inserts the selected row. Enter again runs it"))],
+      summary: current("enter") === "run" ? "Enter runs the selected row" : "Enter inserts the selected row",
     },
     {
       name: "History",
-      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "orders the list by what you run" : "nothing is recorded")), { kind: "text", key: "history-ignore", label: "Never record" }],
-      summary: `${current("history") === "on" ? "Recording" : "Not recording"}${ignore ? `, never ${ignore}` : ""}`,
+      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "Commands you run move up the list" : "Records nothing new. What is stored still orders the list")), { kind: "text", key: "history-ignore", label: "Never record" }],
+      summary: `${current("history") === "on" ? "Records commands" : "Records nothing new"}${count ? `, skips ${count} pattern${count === 1 ? "" : "s"}` : ""}`,
     },
     {
       name: "Updates",
-      items: [value("updates", "Updates", UPDATES, (mode) => (mode === "notify" ? "says at the prompt when one is out" : mode === "auto" ? "installs in the background" : "never checks"))],
-      summary: shown("updates", UPDATES),
+      items: [value("updates", "Updates", UPDATES, (mode) => (mode === "notify" ? "Tells you at the prompt when a new version is out" : mode === "auto" ? "Installs new versions in the background" : "Never checks for new versions"))],
+      summary: current("updates") === "notify" ? "Tells you when one is out" : current("updates") === "auto" ? "Installs them in the background" : "Never checks",
     },
   ];
   if (popup) {
@@ -120,16 +122,46 @@ function sections(deps: MenuDeps, state: State): Section[] {
       items: [
         { kind: "check", label: "App", check: "helper" },
         ...(process.platform === "darwin" ? [{ kind: "check", label: "Accessibility", check: "access" } as Item] : []),
-        value("popup-theme", "Popup theme", { system: "System", light: "Light", dark: "Dark" }),
-        value("compact", "Compact rows", ON_OFF),
-        value("editor-terminals", "Editor terminals", ON_OFF, () => "VS Code, Cursor and other Electron apps"),
-        value("zed-terminals", "Zed terminals", ON_OFF, () => "Zed and Herdr.app"),
+        value("popup-theme", "Popup theme", { system: "System", light: "Light", dark: "Dark" }, (theme) => (theme === "system" ? "Light or dark, as the system is" : `Always ${theme}`)),
+        value("compact", "Compact rows", ON_OFF, (compact) => (compact === "on" ? "Smaller rows" : "Regular rows")),
+        value("editor-terminals", "Editor terminals", ON_OFF, (on) => (on === "on" ? "Finds the terminal in VS Code, Cursor and other Electron apps" : "No list in VS Code, Cursor and other Electron apps")),
+        value("zed-terminals", "Zed terminals", ON_OFF, (on) => (on === "on" ? "Finds the cursor in Zed and Herdr.app" : "No list in Zed and Herdr.app")),
       ],
-      summary: helperDown ? "! the app is not running" : state.access === "off" ? "! Accessibility is not allowed" : state.helper === "starting" ? "starting the app" : "app running",
+      summary: helperDown ? "! The Figxit app is not running" : state.access === "off" ? "! Accessibility is not allowed" : state.helper === "starting" ? "Starting the Figxit app" : "The Figxit app is running",
       problem: helperDown || state.access === "off",
     });
   }
   return all;
+}
+
+function cut(text: string, width: number): string {
+  if (Bun.stringWidth(text) <= width) return text;
+  let out = "";
+  let used = 0;
+  for (const part of text.split(/(\x1b\[[0-9;?]*[A-Za-z])/)) {
+    if (part.startsWith("\x1b[")) {
+      out += part;
+      continue;
+    }
+    for (const char of part) {
+      const size = Bun.stringWidth(char);
+      if (used + size > width - 1) return `${out}…\x1b[0m`;
+      out += char;
+      used += size;
+    }
+  }
+  return out;
+}
+
+function fitted(text: string, room: number): string {
+  const parts = text.split(" · ");
+  while (parts.length > 1 && Bun.stringWidth(parts.join(" · ")) > room) parts.pop();
+  const kept = parts.join(" · ");
+  return Bun.stringWidth(kept) <= room ? kept : "";
+}
+
+function list(names: string[]): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 function patterns(): string[] {
@@ -138,12 +170,12 @@ function patterns(): string[] {
 
 export function skips(pattern: string): string {
   const parts = pattern.split("*");
-  if (parts.length === 1) return `skips lines that contain "${pattern}"`;
-  if (parts.every((part) => part === "")) return "skips every line";
-  if (parts.length === 2 && parts[1] === "") return `skips lines that start with "${parts[0]}"`;
-  if (parts.length === 2 && parts[0] === "") return `skips lines that end with "${parts[1]}"`;
-  if (parts.length === 3 && parts[0] === "" && parts[2] === "") return `skips lines that contain "${parts[1]}"`;
-  return `skips lines like "${pattern}", where * is anything`;
+  if (parts.length === 1) return `Skips lines that contain "${pattern}"`;
+  if (parts.every((part) => part === "")) return "Skips every line";
+  if (parts.length === 2 && parts[1] === "") return `Skips lines that start with "${parts[0]}"`;
+  if (parts.length === 2 && parts[0] === "") return `Skips lines that end with "${parts[1]}"`;
+  if (parts.length === 3 && parts[0] === "" && parts[2] === "") return `Skips lines that contain "${parts[1]}"`;
+  return `Skips lines like "${pattern}", where * is anything`;
 }
 
 function paint(color: boolean) {
@@ -155,9 +187,9 @@ function pad(text: string, width: number): string {
 }
 
 function shellRow(shell: Shell): { mark: boolean; note: string } {
-  if (shell.old) return { mark: false, note: "too old" };
-  if (shell.stale) return { mark: true, note: "points to a missing figxit, space to fix" };
-  return shell.found ? { mark: true, note: "loaded, space to remove" } : { mark: false, note: "off, space to add" };
+  if (shell.old) return { mark: false, note: "Too old for Figxit" };
+  if (shell.stale) return { mark: true, note: "Points to a missing figxit. Space fixes it" };
+  return shell.found ? { mark: true, note: "Loads Figxit. Space removes it" } : { mark: false, note: "Off. Space adds it" };
 }
 
 function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (code: string, text: string) => string): string {
@@ -172,27 +204,27 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     const value = current(item.key);
     const name = item.names[value] ?? value;
     const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
-    const note = all[item.key].source === "env" ? `set by FIGXIT_${item.key.toUpperCase()}, which wins` : here && item.key === "theme" ? `${item.note(value)}. ←→ recolors this screen` : item.note(value);
+    const note = all[item.key].source === "env" ? `FIGXIT_${item.key.toUpperCase()} sets this and wins over the config` : item.note(value);
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
   if (item.kind === "text") {
     const count = patterns().length;
     const value = count === 0 ? "Nothing" : count === 1 ? "1 pattern" : `${count} patterns`;
-    const note = count === 0 ? "enter to add commands to skip, like vault *" : patterns().join(", ");
+    const note = count === 0 ? "Lines to keep out of the history, like vault *" : patterns().join(", ");
     return `${mark} ${pad(item.label, LABEL)}${p("1", value)}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
   }
   const [ok, value, note] =
     item.check === "helper"
       ? state.helper === "running"
-        ? [true, "Running", ""]
+        ? [true, "Running", "Draws the list"]
         : state.helper === "starting"
           ? [null, "Starting", ""]
-          : [false, "Not running", state.helper ? `${state.helper}. enter to try again` : "enter to start it"]
+          : [false, "Not running", state.helper ? `${state.helper}. Enter tries again` : "Enter starts it"]
       : state.access === "allowed"
-        ? [true, "Allowed", "split panes and editors work"]
+        ? [true, "Allowed", "The list finds split panes and editor terminals"]
         : state.access === "waiting"
-          ? [null, "Waiting", "turn on Figxit in System Settings > Privacy & Security > Accessibility"]
-          : [false, "Not allowed", "needed in split panes and editors. enter to open System Settings"];
+          ? [null, "Waiting", "Turn on Figxit in System Settings > Privacy & Security > Accessibility"]
+          : [false, "Not allowed", "Needed for split panes and editor terminals. Enter opens System Settings"];
   const sign = ok === true ? p(colors.accent, "✓") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
   return `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
 }
@@ -206,18 +238,18 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const list = sections(deps, state);
   const open = state.open === null ? null : list[state.open] ?? null;
   const fixes = list.filter((section) => section.problem).length;
-  const status = fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status;
-  const title = open ? `${p("1", "figxit setup")} ${p(colors.dim, "›")} ${p("1", open.name)}` : p("1", "figxit setup");
-  const titleWidth = Bun.stringWidth(open ? `figxit setup › ${open.name}` : "figxit setup");
+  const trail = open ? (state.ignore.open ? [open.name, "Never record"] : [open.name]) : [];
+  const path = ["figxit setup", ...trail];
+  const title = path.map((part) => p("1", part)).join(` ${p(colors.dim, "›")} `);
+  const titleWidth = Bun.stringWidth(path.join(" › "));
+  const status = fitted(fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status, width - titleWidth - 2);
   const out: { text: string; band: boolean }[] = [
     { text: `${title}${" ".repeat(Math.max(2, width - titleWidth - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false },
     { text: "", band: false },
   ];
   if (open && state.ignore.open) {
-    const path = `${p("1", "figxit setup")} ${p(colors.dim, "›")} ${p("1", "History")} ${p(colors.dim, "›")} ${p("1", "Never record")}`;
-    out[0] = { text: `${path}${" ".repeat(Math.max(2, width - Bun.stringWidth("figxit setup › History › Never record") - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false };
-    out.push({ text: p(colors.dim, "Lines that match are never stored. Tokens, passwords and keys in a line are never stored anyway."), band: false });
-    out.push({ text: p(colors.dim, "* matches anything. Without *, a pattern skips every line that contains it."), band: false });
+    out.push({ text: p(colors.dim, "Commands that match a pattern are not stored. Lines with tokens, passwords or keys are never stored."), band: false });
+    out.push({ text: p(colors.dim, "* matches anything. A pattern without * skips every line that contains it."), band: false });
     out.push({ text: "", band: false });
     const list = patterns();
     const rows = state.ignore.edit === list.length ? [...list, ""] : list;
@@ -226,7 +258,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       const mark = here ? p(colors.accent, "›") : " ";
       if (state.ignore.edit === index) {
         const typed = state.editing ?? "";
-        out.push({ text: `${mark} ${typed}${p(colors.accent, "▏")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? skips(typed.trim()) : "type a pattern")}`, band: here });
+        out.push({ text: `${mark} ${typed}${p(colors.accent, "▏")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? skips(typed.trim()) : "Type a pattern")}`, band: here });
       } else out.push({ text: `${mark} ${p("1", pad(pattern, LABEL + 2))}  ${p(colors.dim, skips(pattern))}`, band: here });
     }
     if (state.ignore.edit !== list.length) {
@@ -244,22 +276,27 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       out.push({ text: `${mark} ${p("1", pad(section.name, LABEL))}${summary}`, band: here });
     }
   }
-  const footer =
+  const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
+  const key = (name: "move" | "enter" | "esc") => keyName(icons, name);
+  const sides = icons === "ascii" ? "Left/Right" : "←→";
+  const groups: [string, string][] =
     state.editing !== null
-      ? "enter keep · esc undo · an empty pattern is removed"
+      ? [[key("enter"), "keep"], [key("esc"), "undo"]]
       : state.ignore.open
-        ? `↑↓ move · enter ${state.ignore.at === patterns().length ? "add" : "edit"} · delete remove · esc back`
+        ? [[key("move"), "move"], [key("enter"), state.ignore.at === patterns().length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
         : open
-        ? `↑↓ move · ${open.name === "Shells" ? "space add or remove" : "←→ change"} · esc back`
-        : "↑↓ move · enter open · esc done";
+          ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("esc"), "back"]]
+          : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
+  const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: all.badge.value as ListLook["badge"], palette: colors, enter: "run" };
+  const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
   const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, { text: p(colors.dim, "preview"), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
-  const tail = [...preview, { text: "", band: false }, { text: `${p(colors.dim, footer)}${" ".repeat(Math.max(2, width - Bun.stringWidth(footer) - 20))}${p(colors.dim, open ? "saved as you change" : "")}`, band: false }];
+  const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
   const room = Math.max(4, height - tail.length);
   const top = out.length <= room ? 0 : Math.min(Math.max(0, out.findIndex((line) => line.band) - Math.floor(room / 2)), out.length - room);
   const shown = [...out.slice(0, 2), ...out.slice(Math.max(2, top + 2), top + room)];
   return [...shown, ...tail].map(({ text, band }) => {
     const back = band && color ? `\x1b[${colors.band}m` : tint;
-    return `${back}${text.replaceAll("\x1b[0m", `\x1b[0m${back}`)}\x1b[K\x1b[0m`;
+    return `${back}${cut(text, width).replaceAll("\x1b[0m", `\x1b[0m${back}`)}\x1b[K\x1b[0m`;
   });
 }
 

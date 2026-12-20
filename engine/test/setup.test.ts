@@ -162,6 +162,10 @@ function deps(): Deps & { doctors: number; prepared: string[] } {
 }
 
 function keys(...list: string[]) {
+  return keysAt(120, ...list);
+}
+
+function keysAt(width: number, ...list: string[]) {
   let screen = "";
   async function* next() {
     for (const key of list) {
@@ -170,7 +174,7 @@ function keys(...list: string[]) {
     }
   }
   return {
-    io: { keys: next(), write: (text: string) => void (screen += text), width: () => 120, height: () => 60, background: "dark" as const },
+    io: { keys: next(), write: (text: string) => void (screen += text), width: () => width, height: () => 60, background: "dark" as const },
     screen: () => screen,
     last: () => screen.split("\x1b[H").at(-1)!.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""),
   };
@@ -200,11 +204,11 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   const typed = keys("cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(typed.screen()).not.toContain("Figxit will set up:");
-  expect(typed.last()).toMatch(/› Shells\s+zsh loads figxit/);
-  expect(typed.last()).toMatch(/Look\s+Inline · Auto theme · Auto icons/);
-  expect(typed.last()).toMatch(/Keys\s+Enter runs the line/);
-  expect(typed.last()).toMatch(/History\s+Recording/);
-  expect(typed.last()).toMatch(/Updates\s+Notify/);
+  expect(typed.last()).toMatch(/› Shells\s+zsh loads Figxit/);
+  expect(typed.last()).toMatch(/Look\s+Inline list, en3sis colors, Nerd Font icons/);
+  expect(typed.last()).toMatch(/Keys\s+Enter runs the selected row/);
+  expect(typed.last()).toMatch(/History\s+Records commands/);
+  expect(typed.last()).toMatch(/Updates\s+Tells you when one is out/);
   expect(typed.last()).not.toContain("IDE-style");
   expect(typed.last()).not.toContain("List style");
   expect(typed.last()).not.toContain("❯ ls");
@@ -231,7 +235,7 @@ test("space adds and removes a shell's line at once", async () => {
   const typed = keys("enter", "space");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");
-  expect(typed.last()).toMatch(/○ zsh .*off, space to add/);
+  expect(typed.last()).toMatch(/○ zsh .*Off. Space adds it/);
 });
 
 test("left and right change a value and save it as it changes", async () => {
@@ -240,8 +244,8 @@ test("left and right change a value and save it as it changes", async () => {
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = omarchy\nicons = ascii\n");
   expect(typed.screen()).toContain("‹ en3sis ›");
-  expect(typed.screen()).toContain("←→ recolors this screen");
-  expect(typed.last()).toMatch(/Look\s+Inline · Omarchy theme · ASCII icons/);
+  expect(typed.screen()).toContain("No Omarchy theme is set, so en3sis colors");
+  expect(typed.last()).toMatch(/Look\s+Inline list, en3sis colors, ASCII icons/);
 });
 
 test("the theme recolors the setup screen as it changes", async () => {
@@ -272,8 +276,8 @@ test("Never record opens a list of patterns that says what each one skips, to ad
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *, op\n");
   expect(typed.last()).toContain("figxit setup › History › Never record");
-  expect(typed.last()).toContain('skips lines that start with "vault "');
-  expect(typed.last()).toContain('skips lines that contain "op"');
+  expect(typed.last()).toContain('Skips lines that start with "vault "');
+  expect(typed.last()).toContain('Skips lines that contain "op"');
   expect(typed.last()).toContain("+ Add a pattern");
   const edited = keys(...history, "down", "enter", "backspace", "backspace", ..."1password", "enter", "up", "delete", "cancel");
   expect(await setup([], deps(), edited.io)).toBe(0);
@@ -296,7 +300,7 @@ test("with IDE-style, a helper that does not start shows as a thing to fix on it
   const failing = { ...deps(), prepare: async () => "Figxit.app was not found, so the popup helper was not started", accessAllowed: async () => true };
   const typed = keys("up", "enter");
   await setup([], failing, typed.io);
-  expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! the app is not running/);
+  expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! The Figxit app is not running/);
   expect(typed.screen()).toContain("1 thing to fix");
   expect(typed.last()).toContain("figxit setup › IDE-style");
   expect(typed.last()).toContain("Editor terminals");
@@ -356,4 +360,14 @@ test.skipIf(process.platform === "darwin")("on Linux without the helper, choosin
   const result = run(work, ["--shell", "zsh", "--ui", "popup", "--yes"], true, { FIGXIT_APP: app });
   expect(Date.now() - started).toBeLessThan(3000);
   expect(result.err).toBe(`figxit setup: ${note}\n`);
+});
+
+test("settings end with the list's footer, and a long status drops its last parts to fit", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const typed = keysAt(48, "cancel");
+  expect(await setup([], { ...deps(), status: async () => "✓ Engine running · 2 shells · v2.0.0" }, typed.io)).toBe(0);
+  await Bun.sleep(5);
+  const lines = typed.last().split("\n").map((line) => line.trimEnd());
+  expect(lines[0]).toMatch(/^figxit setup +✓ Engine running · 2 shells$/);
+  expect(lines.at(-1)!.trim()).toBe("❯≡ FIGXIT   \uf0dc move  \u{f0311} open  \u{f12b7} done");
 });
