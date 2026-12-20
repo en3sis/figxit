@@ -9,10 +9,10 @@ helper_packages() {
   local id=
   [ -r /etc/os-release ] && id=$(. /etc/os-release && echo " ${ID:-} ${ID_LIKE:-} ")
   case $id in
-    *" arch "*) echo "sudo pacman -S --needed cmake gcc make qt6-base qt6-svg qt6-wayland layer-shell-qt" ;;
-    *" fedora "*) echo "sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtsvg-devel layer-shell-qt-devel" ;;
-    *" debian "* | *" ubuntu "*) echo "sudo apt install cmake g++ qt6-base-dev qt6-svg-dev liblayershellqtinterface-dev" ;;
-    *) echo "install CMake, a C++20 compiler, Qt 6.5 or later with Qt SVG, and LayerShellQt 6.6 or later" ;;
+    *" arch "*) echo "Run sudo pacman -S --needed cmake gcc make qt6-base qt6-svg qt6-wayland layer-shell-qt" ;;
+    *" fedora "*) echo "Run sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtsvg-devel layer-shell-qt-devel" ;;
+    *" debian "* | *" ubuntu "*) echo "Run sudo apt install cmake g++ qt6-base-dev qt6-svg-dev liblayershellqtinterface-dev" ;;
+    *) echo "Install CMake, a C++20 compiler, Qt 6.5 or later with Qt SVG, and LayerShellQt 6.6 or later" ;;
   esac
 }
 
@@ -37,12 +37,12 @@ build() {
   mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
   if ! build_helper; then
     if [ -n "$required" ]; then
-      echo "install.sh: the helper did not build. $(helper_packages)" >&2
+      echo "install.sh: the helper did not build. $(helper_packages)." >&2
       exit 1
     fi
-    echo "Figxit installs without IDE-style: its helper needs packages this system does not have."
-    echo "For IDE-style, run: $(helper_packages)"
-    echo "Then run helper-linux/install.sh again."
+    local note="IDE-style needs packages this system does not have. $(helper_packages), then run helper-linux/install.sh again."
+    echo "$note" >"$out/Contents/Resources/helper-missing"
+    echo "Figxit installs without IDE-style. $note"
   fi
   (cd "$root/engine" && bun build --compile src/main.ts --outfile "$out/Contents/MacOS/figxit-engine" >/dev/null)
   rsync -a --delete "$root/engine/node_modules/@withfig/autocomplete/build/" "$out/Contents/Resources/specs/"

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { settings } from "./config";
 import { launchApp } from "./popup/launch";
 import { appPath, ENGINE_SOCK, HELPER_SOCK, selfCommand } from "./paths";
+import { isExecutable } from "./shells";
 import { chooseUi, envHints } from "./ui";
 import { reachable, request } from "./socket";
 
@@ -97,11 +98,20 @@ export async function allowAccess(wait: boolean): Promise<boolean> {
   return false;
 }
 
+function helperMissing(app: string): string {
+  try {
+    return readFileSync(join(app, "Contents/Resources/helper-missing"), "utf8").trim();
+  } catch {
+    return `the IDE-style helper is not in ${app}. Install Figxit again to add it`;
+  }
+}
+
 export async function prepare(step: "helper" | "access"): Promise<string | null> {
   if (step === "access") return (await allowAccess(Boolean(process.stdin.isTTY)), null);
   if (await reachable(HELPER_SOCK)) return null;
   const app = appPath();
   if (!app) return "Figxit.app was not found, so the popup helper was not started";
+  if (process.platform !== "darwin" && !isExecutable(join(app, "Contents/MacOS/figxit-helper"))) return helperMissing(app);
   await launchApp(app);
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(100);

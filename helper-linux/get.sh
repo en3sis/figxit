@@ -44,8 +44,9 @@ main() {
   fi
   if [ -n "$missing" ]; then
     rm -f "$helper"
-    echo "Figxit installs without IDE-style: its helper needs libraries this system does not have:"
-    echo "$missing"
+    note="IDE-style needs libraries this system does not have: $(echo "$missing" | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//'). Install them, then install Figxit again."
+    echo "$note" >"$app/Contents/Resources/helper-missing"
+    echo "Figxit installs without IDE-style. $note"
   fi
 
   if (exec </dev/tty) 2>/dev/null; then

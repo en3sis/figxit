@@ -318,3 +318,15 @@ test("IDE-style names what it needs only where it needs it, and its steps show i
   expect(steps("linux")).toEqual(["then   start the IDE-style helper"]);
   expect(reviewLines(plan([], "inline", ["figxit"], "darwin")).some((line) => line.startsWith("then"))).toBe(false);
 });
+
+test.skipIf(process.platform === "darwin")("on Linux without the helper, choosing IDE-style names the missing packages at once", () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
+  const app = join(work, "Figxit.app");
+  mkdirSync(join(app, "Contents/Resources"), { recursive: true });
+  const note = "IDE-style needs packages this system does not have. Run sudo apt install cmake, then run helper-linux/install.sh again.";
+  writeFileSync(join(app, "Contents/Resources/helper-missing"), `${note}\n`);
+  const started = Date.now();
+  const result = run(work, ["--shell", "zsh", "--ui", "popup", "--yes"], true, { FIGXIT_APP: app });
+  expect(Date.now() - started).toBeLessThan(3000);
+  expect(result.err).toBe(`figxit setup: ${note}\n`);
+});
