@@ -8,11 +8,7 @@ let package = Package(
         .executableTarget(
             name: "figxit-helper",
             dependencies: ["figxit-caret"],
-            path: "Sources/figxit-helper",
-            linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
-                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path"]),
-            ]
+            path: "Sources/figxit-helper"
         ),
         .executableTarget(
             name: "figxit-input",
