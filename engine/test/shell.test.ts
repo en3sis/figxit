@@ -3217,7 +3217,7 @@ describe("zsh cursor query", () => {
 describe("aliases defined before Figxit", () => {
   const SEP = "\x1f";
   const dir = join(work, "al");
-  const GLOBAL = "alias -g A='| awk' L='| less' N='| cat' S='| sort' U='| uniq' V='| vim -' X='| xargs'";
+  const GLOBAL = "alias -g A='| awk' D='| diff -' G='| grep' L='| less' N='| cat' S='| sort' U='| uniq' V='| vim -' X='| xargs'";
   const KILL = "alias kill='kill -9'";
   const COMMANDS = "alias kill='kill -9' bun='bun --bun' read='read -e'";
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TERM: "xterm", LANG: "en_US.UTF-8" };
@@ -3325,7 +3325,7 @@ describe("aliases defined before Figxit", () => {
   });
 
   test(
-    "zsh: with global aliases L, A, S, X, N, U and V, the engine gets every message, and Enter and Up work",
+    "zsh: with global aliases L, A, S, X, G, D, N, U and V, the engine gets every message, and Enter and Up work",
     async () => {
       const z = await zsh(`${GLOBAL}\n${KILL}`);
       try {
@@ -3339,7 +3339,7 @@ describe("aliases defined before Figxit", () => {
         await z.until("recall", () => z.kinds().at(-1) === "N");
         z.type("\r");
         await z.until("second command", () => z.count("alive-42") === 2 && z.kinds().at(-1) === "L");
-        expect(z.kinds().filter((kind) => !kind.startsWith("E "))).toEqual(["H", "U", "U", "V", "L", "X", "L", "N", "X", "L"]);
+        expect(z.kinds().filter((kind) => !kind.startsWith("E "))).toEqual(["H", "U", "U", "V", "L", "X", "G", "D", "L", "N", "X", "G", "D", "L"]);
         expect(z.screen()).not.toMatch(/parse error|no such shell function|command not found/i);
       } finally {
         await z.close();
