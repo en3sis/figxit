@@ -263,15 +263,14 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
 }
 
 const BRANCHES: Record<string, Icon> = { branch: ICONS.branch, "local branch": ICONS.branch, "current branch": ICONS.current, "remote branch": ICONS.remote, remote: ICONS.remote };
-const KINDS = new Set([...Object.keys(BRANCHES), "tag", "folder", "file", "command", "history", "best match"]);
 
 function kindOf(item: Spec): string {
   return typeof item.description === "string" ? item.description.trim().toLowerCase() : "";
 }
 
-function detailOf(item: Spec): string {
+function detailOf(item: Spec, fallback: string): string {
   const text = typeof item.description === "string" ? item.description.split("\n")[0]!.trim() : "";
-  if (!text || KINDS.has(text.toLowerCase())) return "";
+  if (!text) return fallback;
   return text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text;
 }
 
@@ -310,7 +309,7 @@ export function toCandidate(
   const priority = kindOf(node) === "current branch" ? 1 : typeof node.priority === "number" ? node.priority : 50;
   const candidate: Candidate = {
     label,
-    detail: detailOf(node),
+    detail: detailOf(node, kind),
     score: Math.min(Math.max(priority, 1), 100) / 50,
     aliases,
     ...hintIcon(node, fallback),
@@ -338,7 +337,7 @@ function optionCandidate(option: Spec, prefix: string): Candidate | null {
   const priority = typeof option.priority === "number" ? option.priority : 50;
   const candidate: Candidate = {
     label,
-    detail: detailOf(option),
+    detail: detailOf(option, "option"),
     score: Math.min(Math.max(priority, 1), 100) / 50,
     aliases,
     insert: label + separator,

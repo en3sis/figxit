@@ -14,7 +14,7 @@ import { makeTargets, parseMakefile, parseScripts, projectCandidates } from "../
 import { matchScore, secretLike, suggest as suggestAsync, sameCommand } from "../src/suggest";
 import { execute, expandAlias, fileCandidates, lookup, shellEnv, type GenContext } from "../src/generators";
 import { parseEnv } from "../src/protocol";
-import { aliasesFor, expandCommandWords, folderIn, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
+import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, historySegments, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
@@ -304,15 +304,6 @@ test("history commands whose names differ only in case and run the same file sho
   }
 });
 
-test("a history command shows the folder it runs from in the shell's PATH, and functions, builtins and aliases show none", async () => {
-  const bin = temp(mkdtempSync(join(tmpdir(), "figxit-where-")));
-  for (const name of ["qwtool", "qwfunc", "qwalias"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
-  const history = historyOf(["qwtool", "qwfunc", "qwalias", "qwgone"].flatMap((name) => [[`${name} a`, "/"], [`${name} b`, "/"]] as [string, string][]));
-  const result = await suggestAsync("qw", 2, "/", history, NOW, aliasesFor(new Map([["qwalias", "ls"]])), undefined, undefined, folderIn({ path: bin, names: new Set(["qwfunc"]) }));
-  const list = result.more ? await result.more : result.now;
-  const detail = Object.fromEntries((list?.items ?? []).map((item) => [item.label, item.detail]));
-  expect(detail).toEqual({ qwtool: bin, qwfunc: "", qwalias: "", qwgone: "" });
-});
 
 test("a fully typed command lists itself, then the longer commands", async () => {
   const bin = temp(mkdtempSync(join(tmpdir(), "figxit-typed-")));
@@ -324,7 +315,7 @@ test("a fully typed command lists itself, then the longer commands", async () =>
     expect((await suggest("exec qzsh", 9, "/", history, NOW))?.items.map((item) => item.label)).toEqual(["qzsh"]);
     const ls = await suggest("qls", 3, "/", history, NOW);
     expect(ls?.items.map((item) => item.label)).toEqual(["qls", "qlsof"]);
-    expect(ls?.whole).toBe(true);
+    expect(ls?.items[0]?.run).toBe(true);
   } finally {
     process.env.PATH = saved;
   }
@@ -343,7 +334,7 @@ describe("files in a folder", () => {
   };
   const rows = async (buffer: string, cwd: string) => {
     const found = await suggest(buffer, buffer.length, cwd, historyOf([]), NOW);
-    return [...(found?.whole ? ["(as typed)"] : []), ...(found?.items ?? []).map((i) => i.label)];
+    return (found?.items ?? []).map((i) => (i.run ? `run ${i.label}` : i.label));
   };
   const caseless = existsSync(join(folder(["README.md"]), "readme.md"));
 
@@ -384,20 +375,20 @@ describe("files in a folder", () => {
     const wrong: string[] = [];
     for (let i = 0; i < 100; i++) {
       const first = (await rows(`view svc${i}.log`, cwd))[0];
-      if (first !== "(as typed)") wrong.push(`svc${i}.log: ${first}`);
+      if (first !== `run svc${i}.log`) wrong.push(`svc${i}.log: ${first}`);
     }
     expect(wrong).toEqual([]);
   });
 
-  test("an existing folder typed without the slash selects nothing and lists the longer name", async () => {
+  test("an existing folder typed without the slash has Run first when a longer name starts the same", async () => {
     const cwd = folder([], ["docs", "docs-old"]);
-    expect(await rows("view docs", cwd)).toEqual(["(as typed)", "docs-old/", "docs/"]);
+    expect(await rows("view docs", cwd)).toEqual(["run docs", "docs-old/", "docs/"]);
   });
 
-  test.skipIf(!caseless)("a name typed in another case than on disk selects nothing when a longer name starts the same", async () => {
+  test.skipIf(!caseless)("a name typed in another case than on disk has Run first when a longer name starts the same", async () => {
     const cwd = folder(["README.md", "readme.md.orig"], ["Documents", "documents-old"]);
-    expect((await rows("view readme.md", cwd))[0]).toBe("(as typed)");
-    expect((await rows("view documents", cwd))[0]).toBe("(as typed)");
+    expect((await rows("view readme.md", cwd))[0]).toBe("run readme.md");
+    expect((await rows("view documents", cwd))[0]).toBe("run documents");
   });
 
   test("a name typed in another case than on disk, with no other name like it: its row is picked and inserts the name on disk", async () => {
@@ -411,7 +402,7 @@ describe("files in a folder", () => {
 
   const folding = existsSync(join(folder(["ΛΟΓΟΣ.txt"]), "λογος.txt"));
 
-  test.skipIf(!folding)("a name typed with Unicode case folding: its row is picked, and nothing is selected when a longer name starts the same", async () => {
+  test.skipIf(!folding)("a name typed with Unicode case folding: its row is picked, and Run comes first when a longer name starts the same", async () => {
     const alone = folder(["ΛΟΓΟΣ.txt", "Straße.md", "ﬁnal.txt"]);
     const items = async (buffer: string) =>
       ((await suggest(buffer, buffer.length, alone, historyOf([]), NOW))?.items ?? []).map((i) => [i.label, i.insert, i.run === true, i.pick === true]);
@@ -419,9 +410,9 @@ describe("files in a folder", () => {
     expect(await items("view strasse.md")).toEqual([["Straße.md", "Straße.md ", false, true]]);
     expect(await items("view final.txt")).toEqual([["ﬁnal.txt", "ﬁnal.txt ", false, true]]);
     const siblings = folder(["ΛΟΓΟΣ.txt", "ΛΟΓΟΣ.txt.bak", "Straße.md", "Strasse.md.orig"]);
-    expect(await rows("view λογος.txt", siblings)).toEqual(["(as typed)", "ΛΟΓΟΣ.txt", "ΛΟΓΟΣ.txt.bak"]);
+    expect(await rows("view λογος.txt", siblings)).toEqual(["run λογος.txt", "ΛΟΓΟΣ.txt", "ΛΟΓΟΣ.txt.bak"]);
     const [first, ...rest] = await rows("view strasse.md", siblings);
-    expect([first, rest.sort()]).toEqual(["(as typed)", ["Strasse.md.orig", "Straße.md"]]);
+    expect([first, rest.sort()]).toEqual(["run strasse.md", ["Strasse.md.orig", "Straße.md"]]);
   });
 
   test("a name stored with decomposed accents is listed for letters typed composed", async () => {
@@ -432,9 +423,9 @@ describe("files in a folder", () => {
     expect((await rows("view R\u00e9", cwd)).map((label) => label.normalize("NFC")).sort()).toEqual(["R\u00e9ponse.md", "R\u00e9sum\u00e9.md"]);
   });
 
-  test("a name typed composed opens no list when the file is stored decomposed", async () => {
+  test("a name typed composed has Run first when it is stored decomposed", async () => {
     const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht neu.md"]);
-    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual([]);
+    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md"]);
   });
 
   test("a row that matches only by scattered letters is neither picked nor likely", async () => {
@@ -786,15 +777,13 @@ describe("matching", () => {
     expect((await labelsOf("qca")).sort()).toEqual(["qcargo", "qcargo-watch", "qcat"]);
   });
 
-  test("typing cargo never lists cat, and lists itself, then cargo-watch", async () => {
-    expect(await labelsOf("qcargo")).toEqual(["qcargo", "qcargo-watch"]);
+  test("typing cargo in full offers to run it, then its subcommands, and never lists cat", async () => {
+    expect(await labelsOf("qcargo")).toEqual(["qcargo", "build", "run"]);
   });
 
-  test("ls typed in full lists commands, and its folders after the space", async () => {
+  test("ls typed in full offers to run it first, then the other commands, and its files after the space", async () => {
     const before = await listed("qls");
-    expect(before?.items.map((i) => i.label)).toEqual(["qls", "qlsof"]);
-    expect(before?.items[0]?.detail).toBe("List directory contents");
-    expect(before?.whole).toBe(true);
+    expect(before?.items.map((i) => [i.label, i.detail, Boolean(i.run)])).toEqual([["qls", "Run", true], ["qlsof", "command", false]]);
     expect((await labelsOf("qls ")).sort()).toEqual(["notes.txt", "src/"]);
   });
 
@@ -870,7 +859,7 @@ describe("commands", () => {
     expect(partial?.items.map((i) => i.label).sort()).toEqual(["ls", "lsof"]);
     const complete = await suggest("ls", 2, cwd, history, NOW);
     expect(complete?.items.map((i) => i.label)).toEqual(["ls", "lsof"]);
-    expect(complete?.whole).toBe(true);
+    expect(complete?.items[0]?.run).toBe(true);
   });
 
   test("hidden files appear after a dot and one more letter, and a bare dot shows nothing", async () => {
@@ -889,7 +878,7 @@ describe("commands", () => {
     expect(result?.items.map((i) => i.label)).toEqual(["lsx"]);
   });
 
-  test("a complete subcommand selects nothing and lists the longer names", async () => {
+  test("a complete subcommand gets a run row first, then the longer names", async () => {
     registerSpec("box", {
       name: "box",
       subcommands: [
@@ -905,10 +894,9 @@ describe("commands", () => {
     expect(partial?.items.map((i) => i.label).sort()).toEqual(["pause", "prune", "ps", "psql"]);
     expect(partial?.items.every((i) => i.pick && !i.run)).toBe(true);
     const complete = await suggest("box ps", 6, "/", historyOf([]), NOW);
-    expect(complete?.items.map((i) => i.label)).toEqual(["psql"]);
-    expect(complete?.whole).toBe(true);
+    expect(complete?.items.map((i) => [i.label, i.run === true])).toEqual([["ps", true], ["psql", false]]);
     const alias = await suggest("box cps", 7, "/", historyOf([]), NOW);
-    expect(alias).toBeNull();
+    expect(alias?.items.map((i) => [i.label, i.run === true])).toEqual([["cps", true]]);
     expect(await suggest("box exec", 8, "/", historyOf([]), NOW)).toBeNull();
     expect(await suggest("box prune", 9, "/", historyOf([]), NOW)).toBeNull();
   });
@@ -1069,7 +1057,7 @@ console.log(JSON.stringify([${code}, Date.now()]));
     registerSpec("longfill", { name: "longfill", args: { name: "package", generators: { custom: async () => packages.map((name) => ({ name })) } } });
     const labels = async (line: string) => (await suggest(line, line.length, "/", historyOf([]), NOW))?.items.map((item) => item.label);
     expect(await labels("longfill zs")).toEqual(["zsh"]);
-    expect(await labels("longfill zsh")).toBeUndefined();
+    expect(await labels("longfill zsh")).toEqual(["zsh"]);
   });
 
   test("an expired list leaves the cache before lists still in their cache time", async () => {
@@ -1196,7 +1184,7 @@ describe("aliases", () => {
     expect(await suggest("gitish figxit-test-sw ", 22, tmpdir(), historyOf([]), NOW)).toBeNull();
   });
 
-  test("branch rows show an icon per kind and no kind words, drop origin/HEAD, keep one row per name and put the current branch last", async () => {
+  test("branch rows show an icon and a word per kind, drop origin/HEAD, keep one row per name and put the current branch last", async () => {
     const repo = temp(mkdtempSync(join(tmpdir(), "figxit-git-")));
     const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: pinnedEnv(repo), stdout: "ignore", stderr: "ignore" });
     git("init", "-q", "-b", "main");
@@ -1214,10 +1202,10 @@ describe("aliases", () => {
     registerSpec("vcsb", { name: "vcsb", subcommands: [{ name: "checkout", args: { name: "branch", generators: { script: ["true"], postProcess: () => rows } } }] });
     const items = (await suggest("vcsb checkout ", 14, repo, historyOf([]), NOW))!.items;
     expect(items.map((item) => [item.label, item.icon, item.detail])).toEqual([
-      ["feature", ICONS.branch.icon, ""],
-      ["main", ICONS.branch.icon, ""],
-      ["only-remote", ICONS.remote.icon, ""],
-      ["work", ICONS.current.icon, ""],
+      ["feature", ICONS.branch.icon, "Branch"],
+      ["main", ICONS.branch.icon, "Branch"],
+      ["only-remote", ICONS.remote.icon, "Remote branch"],
+      ["work", ICONS.current.icon, "Current branch"],
     ]);
   });
 
@@ -1529,7 +1517,7 @@ describe("a command that is not installed", () => {
   test("still lists its subcommands, with a note that it is not installed", async () => {
     expect(await noteOf("fxmissing ", () => false)).toEqual({ note: "fxmissing isn't installed. Options come from its spec.", labels: ["start", "stop"] });
     expect((await noteOf("fxmissing st", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
-    expect((await noteOf("fxmissing", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
+    expect((await noteOf("fxmissing", () => false)).note).toBeUndefined();
     expect((await noteOf("sudo fxmissing ", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
   });
 
@@ -1570,9 +1558,8 @@ describe("figxit specs", () => {
     );
     await withPath(`${bin}:${process.env.PATH}`, async () => {
       const list = await suggest("z ze", 4, cwd, historyOf([["z zebra", cwd]]), NOW);
-      const folders = list?.items.filter((item) => item.label !== "zebra") ?? [];
+      const folders = list?.items.filter((item) => item.detail !== "history") ?? [];
       expect(folders.map((item) => item.icon)).toEqual([ICONS.best.icon, ICONS.jump.icon, ICONS.jump.icon]);
-      expect(list?.items.map((item) => item.detail)).toEqual(["", "", "", ""]);
       expect(folders.map((item) => item.label)).toEqual(["~/b/zeta", "~/a/My Notes", "/opt/alpha"]);
       expect(folders.map((item) => item.insert)).toEqual(["~/b/zeta ", "~/a/My\\ Notes ", "/opt/alpha "]);
       expect(readFileSync(join(bin, "args"), "utf8").trim()).toBe(`query --list --exclude ${cwd} -- ze`);
@@ -1997,13 +1984,14 @@ describe("specs", () => {
     ]);
     const result = (await suggest("walk b/", 7, "/seg", historyOf([]), NOW))!;
     expect(result.items.map((i) => [i.label, i.insert])).toEqual([
+      ["b/", undefined],
       ["b/c/", "b/c/"],
       ["b/my dir/", "b/my\\ dir/"],
     ]);
-    expect(result.whole).toBe(true);
+    expect(result.items.map((i) => i.run === true)).toEqual([true, false, false]);
     expect(result.remove).toBe(2);
-    expect(await labels("walk ../", "/seg")).toEqual(["../../", "../c/", "../my dir/"]);
-    expect(await labels("walk b/c", "/seg")).toEqual(["b/c/c/", "b/c/my dir/"]);
+    expect(await labels("walk ../", "/seg")).toEqual(["../", "../../", "../c/", "../my dir/"]);
+    expect(await labels("walk b/c", "/seg")).toEqual(["b/c/", "b/c/c/", "b/c/my dir/"]);
     expect(await labels("walk b/.", "/seg")).toEqual([]);
     expect(await labels("walk b/.g", "/seg")).toEqual(["b/.git/"]);
   });
@@ -2013,20 +2001,18 @@ describe("specs", () => {
     expect(await labels("figxit init ")).toEqual(["bash", "fish", "zsh"]);
   });
 
-  test("the name of a folder with no slash selects nothing and lists the folders in it", async () => {
-    const rows = async (buffer: string, cwd: string) => {
-      const found = await suggest(buffer, buffer.length, cwd, historyOf([]), NOW);
-      return [...(found?.whole ? ["(as typed)"] : []), ...(found?.items ?? []).map((i) => i.label)];
-    };
-    expect(await rows("walk b", "/seg")).toEqual(["(as typed)", "b/c/", "b/my dir/"]);
+  test("the name of a folder with no slash lists Run and the folders in it", async () => {
+    const rows = async (buffer: string, cwd: string) =>
+      ((await suggest(buffer, buffer.length, cwd, historyOf([]), NOW))?.items ?? []).map((i) => (i.run ? `run ${i.label}` : i.label));
+    expect(await rows("walk b", "/seg")).toEqual(["run b/", "b/c/", "b/my dir/"]);
     const cwd = project({ "subway.txt": "" });
     await Bun.$`mkdir -p ${cwd}/sub/deep ${cwd}/empty`;
-    expect(await rows("tool run su", cwd)).toEqual(["subway.txt", "sub/"]);
-    expect(await rows("tool run sub", cwd)).toEqual(["(as typed)", "subway.txt", "sub/deep/"]);
+    expect(await rows("tool run su", cwd)).toEqual(["sub/", "subway.txt"]);
+    expect(await rows("tool run sub", cwd)).toEqual(["run sub/", "subway.txt", "sub/deep/"]);
     expect(await rows("tool run empty", cwd)).toEqual(["empty/"]);
     const result = (await suggest("tool run sub", 12, cwd, historyOf([]), NOW))!;
     expect(result.remove).toBe(3);
-    expect(result.items[1]!.insert).toBe("sub/deep/");
+    expect(result.items[2]!.insert).toBe("sub/deep/");
   });
 
   test("values from a command arrive after the first rows, and the command runs once", async () => {

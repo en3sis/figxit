@@ -21,7 +21,7 @@ The command name, the first word on the line, matches by prefix only.
 2. For command names, the shorter name. Subcommands, options and values keep the order of their spec.
 3. Then alphabetical order.
 
-Files and folders are in name order, with files before folders. Folders are for moving to another folder, so the files you can open come first.
+Folders come before files, each in name order.
 
 A folder shows once, as its name with a slash. A folder name from history and the same folder from the listing are one row, ranked by its history.
 
@@ -31,31 +31,28 @@ A first word from history is a command suggestion only when it runs in this shel
 
 ## A complete command
 
-While the cursor is on the command word, every row is a command. When the typed word is a command that Figxit knows, the list stays open and shows, in order:
+When the word under the cursor is a command that runs in this shell and Figxit knows it, the list opens with a `Run` row for the typed line, selected. Enter runs the line.
 
-1. The command itself, with its description, or its folder when it has none.
-2. Other commands that start with the word, by the rules above. `ls` lists `lsof`, `cargo` lists `cargo-watch`.
+- A command with subcommands lists them after the `Run` row: `cargo` shows `Run`, then `add`, `build`, `new`. Options, files and folders show only after the space.
+- A command without subcommands lists the other commands that start with the word: `ls` shows `Run`, then `lsof`.
+- A word that only has a spec and does not run in this shell gets no `Run` row and no subcommands. `cl` (Commerce Layer, not installed) lists only `claude`, `cloudflared`, `clear`.
 
-Files, folders and subcommands show only after the space: `ls` lists commands, `ls ` lists the folder.
-
-No row is selected, so the typed line runs as it is:
-
-- Enter runs the line.
-- Tab adds a space.
-- Down selects the first row.
-
-There is no "run as typed" row.
+A complete file or folder name after a command also gets a `Run` row first when longer names start the same: `view docs` shows `Run`, then `docs-old/`, `docs/`.
 
 ## Which row is selected
 
-Enter never runs something you didn't type or pick:
+- The `Run` row, when there is one.
+- After a space, the row history marks as likely.
+- Once a letter of the word is typed, the best match.
+- Down and Up move the selection. Tab inserts the selected row, Enter inserts it and runs the line.
+- A selected production row inserts on Enter and never runs.
 
-- **The current word is empty** (after a space, or a complete command): no row is selected. Enter runs the line as typed and Down selects the first row. After a space Tab inserts the first row; on a complete command Tab adds the space.
-- **At least one letter of the word is typed:** the best match is selected, so `cargo a` then Enter inserts `add`.
-- **Production rows:** a selected production row inserts on Enter and never runs.
+## A command that is not installed
+
+After the space, a command with a spec that does not run in this shell still lists its subcommands and options, with the note `<command> isn't installed. Options come from its spec.` On the command word there is no note.
 
 ## When no list shows
 
 - Nothing is typed.
 - No row matches.
-- The only row is the typed word itself, except a complete command, which lists itself.
+- The only row is the typed word itself.

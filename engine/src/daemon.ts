@@ -5,7 +5,7 @@ import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmu
 import { Helper } from "./helper";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
-import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
+import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
@@ -58,7 +58,7 @@ interface Session {
   scroll: number;
   remove: number;
   width: number;
-  whole: boolean;
+  lead: number;
   visible: boolean;
   anchorKey: string | null;
   anchor: Grid | null;
@@ -219,7 +219,7 @@ function hide(s: Session) {
 }
 
 function chosen(s: Session, item: Candidate | undefined): boolean {
-  return item !== undefined && (s.navigated || (!s.whole && s.remove > 0 && Boolean(item.run || item.likely || item.pick)));
+  return item !== undefined && Boolean(item.run || item.likely || (item.pick && s.remove > 0) || s.navigated);
 }
 
 function follow(s: Session) {
@@ -374,7 +374,7 @@ function render(s: Session, scrolled = false) {
   s.showId = ++shows;
   s.showSeq = s.seq;
   if (!scrolled) s.fresh = false;
-  void helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 }).then((sent) => {
+  void helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 }).then((sent) => {
     if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
   });
 }
@@ -386,7 +386,7 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   s.typed = word;
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
-  s.whole = result.whole === true;
+  s.lead = result.lead ?? 0;
   s.note = result.note;
   const index = previous === undefined ? -1 : s.items.findIndex((item) => item.label === previous);
   s.selected = Math.max(index, 0);
@@ -447,7 +447,7 @@ async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
   if (s.inline) return true;
   const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
-  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width + 1 < s.anchor.cols) return true;
+  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
   if (seq !== s.seq) return false;
@@ -456,7 +456,7 @@ async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, 
     hide(s);
     return false;
   }
-  grid.col = Math.max(0, grid.col - s.width);
+  grid.col = Math.max(0, grid.col - s.width + s.lead);
   s.anchorKey = key;
   s.anchor = grid;
   return true;
@@ -467,7 +467,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   s.fresh = false;
   s.navigated = false;
   if (s.inline && (cursor !== buffer.length || buffer.includes("\n"))) return hide(s);
-  const result = await shellEnv.run(s.env, () => suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined, s.commands ? folderIn(s.commands) : undefined));
+  const result = await shellEnv.run(s.env, () => suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined));
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
@@ -559,7 +559,7 @@ function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = f
     startDownload(s, item.download);
     return;
   }
-  if (item.run || (s.whole && !s.navigated)) {
+  if (item.run) {
     s.socket.write(`${head}${SEP}0${SEP} \n`);
     hide(s);
     return;
@@ -745,7 +745,7 @@ function newSession(socket: Writer): Session {
     scroll: 0,
     remove: 0,
     width: 0,
-    whole: false,
+    lead: 0,
     visible: false,
     anchorKey: null,
     anchor: null,

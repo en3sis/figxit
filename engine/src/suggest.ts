@@ -13,8 +13,8 @@ export interface Suggestion {
   items: Candidate[];
   remove: number;
   tokenStart: number;
+  lead?: number;
   note?: string;
-  whole?: boolean;
 }
 
 export interface Result {
@@ -146,6 +146,8 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
 }
 
 
+const COMMAND = /^[\w.+-]+$/;
+
 export function sameCommand(a: string, b: string, path = shellPath()): boolean {
   const [first, second] = [Bun.which(a, { PATH: path ?? "" }), Bun.which(b, { PATH: path ?? "" })];
   if (!first || !second) return false;
@@ -201,16 +203,45 @@ export async function suggest(
   aliases?: Aliases,
   stale = () => false,
   installed?: (command: string) => boolean,
-  folder?: (command: string) => string,
 ): Promise<Result> {
-  const offered = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, folder, installed), buffer, cursor, cwd, history, now, aliases, stale, folder, installed);
-  const adds = (list: Suggestion | null): Suggestion | null => (list?.items.some((item) => !item.run) ? list : null);
-  const result = { now: adds(offered.now), more: offered.more ? offered.more.then(adds) : null };
+  const result = await ahead(buffer, cursor, cwd, history, now, aliases, stale, installed);
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
-  if (!missing) return result;
-  const mark = (list: Suggestion | null): Suggestion | null =>
-    list && (missing.typed || list.whole) ? { ...list, note: `${missing.name} isn't installed. Options come from its spec.` } : list;
+  if (!missing?.typed) return result;
+  const mark = (list: Suggestion | null): Suggestion | null => (list ? { ...list, note: `${missing.name} isn't installed. Options come from its spec.` } : list);
   return { now: mark(result.now), more: result.more ? result.more.then(mark) : null };
+}
+
+async function ahead(
+  buffer: string,
+  cursor: number,
+  cwd: string,
+  history: History,
+  now: number,
+  aliases: Aliases | undefined,
+  stale: () => boolean,
+  installed?: (command: string) => boolean,
+): Promise<Result> {
+  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, installed), buffer, cursor, cwd, history, now, aliases, stale, installed);
+  const head = buffer.slice(0, cursor);
+  if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || (installed && !installed(head)) || !(await loadSpec(head))) return base;
+
+  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale, installed);
+  const join = (list: Suggestion | null): Suggestion | null => {
+    const rows = (list?.items ?? [])
+      .filter((item) => item.pick && !item.run && !item.label.startsWith("-"))
+      .filter((item) => item.icon !== ICONS.folder.icon && item.icon !== ICONS.file.icon)
+      .map((item) => ({ ...item, insert: ` ${item.insert ?? `${item.label} `}` }));
+    if (rows.length === 0) return null;
+    const run: Candidate = { label: head, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true };
+    return { items: [run, ...rows].slice(0, MAX_ITEMS), remove: 0, tokenStart: cursor, lead: 1 };
+  };
+  const first = join(next.now);
+  if (first) return { now: first, more: next.more ? next.more.then((list) => join(list) ?? first) : null };
+  if (!next.more) return base;
+  return {
+    now: base.now,
+    more: next.more.then(async (list) => join(list) ?? (base.more ? await base.more : base.now)),
+  };
 }
 
 async function uninstalled(
@@ -239,7 +270,6 @@ async function inside(
   now: number,
   aliases?: Aliases,
   stale = () => false,
-  folder?: (command: string) => string,
   installed?: (command: string) => boolean,
 ): Promise<Result> {
   const named = (list: Suggestion | null): number => {
@@ -252,12 +282,14 @@ async function inside(
   const merge = async (list: Suggestion | null, wait: boolean): Promise<Suggestion | null> => {
     const at = named(list);
     if (!list || at < 0) return list;
-    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale, folder, installed);
+    next ??= complete(`${buffer.slice(0, cursor)}/${buffer.slice(cursor)}`, cursor + 1, cwd, history, now, aliases, stale, installed);
     const found = await next;
     const inner = (wait && found.more ? await found.more : null) ?? found.now;
     if (!inner) return list;
-    const rest = list.items.filter((_, index) => index !== at);
-    return { ...list, items: [...rest, ...inner.items].slice(0, MAX_ITEMS), whole: list.whole || inner.whole };
+    const rest = list.items.filter((item, index) => index !== at && !item.run);
+    const runs = inner.items.filter((item) => item.run);
+    const below = inner.items.filter((item) => !item.run);
+    return { ...list, items: [...runs, ...rest, ...below].slice(0, MAX_ITEMS) };
   };
   const first = await merge(base.now, false);
   if (base.more) return { now: first, more: base.more.then((list) => merge(list, true)) };
@@ -277,7 +309,6 @@ async function complete(
   now: number,
   aliases?: Aliases,
   stale = () => false,
-  folder?: (command: string) => string,
   installed?: (command: string) => boolean,
 ): Promise<Result> {
   const after = buffer[cursor];
@@ -307,8 +338,7 @@ async function complete(
   const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
-  const ownSpec = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) ? await loadSpec(prefix) : null;
-  const known = ownSpec !== null;
+  const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (!installed || installed(prefix)) && (await loadSpec(prefix)) !== null;
   if (stale()) return EMPTY;
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
@@ -344,7 +374,7 @@ async function complete(
     for (const { item, head, filtered } of dynamic) {
       const candidate = toCandidate(item as never, brand, "suggestion");
       if (!candidate) continue;
-      if (candidate.icon === ICONS.remote.icon && localBranches(cwd, now).has(candidate.label)) Object.assign(candidate, ICONS.branch);
+      if (candidate.icon === ICONS.remote.icon && localBranches(cwd, now).has(candidate.label)) Object.assign(candidate, ICONS.branch, { detail: "Branch" });
       if (filtered) candidate.matched = true;
       if (candidate.icon === ICONS.folder.icon || candidate.icon === ICONS.file.icon) {
         const dotted = candidate.label.startsWith(".") && !candidate.label.startsWith("../");
@@ -406,7 +436,7 @@ async function complete(
       }
       add({
         label: token,
-        detail: depth === 0 && !aliases?.get(token) ? (folder?.(token) ?? "") : "",
+        detail: depth === 0 ? "command" : "history",
         pick: depth === 0,
         score: stat.score,
         ...iconFor(token, depth, command),
@@ -461,11 +491,11 @@ async function complete(
       const best = prefixed || exact ? 0.9 : [...matches.values()].some((match) => match >= SUBSTRING) ? SUBSTRING : 0;
       items = items.filter((item) => matches.get(item)! >= best);
     }
-    const described = typeof ownSpec?.description === "string" ? ownSpec.description : exact?.detail;
-    const self = depth === 0 && exact && !held ? [{ ...exact, detail: described ?? "", insert: exact.insert ?? `${exact.label} `, pick: true }] : [];
-    if (items.length === 0 && self.length === 0) return null;
+    if (items.length === 0 && (!exact || held || here)) return null;
 
-    return { items: [...self, ...rank(items, (item) => matches.get(item)!, depth === 0)].slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart, whole: Boolean(exact && !held) || undefined };
+    items = rank(items, (item) => matches.get(item)!, depth === 0);
+    if (exact && !held) items.unshift({ label: prefix, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
+    return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
   };
 
   const tagged = (items: unknown[], slot: { head: string; filtered: boolean }) =>

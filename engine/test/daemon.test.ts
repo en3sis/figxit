@@ -113,7 +113,6 @@ describe("daemon", () => {
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, "bin", "zoxide"), "#!/bin/sh\nfor term; do :; done\ncase $term in slow*) sleep 0.8; echo /tmp/$term; exit ;; esac\nsleep 0.1\necho /tmp/alpha\necho /tmp/alps\n", { mode: 0o755 });
     writeFileSync(join(work, "engine-error"), "Error: from an earlier run\n");
-    writeFileSync(join(work, ".zsh_history"), ": 1700000000:0;cargo add serde\n: 1700000100:0;cargo add tokio\n");
     writeFileSync(join(work, "extra-prompts"), "null\n");
     const specs = join(work, "user-specs");
     mkdirSync(specs);
@@ -1078,22 +1077,11 @@ describe("daemon", () => {
     }
   }, 20000);
 
-  test("Enter refuses a row nobody chose, and on a complete command Enter runs it and Tab adds a space", async () => {
+  test("Enter refuses a row nobody chose, and the Run row", async () => {
     expect((await show(type("make ")))?.selected).toBe(-1);
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
-    expect((await show(type("make")))?.selected).toBe(-1);
+    expect((await show(type("make build")))?.items[0]?.icon).toBe("sf:return");
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
-    expect((await show(type("make")))?.selected).toBe(-1);
-    expect(await accept()).toBe(line("A", 0, " "));
-  }, 20000);
-
-  test("cargo then space then Enter runs cargo, not cargo add", async () => {
-    const after = await show(type("cargo "));
-    expect(after?.items[0]?.label).toBe("add");
-    expect(after?.selected).toBe(-1);
-    expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
-    expect((await show(type("cargo a")))?.selected).toBe(0);
-    expect(await accept(line("R", 1))).toBe(line("A", 1, "add ", 1));
   }, 20000);
 
   test("Tab sent with the next edit, before its list is shown, is refused", async () => {
