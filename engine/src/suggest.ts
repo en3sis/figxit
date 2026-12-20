@@ -494,7 +494,8 @@ async function complete(
     }
     if (items.length === 0 && (!exact || held || here)) return null;
 
-    items = rank(items, (item) => matches.get(item)!, depth === 0);
+    const filesFirst = emitted?.templates.has("filepaths") === true && !emitted.templates.has("folders");
+    items = rank(items, (item) => matches.get(item)!, depth === 0, filesFirst);
     if (exact && !held) items.unshift({ label: prefix, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
     return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
   };
@@ -513,13 +514,14 @@ async function complete(
   };
 }
 
-export function rank(items: Candidate[], matchOf: (item: Candidate) => number, commandNames: boolean): Candidate[] {
+export function rank(items: Candidate[], matchOf: (item: Candidate) => number, commandNames: boolean, filesFirst = false): Candidate[] {
   const kind = (item: Candidate) => {
     const match = matchOf(item);
     return match >= 1 ? 0 : match >= 0.9 ? 1 : match >= SUBSTRING ? 2 : 3;
   };
   const shorter = (a: Candidate, b: Candidate) => (commandNames ? a.label.length - b.label.length : 0);
-  return items.sort((a, b) => kind(a) - kind(b) || b.score - a.score || shorter(a, b) || a.label.localeCompare(b.label));
+  const group = (item: Candidate) => (filesFirst && item.icon !== ICONS.file.icon ? 1 : 0);
+  return items.sort((a, b) => kind(a) - kind(b) || group(a) - group(b) || b.score - a.score || shorter(a, b) || a.label.localeCompare(b.label));
 }
 
 function withHead(candidate: Candidate, head: string): Candidate {

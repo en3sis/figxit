@@ -380,6 +380,19 @@ describe("files in a folder", () => {
     expect(wrong).toEqual([]);
   });
 
+  test("a command that reads files lists files before folders, also before folders from history", async () => {
+    registerSpec("copy", { name: "copy", args: { name: "path", template: ["filepaths", "folders"] } });
+    const cwd = folder(["notes.md", "a.txt"], ["docs", "src"]);
+    const history = historyOf([
+      ["view docs", cwd],
+      ["view docs", cwd],
+      ["view docs", cwd],
+    ]);
+    const labels = async (buffer: string) => ((await suggest(buffer, buffer.length, cwd, history, NOW))?.items ?? []).map((i) => i.label);
+    expect(await labels("view ")).toEqual(["a.txt", "notes.md", "docs/", "src/"]);
+    expect(await labels("copy ")).toEqual(["docs/", "src/", "a.txt", "notes.md"]);
+  });
+
   test("an existing folder typed without the slash has Run first when a longer name starts the same", async () => {
     const cwd = folder([], ["docs", "docs-old"]);
     expect(await rows("view docs", cwd)).toEqual(["run docs", "docs-old/", "docs/"]);
@@ -2007,7 +2020,7 @@ describe("specs", () => {
     expect(await rows("walk b", "/seg")).toEqual(["run b/", "b/c/", "b/my dir/"]);
     const cwd = project({ "subway.txt": "" });
     await Bun.$`mkdir -p ${cwd}/sub/deep ${cwd}/empty`;
-    expect(await rows("tool run su", cwd)).toEqual(["sub/", "subway.txt"]);
+    expect(await rows("tool run su", cwd)).toEqual(["subway.txt", "sub/"]);
     expect(await rows("tool run sub", cwd)).toEqual(["run sub/", "subway.txt", "sub/deep/"]);
     expect(await rows("tool run empty", cwd)).toEqual(["empty/"]);
     const result = (await suggest("tool run sub", 12, cwd, historyOf([]), NOW))!;

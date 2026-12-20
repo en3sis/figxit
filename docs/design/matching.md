@@ -23,6 +23,8 @@ The command name, the first word on the line, matches by prefix only.
 
 Folders come before files, each in name order.
 
+Where a command reads or edits a file, files come first, before folders and before other rows from history: `cat `, `less `, `vim ` show `AGENTS.md`, `LICENSE`, then `docs/`, `engine/`. The spec says which: an argument that takes files only (`filepaths`) puts files first. One that takes files and folders, like `cp`, `mv`, `rm` and `ls`, keeps folders first, and one that takes folders only, like `cd` and `mkdir`, lists only folders.
+
 A folder shows once, as its name with a slash. A folder name from history and the same folder from the listing are one row, ranked by its history.
 
 ## History
