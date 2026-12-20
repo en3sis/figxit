@@ -22,10 +22,17 @@ type Item =
   | { kind: "text"; key: "history-ignore"; label: string }
   | { kind: "check"; label: string; check: "helper" | "access" };
 
-type Line = { heading: string } | { item: Item } | { blank: true };
+interface Section {
+  name: string;
+  items: Item[];
+  summary: string;
+  problem?: boolean;
+}
 
 interface State {
   shells: Shell[];
+  open: number | null;
+  section: number;
   at: number;
   editing: string | null;
   helper: string;
@@ -53,48 +60,74 @@ export function themeNote(value: string): string {
   return "Figxit's colors";
 }
 
-function items(deps: MenuDeps, state: State): Line[] {
+function sections(deps: MenuDeps, state: State): Section[] {
   const nerd = deps.nerdFont();
   const popup = current("ui") === "popup";
-  const value = (key: Key, label: string, names: Record<string, string>, note: (value: string) => string = () => "", values = Object.keys(names)): Line => ({ item: { kind: "value", key, label, values, names, note } });
-  const lines: Line[] = [
-    { heading: "SHELLS" },
-    ...state.shells.map((shell): Line => ({ item: { kind: "shell", shell } })),
-    { blank: true },
-    { heading: "LOOK" },
-    value("ui", "List style", { inline: "Inline", popup: "IDE-style" }, (ui) => (ui === "inline" ? "under the prompt, works over SSH and in tmux" : (process.platform === "linux" && popupNote(process.platform)) || "a floating list at the cursor")),
-    value("theme", "Theme", { auto: "Auto", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" }, themeNote),
-    value("icons", "Icons", { auto: "Auto", nerd: "Nerd Font", unicode: "Simple", ascii: "ASCII" }, (icons) =>
-      icons === "auto" ? (nerd ? "Nerd Font icons, a Nerd Font was found" : "simple symbols, no Nerd Font found") : icons === "nerd" && !nerd ? "needs a Nerd Font, none found" : icons === "ascii" ? "for basic terminals" : "",
-    ),
-    value("panel", "Panel", { tint: "Tint", none: "None" }, () => "background behind the list"),
-    value("hints", "Key hints", ON_OFF, () => "keys under the list"),
-    value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "follows the terminal height" : "rows at most")),
-    value("preview", "Preview", ON_OFF, () => "rest of the selected name after the cursor, zsh"),
-    { blank: true },
-    { heading: "KEYS" },
-    value("enter", "Enter", { run: "Runs the line", insert: "Inserts the row" }, (enter) => (enter === "run" ? "on a selected row: insert it, then run" : "on a selected row: insert it only")),
-    { blank: true },
-    { heading: "HISTORY" },
-    value("history", "Record", ON_OFF, (on) => (on === "on" ? "orders the list by what you run" : "nothing is recorded")),
-    { item: { kind: "text", key: "history-ignore", label: "Never record" } },
-    { blank: true },
-    { heading: "UPDATES" },
-    value("updates", "Updates", { notify: "Notify", auto: "Install", off: "Off" }, (mode) => (mode === "notify" ? "says at the prompt when one is out" : mode === "auto" ? "installs in the background" : "never checks")),
+  const value = (key: Key, label: string, names: Record<string, string>, note: (value: string) => string = () => "", values = Object.keys(names)): Item => ({ kind: "value", key, label, values, names, note });
+  const shown = (key: Key, names: Record<string, string>) => names[current(key)] ?? current(key);
+  const UI = { inline: "Inline", popup: "IDE-style" };
+  const THEMES = { auto: "Auto", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
+  const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Simple", ascii: "ASCII" };
+  const ENTER = { run: "Runs the line", insert: "Inserts the row" };
+  const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
+  const loaded = state.shells.filter((shell) => shell.found && !shell.stale).map((shell) => shell.name);
+  const stale = state.shells.some((shell) => shell.stale);
+  const ignore = settings()["history-ignore"].value;
+  const all: Section[] = [
+    {
+      name: "Shells",
+      items: state.shells.map((shell): Item => ({ kind: "shell", shell })),
+      summary: stale ? "! a line points to a missing figxit" : loaded.length ? `${loaded.join(", ")} load${loaded.length === 1 ? "s" : ""} figxit` : "no shell loads figxit",
+      problem: stale || loaded.length === 0,
+    },
+    {
+      name: "Look",
+      items: [
+        value("ui", "List style", UI, (ui) => (ui === "inline" ? "under the prompt, works over SSH and in tmux" : (process.platform === "linux" && popupNote(process.platform)) || "a floating list at the cursor")),
+        value("theme", "Theme", THEMES, themeNote),
+        value("icons", "Icons", ICON_SETS, (icons) =>
+          icons === "auto" ? (nerd ? "Nerd Font icons, a Nerd Font was found" : "simple symbols, no Nerd Font found") : icons === "nerd" && !nerd ? "needs a Nerd Font, none found" : icons === "ascii" ? "for basic terminals" : "",
+        ),
+        value("panel", "Panel", { tint: "Tint", none: "None" }, () => "background behind the list"),
+        value("hints", "Key hints", ON_OFF, () => "keys under the list"),
+        value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "follows the terminal height" : "rows at most")),
+        value("preview", "Preview", ON_OFF, () => "rest of the selected name after the cursor, zsh"),
+      ],
+      summary: `${shown("ui", UI)} · ${shown("theme", THEMES)} theme · ${shown("icons", ICON_SETS)} icons`,
+    },
+    {
+      name: "Keys",
+      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "on a selected row: insert it, then run" : "on a selected row: insert it only"))],
+      summary: `Enter ${shown("enter", ENTER).toLowerCase()}`,
+    },
+    {
+      name: "History",
+      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "orders the list by what you run" : "nothing is recorded")), { kind: "text", key: "history-ignore", label: "Never record" }],
+      summary: `${current("history") === "on" ? "Recording" : "Not recording"}${ignore ? `, never ${ignore}` : ""}`,
+    },
+    {
+      name: "Updates",
+      items: [value("updates", "Updates", UPDATES, (mode) => (mode === "notify" ? "says at the prompt when one is out" : mode === "auto" ? "installs in the background" : "never checks"))],
+      summary: shown("updates", UPDATES),
+    },
   ];
   if (popup) {
-    lines.push(
-      { blank: true },
-      { heading: "IDE-STYLE" },
-      { item: { kind: "check", label: "App", check: "helper" } },
-      ...(process.platform === "darwin" ? [{ item: { kind: "check", label: "Accessibility", check: "access" } } as Line] : []),
-      value("popup-theme", "Popup theme", { system: "System", light: "Light", dark: "Dark" }),
-      value("compact", "Compact rows", ON_OFF),
-      value("editor-terminals", "Editor terminals", ON_OFF, () => "VS Code, Cursor and other Electron apps"),
-      value("zed-terminals", "Zed terminals", ON_OFF, () => "Zed and Herdr.app"),
-    );
+    const helperDown = state.helper !== "running" && state.helper !== "starting";
+    all.push({
+      name: "IDE-style",
+      items: [
+        { kind: "check", label: "App", check: "helper" },
+        ...(process.platform === "darwin" ? [{ kind: "check", label: "Accessibility", check: "access" } as Item] : []),
+        value("popup-theme", "Popup theme", { system: "System", light: "Light", dark: "Dark" }),
+        value("compact", "Compact rows", ON_OFF),
+        value("editor-terminals", "Editor terminals", ON_OFF, () => "VS Code, Cursor and other Electron apps"),
+        value("zed-terminals", "Zed terminals", ON_OFF, () => "Zed and Herdr.app"),
+      ],
+      summary: helperDown ? "! the app is not running" : state.access === "off" ? "! Accessibility is not allowed" : state.helper === "starting" ? "starting the app" : "app running",
+      problem: helperDown || state.access === "off",
+    });
   }
-  return lines;
+  return all;
 }
 
 function paint(color: boolean) {
@@ -111,66 +144,78 @@ function shellRow(shell: Shell): { mark: boolean; note: string } {
   return shell.found ? { mark: true, note: "loaded, space to remove" } : { mark: false, note: "off, space to add" };
 }
 
+function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (code: string, text: string) => string): string {
+  const all = settings();
+  const mark = here ? p(colors.accent, "›") : " ";
+  if (item.kind === "shell") {
+    const row = shellRow(item.shell);
+    const dot = row.mark ? p(colors.accent, "●") : p(colors.faint, "○");
+    return `${mark} ${dot} ${pad(item.shell.name, 5)} ${pad(item.shell.version, 7)} ${p(colors.dim, pad(tilde(item.shell.file), 36))} ${p(colors.dim, row.note)}`;
+  }
+  if (item.kind === "value") {
+    const value = current(item.key);
+    const name = item.names[value] ?? value;
+    const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
+    const note = all[item.key].source === "env" ? `set by FIGXIT_${item.key.toUpperCase()}, which wins` : here && item.key === "theme" ? `${item.note(value)}. ←→ recolors this screen` : item.note(value);
+    return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
+  }
+  if (item.kind === "text") {
+    const value = state.editing ?? all["history-ignore"].value;
+    const shown = state.editing !== null ? `${value}${p(colors.accent, "▏")}` : p("1", value || "nothing");
+    const note = state.editing !== null ? "enter to keep, esc to undo" : "commands to skip, like vault *, op *. enter to edit";
+    return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value || "nothing") - (state.editing !== null ? 1 : 0)))}${p(colors.dim, note)}`;
+  }
+  const [ok, value, note] =
+    item.check === "helper"
+      ? state.helper === "running"
+        ? [true, "Running", ""]
+        : state.helper === "starting"
+          ? [null, "Starting", ""]
+          : [false, "Not running", state.helper ? `${state.helper}. enter to try again` : "enter to start it"]
+      : state.access === "allowed"
+        ? [true, "Allowed", "split panes and editors work"]
+        : state.access === "waiting"
+          ? [null, "Waiting", "turn on Figxit in System Settings > Privacy & Security > Accessibility"]
+          : [false, "Not allowed", "needed in split panes and editors. enter to open System Settings"];
+  const sign = ok === true ? p(colors.accent, "✓") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
+  return `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
+}
+
 export function screenLines(deps: MenuDeps, state: State, width: number, height: number, shade: Background, color: boolean): string[] {
   const all = settings();
   const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
   const colors = palette({ theme: all.theme.value, depth: level, background: shade, tint: all.panel.value === "tint" });
   const tint = color && all.panel.value === "tint" ? `\x1b[${colors.panel}m` : "";
   const p = paint(color);
-  const lines = items(deps, state);
-  const selectable = lines.flatMap((line, at) => ("item" in line ? [at] : []));
-  const chosen = selectable[Math.min(state.at, selectable.length - 1)];
-  const out: { text: string; band: boolean }[] = [];
-  const popup = all.ui.value === "popup";
-  const fixes = popup ? (state.helper !== "running" && state.helper !== "starting" ? 1 : 0) + (state.access === "off" ? 1 : 0) : 0;
+  const list = sections(deps, state);
+  const open = state.open === null ? null : list[state.open] ?? null;
+  const fixes = list.filter((section) => section.problem).length;
   const status = fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status;
-  out.push({ text: `${p("1", "figxit setup")}${" ".repeat(Math.max(2, width - 14 - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false });
-  out.push({ text: "", band: false });
-  for (const [at, line] of lines.entries()) {
-    if ("blank" in line) out.push({ text: "", band: false });
-    else if ("heading" in line) out.push({ text: p(`1;${colors.dim}`, line.heading), band: false });
-    else {
-      const here = at === chosen;
+  const title = open ? `${p("1", "figxit setup")} ${p(colors.dim, "›")} ${p("1", open.name)}` : p("1", "figxit setup");
+  const titleWidth = Bun.stringWidth(open ? `figxit setup › ${open.name}` : "figxit setup");
+  const out: { text: string; band: boolean }[] = [
+    { text: `${title}${" ".repeat(Math.max(2, width - titleWidth - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false },
+    { text: "", band: false },
+  ];
+  if (open) {
+    const at = Math.min(state.at, open.items.length - 1);
+    for (const [index, item] of open.items.entries()) out.push({ text: itemText(item, index === at, state, colors, p), band: index === at });
+  } else {
+    for (const [index, section] of list.entries()) {
+      const here = index === state.section;
       const mark = here ? p(colors.accent, "›") : " ";
-      const item = line.item;
-      let text = "";
-      if (item.kind === "shell") {
-        const row = shellRow(item.shell);
-        const dot = row.mark ? p(colors.accent, "●") : p(colors.faint, "○");
-        text = `${mark} ${dot} ${pad(item.shell.name, 5)} ${pad(item.shell.version, 7)} ${p(colors.dim, pad(tilde(item.shell.file), 36))} ${p(colors.dim, row.note)}`;
-      } else if (item.kind === "value") {
-        const value = current(item.key);
-        const name = item.names[value] ?? value;
-        const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
-        const note = all[item.key].source === "env" ? `set by FIGXIT_${item.key.toUpperCase()}, which wins` : here && item.key === "theme" ? `${item.note(value)}. ←→ recolors this screen` : item.note(value);
-        text = `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
-      } else if (item.kind === "text") {
-        const value = state.editing ?? all["history-ignore"].value;
-        const shown = state.editing !== null ? `${value}${p(colors.accent, "▏")}` : p("1", value || "nothing");
-        const note = state.editing !== null ? "enter to keep, esc to undo" : "commands to skip, like vault *, op *. enter to edit";
-        text = `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value || "nothing") - (state.editing !== null ? 1 : 0)))}${p(colors.dim, note)}`;
-      } else {
-        const [ok, value, note] =
-          item.check === "helper"
-            ? state.helper === "running"
-              ? [true, "Running", ""]
-              : state.helper === "starting"
-                ? [null, "Starting", ""]
-                : [false, "Not running", state.helper ? `${state.helper}. enter to try again` : "enter to start it"]
-            : state.access === "allowed"
-              ? [true, "Allowed", "split panes and editors work"]
-              : state.access === "waiting"
-                ? [null, "Waiting", "turn on Figxit in System Settings > Privacy & Security > Accessibility"]
-                : [false, "Not allowed", "needed in split panes and editors. enter to open System Settings"];
-        const sign = ok === true ? p(colors.accent, "✓") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
-        text = `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
-      }
-      out.push({ text, band: here });
+      const summary = section.summary.startsWith("! ") ? `${p(colors.danger, "!")} ${p(colors.dim, section.summary.slice(2))}` : p(colors.dim, section.summary);
+      out.push({ text: `${mark} ${p("1", pad(section.name, LABEL))}${summary}`, band: here });
     }
   }
-  const preview = previewLines(deps, colors, width);
-  const footer = state.editing !== null ? "type the commands, comma separated · enter keep · esc undo" : "↑↓ move · ←→ change · space toggle shell · esc done";
-  const tail = [{ text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, { text: p(colors.dim, "preview"), band: false }, ...preview.map((text) => ({ text, band: false })), { text: "", band: false }, { text: `${p(colors.dim, footer)}${" ".repeat(Math.max(2, width - Bun.stringWidth(footer) - 20))}${p(colors.dim, "saved as you change")}`, band: false }];
+  const footer =
+    state.editing !== null
+      ? "type the commands, comma separated · enter keep · esc undo"
+      : open
+        ? `↑↓ move · ${open.name === "Shells" ? "space add or remove" : "←→ change"} · esc back`
+        : "↑↓ move · enter open · esc done";
+  const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, { text: p(colors.dim, "preview"), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
+  const tail = [...preview, { text: "", band: false }, { text: `${p(colors.dim, footer)}${" ".repeat(Math.max(2, width - Bun.stringWidth(footer) - 20))}${p(colors.dim, open ? "saved as you change" : "")}`, band: false }];
   const room = Math.max(4, height - tail.length);
   const top = out.length <= room ? 0 : Math.min(Math.max(0, out.findIndex((line) => line.band) - Math.floor(room / 2)), out.length - room);
   const shown = [...out.slice(0, 2), ...out.slice(Math.max(2, top + 2), top + room)];
@@ -218,7 +263,7 @@ function setValue(key: Key, value: string): string | null {
 }
 
 export async function menu(io: Io, deps: MenuDeps, command: string[], color: boolean): Promise<{ done: string[]; code: number }> {
-  const state: State = { shells: detect(deps), at: 0, editing: null, helper: "", access: "unknown", status: "", done: [] };
+  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, helper: "", access: "unknown", status: "", done: [] };
   const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
     if (current("ui") === "popup") {
@@ -243,8 +288,20 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
   for (;;) {
     const { value: key, done } = await keys.next();
     if (done) return { done: state.done, code: 0 };
-    const lines = items(deps, state);
-    const selectable = lines.flatMap((line) => ("item" in line ? [line.item] : []));
+    const list = sections(deps, state);
+    if (state.open === null && state.editing === null) {
+      if (key === "interrupt") return { done: state.done, code: 130 };
+      if (key === "cancel" || key === "q") return { done: state.done, code: 0 };
+      if (key === "up" || key === "k") state.section = (state.section + list.length - 1) % list.length;
+      else if (key === "down" || key === "j" || key === "tab") state.section = (state.section + 1) % list.length;
+      else if (key === "enter" || key === "right" || key === "l" || key === "space") {
+        state.open = state.section;
+        state.at = 0;
+      }
+      draw();
+      continue;
+    }
+    const selectable = list[state.open ?? 0]?.items ?? [];
     const item = selectable[Math.min(state.at, selectable.length - 1)]!;
     if (state.editing !== null) {
       if (key === "enter") {
@@ -259,8 +316,10 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
       continue;
     }
     if (key === "interrupt") return { done: state.done, code: 130 };
-    if (key === "cancel" || key === "q") return { done: state.done, code: 0 };
-    if (key === "up" || key === "k") state.at = (state.at + selectable.length - 1) % selectable.length;
+    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value")) {
+      state.open = null;
+      state.section = Math.min(state.section, sections(deps, state).length - 1);
+    } else if (key === "up" || key === "k") state.at = (state.at + selectable.length - 1) % selectable.length;
     else if (key === "down" || key === "j" || key === "tab") state.at = (state.at + 1) % selectable.length;
     else if (item.kind === "shell" && (key === "space" || key === "enter")) {
       note(toggleShell(deps, item.shell, command));

@@ -164,7 +164,10 @@ function deps(): Deps & { doctors: number; prepared: string[] } {
 function keys(...list: string[]) {
   let screen = "";
   async function* next() {
-    yield* list;
+    for (const key of list) {
+      await Bun.sleep(1);
+      yield key;
+    }
   }
   return {
     io: { keys: next(), write: (text: string) => void (screen += text), width: () => 120, height: () => 60, background: "dark" as const },
@@ -192,26 +195,40 @@ test("Cancel, Esc and Ctrl-C on the first run write nothing", async () => {
   expect(readdirSync(work)).toEqual([]);
 });
 
-test("once a shell loads figxit, setup opens straight on the settings with a preview of the list", async () => {
+test("once a shell loads figxit, setup opens on a list of sections, each with a summary", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(typed.screen()).not.toContain("Figxit will set up:");
-  for (const heading of ["SHELLS", "LOOK", "KEYS", "HISTORY", "UPDATES"]) expect(typed.last()).toContain(heading);
-  expect(typed.last()).toMatch(/● zsh .*loaded/);
-  expect(typed.last()).toMatch(/○ bash .*off, space to add/);
+  expect(typed.last()).toMatch(/› Shells\s+zsh loads figxit/);
+  expect(typed.last()).toMatch(/Look\s+Inline · Auto theme · Auto icons/);
+  expect(typed.last()).toMatch(/Keys\s+Enter runs the line/);
+  expect(typed.last()).toMatch(/History\s+Recording/);
+  expect(typed.last()).toMatch(/Updates\s+Notify/);
+  expect(typed.last()).not.toContain("IDE-style");
+  expect(typed.last()).not.toContain("List style");
+  expect(typed.last()).not.toContain("❯ ls");
+  expect(existsSync(join(work, "config"))).toBe(false);
+});
+
+test("Look opens its settings with a preview of the list, and Esc goes back to the sections", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const typed = keys("down", "enter");
+  await setup([], deps(), typed.io);
+  expect(typed.last()).toContain("figxit setup › Look");
+  expect(typed.last()).toMatch(/› List style\s+‹ Inline ›/);
   expect(typed.last()).toContain("❯ ls");
   expect(typed.last()).toContain("lsof");
-  expect(typed.last()).not.toContain("IDE-STYLE");
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
-  expect(existsSync(join(work, "config"))).toBe(false);
+  const back = keys("down", "enter", "cancel");
+  await setup([], deps(), back.io);
+  expect(back.last()).toMatch(/› Look\s+Inline/);
 });
 
 test("space adds and removes a shell's line at once", async () => {
   writeFileSync(join(work, ".zshrc"), 'alias g=git\neval "$(figxit init zsh)"\n');
-  expect(await setup([], deps(), keys("down", "space", "cancel").io)).toBe(0);
+  expect(await setup([], deps(), keys("enter", "down", "space", "cancel", "cancel").io)).toBe(0);
   expect(readFileSync(join(work, ".bashrc"), "utf8")).toBe('eval "$(figxit init bash)"\n');
-  const typed = keys("space", "cancel");
+  const typed = keys("enter", "space");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");
   expect(typed.last()).toMatch(/○ zsh .*off, space to add/);
@@ -219,16 +236,17 @@ test("space adds and removes a shell's line at once", async () => {
 
 test("left and right change a value and save it as it changes", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const typed = keys("down", "down", "down", "right", "right", "down", "left", "cancel");
+  const typed = keys("down", "enter", "down", "right", "right", "down", "left", "cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = omarchy\nicons = ascii\n");
   expect(typed.screen()).toContain("‹ en3sis ›");
   expect(typed.screen()).toContain("←→ recolors this screen");
+  expect(typed.last()).toMatch(/Look\s+Inline · Omarchy theme · ASCII icons/);
 });
 
 test("the theme recolors the setup screen as it changes", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const typed = keys("down", "down", "down", "right", "right", "right", "cancel");
+  const typed = keys("down", "enter", "down", "right", "right", "right");
   const term = [process.env.TERM, process.env.COLORTERM];
   Object.assign(process.env, { TERM: "xterm-256color", COLORTERM: "truecolor" });
   try {
@@ -249,30 +267,32 @@ test("the theme recolors the setup screen as it changes", async () => {
 
 test("Never record is edited in place, and Esc while editing keeps the old value", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const rows = Array<string>(11).fill("down");
-  expect(await setup([], deps(), keys(...rows, "enter", ..."vault", "space", "*", "enter", "cancel").io)).toBe(0);
+  const history = ["down", "down", "down", "enter", "down"];
+  const typed = keys(...history, "enter", ..."vault", "space", "*", "enter", "cancel");
+  expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
-  expect(await setup([], deps(), keys(...rows, "enter", "backspace", "cancel", "cancel").io)).toBe(0);
+  expect(typed.last()).toMatch(/History\s+Recording, never vault \*/);
+  expect(await setup([], deps(), keys(...history, "enter", "backspace", "cancel", "cancel", "cancel").io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
 });
 
 test("rows back on Auto leaves the config without a rows line", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   writeFileSync(join(work, "config"), "rows = 20\n");
-  expect(await setup([], deps(), keys("down", "down", "down", "down", "down", "down", "down", "right", "cancel").io)).toBe(0);
+  expect(await setup([], deps(), keys("down", "enter", "down", "down", "down", "down", "down", "right").io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("");
 });
 
-test("IDE-style shows its section, and a helper that does not start is a row to fix", async () => {
+test("with IDE-style, a helper that does not start shows as a thing to fix on its section", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   writeFileSync(join(work, "config"), "ui = popup\n");
   const failing = { ...deps(), prepare: async () => "Figxit.app was not found, so the popup helper was not started", accessAllowed: async () => true };
-  const typed = keys("cancel");
-  const pending = setup([], failing, typed.io);
-  expect(await pending).toBe(0);
-  await Bun.sleep(20);
-  expect(typed.screen()).toContain("IDE-STYLE");
-  expect(typed.screen()).toContain("Editor terminals");
+  const typed = keys("up", "enter");
+  await setup([], failing, typed.io);
+  expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! the app is not running/);
+  expect(typed.screen()).toContain("1 thing to fix");
+  expect(typed.last()).toContain("figxit setup › IDE-style");
+  expect(typed.last()).toContain("Editor terminals");
 });
 
 test("--icons applies at once without the settings screen", async () => {
