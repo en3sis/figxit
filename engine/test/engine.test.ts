@@ -314,16 +314,16 @@ test("a history command shows the folder it runs from in the shell's PATH, and f
   expect(detail).toEqual({ qwtool: bin, qwfunc: "", qwalias: "", qwgone: "" });
 });
 
-test("a fully typed command opens no list, while one with more to add still does", async () => {
+test("a fully typed command lists itself, then the longer commands", async () => {
   const bin = temp(mkdtempSync(join(tmpdir(), "figxit-typed-")));
   for (const name of ["qzsh", "qls", "qlsof"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
   const saved = process.env.PATH;
   process.env.PATH = `${bin}:${saved}`;
   try {
     const history = historyOf(["exec qzsh", "exec qzsh", "qls a", "qls b", "qlsof -i", "qlsof -n"].map((line) => [line, "/"] as [string, string]));
-    expect(await suggest("exec qzsh", 9, "/", history, NOW)).toBeNull();
+    expect((await suggest("exec qzsh", 9, "/", history, NOW))?.items.map((item) => item.label)).toEqual(["qzsh"]);
     const ls = await suggest("qls", 3, "/", history, NOW);
-    expect(ls?.items.map((item) => item.label)).toEqual(["qlsof"]);
+    expect(ls?.items.map((item) => item.label)).toEqual(["qls", "qlsof"]);
     expect(ls?.whole).toBe(true);
   } finally {
     process.env.PATH = saved;
@@ -769,11 +769,13 @@ describe("project targets", () => {
 describe("matching", () => {
   registerSpec("qcargo", { name: "qcargo", subcommands: [{ name: "build" }, { name: "run" }] });
   registerSpec("qcat", { name: "qcat", args: { name: "file", template: "filepaths" } });
+  registerSpec("qls", { name: "qls", description: "List directory contents", args: { name: "path", template: "filepaths" } });
+  registerSpec("qlsof", { name: "qlsof", description: "List open files" });
   registerSpec("pick", { name: "pick", subcommands: [{ name: "rewatch" }, { name: "build-watch" }, { name: "w-a-t" }] });
   const cwd = project({ "notes.txt": "" });
   mkdirSync(join(cwd, "src"));
-  const ran = historyOf(["qcat notes.txt", "qcat notes.txt", "qcargo build", "qcargo build", "qcargo-watch", "qcargo-watch", "qcago build", "qcago build"].map((line) => [line, cwd] as [string, string]));
-  const runs = (name: string) => ["qcat", "qcargo", "qcargo-watch"].includes(name);
+  const ran = historyOf(["qcat notes.txt", "qcat notes.txt", "qcargo build", "qcargo build", "qcargo-watch", "qcargo-watch", "qcago build", "qcago build", "qls src", "qls src", "qlsof -i", "qlsof -i"].map((line) => [line, cwd] as [string, string]));
+  const runs = (name: string) => ["qcat", "qcargo", "qcargo-watch", "qls", "qlsof"].includes(name);
   const listed = async (line: string) => {
     const result = await suggestAsync(line, line.length, cwd, ran, NOW, undefined, undefined, runs);
     return result.more ? await result.more : result.now;
@@ -784,16 +786,16 @@ describe("matching", () => {
     expect((await labelsOf("qca")).sort()).toEqual(["qcargo", "qcargo-watch", "qcat"]);
   });
 
-  test("typing cargo never lists cat, and lists cargo-watch before cargo's subcommands", async () => {
-    expect(await labelsOf("qcargo")).toEqual(["qcargo-watch", "build", "run"]);
+  test("typing cargo never lists cat, and lists itself, then cargo-watch", async () => {
+    expect(await labelsOf("qcargo")).toEqual(["qcargo", "qcargo-watch"]);
   });
 
-  test("typing cat shows its files before the space, in the same order as after it", async () => {
-    const before = await listed("qcat");
-    const after = await listed("qcat ");
-    expect(before?.items.map((i) => i.label)).toEqual(["notes.txt", "src/"]);
-    expect(after?.items.map((i) => i.label)).toEqual(["notes.txt", "src/"]);
+  test("ls typed in full lists commands, and its folders after the space", async () => {
+    const before = await listed("qls");
+    expect(before?.items.map((i) => i.label)).toEqual(["qls", "qlsof"]);
+    expect(before?.items[0]?.detail).toBe("List directory contents");
     expect(before?.whole).toBe(true);
+    expect((await labelsOf("qls ")).sort()).toEqual(["notes.txt", "src/"]);
   });
 
   test("names that contain the letters show only when none start with them, and loose matches only when nothing else matches", async () => {
@@ -867,24 +869,8 @@ describe("commands", () => {
     const partial = await suggest("l", 1, cwd, history, NOW);
     expect(partial?.items.map((i) => i.label).sort()).toEqual(["ls", "lsof"]);
     const complete = await suggest("ls", 2, cwd, history, NOW);
-    expect(complete?.items.map((i) => i.label)).toEqual(["lsof"]);
+    expect(complete?.items.map((i) => i.label)).toEqual(["ls", "lsof"]);
     expect(complete?.whole).toBe(true);
-  });
-
-  test("a complete command with subcommands shows them before the space", async () => {
-    const cwd = project({ "notes.txt": "" });
-    registerSpec("craft", {
-      name: "craft",
-      subcommands: [{ name: "build" }, { name: "serve" }],
-      options: [{ name: "--verbose" }],
-    });
-    registerSpec("peek", { name: "peek", args: { name: "file", template: "filepaths" } });
-    const result = await suggest("craft", 5, cwd, historyOf([]), NOW);
-    expect(result?.items.map((i) => i.label)).toEqual(["build", "serve"]);
-    expect(result?.items[0]?.insert).toBe(" build ");
-    expect([result?.remove, result?.lead, result?.whole]).toEqual([0, 1, true]);
-    const files = await suggest("peek", 4, cwd, historyOf([]), NOW);
-    expect(files?.items.map((i) => [i.label, i.insert])).toEqual([["notes.txt", " notes.txt "]]);
   });
 
   test("hidden files appear after a dot and one more letter, and a bare dot shows nothing", async () => {

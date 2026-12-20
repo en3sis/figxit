@@ -31,12 +31,12 @@ A first word from history is a command suggestion only when it runs in this shel
 
 ## A complete command
 
-When the typed word is a command that Figxit knows, the list stays open and shows, in order:
+While the cursor is on the command word, every row is a command. When the typed word is a command that Figxit knows, the list stays open and shows, in order:
 
-1. Other commands that start with the word, by the rules above. `cargo` lists `cargo-watch`.
-2. What comes after the command, as if a space were typed: its subcommands, then its arguments or files. `cat` lists the folder's files, `git` lists its subcommands. Options show only after a dash.
+1. The command itself, with its description, or its folder when it has none.
+2. Other commands that start with the word, by the rules above. `ls` lists `lsof`, `cargo` lists `cargo-watch`.
 
-Accepting a row from the second group inserts the space and the row. Typing the space keeps those rows in the same order.
+Files, folders and subcommands show only after the space: `ls` lists commands, `ls ` lists the folder.
 
 No row is selected, so the typed line runs as it is:
 
@@ -58,4 +58,4 @@ Enter never runs something you didn't type or pick:
 
 - Nothing is typed.
 - No row matches.
-- The only row is the typed word itself.
+- The only row is the typed word itself, except a complete command, which lists itself.

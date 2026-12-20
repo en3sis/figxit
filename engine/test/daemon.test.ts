@@ -600,12 +600,6 @@ describe("daemon", () => {
     expect(await accept(line("R", 1, 8))).toBe(line("A", 8, 3, "deploy ", 1));
   }, 20000);
 
-  test("after a command name, the popup starts one cell right of the cursor", async () => {
-    const message = await show(type("make"));
-    expect(message?.items[0]?.label).toBe("build");
-    expect([message?.grid.col, message?.caret]).toEqual([COL, -1]);
-  }, 20000);
-
   test("a second engine exits with status 3, and the first one keeps serving", async () => {
     const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
     const second = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });

@@ -13,7 +13,6 @@ export interface Suggestion {
   items: Candidate[];
   remove: number;
   tokenStart: number;
-  lead?: number;
   note?: string;
   whole?: boolean;
 }
@@ -146,7 +145,6 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
   return commandIcon(command) ?? ICONS.history;
 }
 
-const COMMAND = /^[\w.+-]+$/;
 
 export function sameCommand(a: string, b: string, path = shellPath()): boolean {
   const [first, second] = [Bun.which(a, { PATH: path ?? "" }), Bun.which(b, { PATH: path ?? "" })];
@@ -205,13 +203,13 @@ export async function suggest(
   installed?: (command: string) => boolean,
   folder?: (command: string) => string,
 ): Promise<Result> {
-  const offered = await offer(buffer, cursor, cwd, history, now, aliases, stale, folder, installed);
+  const offered = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, folder, installed), buffer, cursor, cwd, history, now, aliases, stale, folder, installed);
   const adds = (list: Suggestion | null): Suggestion | null => (list?.items.some((item) => !item.run) ? list : null);
   const result = { now: adds(offered.now), more: offered.more ? offered.more.then(adds) : null };
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
   if (!missing) return result;
   const mark = (list: Suggestion | null): Suggestion | null =>
-    list && (missing.typed || list.lead === 1) ? { ...list, note: `${missing.name} isn't installed. Options come from its spec.` } : list;
+    list && (missing.typed || list.whole) ? { ...list, note: `${missing.name} isn't installed. Options come from its spec.` } : list;
   return { now: mark(result.now), more: result.more ? result.more.then(mark) : null };
 }
 
@@ -230,37 +228,6 @@ async function uninstalled(
   const name = (await specOf(expanded[0])) ? expanded[0] : (await specOf(words[0])) ? words[0] : undefined;
   if (!name || keyword(name) || installed(name)) return null;
   return { name, typed: typed.length > 0 };
-}
-
-async function offer(
-  buffer: string,
-  cursor: number,
-  cwd: string,
-  history: History,
-  now: number,
-  aliases?: Aliases,
-  stale = () => false,
-  folder?: (command: string) => string,
-  installed?: (command: string) => boolean,
-): Promise<Result> {
-  const base = await inside(await complete(buffer, cursor, cwd, history, now, aliases, stale, folder, installed), buffer, cursor, cwd, history, now, aliases, stale, folder, installed);
-  const head = buffer.slice(0, cursor);
-  if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || !(await loadSpec(head))) return base;
-
-  const next = await complete(`${head} `, cursor + 1, cwd, history, now, aliases, stale, folder, installed);
-  const join = (own: Suggestion | null, list: Suggestion | null): Suggestion | null => {
-    const rows = (list?.items ?? []).filter((item) => item.pick && !item.run && !item.label.startsWith("-"));
-    if (rows.length === 0) return own;
-    const after = (lead: string) => rows.map((item) => ({ ...item, insert: `${lead} ${item.insert ?? `${item.label} `}` }));
-    if (!own || own.items.length === 0) return { items: after("").slice(0, MAX_ITEMS), remove: 0, tokenStart: cursor, lead: 1, whole: true };
-    return { items: [...own.items, ...after(head)].slice(0, MAX_ITEMS), remove: own.remove, tokenStart: own.tokenStart, whole: true };
-  };
-  const first = join(base.now, next.now);
-  if (!base.more && !next.more) return { now: first, more: null };
-  return {
-    now: first,
-    more: Promise.all([base.more ?? base.now, next.more ?? next.now]).then(([own, list]) => join(own, list) ?? first),
-  };
 }
 
 async function inside(
@@ -340,7 +307,8 @@ async function complete(
   const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
-  const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (await loadSpec(prefix)) !== null;
+  const ownSpec = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) ? await loadSpec(prefix) : null;
+  const known = ownSpec !== null;
   if (stale()) return EMPTY;
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
@@ -493,9 +461,11 @@ async function complete(
       const best = prefixed || exact ? 0.9 : [...matches.values()].some((match) => match >= SUBSTRING) ? SUBSTRING : 0;
       items = items.filter((item) => matches.get(item)! >= best);
     }
-    if (items.length === 0) return null;
+    const described = typeof ownSpec?.description === "string" ? ownSpec.description : exact?.detail;
+    const self = depth === 0 && exact && !held ? [{ ...exact, detail: described ?? "", insert: exact.insert ?? `${exact.label} `, pick: true }] : [];
+    if (items.length === 0 && self.length === 0) return null;
 
-    return { items: rank(items, (item) => matches.get(item)!, depth === 0).slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart, whole: Boolean(exact && !held) || undefined };
+    return { items: [...self, ...rank(items, (item) => matches.get(item)!, depth === 0)].slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart, whole: Boolean(exact && !held) || undefined };
   };
 
   const tagged = (items: unknown[], slot: { head: string; filtered: boolean }) =>

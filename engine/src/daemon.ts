@@ -58,7 +58,6 @@ interface Session {
   scroll: number;
   remove: number;
   width: number;
-  lead: number;
   whole: boolean;
   visible: boolean;
   anchorKey: string | null;
@@ -375,7 +374,7 @@ function render(s: Session, scrolled = false) {
   s.showId = ++shows;
   s.showSeq = s.seq;
   if (!scrolled) s.fresh = false;
-  void helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 }).then((sent) => {
+  void helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width, items, note: s.note, selected: chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1 }).then((sent) => {
     if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
   });
 }
@@ -387,7 +386,6 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   s.typed = word;
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
-  s.lead = result.lead ?? 0;
   s.whole = result.whole === true;
   s.note = result.note;
   const index = previous === undefined ? -1 : s.items.findIndex((item) => item.label === previous);
@@ -449,7 +447,7 @@ async function tmuxCursor(s: Session, seq: number): Promise<Grid | null> {
 async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, buffer: string): Promise<boolean> {
   if (s.inline) return true;
   const key = `${cwd}\n${s.size}\n${buffer.slice(0, result.tokenStart)}`;
-  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
+  if (s.anchorKey === key && s.anchor && s.anchor.col + s.width + 1 < s.anchor.cols) return true;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
   if (seq !== s.seq) return false;
@@ -458,7 +456,7 @@ async function anchor(s: Session, seq: number, result: Suggestion, cwd: string, 
     hide(s);
     return false;
   }
-  grid.col = Math.max(0, grid.col - s.width + s.lead);
+  grid.col = Math.max(0, grid.col - s.width);
   s.anchorKey = key;
   s.anchor = grid;
   return true;
@@ -747,7 +745,6 @@ function newSession(socket: Writer): Session {
     scroll: 0,
     remove: 0,
     width: 0,
-    lead: 0,
     whole: false,
     visible: false,
     anchorKey: null,
