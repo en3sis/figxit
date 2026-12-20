@@ -4,6 +4,7 @@ import { version } from "../package.json";
 import type { Look, Update } from "./inline";
 import { DAY, newer, type UpdateState } from "./update";
 import { background, palette, type Depth } from "./palette";
+import { graphicsFor } from "./logo";
 
 type Ui = "inline" | "popup";
 
@@ -75,6 +76,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     icons: iconSet(all.icons.value, basic, () => nerdAvailable([term, ...outer], ssh, installed)),
     hints: all.hints.value === "on",
     badge: all.badge.value as Look["badge"],
+    graphics: graphicsFor(outer[0] ?? "", term, outer[1] ?? "", depth(term, colorterm) === "true"),
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls }),
     enter: all.enter.value as Look["enter"],
   };

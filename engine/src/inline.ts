@@ -1,3 +1,4 @@
+import { pictureLogo, type Graphics } from "./logo";
 import { fileColor, type Palette } from "./palette";
 import FILETYPES from "./filetypes.json";
 import { CAUTION } from "./verbs";
@@ -18,6 +19,7 @@ export interface Look {
   icons: "unicode" | "nerd" | "ascii";
   hints: boolean;
   badge?: "logo-name" | "logo" | "name" | "none";
+  graphics?: Graphics;
   palette: Palette;
   enter: "run" | "insert";
 }
@@ -145,12 +147,13 @@ const EDGE = 2;
 const GAP = 3;
 const MARK = 4;
 const DETAIL_MIN = 12;
-export function badge(look: Pick<Look, "badge" | "icons" | "palette">): [string, number] {
+export function badge(look: Pick<Look, "badge" | "icons" | "palette" | "graphics">): [string, number] {
   const kind = look.badge ?? "logo-name";
   if (kind === "none") return ["", 0];
   const colors = look.palette;
   const [chevron, bars] = look.icons === "ascii" ? [">", "="] : ["❯", "≡"];
-  const logo = `${seg(chevron, colors.badge, "")}${seg(bars, join(colors.badge, colors.logo), "")}`;
+  const picture = look.icons === "ascii" ? "" : pictureLogo(look.graphics ?? "", colors.badge, colors.logo);
+  const logo = picture ? `${RESET}${sgr(colors.badge)}${picture}` : `${seg(chevron, colors.badge, "")}${seg(bars, join(colors.badge, colors.logo), "")}`;
   const parts = kind === "name" ? [seg(" FIGXIT ", colors.badge, "")] : [seg(" ", colors.badge, ""), logo, seg(kind === "logo" ? " " : " FIGXIT ", colors.badge, "")];
   return [parts.join(""), kind === "name" ? 8 : kind === "logo" ? 4 : 11];
 }

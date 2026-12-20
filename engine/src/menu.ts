@@ -7,6 +7,7 @@ import { omarchyColors, palette, type Background, type Palette } from "./palette
 import { tilde } from "./paths";
 import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
+import { graphicsFor, TMUX_CLIENT } from "./logo";
 import { depth, iconSet } from "./ui";
 import { withoutInit } from "./uninstall";
 
@@ -134,12 +135,23 @@ function sections(deps: MenuDeps, state: State): Section[] {
   return all;
 }
 
+let tmuxClient: string | null = null;
+
+function screenGraphics() {
+  if (tmuxClient === null) tmuxClient = process.env.TMUX ? (Bun.spawnSync(["tmux", "display", "-p", TMUX_CLIENT], { stderr: "ignore" }).stdout?.toString().trim() ?? "") : "";
+  return graphicsFor(process.env.TERM_PROGRAM ?? "", process.env.TERM ?? "", tmuxClient, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "true");
+}
+
+const CONTROL = /(\x1b\[[0-9;?]*[A-Za-z]|\x1bPtmux;(?:\x1b\x1b|[^\x1b])*\x1b\\|\x1b_[^\x1b]*\x1b\\|\x1b\][^\x07]*\x07)/;
+
 function cut(text: string, width: number): string {
-  if (Bun.stringWidth(text) <= width) return text;
+  const parts = text.split(CONTROL);
+  const shown = parts.filter((part) => !CONTROL.test(part)).join("");
+  if (Bun.stringWidth(shown) <= width) return text;
   let out = "";
   let used = 0;
-  for (const part of text.split(/(\x1b\[[0-9;?]*[A-Za-z])/)) {
-    if (part.startsWith("\x1b[")) {
+  for (const part of parts) {
+    if (CONTROL.test(part)) {
       out += part;
       continue;
     }
@@ -287,7 +299,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("esc"), "back"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
-  const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: all.badge.value as ListLook["badge"], palette: colors, enter: "run" };
+  const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: all.badge.value as ListLook["badge"], graphics: color ? screenGraphics() : "", palette: colors, enter: "run" };
   const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
   const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, { text: p(colors.dim, "preview"), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
   const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
@@ -303,7 +315,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], palette: colors, enter: all.enter.value as ListLook["enter"] };
+  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"] };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
     { label: "lsof", detail: "command", ...ICONS.command },

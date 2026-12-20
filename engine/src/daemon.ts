@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
+import { TMUX_CLIENT } from "./logo";
 import { helper, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
@@ -326,7 +327,7 @@ function announce(s: Session) {
 }
 
 function askClient(s: Session) {
-  if (s.tmux && !s.client) void tmuxQuery(s.tmux, "#{client_termname} #{client_termtype}").then((found) => (s.client = found?.trim() ?? ""));
+  if (s.tmux && !s.client) void tmuxQuery(s.tmux, TMUX_CLIENT).then((found) => (s.client = found?.trim() ?? ""));
 }
 
 function drawInline(s: Session) {

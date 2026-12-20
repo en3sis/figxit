@@ -124,17 +124,22 @@ test("keys arrive split into moves, toggles and choices", () => {
 });
 
 let work = "";
-let saved: string | undefined;
+let saved: Record<string, string | undefined> = {};
+const PINNED = ["FIGXIT_CONFIG", "TERM_PROGRAM", "TMUX"];
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "figxit-setup-"));
-  saved = process.env.FIGXIT_CONFIG;
+  saved = Object.fromEntries(PINNED.map((name) => [name, process.env[name]]));
   process.env.FIGXIT_CONFIG = join(work, "config");
+  delete process.env.TERM_PROGRAM;
+  delete process.env.TMUX;
 });
 
 afterEach(() => {
-  if (saved === undefined) delete process.env.FIGXIT_CONFIG;
-  else process.env.FIGXIT_CONFIG = saved;
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
   temp(work);
 });
 
