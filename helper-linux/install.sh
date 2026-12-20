@@ -5,22 +5,45 @@ out=$root/dist/linux/Figxit.app
 dest=${FIGXIT_PREFIX:-$HOME/.local/lib/figxit}/Figxit.app
 PATH="$HOME/.bun/bin:$PATH"
 
+helper_packages() {
+  local id=
+  [ -r /etc/os-release ] && id=$(. /etc/os-release && echo " ${ID:-} ${ID_LIKE:-} ")
+  case $id in
+    *" arch "*) echo "sudo pacman -S --needed cmake gcc make qt6-base qt6-svg qt6-wayland layer-shell-qt" ;;
+    *" fedora "*) echo "sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtsvg-devel layer-shell-qt-devel" ;;
+    *" debian "* | *" ubuntu "*) echo "sudo apt install cmake g++ qt6-base-dev qt6-svg-dev liblayershellqtinterface-dev" ;;
+    *) echo "install CMake, a C++20 compiler, Qt 6.5 or later with Qt SVG, and LayerShellQt 6.6 or later" ;;
+  esac
+}
+
+build_helper() {
+  local build=$root/helper-linux/build-release
+  command -v cmake >/dev/null && cmake -S "$root/helper-linux" -B "$build" -DCMAKE_BUILD_TYPE=Release >/dev/null 2>&1 &&
+    cmake --build "$build" --target figxit-helper >/dev/null && cp "$build/figxit-helper" "$out/Contents/MacOS/figxit-helper"
+}
+
 build() {
+  local required=${1:-}
   local tool missing=()
-  for tool in bun cmake rsync; do
+  for tool in bun rsync; do
     command -v "$tool" >/dev/null || missing+=("$tool")
   done
   if [ ${#missing[@]} -gt 0 ]; then
     echo "install.sh: install ${missing[*]} first, see helper-linux/README.md" >&2
     exit 1
   fi
-  local build=$root/helper-linux/build-release
-  cmake -S "$root/helper-linux" -B "$build" -DCMAKE_BUILD_TYPE=Release >/dev/null
-  cmake --build "$build" --target figxit-helper
   (cd "$root/engine" && bun install --frozen-lockfile >/dev/null)
   rm -rf "$out"
   mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
-  cp "$build/figxit-helper" "$out/Contents/MacOS/figxit-helper"
+  if ! build_helper; then
+    if [ -n "$required" ]; then
+      echo "install.sh: the helper did not build. $(helper_packages)" >&2
+      exit 1
+    fi
+    echo "Figxit installs without IDE-style: its helper needs packages this system does not have."
+    echo "For IDE-style, run: $(helper_packages)"
+    echo "Then run helper-linux/install.sh again."
+  fi
   (cd "$root/engine" && bun build --compile src/main.ts --outfile "$out/Contents/MacOS/figxit-engine" >/dev/null)
   rsync -a --delete "$root/engine/node_modules/@withfig/autocomplete/build/" "$out/Contents/Resources/specs/"
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
@@ -147,7 +170,7 @@ case "${1:-}" in
     build
     install
     ;;
-  --build) build ;;
+  --build) build required ;;
   --app)
     out=$(cd "${2:?Usage: install.sh --app path/to/Figxit.app}" && pwd -P)
     install

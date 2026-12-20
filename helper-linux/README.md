@@ -29,13 +29,11 @@ It downloads the build for your machine (x86_64 or aarch64), checks it against `
 
 On GNOME, it also adds the Figxit extension to `~/.local/share/gnome-shell/extensions` and turns it on. GNOME loads a new extension only at login, so log out and back in once after the first install.
 
-GNOME shows no tray icon without an AppIndicator extension, which Ubuntu has by default. Without it, run `figxit open` for Settings and `figxit update` to update.
+When the helper's libraries are missing, Figxit installs without IDE-style and lists them.
 
 ## Updates
 
-The helper checks for a new version once a day and shows a notification. Click it, or choose **Update to …** in the tray menu, to install it. Figxit restarts when it is done. To update from a terminal, run `figxit update`. Turn off the daily check in Settings.
-
-The update runs as the systemd user unit `figxit-update`, so its log is in `journalctl --user -u figxit-update`.
+`figxit update` installs the latest release. The `updates` config key sets whether Figxit says at the prompt that one is out, or installs it on its own.
 
 ## Build from source
 
@@ -63,20 +61,13 @@ It installs to `~/.local/lib/figxit/Figxit.app`, with the same layout as the mac
 [ -x "$HOME/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine" ] && eval "$("$HOME/.local/lib/figxit/Figxit.app/Contents/MacOS/figxit-engine" init bash)"
 ```
 
-Open a new terminal and type a command. The first prompt starts the helper as the systemd user service `figxit-helper`, and the helper starts the engine. Its log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit doctor` work as on macOS.
+Open a new terminal and type a command. The first prompt starts the engine. With IDE-style on, `figxit start` also starts the helper as the systemd user service `figxit-helper`, whose log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit doctor` work as on macOS.
+
+Without CMake, Qt or LayerShellQt, `install.sh` installs Figxit without IDE-style and prints the command that adds them.
 
 ## Settings
 
-`figxit open`, or a click on the tray icon, opens Settings:
-
-- **Enter runs the highlighted row**: the same `~/.local/state/figxit/enter-inserts` flag the engine reads on macOS.
-- **Popup theme** (System, Light, Dark) and **Compact popup**: they apply the next time the list opens.
-- **Accessibility (AT-SPI)**: shows whether the helper can follow focus, which the VS Code terminal needs.
-- **Show in system tray**: `figxit open` turns the icon back on.
-- **Start at login**: writes `~/.config/autostart/figxit.desktop`, which runs `figxit-engine start`. `install.sh --uninstall` removes it.
-- **Check for updates automatically**: once a day, from the latest GitHub release.
-
-The theme, compact, tray and update settings are kept in `~/.config/figxit/helper.conf`.
+Every setting is a `figxit config` key. The helper also reads `theme` (`system`, `light`, `dark`) and `compact` (`true`, `false`) from `~/.config/figxit/helper.conf`, the next time the list opens.
 
 `helper-linux/install.sh --build` only builds into `dist/linux`. `figxit uninstall` removes the figxit lines from your shell files and runs the app's own `install.sh --uninstall`, which stops Figxit and removes it.
 
@@ -105,8 +96,7 @@ Also set `"editor.accessibilitySupport": "off"` in your settings, so VS Code doe
 - **The scale**: Qt reports 2 on an output scaled to 1.45, so the fractional scale comes from KWin.
 - **The colors** come from `kdeglobals`. Elsewhere they are Breeze's, light or dark as the desktop portal's `color-scheme` says. The helper runs with `QT_QPA_PLATFORMTHEME=generic`: the KDE platform theme takes a second or more to load and wants a config file of its own.
 - **The icons**: brand logos are the SVGs in `helper/Resources/icons`, as on macOS. In place of SF Symbols, `icons/sf` has one icon from [Phosphor](https://phosphoricons.com) (MIT, see `icons/sf/LICENSE`) for each `sf:` name the engine sends, named after it.
-- **The engine**: the helper starts `figxit-engine` from its own folder and starts it again when it stops, like `EngineSupervisor` in the macOS app.
-- **Starting**: `launchApp` in `engine/src/launch.ts` runs the helper as a systemd user service. Like an app that `open` starts on macOS, it gets the session's environment and not the shell's, and Ctrl-C in that shell does not reach it. Without systemd, it runs in a session of its own from `/`.
+- **Starting**: `launchApp` in `engine/src/popup/launch.ts` runs the helper as a systemd user service. Like an app that `open` starts on macOS, it gets the session's environment and not the shell's, and Ctrl-C in that shell does not reach it. Without systemd, it runs in a session of its own from `/`.
 
 ## Other desktops
 
@@ -134,7 +124,7 @@ cmake --build helper-linux/build
 ctest --test-dir helper-linux/build
 ```
 
-`placement_test` is a port of `GeometryTests.swift`. `helper_test` runs the helper with fake desktop parts on Qt's offscreen platform, so it needs no display. `--snapshot-settings out.png [--light | --dark]` renders the Settings window to a PNG.
+`placement_test` is a port of `GeometryTests.swift`. `helper_test` runs the helper with fake desktop parts on Qt's offscreen platform, so it needs no display.
 
 - `figxit-helper --locate` prints the active window each time KWin, GNOME or Hyprland reports it.
 - `figxit-helper --snapshot items.json out.png [--light | --dark] [--scale N]` draws a list into a PNG.

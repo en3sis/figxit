@@ -59,7 +59,7 @@ export function steps(app = bundlePath(), kind = install(), platform = process.p
   }
   const installer = app && platform !== "darwin" && kind === "own" ? join(app, "Contents/Resources/install.sh") : null;
   if (installer && existsSync(installer)) {
-    all.push({ text: `run ${tilde(installer)} --uninstall`, run: async () => ((await Bun.spawn(["sh", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
+    all.push({ text: `run ${tilde(installer)} --uninstall`, run: async () => ((await Bun.spawn(["bash", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
     return all;
   }
   if (platform !== "darwin") all.push(...linuxSteps());

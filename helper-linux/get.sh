@@ -25,10 +25,6 @@ main() {
     *) fail "there is no build for $(uname -m)" ;;
   esac
   command -v bash >/dev/null || fail "install bash first"
-  case ${XDG_CURRENT_DESKTOP:-KDE} in
-    *KDE* | *GNOME*) ;;
-    *) fail "Figxit works on KDE Plasma and GNOME, and this desktop is $XDG_CURRENT_DESKTOP" ;;
-  esac
   name=figxit-linux-$arch.tar.gz
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
@@ -47,8 +43,9 @@ main() {
     missing=
   fi
   if [ -n "$missing" ]; then
-    echo "$missing" >&2
-    fail "this system is missing libraries the helper needs"
+    rm -f "$helper"
+    echo "Figxit installs without IDE-style: its helper needs libraries this system does not have:"
+    echo "$missing"
   fi
 
   if (exec </dev/tty) 2>/dev/null; then

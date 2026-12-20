@@ -38,7 +38,7 @@ export async function start(): Promise<number> {
     console.error("figxit start: Figxit.app was not found");
     return 1;
   }
-  await launchApp(app);
+  if ((await launchApp(app)) !== 0 && process.platform !== "darwin") return 0;
   for (let attempt = 0; attempt < 30; attempt++) {
     await Bun.sleep(100);
     if (await reachable(HELPER_SOCK)) return 0;

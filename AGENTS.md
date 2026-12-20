@@ -53,7 +53,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `Q` cursor question;
     - `A` accept reply.
   - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`) run only between bash or fish and its bridge.
-- **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `access`, `apply` (re-read the config), `quit`. The Linux helper also takes `open`, which shows its own Settings window. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked.
+- **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `access`, `apply` (re-read the config), `quit`. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked.
 - **State folder** `~/.local/state/figxit/`:
   - the sockets, plus `engine.sock.lock`, which the engine holds while it starts;
   - `stopped` (set by `figxit stop`, so nothing autostarts);
@@ -173,6 +173,6 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 ## Platforms
 
 - macOS: the popup is `helper/`. It needs Accessibility access for split panes and editor terminals. `make test` runs the Swift tests.
-- Linux: the popup is `helper-linux/`. It supports KDE Plasma 6.6 or later, GNOME 50 and Hyprland, all on Wayland. Updates come from GitHub releases through `get.sh`.
+- Linux: the popup is `helper-linux/`, and core installs without it. It supports KDE Plasma 6.6 or later, GNOME 50 and Hyprland, all on Wayland. Updates come from GitHub releases through `get.sh`.
 - Run Linux-only code paths only in an OrbStack container from `ubuntu:26.04`, or on the Omarchy VM (`ssh omarchy`, no sudo). Never run them on the Mac.
 - Bun on macOS sends Linux signal numbers for `Subprocess.kill("SIGSTOP")` and `kill("SIGCONT")`. In tests, use `process.kill(pid, …)` instead.
