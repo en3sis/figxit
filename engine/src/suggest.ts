@@ -142,7 +142,7 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
   if (depth === 0) return commandIcon(label) ?? (label === "make" ? ICONS.target : ICONS.command);
   if (label.startsWith("-")) return ICONS.flag;
   if (pathLike(label)) return label.endsWith("/") ? ICONS.folder : ICONS.file;
-  return commandIcon(command) ?? ICONS.history;
+  return commandIcon(command) ?? ICONS.command;
 }
 
 
@@ -413,8 +413,9 @@ async function complete(
       }
     }
 
+    const closed = position !== null && !position.optionArg && position.allowSubcommands && nodes(position.node.subcommands).length > 0;
     for (const [token, stat] of stats) {
-      if (claimed.has(token) || project.authoritative) continue;
+      if (claimed.has(token) || project.authoritative || closed) continue;
       if (covered && stat.local === 0) continue;
       if (token.length > MAX_TOKEN || SHELL.test(token) || BARE.test(token)) continue;
       if (secret(token)) continue;
@@ -436,7 +437,7 @@ async function complete(
       }
       add({
         label: token,
-        detail: depth === 0 ? "command" : "history",
+        detail: depth === 0 ? "command" : "",
         pick: depth === 0,
         score: stat.score,
         ...iconFor(token, depth, command),

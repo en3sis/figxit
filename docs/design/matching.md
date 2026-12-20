@@ -25,6 +25,10 @@ Folders come before files, each in name order.
 
 A folder shows once, as its name with a slash. A folder name from history and the same folder from the listing are one row, ranked by its history.
 
+## History
+
+History only orders rows: what you ran more often, and more recently, comes first. It never changes a row's icon or description, and it never adds a row where a command lists its subcommands: `figxit ` lists only figxit's subcommands, and a typo such as `figxit etup` from history never shows. Where a command takes free values, like `ssh ` hosts, values you used before show among the others, with the command's icon.
+
 ## Commands from history
 
 A first word from history is a command suggestion only when it runs in this shell: a program on the shell's PATH, an alias, a builtin or a function. A typo such as `cago` never shows. Until the shell has reported its commands, history words are not checked.

@@ -1558,7 +1558,7 @@ describe("figxit specs", () => {
     );
     await withPath(`${bin}:${process.env.PATH}`, async () => {
       const list = await suggest("z ze", 4, cwd, historyOf([["z zebra", cwd]]), NOW);
-      const folders = list?.items.filter((item) => item.detail !== "history") ?? [];
+      const folders = list?.items.filter((item) => item.label !== "zebra") ?? [];
       expect(folders.map((item) => item.icon)).toEqual([ICONS.best.icon, ICONS.jump.icon, ICONS.jump.icon]);
       expect(folders.map((item) => item.label)).toEqual(["~/b/zeta", "~/a/My Notes", "/opt/alpha"]);
       expect(folders.map((item) => item.insert)).toEqual(["~/b/zeta ", "~/a/My\\ Notes ", "/opt/alpha "]);
@@ -2025,13 +2025,14 @@ describe("specs", () => {
     expect(customRuns).toBe(1);
   });
 
-  test("history from other directories is dropped when a spec covers the command", async () => {
+  test("history never adds a row to a command's subcommands, it only orders them", async () => {
     const history = historyOf([
       ["tool deploy", "/elsewhere"],
       ["tool ship", "/here"],
+      ["tool ship", "/here"],
     ]);
     const result = await labels("tool ", "/here", history);
-    expect(result).toContain("ship");
+    expect(result).not.toContain("ship");
     expect(result).not.toContain("deploy");
   });
 
