@@ -162,7 +162,6 @@ uninstall() {
     rm -f "$autostart"
     echo "removed $autostart"
   fi
-  echo "The line with figxit-engine in ~/.bashrc does nothing now. Remove it when you like."
 }
 
 case "${1:-}" in
