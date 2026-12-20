@@ -2036,6 +2036,26 @@ describe("specs", () => {
     expect(result).not.toContain("deploy");
   });
 
+  test("a value a command takes from history shows when it was used in another folder, and ranks first when used here", async () => {
+    registerSpec("remote", { name: "remote", args: { name: "host", generators: [{ template: "history" }] } });
+    const history = historyOf([
+      ["remote far-box", "/elsewhere"],
+      ["remote far-box", "/elsewhere"],
+      ["remote near-box", "/here"],
+      ["remote ./notes.txt", "/elsewhere"],
+    ]);
+    expect(await labels("remote ", "/here", history)).toEqual(["near-box", "far-box"]);
+  });
+
+  test("sudo, env and time complete the command after them, ranked by its history", async () => {
+    const history = historyOf([
+      ["sudo tool run", "/here"],
+      ["env FOO=1 tool run", "/here"],
+      ["time tool run", "/here"],
+    ]);
+    for (const wrapper of ["sudo", "env FOO=1", "time"]) expect((await labels(`${wrapper} tool `, "/here", history))[0]).toBe("run");
+  });
+
   test("history raises a subcommand through its alias", async () => {
     const history = historyOf([
       ["tool co main", "/here"],

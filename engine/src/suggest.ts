@@ -348,7 +348,7 @@ async function complete(
   const files: Candidate[] = [];
   const slots: { found: Lookup; head: string; filtered: boolean }[] = [];
   if (emitted && !project.authoritative) {
-    if (emitted.templates.size > 0) {
+    if (emitted.templates.has("filepaths") || emitted.templates.has("folders")) {
       files.push(...fileCandidates(valuePrefix, cwd, !emitted.templates.has("filepaths"), matchScore));
     }
     if (project.candidates.length === 0) {
@@ -416,7 +416,7 @@ async function complete(
     const closed = position !== null && !position.optionArg && position.allowSubcommands && nodes(position.node.subcommands).length > 0;
     for (const [token, stat] of stats) {
       if (claimed.has(token) || project.authoritative || closed) continue;
-      if (covered && stat.local === 0) continue;
+      if (covered && stat.local === 0 && !emitted?.templates.has("history")) continue;
       if (token.length > MAX_TOKEN || SHELL.test(token) || BARE.test(token)) continue;
       if (secret(token)) continue;
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;

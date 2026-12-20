@@ -27,7 +27,7 @@ A folder shows once, as its name with a slash. A folder name from history and th
 
 ## History
 
-History only orders rows: what you ran more often, and more recently, comes first. It never changes a row's icon or description, and it never adds a row where a command lists its subcommands: `figxit ` lists only figxit's subcommands, and a typo such as `figxit etup` from history never shows. Where a command takes free values, like `ssh ` hosts, values you used before show among the others, with the command's icon.
+History only orders rows: what you ran more often, and more recently, comes first. It never changes a row's icon or description, and it never adds a row where a command lists its subcommands: `figxit ` lists only figxit's subcommands, and a typo such as `figxit etup` from history never shows. Where a command's spec takes values from history, like `ssh ` hosts, values you used before show among the others, with the command's icon, whichever folder you used them in. One used in this folder or repository ranks first. A path from history still shows only in the folder it was typed in.
 
 ## Commands from history
 
