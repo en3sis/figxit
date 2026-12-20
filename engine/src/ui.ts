@@ -5,7 +5,7 @@ import type { Look, Update } from "./inline";
 import { DAY, newer, type UpdateState } from "./update";
 import { background, palette, type Depth } from "./palette";
 
-export type Ui = "inline" | "popup";
+type Ui = "inline" | "popup";
 
 export interface Hints {
   inline: boolean;
@@ -19,7 +19,7 @@ export interface Hints {
   ls: string;
 }
 
-export interface Choice {
+interface Choice {
   ui: Ui;
   reason: string;
 }
@@ -80,7 +80,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
   };
 }
 
-export const UPDATED_OPENS = 3;
+const UPDATED_OPENS = 3;
 
 export function updateMark(state: UpdateState, mode: string, opens: number, now: number, current = version): Update | null {
   if (mode === "off") return null;

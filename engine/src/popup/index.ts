@@ -14,7 +14,7 @@ const DETAIL = 64;
 
 export const helper = new Helper();
 
-export interface Placed {
+interface Placed {
   socket: Writer;
   tmux: TmuxTarget | null;
   herdr: HerdrTarget | null;

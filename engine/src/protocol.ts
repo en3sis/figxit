@@ -21,7 +21,7 @@ export function parseEnv(fields: string[]): Record<string, string> {
   return env;
 }
 
-export interface Hello {
+interface Hello {
   pid: string;
   tmux: TmuxTarget | null;
   path: string;

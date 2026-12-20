@@ -32,7 +32,7 @@ export function ignoreList(value: string): ((line: string) => boolean)[] {
     .map(matcher);
 }
 
-export const MAX_LINE = 4096;
+const MAX_LINE = 4096;
 
 export function storable(line: string, ignored: ((line: string) => boolean)[] = []): boolean {
   if (line === "" || line.startsWith(" ") || line.trim() === "") return false;

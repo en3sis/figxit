@@ -15,7 +15,7 @@ export interface ShellEnv {
 
 export const shellEnv = new AsyncLocalStorage<ShellEnv>();
 
-export function envOf(): Record<string, string | undefined> {
+function envOf(): Record<string, string | undefined> {
   return shellEnv.getStore()?.vars ?? process.env;
 }
 
@@ -30,7 +30,7 @@ export interface GenContext {
   plain: boolean;
 }
 
-export interface ExecResult {
+interface ExecResult {
   stdout: string;
   stderr: string;
   status: number;

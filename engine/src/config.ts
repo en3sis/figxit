@@ -24,7 +24,7 @@ export const SETTINGS = {
 } as const;
 
 export type Key = keyof typeof SETTINGS;
-export type Source = "default" | "system" | "user" | "helper" | "env" | "earlier";
+type Source = "default" | "system" | "user" | "helper" | "env" | "earlier";
 
 export interface Setting {
   value: string;
@@ -35,15 +35,15 @@ export function userConfig(): string {
   return process.env.FIGXIT_CONFIG ?? join(configDir(), "config");
 }
 
-export function systemConfig(): string {
+function systemConfig(): string {
   return process.env.FIGXIT_SYSTEM_CONFIG ?? "/etc/figxit/config";
 }
 
-export function enterFlag(): string {
+function enterFlag(): string {
   return join(dirname(ENGINE_SOCK), "enter-inserts");
 }
 
-export function earlierApp(): string {
+function earlierApp(): string {
   return process.env.FIGXIT_EARLIER_APP ?? join(homedir(), "Library/Preferences/dev.figxit.helper.plist");
 }
 
@@ -73,7 +73,7 @@ export function adoptEarlier(): void {
   } catch {}
 }
 
-export function isKey(key: string): key is Key {
+function isKey(key: string): key is Key {
   return Object.hasOwn(SETTINGS, key);
 }
 
@@ -95,7 +95,7 @@ export function parseConfig(text: string): Partial<Record<Key, string>> {
   return found;
 }
 
-export function invalidLines(text: string): string[] {
+function invalidLines(text: string): string[] {
   return text.split("\n").flatMap((raw, at) => {
     const match = /^([a-z-]+)\s*=\s*(.*)$/.exec(raw.replace(/#.*/, "").trim());
     if (!match || !isKey(match[1]!) || valid(match[1], match[2]!.trim())) return [];

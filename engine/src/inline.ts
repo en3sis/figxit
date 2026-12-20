@@ -27,7 +27,7 @@ export interface Update {
   version: string;
 }
 
-export interface Place {
+interface Place {
   index: number;
   total: number;
   note?: string;
@@ -37,8 +37,8 @@ export interface Place {
 
 const ESC = "\x1b";
 const RESET = `${ESC}[0m`;
-export const SYNC_ON = `${ESC}[?2026h`;
-export const SYNC_OFF = `${ESC}[?2026l`;
+const SYNC_ON = `${ESC}[?2026h`;
+const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
@@ -75,7 +75,7 @@ const FOLDERS = new Set(["folder.fill", "arrowshape.turn.up.right.fill"]);
 const nerd = (hex: string | undefined) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : undefined);
 const table = (map: Record<string, string>, key: string) => (Object.hasOwn(map, key) ? map[key] : undefined);
 
-export function isFolder(icon: string | undefined): boolean {
+function isFolder(icon: string | undefined): boolean {
   return FOLDERS.has(icon?.replace(/^sf:/, "") ?? "");
 }
 
@@ -103,7 +103,7 @@ export function glyph(icon: string | undefined, icons: Look["icons"], label?: st
   return found?.[column] ?? (icons === "ascii" ? "-" : "•");
 }
 
-export function clip(text: string, width: number, ascii: boolean): string {
+function clip(text: string, width: number, ascii: boolean): string {
   if (width <= 0) return "";
   if (Bun.stringWidth(text) <= width) return text;
   const more = ascii ? "~" : "…";
@@ -145,7 +145,7 @@ const EDGE = 2;
 const GAP = 3;
 const MARK = 4;
 const DETAIL_MIN = 12;
-export function badgeText(look: Pick<Look, "badge" | "icons">): string {
+function badgeText(look: Pick<Look, "badge" | "icons">): string {
   const logo = look.icons === "ascii" ? ">=" : "❯≡";
   const badge = look.badge ?? "logo-name";
   if (badge === "none") return "";
@@ -218,7 +218,7 @@ export function typedAt(label: string, typed: string | undefined): Set<number> {
   return next === want.length ? found : new Set();
 }
 
-export function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, width: number, typed?: string): string {
+function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, width: number, typed?: string): string {
   const ascii = look.icons === "ascii";
   const caution = row.tint === CAUTION;
   const colors = look.palette;
@@ -249,7 +249,7 @@ export function rowText(row: Row, selected: boolean, look: Look, nameWidth: numb
   return `${panel}${parts.join("")}${fill(sgr(back), width - used)}`;
 }
 
-export function headingText(row: Row, look: Look, width: number): string {
+function headingText(row: Row, look: Look, width: number): string {
   const colors = look.palette;
   const title = clip(plain(row.label).toUpperCase(), Math.max(0, width - LEFT - EDGE - 2), look.icons === "ascii");
   const rule = Math.max(0, width - EDGE - LEFT - Bun.stringWidth(title) - 1);
@@ -257,7 +257,7 @@ export function headingText(row: Row, look: Look, width: number): string {
   return `${seg(" ".repeat(LEFT), "", colors.panel)}${seg(title, colors.dim, colors.panel)}${seg(" ", "", colors.panel)}${seg(RULE[look.icons === "ascii" ? 1 : 0]!.repeat(rule), colors.faint, colors.panel)}${fill(sgr(colors.panel), width - used)}`;
 }
 
-export function noteLine(look: Look, note: string, width: number): string {
+function noteLine(look: Look, note: string, width: number): string {
   const text = clip(plain(note), Math.max(0, width - LEFT - EDGE), look.icons === "ascii");
   return `${seg(" ".repeat(LEFT), "", look.palette.panel)}${seg(text, look.palette.dim, look.palette.panel)}${fill(sgr(look.palette.panel), width - LEFT - Bun.stringWidth(text))}`;
 }
@@ -302,7 +302,7 @@ export function grouped<T extends { group?: string }>(items: T[]): T[] {
   return [...buckets.values()].flat();
 }
 
-export interface View {
+interface View {
   top: number;
   lines: Row[];
   selected: number;

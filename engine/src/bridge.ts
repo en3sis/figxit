@@ -58,7 +58,7 @@ export interface Located {
   busy: boolean;
 }
 
-export interface Wires {
+interface Wires {
   engine: (line: string) => boolean;
   shell: (line: string) => void;
   tty: (text: string) => boolean;

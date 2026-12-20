@@ -1,6 +1,6 @@
 import type { Spec } from "../specs";
 
-export const COMMON_RESOURCES: Spec[] = [
+const COMMON_RESOURCES: Spec[] = [
   { name: ["pods", "po"], description: "Pods", priority: 95 },
   { name: ["deployments", "deploy"], description: "Deployments", priority: 90 },
   { name: ["services", "svc"], description: "Services", priority: 90 },
@@ -88,7 +88,7 @@ function shortValue(token: string, subcmd: string | null): [string, string] | nu
   return null;
 }
 
-export function extractKubectlContext(tokens: string[]): {
+function extractKubectlContext(tokens: string[]): {
   subcmd: string | null;
   resourceType: string | null;
   positionals: string[];
@@ -199,7 +199,7 @@ function parseResourceNames(stdout: string, stripPrefix = true, alreadyTyped: Se
   return out;
 }
 
-export const namespaceGenerator: Spec = {
+const namespaceGenerator: Spec = {
   script: (tokens: string[]) => {
     const { connectionFlags } = extractKubectlContext(tokens);
     return ["kubectl", ...connectionFlags, "get", "namespaces", "-o", "name"];
@@ -223,7 +223,7 @@ export const namespaceGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 30000 },
 };
 
-export const contextGenerator: Spec = {
+const contextGenerator: Spec = {
   script: (tokens: string[]) => {
     const { connectionFlags } = extractKubectlContext(tokens);
     const kubeconfigOnly = connectionFlags.filter((f) => f.startsWith("--kubeconfig"));
@@ -244,7 +244,7 @@ export const contextGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 30000 },
 };
 
-export const clusterGenerator: Spec = {
+const clusterGenerator: Spec = {
   script: (tokens: string[]) => {
     const { connectionFlags } = extractKubectlContext(tokens);
     const kubeconfigOnly = connectionFlags.filter((f) => f.startsWith("--kubeconfig"));
@@ -265,7 +265,7 @@ export const clusterGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 30000 },
 };
 
-export const resourceTypeOrSlashGenerator: Spec = {
+const resourceTypeOrSlashGenerator: Spec = {
   script: (tokens: string[]) => {
     const last = tokens[tokens.length - 1] ?? "";
     if (last.includes("/")) {
@@ -284,7 +284,7 @@ export const resourceTypeOrSlashGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 60000 },
 };
 
-export const resourceInstanceGenerator: Spec = {
+const resourceInstanceGenerator: Spec = {
   script: (tokens: string[]) => {
     const last = tokens[tokens.length - 1] ?? "";
     const { resourceType, flags, subcmd } = extractKubectlContext(tokens);
@@ -308,7 +308,7 @@ export const resourceInstanceGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 5000 },
 };
 
-export const runningPodsGenerator: Spec = {
+const runningPodsGenerator: Spec = {
   script: (tokens: string[]) => {
     const { flags } = extractKubectlContext(tokens);
     return ["kubectl", ...flags, "get", "pods", "--field-selector=status.phase=Running", "-o", "name"];
@@ -317,7 +317,7 @@ export const runningPodsGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 5000 },
 };
 
-export const nodeGenerator: Spec = {
+const nodeGenerator: Spec = {
   script: (tokens: string[]) => {
     const { connectionFlags } = extractKubectlContext(tokens);
     return ["kubectl", ...connectionFlags, "get", "nodes", "-o", "name"];
@@ -326,7 +326,7 @@ export const nodeGenerator: Spec = {
   cache: { strategy: "stale-while-revalidate", ttl: 15000 },
 };
 
-export const workloadGenerator: Spec = {
+const workloadGenerator: Spec = {
   script: (tokens: string[]) => {
     const { flags } = extractKubectlContext(tokens);
     return ["kubectl", ...flags, "get", "deployments,daemonsets,statefulsets", "-o", "name"];

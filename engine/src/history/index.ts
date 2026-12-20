@@ -37,7 +37,7 @@ const MAX_INDEXED = 400;
 const FLUSH_MS = 200;
 const ROOT = "\0";
 
-export function exitWeight(exit: number): number {
+function exitWeight(exit: number): number {
   if (exit === 0 || exit === -1) return 1;
   if (exit === 127) return 0;
   return 0.6;

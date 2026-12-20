@@ -11,7 +11,7 @@ function tilde(path: string, home: string): string {
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-export async function zoxideFolders(tokens: string[], run: Run, context: { currentWorkingDirectory: string }): Promise<Spec[]> {
+async function zoxideFolders(tokens: string[], run: Run, context: { currentWorkingDirectory: string }): Promise<Spec[]> {
   const terms = tokens.slice(1).filter((term) => term !== "");
   const { stdout, status } = await run({
     command: "zoxide",

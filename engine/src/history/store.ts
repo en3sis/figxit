@@ -18,7 +18,7 @@ export interface Row extends Run {
   id: number;
 }
 
-export const KEEP_ROWS = 200_000;
+const KEEP_ROWS = 200_000;
 
 const SCHEMA = `
 create table if not exists commands (

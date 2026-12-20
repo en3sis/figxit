@@ -1,4 +1,4 @@
-export interface Scan {
+interface Scan {
   segments: string[][];
   prefix: string;
   tokenStart: number;

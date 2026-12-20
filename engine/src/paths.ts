@@ -55,7 +55,7 @@ export function trusted(stat: Stats, path: string): boolean {
   return trustProblem(stat, path) === null;
 }
 
-export function trustProblem(stat: Stats, path: string): string | null {
+function trustProblem(stat: Stats, path: string): string | null {
   const uid = process.getuid?.();
   if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return `${tilde(path)} belongs to another user`;
   if (stat.mode & 0o002) return `${tilde(path)} is writable by everyone`;
@@ -305,7 +305,7 @@ function absolute(value: string | undefined): string | undefined {
   return value?.startsWith("/") ? value : undefined;
 }
 
-export function atuinPaths(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
+function atuinPaths(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
   if (env.FIGXIT_ATUIN_DB) return [env.FIGXIT_ATUIN_DB];
   const atuinHome = absolute(env.ATUIN_HOME);
   const configs = [

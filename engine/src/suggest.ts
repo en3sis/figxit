@@ -17,7 +17,7 @@ export interface Suggestion {
   note?: string;
 }
 
-export interface Result {
+interface Result {
   now: Suggestion | null;
   more: Promise<Suggestion | null> | null;
 }
@@ -181,7 +181,7 @@ function firstWords(history: History, cwd: string, now: number): Map<string, Tok
 
 const locals = new Map<string, { at: number; names: Set<string> }>();
 
-export function localBranches(cwd: string, now: number): Set<string> {
+function localBranches(cwd: string, now: number): Set<string> {
   const hit = locals.get(cwd);
   if (hit && now - hit.at < 10_000) return hit.names;
   let names = new Set<string>();

@@ -20,7 +20,7 @@ export interface Candidate {
   group?: string;
 }
 
-export interface SourceResult {
+interface SourceResult {
   candidates: Candidate[];
   authoritative: boolean;
 }

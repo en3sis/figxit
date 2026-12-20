@@ -23,17 +23,17 @@ export interface Extra {
   size: number;
 }
 
-export interface ExtraState extends Extra {
+interface ExtraState extends Extra {
   name: string;
   title: string;
   state: "installed" | "outdated" | "missing";
 }
 
-export function extrasDir(): string {
+function extrasDir(): string {
   return process.env.FIGXIT_EXTRAS_DIR ?? join(homedir(), "Library/Application Support/Figxit/specs");
 }
 
-export function extraRoot(name: string): string | null {
+function extraRoot(name: string): string | null {
   const root = name.split("/")[0]!;
   return Object.hasOwn(EXTRAS, root) ? root : null;
 }
@@ -69,7 +69,7 @@ function installedHash(name: string): string | null {
   }
 }
 
-export function extraInstalled(name: string): boolean {
+function extraInstalled(name: string): boolean {
   return Object.hasOwn(EXTRAS, name) && installedHash(name) !== null;
 }
 

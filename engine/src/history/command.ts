@@ -24,7 +24,7 @@ function megabytes(bytes: number): string {
   return `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
-export function importedText(found: Imported[]): string {
+function importedText(found: Imported[]): string {
   if (found.length === 0) return "Found no atuin database and no shell history files to import";
   const added = found.reduce((sum, item) => sum + item.added, 0);
   return `Imported ${added.toLocaleString("en-US")} commands from ${found.map((item) => tilde(item.source)).join(", ")}`;

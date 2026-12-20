@@ -7,8 +7,8 @@ import { restart } from "./lifecycle";
 import { bundlePath, ENGINE_SOCK, selfPath } from "./paths";
 
 export const MAC_ARCHIVE = "figxit-macos.tar.gz";
-export const CASKROOMS = ["/opt/homebrew/Caskroom/figxit", "/usr/local/Caskroom/figxit"];
-export const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
+const CASKROOMS = ["/opt/homebrew/Caskroom/figxit", "/usr/local/Caskroom/figxit"];
+const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 export const DAY = 24 * 60 * 60 * 1000;
 const VERSION = /^\d+\.\d+\.\d+$/;
 
@@ -38,7 +38,7 @@ async function download(url: string): Promise<string> {
   return response.text();
 }
 
-export async function latestVersion(base: string): Promise<string> {
+async function latestVersion(base: string): Promise<string> {
   const latest = (await download(`${base}/version`)).trim();
   if (!VERSION.test(latest)) throw new Error(`${base}/version does not hold a version`);
   return latest;
@@ -49,7 +49,7 @@ export async function availableUpdate(base: string, current = version): Promise<
   return newer(latest, current) ? latest : null;
 }
 
-export function releaseBase(): string {
+function releaseBase(): string {
   return process.env.FIGXIT_BASE_URL ?? RELEASES;
 }
 
@@ -71,7 +71,7 @@ export function stateFile(): string {
   return join(dirname(ENGINE_SOCK), "updates.json");
 }
 
-export function logFile(): string {
+function logFile(): string {
   return join(dirname(ENGINE_SOCK), "update.log");
 }
 
@@ -84,7 +84,7 @@ export function readState(file = stateFile()): UpdateState {
   }
 }
 
-export function writeState(state: UpdateState, file = stateFile()) {
+function writeState(state: UpdateState, file = stateFile()) {
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(state));

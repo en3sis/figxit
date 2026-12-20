@@ -75,7 +75,7 @@ export async function statusLine(): Promise<string> {
   return `✓ engine running · ${shells} shell${shells === 1 ? "" : "s"} connected · v${version}`;
 }
 
-export async function allowAccess(wait: boolean): Promise<boolean> {
+async function allowAccess(wait: boolean): Promise<boolean> {
   if (await trusted()) {
     console.log("Accessibility is allowed for Figxit.");
     return true;

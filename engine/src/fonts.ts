@@ -2,18 +2,18 @@ import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export interface FontSources {
+interface FontSources {
   dirs: string[];
   families(): string;
 }
 
 const NERD_NAME = /nerd ?font|NF[MP]?([-_. ]|$)/i;
 
-export function nerdTerminal(...names: string[]): boolean {
+function nerdTerminal(...names: string[]): boolean {
   return names.some((name) => /ghostty|kitty|wezterm/i.test(name));
 }
 
-export function fontSources(platform = process.platform, home = homedir()): FontSources {
+function fontSources(platform = process.platform, home = homedir()): FontSources {
   return {
     dirs: platform === "darwin" ? [join(home, "Library/Fonts"), "/Library/Fonts"] : [],
     families() {
@@ -40,7 +40,7 @@ export function nerdFontInstalled(sources: FontSources): boolean {
 
 let cached: { at: number; found: boolean } | null = null;
 
-export function nerdFontHere(now = Date.now()): boolean {
+function nerdFontHere(now = Date.now()): boolean {
   if (!cached || now - cached.at > 1_800_000) cached = { at: now, found: nerdFontInstalled(fontSources()) };
   return cached.found;
 }

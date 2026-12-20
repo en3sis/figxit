@@ -24,7 +24,7 @@ export interface Origin {
   client?: number;
 }
 
-export interface HerdrUi {
+interface HerdrUi {
   borders: string;
   outer: boolean;
   bottom: boolean;

@@ -9,9 +9,9 @@ import { loadVersioned } from "./versioned";
 import type { Candidate } from "./sources";
 
 export type Spec = Record<string, any>;
-export type Template = "filepaths" | "folders" | "history";
+type Template = "filepaths" | "folders" | "history";
 
-export interface Position {
+interface Position {
   command: string;
   node: Spec;
   path: Spec[];
@@ -145,7 +145,7 @@ export function nodes(value: unknown): Spec[] {
   return list(value).filter((node): node is Spec => typeof node === "object" && node !== null);
 }
 
-export function namesOf(node: Spec | string): string[] {
+function namesOf(node: Spec | string): string[] {
   if (typeof node === "string") return [node];
   return list(node.name).filter((name): name is string => typeof name === "string" && name !== "");
 }

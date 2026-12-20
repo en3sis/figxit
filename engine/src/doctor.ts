@@ -119,7 +119,7 @@ export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), set
   return [found || set !== "nerd", "icons", `${set}, ${how}, ${font}`];
 }
 
-export function engineRow(running: boolean, stopped: boolean): [boolean, string, string] {
+function engineRow(running: boolean, stopped: boolean): [boolean, string, string] {
   if (running) return [true, "engine", ENGINE_SOCK];
   if (stopped) return [false, "engine", "stopped by figxit stop, run figxit start"];
   return [true, "engine", "not running yet, it starts at the next prompt, or run figxit start"];

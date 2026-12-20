@@ -54,7 +54,7 @@ export async function reachable(path: string): Promise<boolean> {
   }
 }
 
-export interface Answer {
+interface Answer {
   reached: boolean;
   reply: Record<string, unknown> | null;
 }

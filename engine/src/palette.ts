@@ -22,7 +22,7 @@ export type Depth = "true" | "256" | "basic";
 
 const BLUE = "#1764ff";
 const WHITE = "#ffffff";
-export const EN3SIS = {
+const EN3SIS = {
   light: { panel: "#f3f4f8", band: "#e4ecff", accent: "#1764ff", muted: "#6c707a", faint: "#d3d6de", red: "#d92d20" },
   dark: { panel: "#16181d", band: "#1a2544", accent: "#4d8bff", muted: "#8a8f99", faint: "#2c3039", red: "#ff6b5e" },
 };
@@ -64,7 +64,7 @@ function mix(from: string, to: string, amount: number): string {
   return `#${a.map((part, at) => Math.round(part + (b[at]! - part) * amount).toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function readable(muted: string, text: string, back: string): string {
+function readable(muted: string, text: string, back: string): string {
   for (let amount = 0; amount <= 1; amount += 0.1) {
     const candidate = mix(muted, text, amount);
     if (contrast(candidate, back) >= 4.5) return candidate;
@@ -146,7 +146,7 @@ export function foreground(code: string): string {
   return kept.some((part) => part !== 1) ? kept.join(";") : "";
 }
 
-export function lsColors(text: string): { folder: string; files: Record<string, string> } {
+function lsColors(text: string): { folder: string; files: Record<string, string> } {
   const files: Record<string, string> = {};
   let folder = "";
   for (const entry of text.split(":")) {

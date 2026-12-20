@@ -115,7 +115,7 @@ export function installedIn(commands: Commands): (name: string) => boolean {
 }
 
 
-export function userAliases(): ReadonlyMap<string, string> {
+function userAliases(): ReadonlyMap<string, string> {
   const wanted = userAliasesFile();
   const path = existsSync(wanted) ? trustedPath(wanted) : null;
   const stamp = path ? stampOf(path, trusted) : null;

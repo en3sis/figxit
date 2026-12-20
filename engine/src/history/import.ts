@@ -6,7 +6,7 @@ import { atuinDb, shellHistoryPaths } from "../paths";
 import { storable } from "./secrets";
 import type { Run, Store } from "./store";
 
-export interface Typed {
+interface Typed {
   command: string;
   ts: number;
   duration?: number;
@@ -80,12 +80,12 @@ function tail(path: string, size: number): Uint8Array {
   return start === 0 ? bytes : bytes.subarray(bytes.indexOf(0x0a) + 1);
 }
 
-export function shellOf(path: string): string {
+function shellOf(path: string): string {
   if (path.endsWith("fish_history")) return "fish";
   return /zsh|histfile/.test(path) ? "zsh" : "bash";
 }
 
-export function readShellHistory(path: string): Typed[] {
+function readShellHistory(path: string): Typed[] {
   const stat = statSync(path);
   const bytes = tail(path, stat.size);
   const shell = shellOf(path);
@@ -93,7 +93,7 @@ export function readShellHistory(path: string): Typed[] {
   return typed.map((entry, at) => ({ ...entry, ts: entry.ts || Math.floor(stat.mtimeMs) - (typed.length - at) * 1000 }));
 }
 
-export function rootFinder(): (cwd: string) => string | null {
+function rootFinder(): (cwd: string) => string | null {
   const known = new Map<string, string | null>();
   const top = dirname(homedir());
   const find = (dir: string): string | null => {
@@ -125,7 +125,7 @@ export interface Imported {
   added: number;
 }
 
-export function importAtuin(store: Store, path: string, ignored: ((line: string) => boolean)[]): Imported {
+function importAtuin(store: Store, path: string, ignored: ((line: string) => boolean)[]): Imported {
   const db = new Database(path, { readonly: true });
   const root = rootFinder();
   let read = 0;
@@ -159,7 +159,7 @@ export function importAtuin(store: Store, path: string, ignored: ((line: string)
   return { source: path, read, added: store.insert(runs) };
 }
 
-export function importFiles(store: Store, paths: string[], ignored: ((line: string) => boolean)[]): Imported[] {
+function importFiles(store: Store, paths: string[], ignored: ((line: string) => boolean)[]): Imported[] {
   return paths.flatMap((path) => {
     if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return [];
     let typed: Typed[];
