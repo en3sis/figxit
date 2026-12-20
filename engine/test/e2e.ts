@@ -175,7 +175,7 @@ try {
   rmSync(join(work, "enter-inserts"));
 
   await keys("make build");
-  check("a complete target opens no list", await until(() => messages.at(-1)?.cmd === "hide"), messages.slice(-3));
+  check("a complete target shows a run row first", await until(() => lastShow()?.items[0]?.label === "build" && lastShow()?.items[0]?.icon === "sf:return"), lastShow()?.items);
   await keys("C-u");
 
   await keys("make build ");
@@ -373,18 +373,19 @@ try {
   await keys("C-u");
   await keys("make ");
   await listed("");
+  const likely = lastShow()?.selected ?? -1;
   await keys("Down");
-  check("the first Down highlights the first row", await until(() => lastShow()?.selected === 0), lastShow());
+  check("Down moves to the next row", await until(() => lastShow()?.selected === likely + 1), lastShow());
   await keys("Down");
-  check("the second Down moves to the second row", await until(() => lastShow()?.selected === 1), lastShow());
+  check("a second Down moves one more row", await until(() => lastShow()?.selected === likely + 2), lastShow());
   await keys("C-u");
   await until(() => lastLine() === ">");
   await keys("make ");
   await listed("");
-  const firstRow = lastShow()?.items[0]?.label;
-  check("the first row is not highlighted again after a new line", lastShow()?.selected === -1, lastShow());
+  const startRow = lastShow()?.items[Math.max(lastShow()?.selected ?? 0, 0)]?.label;
+  check("a new line starts again from the row history marks as likely", lastShow()?.selected === likely, lastShow());
   await keys("Tab");
-  check("Tab inserts the first row when no row is highlighted", await until(() => new RegExp(`> +make ${firstRow}( |$)`).test(lastLine())), screen());
+  check("Tab inserts the row the list starts on", await until(() => new RegExp(`> +make ${startRow}( |$)`).test(lastLine())), screen());
 
   await keys("C-u");
   await keys("echo esc-marker");
