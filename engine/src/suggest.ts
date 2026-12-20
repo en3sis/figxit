@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, type GenContext, type Lookup } from "./generators";
@@ -403,7 +404,9 @@ async function complete(
 
     const claimed = new Set<string>();
     for (const candidate of merged.values()) {
-      for (const name of candidate.aliases ?? [candidate.label]) {
+      const names = candidate.aliases ?? [candidate.label];
+      const folder = candidate.icon === ICONS.folder.icon && candidate.label.endsWith("/");
+      for (const name of folder ? [...names, candidate.label.slice(0, -1)] : names) {
         const stat = stats.get(name);
         if (!stat || claimed.has(name)) continue;
         claimed.add(name);
@@ -421,6 +424,13 @@ async function complete(
       if (pathLike(token) && stat.local === 0) continue;
       if (depth === 0 && (stat.count < 2 || RESERVED.has(token) || matchScore(token, prefix) < 0.9)) continue;
       if (depth === 0 && installed && !installed(token) && !aliases?.get(token)) continue;
+      if (depth > 0 && stat.local > 0 && emitted && !token.endsWith("/") && statSync(resolve(cwd, token), { throwIfNoEntry: false })?.isDirectory()) {
+        const label = `${token}/`;
+        const row = merged.get(label);
+        if (row) row.score += stat.score;
+        else add({ label, detail: "", pick: true, likely: true, score: stat.score, insert: escapePath(label), ...ICONS.folder });
+        continue;
+      }
       const twin = depth === 0 ? twinOf(merged, token) : undefined;
       if (twin) {
         twin.score += stat.score;

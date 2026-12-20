@@ -809,6 +809,17 @@ describe("matching", () => {
   });
 });
 
+test("cd lists each folder once, as the folder with its slash, after it was used from history", async () => {
+  registerSpec("cd2", { name: "cd2", args: { name: "dir", template: "folders" } });
+  const cwd = project({});
+  mkdirSync(join(cwd, "docs"));
+  mkdirSync(join(cwd, "src"));
+  const history = historyOf([["cd2 docs", cwd], ["cd2 docs", cwd], ["cd2 src/", cwd]]);
+  const items = (await suggest("cd2 ", 4, cwd, history, NOW))?.items ?? [];
+  expect(items.map((i) => i.label).filter((label) => label !== "../").sort()).toEqual(["docs/", "src/"]);
+  expect(items.find((i) => i.label === "docs/")?.likely).toBe(true);
+});
+
 describe("lists stay current between keys", () => {
   test("a file added to the folder shows on the next key", async () => {
     registerSpec("peek2", { name: "peek2", args: { name: "file", template: "filepaths" } });

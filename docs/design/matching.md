@@ -23,6 +23,8 @@ The command name, the first word on the line, matches by prefix only.
 
 Files and folders are in name order, with files before folders. Folders are for moving to another folder, so the files you can open come first.
 
+A folder shows once, as its name with a slash. A folder name from history and the same folder from the listing are one row, ranked by its history.
+
 ## Commands from history
 
 A first word from history is a command suggestion only when it runs in this shell: a program on the shell's PATH, an alias, a builtin or a function. A typo such as `cago` never shows. Until the shell has reported its commands, history words are not checked.
