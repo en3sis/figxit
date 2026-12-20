@@ -25,7 +25,7 @@ export function parseKeys(text: string): string[] {
   while (at < text.length) {
     const sequence = /^\x1b(?:\[[0-9;]*([A-Za-z~])|O([A-Za-z]))/.exec(text.slice(at));
     if (sequence) {
-      keys.push(NAMED[sequence[1] ?? sequence[2] ?? ""] ?? "other");
+      keys.push(sequence[0] === "\x1b[3~" ? "delete" : (NAMED[sequence[1] ?? sequence[2] ?? ""] ?? "other"));
       at += sequence[0].length;
       continue;
     }

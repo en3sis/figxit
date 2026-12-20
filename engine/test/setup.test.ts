@@ -120,7 +120,7 @@ test("without a terminal or --yes, and with an unknown shell, nothing is written
 });
 
 test("keys arrive split into moves, toggles and choices", () => {
-  expect(parseKeys("\x1b[A\x1bOB\x1b[C\x1b[D \r\x1b\x03j\x7f")).toEqual(["up", "down", "right", "left", "space", "enter", "cancel", "interrupt", "j", "backspace"]);
+  expect(parseKeys("\x1b[A\x1bOB\x1b[C\x1b[D \r\x1b\x03j\x7f\x1b[3~")).toEqual(["up", "down", "right", "left", "space", "enter", "cancel", "interrupt", "j", "backspace", "delete"]);
 });
 
 let work = "";
@@ -265,21 +265,28 @@ test("the theme recolors the setup screen as it changes", async () => {
   expect(terminal).not.toContain("48;2;");
 });
 
-test("Never record is edited in place, and Esc while editing keeps the old value", async () => {
+test("Never record opens a list of patterns that says what each one skips, to add, edit and remove", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const history = ["down", "down", "down", "enter", "down"];
-  const typed = keys(...history, "enter", ..."vault", "space", "*", "enter", "cancel");
+  const history = ["down", "down", "down", "enter", "down", "enter"];
+  const typed = keys(...history, "enter", ..."vault", "space", "*", "enter", "enter", ..."op", "enter");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
-  expect(typed.last()).toMatch(/History\s+Recording, never vault \*/);
-  expect(await setup([], deps(), keys(...history, "enter", "backspace", "cancel", "cancel", "cancel").io)).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *, op\n");
+  expect(typed.last()).toContain("figxit setup › History › Never record");
+  expect(typed.last()).toContain('skips lines that start with "vault "');
+  expect(typed.last()).toContain('skips lines that contain "op"');
+  expect(typed.last()).toContain("+ Add a pattern");
+  const edited = keys(...history, "down", "enter", "backspace", "backspace", ..."1password", "enter", "up", "delete", "cancel");
+  expect(await setup([], deps(), edited.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = 1password\n");
+  expect(edited.last()).toMatch(/Never record\s+1 pattern\s+1password/);
+  expect(await setup([], deps(), keys(...history, "enter", ..."x", "cancel", "cancel", "cancel").io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = 1password\n");
 });
 
 test("rows back on Auto leaves the config without a rows line", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   writeFileSync(join(work, "config"), "rows = 20\n");
-  expect(await setup([], deps(), keys("down", "enter", "down", "down", "down", "down", "down", "right").io)).toBe(0);
+  expect(await setup([], deps(), keys("down", "enter", "down", "down", "down", "down", "down", "down", "right").io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("");
 });
 

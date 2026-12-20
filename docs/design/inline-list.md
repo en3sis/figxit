@@ -20,7 +20,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
   ▌ ✔ test      Run the tests                       selected row (band)
                                                     empty panel row
   m isn't installed. Options come from its spec.    note
-   FIGXIT   2/5   ↑↓ move · tab insert · enter run · esc close
+   ❯≡ FIGXIT   2/5   ↑↓ move · tab insert · enter run · esc close
                                                     empty panel row
 ```
 
@@ -33,7 +33,8 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 - **Icon and description:** the icon says what the row is. The description is the spec's description, or else the kind: `command`, `file`, `folder`, `subcommand`, `option`, `Branch`, `Remote branch`, `Current branch`, `Best match`. A complete command gets a `Run` row first, selected, so Enter runs the line (see `matching.md`).
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
-- **Footer:** 2 spaces, the ` FIGXIT ` badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys in bold ink, actions muted and never bold. The keys follow the icon set, so the footer has the same weight as the rows. With `nerd` they are Nerd keyboard glyphs (`U+F0DC` up and down, `U+F0312` tab, `U+F0311` return, `U+F12B7` esc), 2 spaces apart. With `unicode` and `ascii` they are words (`↑↓`, `tab`, `enter`, `esc`, and `Up/Down` in ascii) with a faint `·` between hints, because Unicode has no heavy tab or esc symbol. When the full hints don't fit, it shows `tab · enter · esc` (the three glyphs in Nerd mode) with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone; other rows show no hints.
+- **Footer:** 2 spaces, the badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys in bold ink, actions muted and never bold. The keys follow the icon set, so the footer has the same weight as the rows. With `nerd` they are Nerd keyboard glyphs (`U+F0DC` up and down, `U+F0312` tab, `U+F0311` return, `U+F12B7` esc), 2 spaces apart. With `unicode` and `ascii` they are words (`↑↓`, `tab`, `enter`, `esc`, and `Up/Down` in ascii) with a faint `·` between hints, because Unicode has no heavy tab or esc symbol. When the full hints don't fit, it shows `tab · enter · esc` (the three glyphs in Nerd mode) with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone; other rows show no hints.
+- **Badge:** the logo, a chevron and three bars, drawn as `❯≡` (`>=` with ASCII icons), then `FIGXIT`, as ` ❯≡ FIGXIT `. The `badge` setting picks `logo-name` (the default), `logo` (` ❯≡ `), `name` (` FIGXIT `) or `none`, where the count starts the footer.
 - **Update:** updates never print at the prompt; the footer carries them, 2 spaces after the count, not bold.
   - **Available** (`updates = notify`, a Homebrew install, or `auto` before the update is applied): a box, the version and `available`, in the accent: `▣ v2.1.0 available`.
   - **Updated** (after `auto` applied it): `▣ updated to v2.1.0`, muted, on the first 3 list opens within a day of the update.

@@ -35,6 +35,7 @@ interface State {
   section: number;
   at: number;
   editing: string | null;
+  ignore: { open: boolean; at: number; edit: number | null };
   helper: string;
   access: "unknown" | "allowed" | "off" | "waiting";
   status: string;
@@ -90,6 +91,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
         ),
         value("panel", "Panel", { tint: "Tint", none: "None" }, () => "background behind the list"),
         value("hints", "Key hints", ON_OFF, () => "keys under the list"),
+        value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, () => "before the count under the list"),
         value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "follows the terminal height" : "rows at most")),
         value("preview", "Preview", ON_OFF, () => "rest of the selected name after the cursor, zsh"),
       ],
@@ -130,6 +132,20 @@ function sections(deps: MenuDeps, state: State): Section[] {
   return all;
 }
 
+function patterns(): string[] {
+  return settings()["history-ignore"].value.split(",").map((part) => part.trim()).filter(Boolean);
+}
+
+export function skips(pattern: string): string {
+  const parts = pattern.split("*");
+  if (parts.length === 1) return `skips lines that contain "${pattern}"`;
+  if (parts.every((part) => part === "")) return "skips every line";
+  if (parts.length === 2 && parts[1] === "") return `skips lines that start with "${parts[0]}"`;
+  if (parts.length === 2 && parts[0] === "") return `skips lines that end with "${parts[1]}"`;
+  if (parts.length === 3 && parts[0] === "" && parts[2] === "") return `skips lines that contain "${parts[1]}"`;
+  return `skips lines like "${pattern}", where * is anything`;
+}
+
 function paint(color: boolean) {
   return (code: string, text: string) => (color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
 }
@@ -160,10 +176,10 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
   if (item.kind === "text") {
-    const value = state.editing ?? all["history-ignore"].value;
-    const shown = state.editing !== null ? `${value}${p(colors.accent, "▏")}` : p("1", value || "nothing");
-    const note = state.editing !== null ? "enter to keep, esc to undo" : "commands to skip, like vault *, op *. enter to edit";
-    return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value || "nothing") - (state.editing !== null ? 1 : 0)))}${p(colors.dim, note)}`;
+    const count = patterns().length;
+    const value = count === 0 ? "Nothing" : count === 1 ? "1 pattern" : `${count} patterns`;
+    const note = count === 0 ? "enter to add commands to skip, like vault *" : patterns().join(", ");
+    return `${mark} ${pad(item.label, LABEL)}${p("1", value)}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
   }
   const [ok, value, note] =
     item.check === "helper"
@@ -197,7 +213,27 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
     { text: `${title}${" ".repeat(Math.max(2, width - titleWidth - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false },
     { text: "", band: false },
   ];
-  if (open) {
+  if (open && state.ignore.open) {
+    const path = `${p("1", "figxit setup")} ${p(colors.dim, "›")} ${p("1", "History")} ${p(colors.dim, "›")} ${p("1", "Never record")}`;
+    out[0] = { text: `${path}${" ".repeat(Math.max(2, width - Bun.stringWidth("figxit setup › History › Never record") - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false };
+    out.push({ text: p(colors.dim, "Lines that match are never stored. Tokens, passwords and keys in a line are never stored anyway."), band: false });
+    out.push({ text: p(colors.dim, "* matches anything. Without *, a pattern skips every line that contains it."), band: false });
+    out.push({ text: "", band: false });
+    const list = patterns();
+    const rows = state.ignore.edit === list.length ? [...list, ""] : list;
+    for (const [index, pattern] of rows.entries()) {
+      const here = index === state.ignore.at;
+      const mark = here ? p(colors.accent, "›") : " ";
+      if (state.ignore.edit === index) {
+        const typed = state.editing ?? "";
+        out.push({ text: `${mark} ${typed}${p(colors.accent, "▏")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? skips(typed.trim()) : "type a pattern")}`, band: here });
+      } else out.push({ text: `${mark} ${p("1", pad(pattern, LABEL + 2))}  ${p(colors.dim, skips(pattern))}`, band: here });
+    }
+    if (state.ignore.edit !== list.length) {
+      const here = state.ignore.at === list.length;
+      out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p(colors.accent, "+")} ${here ? p("1", "Add a pattern") : "Add a pattern"}`, band: here });
+    }
+  } else if (open) {
     const at = Math.min(state.at, open.items.length - 1);
     for (const [index, item] of open.items.entries()) out.push({ text: itemText(item, index === at, state, colors, p), band: index === at });
   } else {
@@ -210,8 +246,10 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   }
   const footer =
     state.editing !== null
-      ? "type the commands, comma separated · enter keep · esc undo"
-      : open
+      ? "enter keep · esc undo · an empty pattern is removed"
+      : state.ignore.open
+        ? `↑↓ move · enter ${state.ignore.at === patterns().length ? "add" : "edit"} · delete remove · esc back`
+        : open
         ? `↑↓ move · ${open.name === "Shells" ? "space add or remove" : "←→ change"} · esc back`
         : "↑↓ move · enter open · esc done";
   const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, { text: p(colors.dim, "preview"), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
@@ -228,7 +266,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"] };
+  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], palette: colors, enter: all.enter.value as ListLook["enter"] };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
     { label: "lsof", detail: "command", ...ICONS.command },
@@ -263,7 +301,7 @@ function setValue(key: Key, value: string): string | null {
 }
 
 export async function menu(io: Io, deps: MenuDeps, command: string[], color: boolean): Promise<{ done: string[]; code: number }> {
-  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, helper: "", access: "unknown", status: "", done: [] };
+  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, at: 0, edit: null }, helper: "", access: "unknown", status: "", done: [] };
   const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
     if (current("ui") === "popup") {
@@ -303,15 +341,40 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     }
     const selectable = list[state.open ?? 0]?.items ?? [];
     const item = selectable[Math.min(state.at, selectable.length - 1)]!;
-    if (state.editing !== null) {
-      if (key === "enter") {
-        note(setValue("history-ignore", state.editing.trim()));
-        state.editing = null;
-      } else if (key === "cancel") state.editing = null;
-      else if (key === "interrupt") return { done: state.done, code: 130 };
-      else if (key === "backspace") state.editing = [...state.editing].slice(0, -1).join("");
-      else if (key === "space") state.editing += " ";
-      else if ([...key].length === 1 && key !== "#") state.editing += key;
+    if (state.ignore.open) {
+      const list = patterns();
+      const ignore = state.ignore;
+      if (key === "interrupt") return { done: state.done, code: 130 };
+      if (state.editing !== null && ignore.edit !== null) {
+        if (key === "enter") {
+          const next = [...list];
+          const typed = state.editing.trim();
+          if (typed && !next.includes(typed)) next.splice(ignore.edit, 1, typed);
+          else if (!typed) next.splice(ignore.edit, 1);
+          else if (ignore.edit < list.length && list[ignore.edit] !== typed) next.splice(ignore.edit, 1);
+          note(setValue("history-ignore", next.join(", ")));
+          ignore.at = Math.min(ignore.edit + (typed && ignore.edit === list.length ? 1 : 0), patterns().length);
+          ignore.edit = null;
+          state.editing = null;
+        } else if (key === "cancel") {
+          ignore.edit = null;
+          state.editing = null;
+        } else if (key === "backspace") state.editing = [...state.editing].slice(0, -1).join("");
+        else if (key === "space") state.editing += " ";
+        else if ([...key].length === 1 && key !== "#" && key !== ",") state.editing += key;
+        draw();
+        continue;
+      }
+      if (key === "cancel" || key === "q" || key === "left" || key === "h") ignore.open = false;
+      else if (key === "up" || key === "k") ignore.at = (ignore.at + list.length) % (list.length + 1);
+      else if (key === "down" || key === "j" || key === "tab") ignore.at = (ignore.at + 1) % (list.length + 1);
+      else if (key === "enter" || key === "right") {
+        ignore.edit = ignore.at;
+        state.editing = list[ignore.at] ?? "";
+      } else if ((key === "delete" || key === "backspace") && ignore.at < list.length) {
+        note(setValue("history-ignore", list.filter((_, index) => index !== ignore.at).join(", ")));
+        ignore.at = Math.min(ignore.at, patterns().length);
+      }
       draw();
       continue;
     }
@@ -333,7 +396,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         state.helper = "";
         void refresh();
       }
-    } else if (item.kind === "text" && key === "enter") state.editing = settings()["history-ignore"].value;
+    } else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, at: 0, edit: null };
     else if (item.kind === "check" && key === "enter") {
       if (item.check === "helper") {
         state.helper = "";

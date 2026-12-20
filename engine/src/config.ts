@@ -10,6 +10,7 @@ export const SETTINGS = {
   enter: { values: ["run", "insert"] },
   icons: { values: ["auto", "unicode", "nerd", "ascii"] },
   hints: { values: ["on", "off"] },
+  badge: { values: ["logo-name", "logo", "name", "none"] },
   theme: { values: ["auto", "omarchy", "en3sis", "terminal"] },
   updates: { values: ["notify", "auto", "off"] },
   panel: { values: ["tint", "none"] },

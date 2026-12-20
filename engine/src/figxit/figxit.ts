@@ -8,6 +8,7 @@ const ABOUT: Record<string, string> = {
   enter: "What Enter does with a selected row",
   icons: "Row icons and footer keys",
   hints: "Key hints under the inline list",
+  badge: "Logo and FIGXIT before the count under the inline list",
   theme: "Colors of the inline list",
   updates: "Notify about updates, or install them",
   panel: "Tinted background behind the inline list",

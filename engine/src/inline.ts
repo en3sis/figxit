@@ -17,6 +17,7 @@ export interface Look {
   rows: number;
   icons: "unicode" | "nerd" | "ascii";
   hints: boolean;
+  badge?: "logo-name" | "logo" | "name" | "none";
   palette: Palette;
   enter: "run" | "insert";
 }
@@ -144,7 +145,13 @@ const EDGE = 2;
 const GAP = 3;
 const MARK = 4;
 const DETAIL_MIN = 12;
-const BADGE = " FIGXIT ";
+export function badgeText(look: Pick<Look, "badge" | "icons">): string {
+  const logo = look.icons === "ascii" ? ">=" : "❯≡";
+  const badge = look.badge ?? "logo-name";
+  if (badge === "none") return "";
+  if (badge === "logo") return ` ${logo} `;
+  return badge === "name" ? " FIGXIT " : ` ${logo} FIGXIT `;
+}
 
 const join = (...codes: string[]) => codes.filter(Boolean).join(";");
 const seg = (text: string, fg: string, bg: string) => (text ? `${RESET}${sgr(bg)}${sgr(fg)}${text}` : "");
@@ -274,12 +281,13 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
     ? [[marks[0], full], [marks[0], brief], [marks[1], brief], ...(caution ? ([[marks[1], last], ["", brief], ["", last]] as [string, [string, number]][]) : [[marks[1], none] as [string, [string, number]]]), ["", none]]
     : [["", full], ["", brief], ...(caution ? [["", last] as [string, [string, number]]] : []), ["", none]];
   const count = counter(place);
-  const lead = LEFT + BADGE.length + 2 + count.length;
+  const badge = badgeText(look);
+  const lead = LEFT + (badge ? Bun.stringWidth(badge) + 2 : 0) + count.length;
   const fits = ([mark, [, size]]: [string, [string, number]]) => lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (size ? GAP + size : 0) <= width - EDGE;
   const [mark, [hints, size]] = forms.find(fits) ?? ["", none];
   const markTone = place.update?.state === "available" ? colors.accent : colors.dim;
   const used = lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (hints ? GAP + size : 0);
-  const text = `${seg(" ".repeat(LEFT), "", panel)}${seg(BADGE, colors.badge, "")}${seg("  ", "", panel)}${seg(count, colors.text, panel)}${mark ? seg("  ", "", panel) + seg(mark, markTone, panel) : ""}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
+  const text = `${seg(" ".repeat(LEFT), "", panel)}${badge ? seg(badge, colors.badge, "") + seg("  ", "", panel) : ""}${seg(count, colors.text, panel)}${mark ? seg("  ", "", panel) + seg(mark, markTone, panel) : ""}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
   return `${text}${fill(sgr(panel), width - used)}`;
 }
 

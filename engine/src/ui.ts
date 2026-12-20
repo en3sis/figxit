@@ -74,6 +74,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
     icons: iconSet(all.icons.value, basic, () => nerdAvailable([term, ...outer], ssh, installed)),
     hints: all.hints.value === "on",
+    badge: all.badge.value as Look["badge"],
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls }),
     enter: all.enter.value as Look["enter"],
   };

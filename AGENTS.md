@@ -127,6 +127,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
 | `icons` | `auto`, `unicode`, `nerd`, `ascii` | Row icons and footer keys. `auto` is `nerd` when a Nerd Font is available (Ghostty, kitty or WezTerm, also as the tmux client, or a Nerd Font installed on this machine; over SSH only the terminal counts), `ascii` on basic terminals, else `unicode`. `figxit setup` asks, and `--icons` sets it. Setting `nerd` with no font found prints how to install one |
 | `hints` | `on`, `off` | Key hints under the inline list |
+| `badge` | `logo-name`, `logo`, `name`, `none` | The badge before the count under the inline list: the logo and FIGXIT, the logo, FIGXIT, or nothing |
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background, through the same path as `figxit update` |
 | `panel` | `tint`, `none` | Tinted background behind the inline list |

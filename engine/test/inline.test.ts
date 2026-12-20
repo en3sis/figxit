@@ -104,7 +104,7 @@ class Screen {
   }
 }
 
-const LOOK: Look = { cols: 60, lines: 12, rows: 6, icons: "unicode", hints: true, palette: brand("true"), enter: "run" };
+const LOOK: Look = { cols: 60, lines: 12, rows: 6, icons: "unicode", hints: true, badge: "name", palette: brand("true"), enter: "run" };
 const ROWS: Row[] = [
   { label: "checkout", detail: "Switch branches", icon: "sf:arrow.triangle.branch" },
   { label: "commit", detail: "Record changes", icon: "sf:checkmark.circle.fill" },
@@ -233,6 +233,16 @@ describe("the inline list", () => {
     expect(footOf("nerd")).toBe("FIGXIT   1/4   \uf0dc move  \u{f0312} insert  \u{f0311} run  \u{f12b7} close");
     expect(footOf("unicode")).toBe("FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
     expect(footOf("ascii")).toContain("Up/Down move . tab insert");
+  });
+
+  test("the footer badge shows the logo and FIGXIT by default, or the logo, FIGXIT or nothing", () => {
+    const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    const footOf = (badge: Look["badge"], icons: Look["icons"] = "unicode") => strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, badge, icons })).split("\r").find((line) => line.includes("1/4"))!.trim();
+    expect(footOf(undefined)).toStartWith("❯≡ FIGXIT   1/4");
+    expect(footOf("logo")).toStartWith("❯≡   1/4");
+    expect(footOf("name")).toStartWith("FIGXIT   1/4");
+    expect(footOf("none")).toStartWith("1/4   ↑↓ move");
+    expect(footOf("logo", "ascii")).toStartWith(">=   1/4");
   });
 
   test("with hints off there is no footer", () => {
