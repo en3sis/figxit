@@ -1,11 +1,11 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { settings, sourceText } from "./config";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
 import { storeSummary } from "./history/command";
-import { appPath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
+import { appPath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, isExecutable, loginShell, MINIMUM, setupHint, setupIn, SHELLS, shellVersion } from "./shells";
 import { reachable, request } from "./socket";
 import { readState, updateDetail } from "./update";
@@ -66,10 +66,19 @@ function userFileRows(): [boolean, string, string][] {
   return rows;
 }
 
+function firstLine(path: string) {
+  return readFileSync(path, "utf8").split("\n")[0]!.trim() || "stopped";
+}
+
 function engineErrorRows(): [boolean, string, string][] {
   try {
-    const reason = readFileSync(ENGINE_ERROR, "utf8").split("\n")[0]!.trim();
-    return [[false, "engine error", `${reason || "stopped"}, details in ${tilde(ENGINE_ERROR)}`]];
+    return [[false, "engine error", `${firstLine(ENGINE_ERROR)}, details in ${tilde(ENGINE_ERROR)}`]];
+  } catch {}
+  try {
+    const at = statSync(LAST_ENGINE_ERROR).mtime;
+    const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+    const time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    return [[false, "last error", `${day} ${time}, ${firstLine(LAST_ENGINE_ERROR)}, details in ${tilde(LAST_ENGINE_ERROR)}`]];
   } catch {
     return [];
   }
@@ -164,7 +173,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push([access, "accessibility", accessDetail(access, splitSeen)]);
   if (!fromApp) checks.push(...shell);
-  const optional = new Set(["history", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
+  const optional = new Set(["history", "last error", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   if (json) {
     console.log(JSON.stringify(checks.map(([ok, name, detail]) => ({ level: ok ? "ok" : ok !== null && optional.has(name) ? "off" : "bad", name, detail }))));
     return 0;

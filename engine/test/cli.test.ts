@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { figxit } from "../src/figxit/figxit";
@@ -547,6 +547,23 @@ test("doctor says why the engine last stopped", () => {
       { level: "ok", name: "engine", detail: "not running yet, it starts at the next prompt, or run figxit start" },
       { level: "bad", name: "engine error", detail: "TypeError: runner.includes is not a function, details in ~/engine-error" },
     ]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("doctor shows when the engine last crashed, and does not fail for it", () => {
+  const work = mkdtempSync("/tmp/fx");
+  try {
+    writeFileSync(join(work, "engine-error.last"), "TypeError: from the run that crashed\n    at suggest (suggest.ts:1:1)\n");
+    const at = new Date(Date.UTC(2026, 11, 19, 9, 5));
+    utimesSync(join(work, "engine-error.last"), at, at);
+    const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
+      env: { ...pinnedEnv(work), TZ: "UTC", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
+      stdout: "pipe", stderr: "pipe",
+    });
+    const row = JSON.parse(result.stdout.toString()).find((row: { name: string }) => row.name === "last error");
+    expect(row).toEqual({ level: "off", name: "last error", detail: "2026-12-19 09:05, TypeError: from the run that crashed, details in ~/engine-error.last" });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

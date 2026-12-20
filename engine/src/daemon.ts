@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { herdrGrid, parseShell, placeInPane, termPad, tmuxOrigin, tmuxPlace, tmuxQuery, type Grid, type HerdrTarget, type Origin, type TmuxTarget } from "./geometry";
@@ -9,7 +9,7 @@ import { aliasesFor, folderIn, installedIn, shellAliases, shellCommands, sweepAl
 import { adoptEarlier, settings } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
-import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, SHELL_ALIASES } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP } from "./protocol";
@@ -321,10 +321,18 @@ function say(s: Session, found: Notice) {
   s.socket.write(`M${SEP}${sgr(dim, found.before)}${sgr(bright, found.version)}${sgr(dim, found.after)}\n`);
 }
 
+let crashed = false;
+
+function crash(): Notice | null {
+  if (!crashed) return null;
+  crashed = false;
+  return { key: "crash", version: "figxit doctor", before: "Figxit stopped with an error and started again. Run ", after: " for details." };
+}
+
 function announce(s: Session) {
   if (!s.hints?.inline) return;
   const now = Date.now();
-  const found = chooseStyle(now) ?? askEditors(s, now);
+  const found = crash() ?? chooseStyle(now) ?? askEditors(s, now);
   if (found) return say(s, found);
   void askAccess(s, now).then((asked) => asked && say(s, asked));
 }
@@ -676,7 +684,8 @@ export async function daemon() {
     unlinkSync(SOCK);
   } catch {}
   try {
-    unlinkSync(ENGINE_ERROR);
+    renameSync(ENGINE_ERROR, LAST_ENGINE_ERROR);
+    crashed = true;
   } catch {}
 
   mkdirSync(SHELL_ALIASES, { recursive: true, mode: 0o700 });

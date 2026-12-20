@@ -1371,8 +1371,9 @@ describe("daemon", () => {
     expect(await accept()).toBe(line("A", 0, "new-a "));
   }, 20000);
 
-  test("removes the error file of an earlier run when it starts", () => {
+  test("keeps the error of an earlier run as engine-error.last when it starts", () => {
     expect(existsSync(join(work, "engine-error"))).toBe(false);
+    expect(readFileSync(join(work, "engine-error.last"), "utf8")).toBe("Error: from an earlier run\n");
   });
 
   for (const [text, labels] of [
@@ -1640,6 +1641,33 @@ describe("a daemon whose history is still loading", () => {
     }
   }, 30000);
 });
+
+test("after a crash, the next prompt in one shell says to run figxit doctor", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  writeFileSync(join(work, "engine-error"), "TypeError: from the run that crashed\n");
+  const got: string[] = [];
+  const started = await start(work, lines((reply) => got.push(reply)));
+  const other: string[] = [];
+  const toOther = lines((reply) => other.push(reply));
+  const second = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
+  const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");
+  try {
+    started.shell!.write(`${hello}\nL\n`);
+    const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
+    expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}Figxit stopped with an error and started again. Run figxit doctor for details.`);
+    second.write(`${hello}\nL\n`);
+    started.shell!.write("L\n");
+    await Bun.sleep(300);
+    expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);
+    expect(other.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
+  } finally {
+    second.end();
+    started.shell?.end();
+    started.daemon.kill();
+    await started.daemon.exited;
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
 
 describe.skipIf(process.platform !== "darwin")("a daemon for someone who used the Figxit app before and has not chosen a style", () => {
   test("one shell a day is told to run figxit setup, and none once the style is in the config", async () => {

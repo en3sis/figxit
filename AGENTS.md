@@ -59,7 +59,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `stopped` (set by `figxit stop`, so nothing autostarts);
   - `shells` (count of connected shells);
   - `aliases/` (one file per shell pid);
-  - `engine-error` (the last crash);
+  - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit doctor`;
   - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
   - `updates.json` and `update.log`;
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
