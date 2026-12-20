@@ -87,7 +87,7 @@ function _figxit_prompt --on-event fish_prompt
         set _figxit_bound 1
         if test "$fish_key_bindings" != fish_default_key_bindings
             set _figxit_bound 2
-            echo "figxit: fish vi mode is not supported, the popup is off in this shell" >&2
+            echo "figxit: fish vi mode is not supported, the list is off in this shell" >&2
         else
             _figxit_bind
         end

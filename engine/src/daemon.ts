@@ -279,12 +279,12 @@ function daily(marker: string, now: number): boolean {
 
 function chooseStyle(now: number): Notice | null {
   if (settings().ui.source !== "earlier" || !daily(STYLE_ASKED, now)) return null;
-  return { key: "choose style", version: "figxit setup", before: "Figxit can now show the list under the prompt. Run ", after: " to choose it or keep IDE-style." };
+  return { key: "choose style", text: "the list can now open under the prompt", command: "figxit setup" };
 }
 
 function askEditors(s: Session, now: number): Notice | null {
   if (process.platform !== "darwin" || s.inline || !existsSync(EDITOR_SEEN) || settings()["editor-terminals"].value === "on" || !daily(EDITORS_ASKED, now)) return null;
-  return { key: "editors", version: "figxit config set editor-terminals on", before: "IDE-style can't find the terminal in VS Code and Cursor yet. Run ", after: "." };
+  return { key: "editors", text: "IDE-style can't find VS Code and Cursor terminals", command: "figxit config set editor-terminals on" };
 }
 
 let access = { at: -Infinity, trusted: true };
@@ -296,7 +296,7 @@ async function askAccess(s: Session, now: number): Promise<Notice | null> {
     access = { at: now, trusted: probe ? Boolean(probe.axTrusted) : true };
   }
   if (access.trusted || !daily(ACCESS_ASKED, now)) return null;
-  return { key: "access", version: "figxit access", before: "IDE-style needs Accessibility to show in split panes and editors. Run ", after: "." };
+  return { key: "access", text: "IDE-style needs Accessibility for split panes", command: "figxit access" };
 }
 
 function say(s: Session, found: Notice) {
@@ -304,10 +304,9 @@ function say(s: Session, found: Notice) {
   s.noticeShown = found.key;
   const all = settings();
   const level = depth(s.hints.term, s.hints.colorterm);
-  const dim = palette({ theme: all.theme.value, depth: level, tint: all.panel.value === "tint" }).dim;
   const bright = accent(all.theme.value, level);
   const sgr = (codes: string, text: string) => (codes ? `\x1b[${codes}m${text}\x1b[0m` : text);
-  s.socket.write(`M${SEP}${sgr(dim, found.before)}${sgr(bright, found.version)}${sgr(dim, found.after)}\n`);
+  s.socket.write(`M${SEP}${sgr("1", "figxit:")} ${found.text}. Run ${sgr(bright, found.command)}\n`);
 }
 
 let crashed = false;
@@ -315,7 +314,7 @@ let crashed = false;
 function crash(): Notice | null {
   if (!crashed) return null;
   crashed = false;
-  return { key: "crash", version: "figxit doctor", before: "Figxit stopped with an error and started again. Run ", after: " for details." };
+  return { key: "crash", text: "the engine crashed and restarted", command: "figxit doctor" };
 }
 
 function announce(s: Session) {
@@ -643,7 +642,7 @@ function openHistory() {
     history.open();
   } catch (error) {
     try {
-      writeSync(2, `figxit: can't open ${HISTORY_DB}, so commands you run are not saved: ${(error as Error).message}\n`);
+      writeSync(2, `figxit: can't open ${HISTORY_DB}, history is not saved: ${(error as Error).message}\n`);
     } catch {}
   }
 }

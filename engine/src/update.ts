@@ -2,6 +2,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
+import * as say from "./say";
 import { settings } from "./config";
 import { restart } from "./lifecycle";
 import { bundlePath, ENGINE_SOCK, selfPath } from "./paths";
@@ -99,7 +100,7 @@ export function autoInstalls(kind: Install, platform = process.platform): boolea
   return kind === "own" || (kind === "cask" && platform === "darwin");
 }
 
-export type Notice = { key: string; version: string; before: string; after: string };
+export type Notice = { key: string; text: string; command: string };
 
 export async function check(now: number, base = releaseBase(), file = stateFile()): Promise<UpdateState> {
   const state = readState(file);
@@ -134,9 +135,9 @@ export function startAutoUpdate(state: UpdateState, kind: Install, file = stateF
 export function updateDetail(mode: string, state: UpdateState, now: number): string {
   if (mode === "off") return "off";
   const hours = state.checked === undefined ? null : Math.floor((now - state.checked) / (60 * 60 * 1000));
-  const last = hours === null ? "not checked yet" : hours < 1 ? "checked less than an hour ago" : `checked ${hours} h ago`;
-  const found = state.latest && newer(state.latest, version) ? `, ${state.latest} is out: ${upgradeCommand(install())}` : "";
-  return `${mode}, ${last}${found}`;
+  const last = hours === null ? "not checked yet" : hours < 1 ? "checked < 1 h ago" : `checked ${hours} h ago`;
+  const found = state.latest && newer(state.latest, version) ? ` · v${state.latest} is out` : "";
+  return `${mode} · ${last}${found}`;
 }
 
 function sha256(data: string | Uint8Array): string {
@@ -188,15 +189,16 @@ export async function replaceApp(app: string, base: string): Promise<void> {
 async function updateMac(latest: string, base: string): Promise<number> {
   const app = bundlePath();
   if (!app) throw new Error("run it from the installed Figxit.app");
-  console.log(`Updating Figxit ${version} to ${latest}`);
+  console.log(`Updating Figxit v${version} to v${latest}`);
   await replaceApp(app, base);
   writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
   const problem = await restart();
   if (problem) {
-    console.error(`figxit update: updated, but ${problem}`);
+    say.fail("figxit update", `updated to v${latest}, but ${problem}`);
     return 1;
   }
-  console.log(`Figxit ${latest} is installed. Open a new terminal to use it.`);
+  say.done(`Updated to v${latest}`);
+  console.log("Open a new terminal");
   return 0;
 }
 
@@ -210,11 +212,11 @@ export async function update(args: string[]): Promise<number> {
       return 0;
     }
     if (!latest) {
-      console.log(`Figxit ${version} is the latest version.`);
+      console.log(`Figxit v${version} is up to date`);
       return 0;
     }
     if (kind === "brew" || kind === "package") {
-      console.log(`Figxit ${latest} is out: ${upgradeCommand(kind)}`);
+      console.log(`Figxit v${latest} is out. Run ${say.command(upgradeCommand(kind))}`);
       return 0;
     }
     if (kind === "cask") {
@@ -223,7 +225,7 @@ export async function update(args: string[]): Promise<number> {
       return code;
     }
     if (process.platform === "darwin") return await updateMac(latest, base);
-    console.log(`Updating Figxit ${version} to ${latest}`);
+    console.log(`Updating Figxit v${version} to v${latest}`);
     const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
     if (!listed(sums, script, "get.sh")) throw new Error("get.sh does not match SHA256SUMS");
     const dir = mkdtempSync(join(tmpdir(), "figxit-update-"));
@@ -238,7 +240,7 @@ export async function update(args: string[]): Promise<number> {
       rmSync(dir, { recursive: true, force: true });
     }
   } catch (error) {
-    console.error(`figxit update: ${error instanceof Error ? error.message : String(error)}`);
+    say.fail("figxit update", error instanceof Error ? error.message : String(error));
     return 1;
   }
 }

@@ -49,11 +49,14 @@ export function nerdAvailable(terminals: string[], ssh: boolean, installed: () =
   return nerdTerminal(...terminals) || (!ssh && installed());
 }
 
-export function fontHint(platform = process.platform, ssh = overSsh()): string {
-  if (ssh) return "Nerd icons need a Nerd Font in the terminal you connect from. Install one on that machine and pick it in the terminal.";
-  return platform === "darwin"
-    ? "Nerd icons need a Nerd Font. Install one with brew install --cask font-symbols-only-nerd-font, then restart the terminal."
-    : "Nerd icons need a Nerd Font. Install your distribution's Nerd Fonts package or a font from github.com/ryanoasis/nerd-fonts/releases, then restart the terminal.";
+export function fontCommand(platform = process.platform, ssh = overSsh()): string | undefined {
+  return platform === "darwin" && !ssh ? "brew install --cask font-symbols-only-nerd-font" : undefined;
+}
+
+export function fontHint(platform = process.platform, ssh = overSsh()): [string, string?] {
+  if (ssh) return ["No Nerd Font found. Install one on the computer you connect from"];
+  const command = fontCommand(platform, ssh);
+  return command ? ["No Nerd Font found", command] : ["No Nerd Font found. Get one at github.com/ryanoasis/nerd-fonts/releases"];
 }
 
 export function shellTerminals(env: Record<string, string | undefined> = process.env): string[] {

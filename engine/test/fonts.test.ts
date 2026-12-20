@@ -36,15 +36,17 @@ test("with no such terminal and no font, or over SSH where the font is on the ot
 });
 
 test("the font hint names a way to install one on each platform", () => {
-  expect(fontHint("darwin", true)).toStartWith("Nerd icons need a Nerd Font in the terminal you connect from.");
-  expect(fontHint("darwin", false)).toBe("Nerd icons need a Nerd Font. Install one with brew install --cask font-symbols-only-nerd-font, then restart the terminal.");
-  expect(fontHint("linux", false)).toContain("github.com/ryanoasis/nerd-fonts/releases");
+  expect(fontHint("darwin", true)).toEqual(["No Nerd Font found. Install one on the computer you connect from"]);
+  expect(fontHint("darwin", false)).toEqual(["No Nerd Font found", "brew install --cask font-symbols-only-nerd-font"]);
+  expect(fontHint("linux", false)[0]).toContain("github.com/ryanoasis/nerd-fonts/releases");
 });
 
-test("doctor names the icon set the list uses, and the font hint when Nerd icons have no font", () => {
-  expect(iconsRow(true, { value: "auto", source: "default" }, false)).toEqual([true, "icons", "nerd, chosen from the terminal and fonts, a Nerd Font was found"]);
-  expect(iconsRow(true, { value: "auto", source: "default" }, true)[2]).toStartWith("ascii,");
+test("doctor names the icon set the list uses, and the font command when Nerd icons have no font", () => {
+  expect(iconsRow(true, { value: "auto", source: "default" }, false)).toEqual([true, "icons", "nerd"]);
+  expect(iconsRow(false, { value: "auto", source: "default" }, false)).toEqual([true, "icons", "unicode · no Nerd Font found"]);
+  expect(iconsRow(true, { value: "auto", source: "default" }, true)[2]).toBe("ascii");
   const missing = iconsRow(false, { value: "nerd", source: "user" }, false);
   expect(missing[0]).toBe(false);
-  expect(missing[2]).toContain("no Nerd Font found. Nerd icons need a Nerd Font.");
+  expect(missing[2]).toBe("nerd · no Nerd Font found");
 });
+

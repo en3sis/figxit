@@ -428,20 +428,20 @@ describe("figxit config", () => {
     const get = (extra: Record<string, string>) =>
       Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/main.ts"), "config", "list"], { env: { ...pinnedEnv(fresh), FIGXIT_SOCK: join(fresh, "e.sock"), ...extra } }).stdout.toString().split("\n").find((row) => row.startsWith("ui "));
     try {
-      expect(get({})).toMatch(/^ui = inline +default$/);
+      expect(get({})).toMatch(/^ui +inline +default$/);
       writeFileSync(join(fresh, "dev.figxit.helper.plist"), "");
       const earlier = get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") });
-      if (process.platform === "darwin") expect(earlier).toMatch(/^ui = popup \(IDE-style\) +kept from the Figxit app you used before$/);
-      else expect(earlier).toMatch(/^ui = inline +default$/);
+      if (process.platform === "darwin") expect(earlier).toMatch(/^ui +popup \(IDE-style\) +old Figxit app$/);
+      else expect(earlier).toMatch(/^ui +inline +default$/);
       writeFileSync(join(fresh, "figxit-config"), "ui = inline\n");
-      expect(get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") })).toMatch(/^ui = inline +set in /);
+      expect(get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") })).toMatch(/^ui +inline +~/);
     } finally {
       rmSync(fresh, { recursive: true, force: true });
     }
   });
 
   test("config list shows preview, on by default, and set preview off is kept", () => {
-    expect(run("list").out).toMatch(/^preview = on +default$/m);
+    expect(run("list").out).toMatch(/^preview +on +default$/m);
     expect(run("set", "preview", "off").code).toBe(0);
     expect(run("get", "preview").out).toBe("off");
     expect(run("set", "preview", "maybe").code).not.toBe(0);
@@ -450,7 +450,7 @@ describe("figxit config", () => {
 
   test("a bad value is refused and changes nothing", () => {
     const before = readFileSync(join(work, "config"), "utf8");
-    expect(run("set", "rows", "0")).toMatchObject({ code: 2, err: "figxit config: rows takes a number from 1 to 20" });
+    expect(run("set", "rows", "0")).toMatchObject({ code: 2, err: "figxit config: rows must be a number from 1 to 20" });
     expect(run("set", "theme", "pink").code).toBe(2);
     expect(readFileSync(join(work, "config"), "utf8")).toBe(before);
   });

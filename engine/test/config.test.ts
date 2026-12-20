@@ -17,20 +17,20 @@ describe("figxit config keys", () => {
     writeFileSync(join(work, "config"), "compact = on\npopup-theme = dark\nrows = 4\n");
     const list = run("list");
     expect(list.code).toBe(0);
-    expect(list.out).toMatch(/^compact = on +set in ~\/config$/m);
-    expect(list.out).toMatch(/^popup-theme = dark +set in ~\/config$/m);
-    expect(list.out).toMatch(/^editor-terminals = off +default$/m);
+    expect(list.out).toMatch(/^compact +on +~\/config$/m);
+    expect(list.out).toMatch(/^popup-theme +dark +~\/config$/m);
+    expect(list.out).toMatch(/^editor-terminals +off +default$/m);
     expect(run("set", "editor-terminals", "on").code).toBe(0);
     expect(readFileSync(join(work, "config"), "utf8")).toContain("editor-terminals = on\n");
-    expect(run("set", "popup-theme", "blue")).toMatchObject({ code: 2, err: "figxit config: popup-theme takes one of: system, light, dark" });
-    expect(run("set", "glass", "on")).toMatchObject({ code: 2, err: expect.stringContaining("figxit config: unknown key 'glass'. Keys: ui, rows") });
+    expect(run("set", "popup-theme", "blue")).toMatchObject({ code: 2, err: "figxit config: popup-theme must be system, light or dark" });
+    expect(run("set", "glass", "on")).toMatchObject({ code: 2, err: expect.stringContaining("figxit config: unknown key glass. Keys: ui, rows") });
   });
 
   test("list names a line whose value is not valid, and keeps the default", () => {
     writeFileSync(join(work, "config"), "# mine\nui = popop\n");
     const list = run("list");
-    expect(list.out).toMatch(/^ui = inline +default$/m);
-    expect(list.err).toBe("figxit config: ~/config, line 2: ui = popop is not valid, so it is ignored");
+    expect(list.out).toMatch(/^ui +inline +default$/m);
+    expect(list.err).toBe("figxit config: ~/config: line 2: ui = popop is not valid and is ignored");
   });
 
   test("a missing key or value is a usage error", () => {
@@ -42,7 +42,7 @@ describe("figxit config keys", () => {
   test("enter set in Figxit Settings is named as such", () => {
     writeFileSync(join(work, "config"), "");
     writeFileSync(join(work, "enter-inserts"), "");
-    expect(run("list").out).toMatch(/^enter = insert +set in Figxit Settings$/m);
+    expect(run("list").out).toMatch(/^enter +insert +Figxit Settings$/m);
   });
 
   test("setting enter writes it to the config and drops the flag the old Settings window wrote", () => {
@@ -50,7 +50,7 @@ describe("figxit config keys", () => {
     writeFileSync(join(work, "enter-inserts"), "");
     expect(run("set", "enter", "run").code).toBe(0);
     expect(existsSync(join(work, "enter-inserts"))).toBe(false);
-    expect(run("list").out).toMatch(/^enter = run +set in ~\/config$/m);
+    expect(run("list").out).toMatch(/^enter +run +~\/config$/m);
   });
 });
 
@@ -70,6 +70,6 @@ test("setting Nerd icons with no Nerd Font saves it and says how to get the font
     else process.env.FIGXIT_CONFIG = before;
   }
   expect(logs).toHaveLength(1);
-  expect(logs[0]).toStartWith("Nerd icons need a Nerd Font. Install");
+  expect(logs[0]).toStartWith("! No Nerd Font found");
   expect(readFileSync(join(work, "config"), "utf8")).toBe("icons = nerd\n");
 });

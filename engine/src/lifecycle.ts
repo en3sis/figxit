@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { version } from "../package.json";
 import { dirname, join } from "node:path";
+import * as say from "./say";
 import { settings } from "./config";
 import { launchApp } from "./popup/launch";
 import { appPath, ENGINE_SOCK, HELPER_SOCK, selfCommand } from "./paths";
@@ -14,7 +15,7 @@ export function sessionUi() {
 
 async function startEngine(): Promise<number> {
   if (await reachable(ENGINE_SOCK)) {
-    console.log("figxit is running");
+    console.log("Figxit is running");
     return 0;
   }
   rmSync(join(dirname(ENGINE_SOCK), "stopped"), { force: true });
@@ -23,11 +24,11 @@ async function startEngine(): Promise<number> {
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(100);
     if (await reachable(ENGINE_SOCK)) {
-      console.log("figxit started");
+      say.done("Started Figxit");
       return 0;
     }
   }
-  console.error("figxit start: the engine did not start");
+  say.fail("figxit start", "the engine did not start", "figxit doctor");
   return 1;
 }
 
@@ -37,7 +38,7 @@ export async function start(): Promise<number> {
   const app = appPath();
   if (!app) {
     if (process.platform !== "darwin") return 0;
-    console.error("figxit start: Figxit.app was not found");
+    say.fail("figxit start", "Figxit.app not found", "figxit update");
     return 1;
   }
   if ((await launchApp(app)) !== 0 && process.platform !== "darwin") return 0;
@@ -46,7 +47,7 @@ export async function start(): Promise<number> {
     if (await reachable(HELPER_SOCK)) return 0;
   }
   if (process.platform !== "darwin") return 0;
-  console.error("figxit start: the helper did not start");
+  say.fail("figxit start", "the IDE-style app did not start", "figxit doctor");
   return 1;
 }
 
@@ -67,34 +68,34 @@ export async function askAccess(): Promise<void> {
 }
 
 export async function statusLine(): Promise<string> {
-  if (!(await reachable(ENGINE_SOCK))) return "! Engine not running · open a new terminal to start it";
+  if (!(await reachable(ENGINE_SOCK))) return "! engine not running";
   let shells = 0;
   try {
     shells = Number(readFileSync(join(dirname(ENGINE_SOCK), "shells"), "utf8")) || 0;
   } catch {}
-  return `✓ Engine running · ${shells} shell${shells === 1 ? "" : "s"} · v${version}`;
+  return `✓ engine running · ${shells} shell${shells === 1 ? "" : "s"} · v${version}`;
 }
 
 async function allowAccess(wait: boolean): Promise<boolean> {
   if (await trusted()) {
-    console.log("Accessibility is allowed for Figxit.");
+    say.done("Accessibility allowed");
     return true;
   }
   await tell("access");
-  console.log("Turn on Figxit in System Settings > Privacy & Security > Accessibility. macOS opened it for you.");
+  console.log("Turn on Figxit in System Settings > Privacy & Security > Accessibility");
   if (!wait) {
-    console.log("Then run figxit access to check.");
+    console.log(`Then run ${say.command("figxit access")}`);
     return false;
   }
-  console.log("Waiting for it to be turned on. Press Ctrl-C to stop waiting.");
+  say.note("Waiting · Ctrl-C to stop");
   for (let second = 0; second < 180; second++) {
     await Bun.sleep(1000);
     if (await trusted()) {
-      console.log("Accessibility is allowed. IDE-style now shows in split panes and editors.");
+      say.done("Accessibility allowed");
       return true;
     }
   }
-  console.error("figxit access: Accessibility is still off. Run figxit access again after you turn Figxit on.");
+  say.fail("figxit access", "Accessibility is still off", "figxit access");
   return false;
 }
 
@@ -102,7 +103,7 @@ function helperMissing(app: string): string {
   try {
     return readFileSync(join(app, "Contents/Resources/helper-missing"), "utf8").trim();
   } catch {
-    return `the IDE-style helper is not in ${app}. Install Figxit again to add it`;
+    return `the IDE-style app is missing from ${app}. Run figxit update`;
   }
 }
 
@@ -110,36 +111,36 @@ export async function prepare(step: "helper" | "access"): Promise<string | null>
   if (step === "access") return (await allowAccess(Boolean(process.stdin.isTTY)), null);
   if (await reachable(HELPER_SOCK)) return null;
   const app = appPath();
-  if (!app) return "Figxit.app was not found, so the popup helper was not started";
+  if (!app) return "Figxit.app not found. Run figxit update";
   if (process.platform !== "darwin" && !isExecutable(join(app, "Contents/MacOS/figxit-helper"))) return helperMissing(app);
   await launchApp(app);
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(100);
     if (await reachable(HELPER_SOCK)) return null;
   }
-  return "the popup helper did not start. Run figxit doctor to see why";
+  return "the IDE-style app did not start. Run figxit doctor";
 }
 
 export async function applyInput(): Promise<number> {
   if (process.platform !== "darwin" || !(await reachable(HELPER_SOCK))) return 0;
   const answer = await request(HELPER_SOCK, { cmd: "apply" }, 90_000);
   if (answer.reply?.ok !== false) return 0;
-  console.error(`figxit config: ${String(answer.reply.error ?? "the input method could not be changed")}`);
+  say.fail("figxit config", String(answer.reply.error ?? "the input method could not be changed"));
   return 1;
 }
 
 export async function access(): Promise<number> {
   if (process.platform !== "darwin") {
-    console.log("IDE-style needs no Accessibility permission on Linux.");
+    console.log("Not needed on Linux");
     return 0;
   }
   if (sessionUi().ui !== "popup") {
-    console.log("Only IDE-style needs Accessibility. Turn it on with figxit config set ui popup.");
+    console.log(`Only IDE-style needs Accessibility. Run ${say.command("figxit config set ui popup")}`);
     return 0;
   }
   const problem = await prepare("helper");
   if (problem) {
-    console.error(`figxit access: ${problem}`);
+    say.fail("figxit access", problem);
     return 1;
   }
   return (await allowAccess(Boolean(process.stdin.isTTY))) ? 0 : 1;
@@ -159,13 +160,13 @@ async function gone(path: string): Promise<boolean> {
 }
 
 function byHand(name: string): string {
-  return process.platform === "darwin" ? `Quit ${name} in Activity Monitor.` : `Run pkill -f ${name} to quit it.`;
+  return process.platform === "darwin" ? `Quit ${name} in Activity Monitor` : `Run pkill -f ${name}`;
 }
 
 async function quitAll(): Promise<{ problem: string | null; ran: boolean }> {
   const helper = await quitHelper();
-  if (helper === false) return { problem: `the popup helper did not answer. ${byHand("figxit-helper")}`, ran: true };
-  if (helper && !(await gone(HELPER_SOCK))) return { problem: `the popup helper is still running. ${byHand("figxit-helper")}`, ran: true };
+  if (helper === false) return { problem: `the IDE-style app did not answer. ${byHand("figxit-helper")}`, ran: true };
+  if (helper && !(await gone(HELPER_SOCK))) return { problem: `the IDE-style app is still running. ${byHand("figxit-helper")}`, ran: true };
   if (!(await reachable(ENGINE_SOCK))) return { problem: null, ran: helper === true };
   try {
     const engine = await Bun.connect({ unix: ENGINE_SOCK, socket: { data() {} } });
@@ -185,9 +186,10 @@ export async function stop(): Promise<number> {
   writeFileSync(join(dirname(ENGINE_SOCK), "stopped"), "");
   const { problem, ran } = await quitAll();
   if (problem) {
-    console.error(`figxit stop: ${problem}`);
+    say.fail("figxit stop", problem);
     return 1;
   }
-  console.log(ran ? "figxit stopped" : "figxit is not running");
+  if (ran) say.done("Stopped Figxit");
+  else console.log("Figxit is not running");
   return 0;
 }

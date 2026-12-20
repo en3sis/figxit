@@ -1,11 +1,12 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { adoptEarlier, settings, setSetting, sourceText, userConfig, valid, type Key } from "./config";
+import { adoptEarlier, settings, setSetting, userConfig, valid, type Key } from "./config";
 import { fontHint } from "./fonts";
+import * as say from "./say";
 import { selfCommand, tilde } from "./paths";
-import { shellQuote } from "./shells";
+import { shellQuote, SHELLS } from "./shells";
 import { firstRun, menu, themeNote, type MenuDeps } from "./menu";
-import { lookNow, terminal, type Io, type Look } from "./prompt";
+import { terminal, type Io } from "./prompt";
 import { iconSet } from "./ui";
 
 export interface Deps {
@@ -46,15 +47,15 @@ export interface Change {
   from?: string;
 }
 
-export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--icons nerd|unicode|ascii] [--yes]
+export const USAGE = `Usage:  figxit setup [OPTIONS]
 
-With no options, figxit setup opens the settings: shells, look, keys, history and updates.
-The first time, it shows what it will set up and asks once.
-Options apply at once, without the settings screen.
-  --shell   Shells to set up, comma separated. Default: your login shell
-  --ui      inline or popup, the IDE-style list. Default: the style in use now
-  --icons   nerd, unicode or ascii. Default: nerd when a Nerd Font is found, else unicode
-  --yes     Apply without asking. Needed when input is not a terminal`;
+Open the settings. With options, apply them without the screen
+
+Options:
+  --shell   Shells to set up, like zsh,bash (default: login shell)
+  --ui      inline or popup (default: current)
+  --icons   nerd, unicode or ascii (default: from the fonts found)
+  --yes     Apply without asking`;
 
 export function detect(deps: Deps): Shell[] {
   const login = deps.loginShell();
@@ -109,9 +110,9 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
 }
 
 export function popupNote(platform: string, env: Record<string, string | undefined> = process.env): string {
-  if (platform === "darwin") return "asks for Accessibility access on macOS";
+  if (platform === "darwin") return "Needs Accessibility";
   const desktop = `${env.XDG_CURRENT_DESKTOP ?? ""}:${env.HYPRLAND_INSTANCE_SIGNATURE ? "Hyprland" : ""}`;
-  return /KDE|GNOME|Hyprland/i.test(desktop) ? "" : "needs KDE Plasma, GNOME or Hyprland";
+  return /KDE|GNOME|Hyprland/i.test(desktop) ? "" : "Needs KDE Plasma, GNOME or Hyprland";
 }
 
 function lastByte(file: string): number | null {
@@ -139,7 +140,7 @@ export function apply(change: Change): string | null {
     if (change.action === "fix") {
       const lines = readFileSync(change.file, "latin1").split("\n");
       const at = lines.findIndex((line) => !line.trimStart().startsWith("#") && line.includes(change.from!) && line.includes(`init ${change.shell}`));
-      if (at < 0) return `the old figxit line in ${tilde(change.file)} was not found`;
+      if (at < 0) return `old figxit line not found in ${tilde(change.file)}`;
       lines[at] = Buffer.from(change.text).toString("latin1");
       writeFileSync(change.file, lines.join("\n"), "latin1");
     }
@@ -147,13 +148,6 @@ export function apply(change: Change): string | null {
   } catch (error) {
     return `can't write ${tilde(change.file)}: ${(error as Error).message}`;
   }
-}
-
-const VERBS = { add: "add to", fix: "fix in", keep: "keep", write: "write", run: "then" };
-
-export function reviewLines(changes: Change[]): string[] {
-  const wide = Math.max(...changes.map((change) => tilde(change.file).length));
-  return changes.map((change) => (change.action === "run" ? `${VERBS.run.padEnd(6)} ${change.text}` : `${VERBS[change.action].padEnd(6)} ${tilde(change.file).padEnd(wide)}  ${change.text}`));
 }
 
 interface Flags {
@@ -188,30 +182,51 @@ function parseFlags(args: string[]): Flags | string {
   return flags;
 }
 
-async function finish(changes: Change[], chosen: string[], deps: Deps, look: Look, command: string[]): Promise<number> {
-  const paint = (code: string, text: string) => (look.color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
+function changeText(change: Change): string {
+  if (change.action === "add") return `Added figxit to ${tilde(change.file)}`;
+  if (change.action === "fix") return `Fixed figxit in ${tilde(change.file)}`;
+  if (change.action === "write") return `Set ${change.key} to ${change.value}`;
+  if (change.step === "helper") return "Started the IDE-style app";
+  return change.shell ? `${tilde(change.file)} already loads figxit` : "";
+}
+
+export function doneText(line: string): string {
+  const set = /^([a-z-]+) = (.*)$/.exec(line);
+  return set ? `Set ${set[1]} to ${set[2] || "nothing"}` : line;
+}
+
+function reloadLine(shell: string) {
+  console.log(`\nOpen a new terminal or run ${say.command(SHELLS[shell]?.reload ?? `exec ${shell}`)}`);
+}
+
+function fontLine() {
+  const [text, fix] = fontHint();
+  say.problem(text, fix);
+}
+
+async function finish(changes: Change[], chosen: string[], deps: Deps, command: string[]): Promise<number> {
   for (const change of changes) {
     const error = change.shell && change.action !== "keep" ? deps.initFails(command, change.shell) : null;
     if (error) {
-      console.error(`figxit setup: ${command.join(" ")} init ${change.shell} fails, so nothing was written: ${error}`);
+      say.fail("figxit setup", `${command.join(" ")} init ${change.shell} fails: ${error}`);
       return 1;
     }
   }
-  const lines = reviewLines(changes);
   let failed = false;
-  for (const [at, change] of changes.entries()) {
+  for (const change of changes) {
     const error = change.action === "keep" ? null : change.step ? await deps.prepare(change.step) : apply(change);
     if (error) {
       failed = true;
-      console.error(`figxit setup: ${error}`);
-    } else console.log(change.action === "keep" ? paint(look.dim, `  ${lines[at]}`) : `${paint(look.accent, "✓")} ${lines[at]}`);
+      say.fail("figxit setup", error);
+    } else if (change.action !== "keep" && change.step !== "access") say.done(changeText(change));
+    else if (change.shell) say.note(`· ${changeText(change)}`);
   }
   if (failed) return 1;
   const imported = deps.history?.();
-  if (imported) console.log(`${paint(look.accent, "✓")} ${imported}`);
-  const reload = chosen.includes(deps.loginShell()) || chosen.length === 0 ? deps.loginShell() : chosen[0];
-  console.log(`\n${paint(look.accent, "✓")} Done. Open a new terminal, or run exec ${reload}\n`);
-  if (changes.some((change) => change.key === "icons" && change.value === "nerd") && !deps.nerdFont()) console.log(`${fontHint()}\n`);
+  if (imported) say.done(imported);
+  reloadLine(chosen.includes(deps.loginShell()) || chosen.length === 0 ? deps.loginShell() : chosen[0]!);
+  if (changes.some((change) => change.key === "icons" && change.value === "nerd") && !deps.nerdFont()) fontLine();
+  console.log("");
   await deps.doctor();
   return 0;
 }
@@ -219,7 +234,7 @@ async function finish(changes: Change[], chosen: string[], deps: Deps, look: Loo
 export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<number> {
   const flags = parseFlags(args);
   if (typeof flags === "string") {
-    console.error(`figxit setup: ${flags}\n\n${USAGE}`);
+    say.fail("figxit setup", flags, "figxit setup --help");
     return 2;
   }
   if (flags.help) {
@@ -230,21 +245,19 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   const direct = flags.yes || flags.shells !== undefined || flags.ui !== undefined || flags.icons !== undefined;
   const shells = detect(deps);
   if (!direct && !interactive) {
-    for (const shell of shells) console.log(`${shell.name.padEnd(24)}  ${shell.found ? `loaded from ${tilde(shell.file)}` : "off"}`);
-    const all = settings();
-    for (const key of Object.keys(all) as (keyof typeof all)[]) console.log(`${`${key} = ${all[key].value}`.padEnd(24)}  ${sourceText(all[key])}`);
-    console.error(`\nfigxit setup: input is not a terminal. Change a value with figxit config set <key> <value>, or set up shells with figxit setup --yes`);
+    say.rows(shells.map((shell) => (shell.found ? { state: "ok", name: shell.name, value: tilde(shell.file) } : { state: "off", name: shell.name, value: "not set up" })));
+    say.fail("figxit setup", "input is not a terminal", "figxit setup --yes");
     return 1;
   }
   for (const name of flags.shells ?? []) {
     const shell = shells.find((found) => found.name === name);
     if (!deps.names.includes(name)) {
-      console.error(`figxit setup: ${name} is not supported, use ${deps.names.join(", ")}`);
+      say.fail("figxit setup", `${name} is not supported, use ${deps.names.slice(0, -1).join(", ")} or ${deps.names.at(-1)}`);
       return 2;
     }
-    const problem = !shell ? `${name} was not found` : shell.old ? `${name} ${shell.version} is too old` : null;
+    const problem = !shell ? `${name} not found` : shell.old ? `${name} ${shell.version} is too old` : null;
     if (problem) {
-      console.error(`figxit setup: ${problem}`);
+      say.fail("figxit setup", problem);
       return 1;
     }
   }
@@ -255,21 +268,20 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   const command = figxitCommand(deps.which("figxit"));
   const missing = unresolved(command, deps);
   if (missing) {
-    console.error(`figxit setup: ${missing} cannot be run, so the init line would fail. Put figxit on your PATH and run setup again`);
+    say.fail("figxit setup", `${missing} can't be run. Put figxit on your PATH`);
     return 1;
   }
-  const look = lookNow(io !== undefined || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR));
   if (direct) {
     const chosen = shells.filter((shell) => wanted.includes(shell.name));
-    const problem = chosen.length === 0 ? `${login} was not found` : chosen.find((shell) => shell.old) ? `${login} ${chosen[0]!.version} is too old` : null;
+    const problem = chosen.length === 0 ? `${login} not found` : chosen.find((shell) => shell.old) ? `${login} ${chosen[0]!.version} is too old` : null;
     if (problem) {
-      console.error(`figxit setup: ${problem}, pick shells with --shell`);
+      say.fail("figxit setup", problem, "figxit setup --shell <shell>");
       return 1;
     }
-    return finish(plan(chosen, ui, command, process.platform, flags.icons), wanted, deps, look, command);
+    return finish(plan(chosen, ui, command, process.platform, flags.icons), wanted, deps, command);
   }
   if (shells.length === 0) {
-    console.error("figxit setup: no zsh, bash or fish was found");
+    say.fail("figxit setup", "no zsh, bash or fish found");
     return 1;
   }
   const own = io ? null : await terminal();
@@ -282,33 +294,35 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
       const choice = await firstRun(screenIo, summary(chosen, ui, deps.nerdFont()), color);
       if (choice === "cancel" || choice === "interrupt") {
         own?.restore();
-        console.log("Cancelled. Nothing was written.");
+        console.log("Nothing changed");
         return choice === "interrupt" ? 130 : 1;
       }
       if (choice === "setup") {
         own?.restore();
-        return finish(plan(chosen, ui, command, process.platform), chosen.map((shell) => shell.name), deps, look, command);
+        return finish(plan(chosen, ui, command, process.platform), chosen.map((shell) => shell.name), deps, command);
       }
     }
     result = await menu(screenIo, deps, command, color);
   } finally {
     own?.restore();
   }
-  const paint = (code: string, text: string) => (look.color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
-  for (const line of result.done) console.log(line.startsWith("! ") ? `figxit setup: ${line.slice(2)}` : `${paint(look.accent, "✓")} ${line}`);
-  if (result.done.some((line) => / figxit (to|from|in) /.test(line))) console.log(`\nOpen a new terminal, or run exec ${deps.loginShell()}`);
-  if (result.done.includes("icons = nerd") && !deps.nerdFont()) console.log(fontHint());
-  if (result.done.length === 0) console.log("Nothing changed.");
+  for (const line of result.done) {
+    if (line.startsWith("! ")) say.fail("figxit setup", line.slice(2));
+    else say.done(doneText(line));
+  }
+  if (result.done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());
+  if (result.done.includes("icons = nerd") && !deps.nerdFont()) fontLine();
+  if (result.done.length === 0) console.log("Nothing changed");
   return result.code;
 }
 
 function summary(chosen: Shell[], ui: string, nerd: boolean): [string, string, string][] {
   const icons = iconSet(settings().icons.value, false, () => nerd);
   return [
-    ["Shells", chosen.map((shell) => shell.name).join(", ") || "none", chosen.length ? `adds one line to ${chosen.map((shell) => tilde(shell.file)).join(" and ")}` : "no supported shell found"],
-    ["List", ui === "popup" ? "IDE-style" : "Inline", ui === "popup" ? popupNote(process.platform) || "a floating list at the cursor" : "under the prompt, works over SSH and in tmux"],
-    ["Icons", icons === "nerd" ? "Nerd Font" : "Simple", icons === "nerd" ? "a Nerd Font was found" : "no Nerd Font found, works with any font"],
+    ["Shells", chosen.map((shell) => shell.name).join(", ") || "none", chosen.length ? `Adds one line to ${chosen.map((shell) => tilde(shell.file)).join(" and ")}` : "No supported shell found"],
+    ["List", ui === "popup" ? "IDE-style" : "Inline", ui === "popup" ? popupNote(process.platform) || "Floats at the cursor" : "Opens under the prompt"],
+    ["Icons", icons === "nerd" ? "Nerd Font" : "Symbols", icons === "nerd" ? "Nerd Font found" : "No Nerd Font found"],
     ["Theme", settings().theme.value === "auto" ? "Auto" : settings().theme.value, themeNote(settings().theme.value)],
-    ["History", settings().history.value === "on" ? "On" : "Off", "imports your shell and atuin history"],
+    ["History", settings().history.value === "on" ? "On" : "Off", "Imports shell and atuin history"],
   ];
 }

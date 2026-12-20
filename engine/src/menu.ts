@@ -56,10 +56,10 @@ function current(key: Key): string {
 
 export function themeNote(value: string): string {
   const omarchy = omarchyColors() !== null;
-  if (value === "auto") return omarchy ? "Colors of the current Omarchy theme" : "en3sis colors, since no Omarchy theme is set";
-  if (value === "omarchy") return omarchy ? "Colors of the current Omarchy theme" : "No Omarchy theme is set, so en3sis colors";
-  if (value === "terminal") return "The 16 colors of your terminal";
-  return "Blue accent on a gray panel";
+  if (value === "auto") return omarchy ? "Follows the Omarchy theme" : "en3sis, no Omarchy theme found";
+  if (value === "omarchy") return omarchy ? "Follows the Omarchy theme" : "No Omarchy theme found";
+  if (value === "terminal") return "Uses the terminal's 16 colors";
+  return "Blue on a gray panel";
 }
 
 function sections(deps: MenuDeps, state: State): Section[] {
@@ -69,7 +69,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
   const shown = (key: Key, names: Record<string, string>) => names[current(key)] ?? current(key);
   const UI = { inline: "Inline", popup: "IDE-style" };
   const THEMES = { auto: "Auto", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
-  const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Simple", ascii: "ASCII" };
+  const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Symbols", ascii: "ASCII" };
   const ENTER = { run: "Runs the line", insert: "Inserts the row" };
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
   const iconsInUse = ICON_SETS[iconSet(current("icons"), false, () => nerd)];
@@ -81,39 +81,39 @@ function sections(deps: MenuDeps, state: State): Section[] {
     {
       name: "Shells",
       items: state.shells.map((shell): Item => ({ kind: "shell", shell })),
-      summary: stale ? "! A shell line points to a missing figxit" : loaded.length ? `${list(loaded)} load${loaded.length === 1 ? "s" : ""} Figxit` : "No shell loads Figxit",
+      summary: stale ? "! A shell points to a missing figxit" : loaded.length ? list(loaded) : "None set up",
       problem: stale || loaded.length === 0,
     },
     {
       name: "Look",
       items: [
-        value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt. Works over SSH and in tmux" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor, drawn by the Figxit app")),
+        value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor")),
         value("theme", "Theme", THEMES, themeNote),
         value("icons", "Icons", ICON_SETS, (icons) =>
-          icons === "auto" ? (nerd ? "Nerd Font icons, since a Nerd Font is installed" : "Simple symbols, since no Nerd Font is installed") : icons === "nerd" ? (nerd ? "Icons from your Nerd Font" : "Needs a Nerd Font, and none is installed") : icons === "ascii" ? "Plain letters, for basic terminals" : "Symbols that every font has",
+          icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : "Works with any font",
         ),
-        value("panel", "Panel", { tint: "Tint", none: "None" }, (panel) => (panel === "tint" ? "Shaded background behind the list" : "No background behind the list")),
-        value("hints", "Key hints", ON_OFF, (hints) => (hints === "on" ? "Keys and what they do, under the list" : "No keys under the list")),
-        value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, (badge) => (badge === "none" ? "Nothing before the count under the list" : "Shown before the count under the list")),
-        value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the terminal height, at least 8" : `${rows} rows at most`)),
-        value("preview", "Preview", ON_OFF, (preview) => (preview === "on" ? "Shows the rest of the selected name after the cursor, in zsh" : "Nothing after the cursor")),
+        value("panel", "Panel", { tint: "Tint", none: "None" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
+        value("hints", "Key hints", ON_OFF, (hints) => (hints === "on" ? "Shows keys under the list" : "Hides keys")),
+        value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, (badge) => (badge === "none" ? "Hides the badge" : "Shows before the count")),
+        value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the height, at least 8" : `At most ${rows}`)),
+        value("preview", "Preview", ON_OFF, (preview) => (preview === "on" ? "Shows the rest of the name in zsh" : "Hides it")),
       ],
-      summary: `${shown("ui", UI)} list, ${themeInUse} colors, ${iconsInUse === "Simple" ? "simple" : iconsInUse} icons`,
+      summary: `${shown("ui", UI)} · ${themeInUse} · ${iconsInUse}`,
     },
     {
       name: "Keys",
-      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the selected row and runs the line" : "Inserts the selected row. Enter again runs it"))],
-      summary: current("enter") === "run" ? "Enter runs the selected row" : "Enter inserts the selected row",
+      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the row and runs" : "Inserts the row"))],
+      summary: current("enter") === "run" ? "Enter runs the row" : "Enter inserts the row",
     },
     {
       name: "History",
-      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "Commands you run move up the list" : "Records nothing new. What is stored still orders the list")), { kind: "text", key: "history-ignore", label: "Never record" }],
-      summary: `${current("history") === "on" ? "Records commands" : "Records nothing new"}${count ? `, skips ${count} pattern${count === 1 ? "" : "s"}` : ""}`,
+      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "Ranks commands you run" : "Stops recording")), { kind: "text", key: "history-ignore", label: "Never record" }],
+      summary: `${current("history") === "on" ? "On" : "Off"}${count ? ` · skips ${count} pattern${count === 1 ? "" : "s"}` : ""}`,
     },
     {
       name: "Updates",
-      items: [value("updates", "Updates", UPDATES, (mode) => (mode === "notify" ? "Tells you at the prompt when a new version is out" : mode === "auto" ? "Installs new versions in the background" : "Never checks for new versions"))],
-      summary: current("updates") === "notify" ? "Tells you when one is out" : current("updates") === "auto" ? "Installs them in the background" : "Never checks",
+      items: [value("updates", "Updates", UPDATES, (mode) => (mode === "notify" ? "Tells you at the prompt" : mode === "auto" ? "Installs in the background" : "Never checks"))],
+      summary: UPDATES[current("updates") as keyof typeof UPDATES],
     },
   ];
   if (popup) {
@@ -123,12 +123,12 @@ function sections(deps: MenuDeps, state: State): Section[] {
       items: [
         { kind: "check", label: "App", check: "helper" },
         ...(process.platform === "darwin" ? [{ kind: "check", label: "Accessibility", check: "access" } as Item] : []),
-        value("popup-theme", "Popup theme", { system: "System", light: "Light", dark: "Dark" }, (theme) => (theme === "system" ? "Light or dark, as the system is" : `Always ${theme}`)),
+        value("popup-theme", "Popup theme", { system: "System", light: "Light", dark: "Dark" }, (theme) => (theme === "system" ? "Follows the system" : `Always ${theme}`)),
         value("compact", "Compact rows", ON_OFF, (compact) => (compact === "on" ? "Smaller rows" : "Regular rows")),
-        value("editor-terminals", "Editor terminals", ON_OFF, (on) => (on === "on" ? "Finds the terminal in VS Code, Cursor and other Electron apps" : "No list in VS Code, Cursor and other Electron apps")),
-        value("zed-terminals", "Zed terminals", ON_OFF, (on) => (on === "on" ? "Finds the cursor in Zed and Herdr.app" : "No list in Zed and Herdr.app")),
+        value("editor-terminals", "Editor terminals", ON_OFF, (on) => (on === "on" ? "Works in VS Code and Cursor" : "Off in VS Code and Cursor")),
+        value("zed-terminals", "Zed terminals", ON_OFF, (on) => (on === "on" ? "Works in Zed and Herdr.app" : "Off in Zed and Herdr.app")),
       ],
-      summary: helperDown ? "! The Figxit app is not running" : state.access === "off" ? "! Accessibility is not allowed" : state.helper === "starting" ? "Starting the Figxit app" : "The Figxit app is running",
+      summary: helperDown ? "! App not running" : state.access === "off" ? "! Accessibility not allowed" : state.helper === "starting" ? "Starting" : "Running",
       problem: helperDown || state.access === "off",
     });
   }
@@ -182,12 +182,12 @@ function patterns(): string[] {
 
 export function skips(pattern: string): string {
   const parts = pattern.split("*");
-  if (parts.length === 1) return `Skips lines that contain "${pattern}"`;
+  if (parts.length === 1) return `Skips lines with "${pattern}"`;
   if (parts.every((part) => part === "")) return "Skips every line";
-  if (parts.length === 2 && parts[1] === "") return `Skips lines that start with "${parts[0]}"`;
-  if (parts.length === 2 && parts[0] === "") return `Skips lines that end with "${parts[1]}"`;
-  if (parts.length === 3 && parts[0] === "" && parts[2] === "") return `Skips lines that contain "${parts[1]}"`;
-  return `Skips lines like "${pattern}", where * is anything`;
+  if (parts.length === 2 && parts[1] === "") return `Skips lines starting "${parts[0]}"`;
+  if (parts.length === 2 && parts[0] === "") return `Skips lines ending "${parts[1]}"`;
+  if (parts.length === 3 && parts[0] === "" && parts[2] === "") return `Skips lines with "${parts[1]}"`;
+  return `Skips lines like "${pattern}"`;
 }
 
 function paint(color: boolean) {
@@ -199,9 +199,9 @@ function pad(text: string, width: number): string {
 }
 
 function shellRow(shell: Shell): { mark: boolean; note: string } {
-  if (shell.old) return { mark: false, note: "Too old for Figxit" };
-  if (shell.stale) return { mark: true, note: "Points to a missing figxit. Space fixes it" };
-  return shell.found ? { mark: true, note: "Loads Figxit. Space removes it" } : { mark: false, note: "Off. Space adds it" };
+  if (shell.old) return { mark: false, note: "Too old" };
+  if (shell.stale) return { mark: true, note: "Points to a missing figxit" };
+  return shell.found ? { mark: true, note: "Set up" } : { mark: false, note: "Not set up" };
 }
 
 function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (code: string, text: string) => string): string {
@@ -216,27 +216,27 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     const value = current(item.key);
     const name = item.names[value] ?? value;
     const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
-    const note = all[item.key].source === "env" ? `FIGXIT_${item.key.toUpperCase()} sets this and wins over the config` : item.note(value);
+    const note = all[item.key].source === "env" ? `Set by FIGXIT_${item.key.toUpperCase()}` : item.note(value);
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
   if (item.kind === "text") {
     const count = patterns().length;
     const value = count === 0 ? "Nothing" : count === 1 ? "1 pattern" : `${count} patterns`;
-    const note = count === 0 ? "Lines to keep out of the history, like vault *" : patterns().join(", ");
+    const note = count === 0 ? "None" : patterns().join(", ");
     return `${mark} ${pad(item.label, LABEL)}${p("1", value)}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
   }
   const [ok, value, note] =
     item.check === "helper"
       ? state.helper === "running"
-        ? [true, "Running", "Draws the list"]
+        ? [true, "Running", ""]
         : state.helper === "starting"
           ? [null, "Starting", ""]
-          : [false, "Not running", state.helper ? `${state.helper}. Enter tries again` : "Enter starts it"]
+          : [false, "Not running", state.helper ? `${state.helper} · enter retries` : "Enter starts it"]
       : state.access === "allowed"
-        ? [true, "Allowed", "The list finds split panes and editor terminals"]
+        ? [true, "Allowed", ""]
         : state.access === "waiting"
-          ? [null, "Waiting", "Turn on Figxit in System Settings > Privacy & Security > Accessibility"]
-          : [false, "Not allowed", "Needed for split panes and editor terminals. Enter opens System Settings"];
+          ? [null, "Waiting", "Turn on Figxit in Privacy & Security > Accessibility"]
+          : [false, "Not allowed", "Needed in split panes · enter opens Settings"];
   const sign = ok === true ? p(colors.accent, "✓") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
   return `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
 }
@@ -260,7 +260,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
     { text: "", band: false },
   ];
   if (open && state.ignore.open) {
-    out.push({ text: p(colors.dim, "Commands that match a pattern are not stored. Lines with tokens, passwords or keys are never stored."), band: false });
+    out.push({ text: p(colors.dim, "Matching lines are not stored. Secrets never are"), band: false });
     out.push({ text: p(colors.dim, "* matches anything. A pattern without * skips every line that contains it."), band: false });
     out.push({ text: "", band: false });
     const list = patterns();
@@ -334,14 +334,14 @@ function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | 
     if (rest === null) return null;
     if (basename(found.file) === "figxit.fish" && rest.trim() === "") rmSync(found.file, { force: true });
     else writeFileSync(found.file, rest);
-    return `removed figxit from ${tilde(found.file)}`;
+    return `Removed figxit from ${tilde(found.file)}`;
   }
   const failed = deps.initFails(command, shell.name);
   if (failed) return `! ${command.join(" ")} init ${shell.name} fails, so nothing was written: ${failed}`;
   const change = plan([shell], current("ui"), command)[0]!;
   const error = apply(change);
   if (error) return `! ${error}`;
-  return `${change.action === "fix" ? "fixed figxit in" : "added figxit to"} ${tilde(change.file)}`;
+  return `${change.action === "fix" ? "Fixed figxit in" : "Added figxit to"} ${tilde(change.file)}`;
 }
 
 function setValue(key: Key, value: string): string | null {
@@ -470,11 +470,11 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
 
 export function firstRunLines(rows: [string, string, string][], cursor: number, color: boolean): string[] {
   const p = (code: string, text: string) => (color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
-  const choices = ["Set up", "Change settings first", "Cancel"];
+  const choices = ["Set up", "Settings", "Cancel"];
   return [
     p("1", "figxit setup"),
     "",
-    "Figxit will set up:",
+    "Setup will:",
     "",
     ...rows.map(([label, value, note]) => `  ${p("2", pad(label, 9))} ${p("1", pad(value, 18))} ${p("2", note)}`),
     "",

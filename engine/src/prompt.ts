@@ -1,6 +1,4 @@
-import { settings } from "./config";
-import { accent, background, palette, type Background } from "./palette";
-import { depth } from "./ui";
+import { background, type Background } from "./palette";
 
 export interface Io {
   keys: AsyncIterator<string>;
@@ -8,13 +6,6 @@ export interface Io {
   width(): number;
   height(): number;
   background?: Background;
-}
-
-export interface Look {
-  accent: string;
-  select: string;
-  dim: string;
-  color: boolean;
 }
 
 const NAMED: Record<string, string> = { A: "up", B: "down", C: "right", D: "left", H: "home", F: "end" };
@@ -41,13 +32,6 @@ export function parseKeys(text: string): string[] {
     else keys.push("other");
   }
   return keys;
-}
-
-export function lookNow(color: boolean): Look {
-  const theme = settings().theme.value;
-  const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
-  const colors = palette({ theme, depth: level });
-  return { accent: accent(theme, level), select: colors.select, dim: colors.dim, color };
 }
 
 export function backgroundReply(text: string): string {

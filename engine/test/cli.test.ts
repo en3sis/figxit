@@ -142,38 +142,27 @@ test("doctor reads zsh's line from $ZDOTDIR and fish's from XDG_CONFIG_HOME", ()
       stdout: "pipe", stderr: "pipe",
     });
     const rows: { level: string; name: string; detail: string }[] = JSON.parse(result.stdout.toString());
-    expect(rows.find((row) => row.name === "zsh")).toMatchObject({ level: "ok", detail: expect.stringContaining("loaded from ~/.config/zsh/.zshrc") });
-    if (fish) expect(rows.find((row) => row.name === "fish")).toMatchObject({ level: "ok", detail: expect.stringContaining("loaded from ~/xdg/fish/conf.d/figxit.fish") });
+    expect(rows.find((row) => row.name === "zsh")).toMatchObject({ level: "ok", detail: expect.stringMatching(/ · ~\/\.config\/zsh\/\.zshrc$/) });
+    if (fish) expect(rows.find((row) => row.name === "fish")).toMatchObject({ level: "ok", detail: expect.stringMatching(/ · ~\/xdg\/fish\/conf\.d\/figxit\.fish$/) });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }, 30000);
 
-test.skipIf(process.platform !== "darwin")("doctor's bash hint names the file Set Up writes to", () => {
+test.skipIf(process.platform !== "darwin")("setup puts bash's line in the login file bash reads on macOS", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-rc-"));
+  const target = () => {
+    const script = `import { setupFile } from ${JSON.stringify(join(import.meta.dir, "../src/shells.ts"))}; console.log(setupFile("bash"))`;
+    return Bun.spawnSync([process.execPath, "-e", script], { env: { HOME: work, PATH: "/usr/bin:/bin" }, stdout: "pipe" }).stdout.toString().trim();
+  };
   try {
-    mkdirSync(join(work, "bin"));
-    writeFileSync(join(work, "bin/bash"), "#!/bin/sh\necho 'GNU bash, version 5.2.0'\n", { mode: 0o755 });
-    const preload = join(work, "login-shell.js");
-    writeFileSync(
-      preload,
-      'import { mock } from "bun:test";\nimport * as os from "node:os";\nconst real = { ...os };\nmock.module("node:os", () => ({ ...real, userInfo: (options) => ({ ...real.userInfo(options), shell: "/bin/zsh" }) }));\n',
-    );
-    const doctor = () => {
-      const result = Bun.spawnSync([process.execPath, "--preload", preload, cli, "doctor", "--app"], {
-        env: { HOME: work, PATH: `${join(work, "bin")}:/usr/bin:/bin`, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
-        stdout: "pipe", stderr: "pipe",
-      });
-      return result.stdout.toString();
-    };
-    const hint = (file: string) => `not set up, add to ${file}: eval "$(figxit init bash)"`;
-    expect(doctor()).toContain(hint("~/.bash_profile"));
+    expect(target()).toBe(join(work, ".bash_profile"));
     writeFileSync(join(work, ".profile"), "export EDITOR=vi\n");
-    expect(doctor()).toContain(hint("~/.profile"));
+    expect(target()).toBe(join(work, ".profile"));
     writeFileSync(join(work, ".profile"), ". ~/.bashrc\n");
-    expect(doctor()).toContain(hint("~/.bashrc"));
+    expect(target()).toBe(join(work, ".bashrc"));
     writeFileSync(join(work, ".bash_login"), "export PAGER=less\n");
-    expect(doctor()).toContain(hint("~/.bash_login"));
+    expect(target()).toBe(join(work, ".bash_login"));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -198,7 +187,7 @@ test("doctor does not wait for a job that ~/.zshenv starts in the background", (
     const plain = doctorZsh(work);
     writeFileSync(join(work, ".zshenv"), 'export ZDOTDIR="$HOME/.config/zsh"\nsleep 5 &\n');
     const job = doctorZsh(work);
-    expect(job.row).toMatchObject({ level: "ok", detail: expect.stringContaining("loaded from ~/.config/zsh/.zshrc") });
+    expect(job.row).toMatchObject({ level: "ok", detail: expect.stringMatching(/ · ~\/\.config\/zsh\/\.zshrc$/) });
     expect(job.ms).toBeLessThan(plain.ms * 2 + 1000);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -213,7 +202,7 @@ test("doctor stops waiting for a slow ~/.zshenv after 2 seconds", () => {
     const plain = doctorZsh(work);
     writeFileSync(join(work, ".zshenv"), "trap '' TERM\nexport ZDOTDIR=\"$HOME/z\"\nrepeat 300 sleep 0.1\n");
     const slow = doctorZsh(work);
-    expect(slow.row).toMatchObject({ level: "ok", detail: expect.stringContaining("loaded from ~/.zshrc") });
+    expect(slow.row).toMatchObject({ level: "ok", detail: expect.stringMatching(/ · ~\/\.zshrc$/) });
     expect(slow.ms).toBeLessThan(plain.ms * 2 + 3000);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -230,7 +219,7 @@ test("doctor says when zsh's line points to a missing Figxit", () => {
       stdout: "pipe", stderr: "pipe",
     });
     const rows: { level: string; name: string; detail: string }[] = JSON.parse(result.stdout.toString());
-    expect(rows.find((row) => row.name === "zsh")).toMatchObject({ level: "bad", detail: expect.stringContaining(`~/.zshrc points to a missing Figxit at ${engine}`) });
+    expect(rows.find((row) => row.name === "zsh")).toMatchObject({ level: "bad", detail: expect.stringContaining(`~/.zshrc points to a missing ${engine}`) });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -250,13 +239,13 @@ test("doctor says when the state folder can't be created and when a socket path 
   try {
     const state = join(locked, "figxit");
     expect(rows(state, "h.sock")).toEqual([
-      { level: "bad", name: "state folder", detail: "~/locked/figxit can't be created, ~/locked is not writable" },
-      { level: "ok", name: "socket path", detail: `${state.length + 7} bytes, the limit is 103` },
+      { level: "bad", name: "state folder", detail: "~/locked not writable" },
+      { level: "ok", name: "socket path", detail: `${state.length + 7} of 103 bytes` },
     ]);
     const long = "x".repeat(110 - work.length - 1);
     expect(rows(work, long)).toEqual([
       { level: "ok", name: "state folder", detail: "~" },
-      { level: "bad", name: "socket path", detail: "110 bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK and FIGXIT_HELPER_SOCK to shorter paths" },
+      { level: "bad", name: "socket path", detail: "110 of 103 bytes · set a shorter FIGXIT_SOCK" },
     ]);
   } finally {
     chmodSync(locked, 0o755);
@@ -317,7 +306,7 @@ test("make dev exits 0 and removes the stopped flag it wrote when it ends, even 
 test("help and completions expose the access command", () => {
   const result = Bun.spawnSync([process.execPath, cli, "--help"], { stdout: "pipe", stderr: "pipe" });
   expect(result.exitCode).toBe(0);
-  expect(result.stdout.toString()).toContain("figxit access");
+  expect(result.stdout.toString()).toMatch(/^  access +Allow Accessibility/m);
   expect(figxit.subcommands?.some((command: { name: unknown }) => command.name === "access")).toBe(true);
 });
 
@@ -336,7 +325,7 @@ test.skipIf(process.platform !== "darwin")("access with a helper that lacks the 
     const out = await new Response(run.stdout).text();
     expect(await run.exited).toBe(1);
     expect(received.join("")).toContain('{"cmd":"access"}');
-    expect(out).toBe("Turn on Figxit in System Settings > Privacy & Security > Accessibility. macOS opened it for you.\nThen run figxit access to check.\n");
+    expect(out).toBe("Turn on Figxit in System Settings > Privacy & Security > Accessibility\nThen run figxit access\n");
   } finally {
     server.stop(true);
     rmSync(work, { recursive: true, force: true });
@@ -348,7 +337,7 @@ test("access says when IDE-style is off that only IDE-style needs it", () => {
   try {
     const result = Bun.spawnSync([process.execPath, cli, "access"], { env: { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") }, stdout: "pipe" });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toBe(process.platform === "darwin" ? "Only IDE-style needs Accessibility. Turn it on with figxit config set ui popup.\n" : "IDE-style needs no Accessibility permission on Linux.\n");
+    expect(result.stdout.toString()).toBe(process.platform === "darwin" ? "Only IDE-style needs Accessibility. Run figxit config set ui popup\n" : "Not needed on Linux\n");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -375,7 +364,7 @@ test("doctor reads Accessibility from the probe reply, not from a popup event th
     expect(rows.find((row: { name: string }) => row.name === "accessibility")).toEqual({
       level: "ok",
       name: "accessibility",
-      detail: expect.stringContaining(process.platform === "darwin" ? "allowed, the popup works in split panes" : "AT-SPI is on"),
+      detail: expect.stringContaining(process.platform === "darwin" ? "allowed" : "AT-SPI on"),
     });
   } finally {
     server.stop(true);
@@ -398,7 +387,7 @@ test("stop with a helper that does not answer quit: exits 1 and says so", async 
   try {
     const result = await stop(work);
     expect([result.code, result.out]).toEqual([1, ""]);
-    expect(result.err).toContain("the popup helper did not answer");
+    expect(result.err).toContain("the IDE-style app did not answer");
   } finally {
     helper.stop(true);
     rmSync(work, { recursive: true, force: true });
@@ -416,7 +405,7 @@ test.skipIf(!python)("stop with a helper that never accepts the connection: exit
     await (listener.stdout as ReadableStream<Uint8Array>).getReader().read();
     const result = await stop(work);
     expect([result.code, result.out]).toEqual([1, ""]);
-    expect(result.err).toContain("the popup helper did not answer");
+    expect(result.err).toContain("the IDE-style app did not answer");
   } finally {
     listener.kill();
     rmSync(work, { recursive: true, force: true });
@@ -458,7 +447,7 @@ test("stop with a helper that quits and takes the engine with it: says figxit st
   const helper = fakeHelper(work, () => engine.stop(true));
   try {
     const result = await stop(work);
-    expect([result.code, result.out, result.err]).toEqual([0, "figxit stopped\n", ""]);
+    expect([result.code, result.out, result.err]).toEqual([0, "✓ Stopped Figxit\n", ""]);
   } finally {
     helper.stop(true);
     engine.stop(true);
@@ -471,7 +460,7 @@ test("stop with an engine but no helper: writes the stopped flag and and tells t
   const { engine, received } = fakeEngine(work, true);
   try {
     const result = await stop(work);
-    expect([result.code, result.out, result.err]).toEqual([0, "figxit stopped\n", ""]);
+    expect([result.code, result.out, result.err]).toEqual([0, "✓ Stopped Figxit\n", ""]);
     expect(received.join("")).toBe("T\n");
     expect(existsSync(join(work, "stopped"))).toBe(true);
   } finally {
@@ -502,8 +491,8 @@ test("doctor exits 1 when the helper and the engine are down, and --json still e
   try {
     const env = { ...pinnedEnv(work), FIGXIT_APP: work, FIGXIT_HELPER_SOCK: join(work, "h.sock"), FIGXIT_SOCK: join(work, "e.sock") };
     const plain = Bun.spawnSync([process.execPath, cli, "doctor"], { env, stdout: "pipe", stderr: "pipe" });
-    expect(plain.stdout.toString()).toMatch(/^ok\s+app bundle/m);
-    expect(plain.stdout.toString()).toMatch(/^--\s+popup helper/m);
+    expect(plain.stdout.toString()).toMatch(/^✓ app +~$/m);
+    expect(plain.stdout.toString()).toMatch(/^! popup helper +not running +figxit start$/m);
     expect(plain.exitCode).toBe(1);
     expect(Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
   } finally {
@@ -544,8 +533,8 @@ test("doctor says why the engine last stopped", () => {
     });
     const rows = JSON.parse(result.stdout.toString()).filter((row: { name: string }) => row.name.startsWith("engine"));
     expect(rows).toEqual([
-      { level: "ok", name: "engine", detail: "not running yet, it starts at the next prompt, or run figxit start" },
-      { level: "bad", name: "engine error", detail: "TypeError: runner.includes is not a function, details in ~/engine-error" },
+      { level: "off", name: "engine", detail: "not running", fix: "figxit start" },
+      { level: "bad", name: "engine error", detail: "TypeError: runner.includes is not a function · ~/engine-error" },
     ]);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -563,7 +552,7 @@ test("doctor shows when the engine last crashed, and does not fail for it", () =
       stdout: "pipe", stderr: "pipe",
     });
     const row = JSON.parse(result.stdout.toString()).find((row: { name: string }) => row.name === "last error");
-    expect(row).toEqual({ level: "off", name: "last error", detail: "2026-12-19 09:05, TypeError: from the run that crashed, details in ~/engine-error.last" });
+    expect(row).toEqual({ level: "off", name: "last error", detail: "2026-12-19 09:05 · TypeError: from the run that crashed · ~/engine-error.last" });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -602,7 +591,7 @@ test("init refuses a shell name that only Object.prototype has", async () => {
   try {
     const env = { ...pinnedEnv(work), FIGXIT_APP: work };
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
-      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 2, stderr: "figxit init: give one of zsh, bash, fish. For example: figxit init zsh\n" });
+      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 2, stderr: "figxit init: missing shell, use zsh, bash or fish. Run figxit init zsh\n" });
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -611,41 +600,41 @@ test("init refuses a shell name that only Object.prototype has", async () => {
 
 test("doctor reads a login shell named like an Object.prototype member as zsh", async () => {
   const work = mkdtempSync("/tmp/fx");
+  let engine: ReturnType<typeof Bun.listen> | undefined;
   try {
     const preload = join(work, "login-shell.js");
     writeFileSync(
       preload,
       'import { mock } from "bun:test";\nimport * as os from "node:os";\nconst real = { ...os };\nmock.module("node:os", () => ({ ...real, userInfo: (options) => ({ ...real.userInfo(options), shell: process.env.LOGIN_SHELL }) }));\n',
     );
+    engine = fakeEngine(work, false).engine;
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
       const env = { ...pinnedEnv(work), LOGIN_SHELL: `/bin/${name}`, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
       const child = Bun.spawn([process.execPath, "--preload", preload, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" });
-      const rows: { name: string; detail: string }[] = JSON.parse(await new Response(child.stdout).text());
-      const detail = (row: string) => rows.find((found) => found.name === row)?.detail;
-      expect({ name, shells: detail("shells connected"), integration: detail("shell integration") }).toEqual({
-        name,
-        shells: "none, run exec zsh in each open terminal",
-        integration: 'not loaded, add to ~/.zshrc: eval "$(figxit init zsh)"',
-      });
+      const rows: { name: string; fix?: string }[] = JSON.parse(await new Response(child.stdout).text());
+      expect({ name, fix: rows.find((found) => found.name === "shells")?.fix }).toEqual({ name, fix: "exec zsh" });
     }
   } finally {
+    engine?.stop(true);
     rmSync(work, { recursive: true, force: true });
   }
 }, 30000);
 
 test("doctor counts no connected shell as a problem only after a shell has connected once", async () => {
   const work = mkdtempSync("/tmp/fx");
+  const { engine } = fakeEngine(work, false);
   try {
     const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
     const level = async () => {
       const child = Bun.spawn([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" });
       const rows: { name: string; level: string }[] = JSON.parse(await new Response(child.stdout).text());
-      return rows.find((row) => row.name === "shells connected")?.level;
+      return rows.find((row) => row.name === "shells")?.level;
     };
     expect(await level()).toBe("off");
     writeFileSync(join(work, "shells"), "0\n");
     expect(await level()).toBe("bad");
   } finally {
+    engine.stop(true);
     rmSync(work, { recursive: true, force: true });
   }
 }, 30000);
@@ -657,7 +646,7 @@ test("start with ui = inline starts only the engine and leaves the app closed", 
     writeFileSync(join(work, "open"), `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
     const env = { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_APP: join(work, "Figxit.app"), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), PATH: `${work}:${process.env.PATH}` };
     const start = Bun.spawnSync([process.execPath, cli, "start"], { env, stdout: "pipe", stderr: "pipe" });
-    expect(start.stdout.toString()).toBe("figxit started\n");
+    expect(start.stdout.toString()).toBe("✓ Started Figxit\n");
     expect(existsSync(opened)).toBe(false);
     expect(Bun.spawnSync([process.execPath, cli, "stop"], { env }).exitCode).toBe(0);
   } finally {
@@ -667,7 +656,7 @@ test("start with ui = inline starts only the engine and leaves the app closed", 
 
 test("an unknown command prints one line and exits 2, and help exits 0", () => {
   const unknown = Bun.spawnSync([process.execPath, cli, "frobnicate"], { stdout: "pipe", stderr: "pipe" });
-  expect({ code: unknown.exitCode, out: unknown.stdout.toString(), err: unknown.stderr.toString() }).toEqual({ code: 2, out: "", err: "figxit: unknown command 'frobnicate'. Run figxit help.\n" });
+  expect({ code: unknown.exitCode, out: unknown.stdout.toString(), err: unknown.stderr.toString() }).toEqual({ code: 2, out: "", err: "figxit: unknown command frobnicate. Run figxit help\n" });
   expect(Bun.spawnSync([process.execPath, cli, "help"], { stdout: "pipe" }).exitCode).toBe(0);
 });
 
@@ -679,7 +668,7 @@ test("an unknown option or a stray word exits 2 and does nothing", () => {
       const result = Bun.spawnSync([process.execPath, cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
       return { code: result.exitCode, err: result.stderr.toString() };
     };
-    expect(run("update", "--chek")).toEqual({ code: 2, err: "figxit update: unknown option '--chek'. Run figxit help.\n" });
+    expect(run("update", "--chek")).toEqual({ code: 2, err: "figxit update: unknown option --chek. Run figxit help\n" });
     expect(run("stop", "--help").code).toBe(2);
     expect(existsSync(join(work, "stopped"))).toBe(false);
     expect(run("extras", "foo").code).toBe(2);
@@ -694,8 +683,8 @@ test("doctor says when figxit stop keeps the engine from starting", () => {
   try {
     writeFileSync(join(work, "stopped"), "");
     const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
-    const rows: { level: string; name: string; detail: string }[] = JSON.parse(Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], { env, stdout: "pipe" }).stdout.toString());
-    expect(rows.find((row) => row.name === "engine")).toEqual({ level: "bad", name: "engine", detail: "stopped by figxit stop, run figxit start" });
+    const rows: { level: string; name: string; detail: string; fix?: string }[] = JSON.parse(Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], { env, stdout: "pipe" }).stdout.toString());
+    expect(rows.find((row) => row.name === "engine")).toEqual({ level: "bad", name: "engine", detail: "stopped", fix: "figxit start" });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -709,7 +698,7 @@ test("doctor right after setup says the shell is set up and a new terminal loads
     const env = { ...pinnedEnv(work), SHELL: "/bin/zsh", ZDOTDIR: work, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
     delete (env as Record<string, string | undefined>).FIGXIT_APP;
     const rows: { level: string; name: string; detail: string }[] = JSON.parse(Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe" }).stdout.toString());
-    expect(rows.find((row) => row.name === "shell integration")).toEqual({ level: "ok", name: "shell integration", detail: expect.stringMatching(/^set up in ~\/\.(zshrc|bashrc), open a new terminal to load it$/) });
+    expect(rows.find((row) => row.name === "this terminal")).toEqual({ level: "ok", name: "this terminal", detail: "loads in a new terminal" });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

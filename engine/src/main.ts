@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import * as say from "./say";
 import { version } from "../package.json";
 import { configCommand } from "./config";
 import { doctor } from "./doctor";
@@ -7,22 +8,24 @@ import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { access, accessAllowed, applyInput, askAccess, prepare, start, statusLine, stop } from "./lifecycle";
 import { findShell, init, isExecutable, loginShell, setupFile, setupIn, SHELLS } from "./shells";
 
-const HELP = `figxit ${version}
+const HELP = `Usage:  figxit <command>
 
-Usage:
-  figxit init zsh    Print the lines that load figxit in zsh. Also: init bash, init fish
-  figxit start       Start the engine, and the popup helper when ui = popup
-  figxit access      Allow Accessibility, which IDE-style needs in split panes and editors on macOS
-  figxit stop        Stop the engine and the popup helper
-  figxit setup       Set up your shells and pick how the list looks. Also: setup --shell zsh,bash --ui inline --yes
-  figxit doctor      Check the installation
-  figxit config      List the settings. Also: config get ui, config set ui popup
-  figxit history     The commands you ran. Also: history search <text>, forget <pattern>, import, stats, clear
-  figxit update      Update Figxit, the IDE-style app included. Also: update --check
-  figxit uninstall   Remove Figxit and its lines in your shell files. Keeps your settings. Also: uninstall --purge --yes
-  figxit extras      List the extra completions you can download, like aws
-  figxit extras add aws     Download one. Also: extras remove aws
-  figxit --version   Print the version
+Autocomplete for zsh, bash and fish
+
+Commands:
+  setup       Choose shells, look and keys
+  config      Show or change settings
+  doctor      Check the install
+  history     Show the commands you ran
+  extras      Add extra completions
+  update      Update Figxit
+  start       Start the engine
+  stop        Stop the engine
+  access      Allow Accessibility (IDE-style, macOS)
+  init        Print the shell init lines
+  uninstall   Remove Figxit
+
+v${version}
 `;
 
 function megabytes(bytes: number): string {
@@ -34,16 +37,17 @@ async function extrasCommand(args: string[]): Promise<number> {
   const [action, name] = args;
   const most = action === "add" || action === "remove" ? 2 : 1;
   if (![undefined, "add", "remove", "--json"].includes(action) || args.length > most) {
-    console.error("Usage: figxit extras | extras add <name> | extras remove <name>");
+    say.fail("figxit extras", "usage: figxit extras [add|remove <name>]");
     return 2;
   }
   if (action === "add" || action === "remove") {
     if (!name) {
-      console.error(`Usage: figxit extras ${action} <name>`);
+      say.fail("figxit extras", `missing name`, "figxit extras");
       return 2;
     }
     const error = action === "add" ? await addExtra(name) : removeExtra(name);
-    if (error) console.error(`figxit extras: ${error}`);
+    if (error) say.fail("figxit extras", error);
+    else say.done(`${action === "add" ? "Added" : "Removed"} ${name}`);
     return error ? 1 : 0;
   }
   const list = extras();
@@ -54,12 +58,16 @@ async function extrasCommand(args: string[]): Promise<number> {
     return 0;
   }
   if (list.length === 0) {
-    console.log("This version has no extras. All completions are included.");
+    console.log("No extras in this version");
     return 0;
   }
-  for (const extra of list) {
-    console.log(`${extra.name.padEnd(8)} ${extra.state.padEnd(10)} ${megabytes(extra.bytes)} download, ${megabytes(extra.size)} on disk  ${extra.title}`);
-  }
+  say.rows(
+    list.map((extra) =>
+      extra.state === "installed"
+        ? { state: "ok", name: extra.name, value: `${extra.title} · ${megabytes(extra.size)}` }
+        : { state: "off", name: extra.name, value: `${extra.title} · ${extra.state === "outdated" ? "outdated" : `${megabytes(extra.bytes)} download`}`, fix: `figxit extras add ${extra.name}` },
+    ),
+  );
   return 0;
 }
 
@@ -67,7 +75,7 @@ const [command, argument] = process.argv.slice(2);
 const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"] };
 const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
 if (stray !== undefined) {
-  console.error(`figxit ${command}: unknown option '${stray}'. Run figxit help.`);
+  say.fail(`figxit ${command}`, `unknown option ${stray}`, "figxit help");
   process.exit(2);
 }
 switch (command) {
@@ -143,6 +151,6 @@ switch (command) {
     console.log(HELP);
     process.exit(0);
   default:
-    console.error(`figxit: unknown command '${command}'. Run figxit help.`);
+    say.fail("figxit", `unknown command ${command}`, "figxit help");
     process.exit(2);
 }

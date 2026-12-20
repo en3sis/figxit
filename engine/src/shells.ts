@@ -1,6 +1,7 @@
 import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
+import * as say from "./say";
 import { appPath, bundlePath, tilde } from "./paths";
 
 export const SHELLS: Record<string, { file: string; lines: string[]; setup: string; reload: string }> = {
@@ -60,10 +61,6 @@ export function setupFile(name: string): string {
     if (readFileSync(login, "utf8").includes(".bashrc")) return join(homedir(), ".bashrc");
   } catch {}
   return login;
-}
-
-export function setupHint(name: string): string {
-  return `add to ${tilde(setupFile(name))}: ${SHELLS[name]!.setup}`;
 }
 
 function unquoted(command: string, shell: string): string {
@@ -159,7 +156,7 @@ export function findShell(name: string): { path: string; version: string; old: b
 export function init(shell: string | undefined): number {
   const entry = shell && Object.hasOwn(SHELLS, shell) ? SHELLS[shell] : undefined;
   if (!entry) {
-    console.error("figxit init: give one of zsh, bash, fish. For example: figxit init zsh");
+    say.fail("figxit init", "missing shell, use zsh, bash or fish", "figxit init zsh");
     return 2;
   }
   const tree = join(import.meta.dir, "../..", entry.file);
@@ -172,7 +169,7 @@ export function init(shell: string | undefined): number {
   }
   const app = bundlePath() ?? appPath();
   if (!app || !existsSync(join(app, "Contents/Resources", entry.file))) {
-    console.error("figxit init: the Figxit shell files were not found. Reinstall Figxit, or run make build in a source checkout.");
+    say.fail("figxit init", "shell files not found", "figxit update");
     return 1;
   }
   console.log(shell === "fish" ? `set -gx FIGXIT_APP ${shellQuote(app, shell)}` : `export FIGXIT_APP=${shellQuote(app, shell)}`);

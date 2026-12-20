@@ -1623,7 +1623,7 @@ test("after a crash, the next prompt in one shell says to run figxit doctor", as
   try {
     started.shell!.write(`${hello}\nL\n`);
     const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-    expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}Figxit stopped with an error and started again. Run figxit doctor for details.`);
+    expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: the engine crashed and restarted. Run figxit doctor`);
     second.write(`${hello}\nL\n`);
     started.shell!.write("L\n");
     await Bun.sleep(300);
@@ -1651,7 +1651,7 @@ describe.skipIf(process.platform !== "darwin")("a daemon for someone who used th
     try {
       started.shell!.write(`${hello}\nL\n`);
       const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}Figxit can now show the list under the prompt. Run figxit setup to choose it or keep IDE-style.`);
+      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: the list can now open under the prompt. Run figxit setup`);
       second.write(`${hello}\nL\n`);
       started.shell!.write("L\n");
       await Bun.sleep(300);
@@ -1687,7 +1687,7 @@ describe.skipIf(process.platform !== "darwin")("a daemon whose IDE-style helper 
     try {
       started.shell!.write(`${hello}\nL\n`);
       const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}IDE-style needs Accessibility to show in split panes and editors. Run figxit access.`);
+      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: IDE-style needs Accessibility for split panes. Run figxit access`);
       started.shell!.write("L\n");
       await Bun.sleep(300);
       expect(got.filter((reply) => reply.startsWith(`M${SEP}`)).length).toBe(1);

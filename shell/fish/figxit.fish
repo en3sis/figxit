@@ -12,7 +12,7 @@ end
 
 set -q _figxit_sep; and return 0
 if string match -q -r '^[0-3]\.' -- $version
-    echo "figxit: fish 4 or later is needed, this shell is fish $version" >&2
+    echo "figxit: fish $version is too old, 4 or later is needed" >&2
     return 0
 end
 
@@ -21,7 +21,7 @@ set -g _figxit_sock $FIGXIT_SOCK
 test -n "$_figxit_sock"; or set _figxit_sock $HOME/.local/state/figxit/engine.sock
 set -l bytes (string escape --style=url -- $_figxit_sock | string replace -ra '%..' x | string length)
 if test $bytes -gt 103
-    echo "figxit: the socket path $_figxit_sock is $bytes bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK to a shorter path" >&2
+    echo "figxit: socket path is $bytes bytes, limit 103. Set a shorter FIGXIT_SOCK" >&2
     return 0
 end
 set -g _figxit_dir (path dirname -- $_figxit_sock)/shell-$fish_pid

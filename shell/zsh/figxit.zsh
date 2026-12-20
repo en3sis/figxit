@@ -22,7 +22,7 @@ typeset -g _figxit_sock=${FIGXIT_SOCK:-$HOME/.local/state/figxit/engine.sock}
 () {
   setopt localoptions nomultibyte
   (( $#1 > 103 )) || return 0
-  print -ru2 -- "figxit: the socket path $1 is $#1 bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK to a shorter path"
+  print -ru2 -- "figxit: socket path is $#1 bytes, limit 103. Set a shorter FIGXIT_SOCK"
   return 1
 } $_figxit_sock || return 0
 typeset -g _figxit_sep=$'\x1f'

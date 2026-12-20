@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseKeys } from "../src/prompt";
-import { figxitCommand, plan, popupNote, reviewLines, unresolved, setup, type Deps } from "../src/setup";
+import { figxitCommand, plan, popupNote, unresolved, setup, type Deps } from "../src/setup";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -28,14 +28,15 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   const result = run(work, ["--shell", shells, "--ui", "popup", "--yes"]);
   await Bun.sleep(200);
   helper.stop(true);
-  expect(result.out).toContain("✓ then   start the IDE-style helper");
+  expect(result.out).toContain("✓ Started the IDE-style app");
   if (process.platform === "darwin") {
-    expect(result.out).toContain("✓ then   ask for Accessibility access");
     expect(told).toContain('{"cmd":"access"}');
   } else expect(told).not.toContain("access");
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
-  expect(result.out).toContain("✓ Done. Open a new terminal, or run exec zsh");
+  expect(result.out).toContain("✓ Added figxit to ~/.zshrc\n");
+  expect(result.out).toContain("✓ Set ui to popup\n");
+  expect(result.out).toContain("Open a new terminal or run exec zsh");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\n');
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = popup\n");
   if (fish) expect(readFileSync(join(work, "config/fish/conf.d/figxit.fish"), "utf8")).toBe("status is-interactive; and figxit init fish | source\n");
@@ -60,7 +61,8 @@ test("a second run keeps the lines that are already there", () => {
   run(work, ["--shell", "zsh", "--yes"]);
   const again = run(work, ["--shell", "zsh", "--yes"]);
   expect(again.code).toBe(0);
-  expect(again.out).toContain("keep   ~/.zshrc");
+  expect(again.out).toContain("· ~/.zshrc already loads figxit");
+  expect(again.out).not.toContain("✓ Set ui");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\n");
 });
@@ -78,7 +80,7 @@ test("a line that points to a missing figxit is replaced in place", () => {
   writeFileSync(join(work, ".zshrc"), `alias g=git\neval "$('/gone/Figxit.app/Contents/MacOS/figxit-engine' init zsh)"\nalias h=history\n`);
   const result = run(work, ["--shell", "zsh", "--yes"]);
   expect(result.code).toBe(0);
-  expect(result.out).toContain("fix in ~/.zshrc");
+  expect(result.out).toContain("✓ Fixed figxit in ~/.zshrc");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\nalias h=history\n');
 });
 
@@ -93,7 +95,7 @@ test("with no figxit on PATH, setup writes the absolute command it runs from, an
   expect(result.code).toBe(0);
   const line = `eval "$(${process.execPath} ${cli} init zsh)"\n`;
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe(line);
-  expect(run(work, ["--shell", "zsh", "--yes"], false, withApp).out).toContain("keep   ~/.zshrc");
+  expect(run(work, ["--shell", "zsh", "--yes"], false, withApp).out).toContain("· ~/.zshrc already loads figxit");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe(line);
 });
 
@@ -110,11 +112,11 @@ test("without a terminal or --yes, and with an unknown shell, nothing is written
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
   const plain = run(work, []);
   expect(plain.code).toBe(1);
-  expect(plain.out).toContain("ui = inline");
-  expect(plain.err).toContain("figxit config set <key> <value>");
+  expect(plain.out).toMatch(/^· zsh +not set up$/m);
+  expect(plain.err).toBe("figxit setup: input is not a terminal. Run figxit setup --yes\n");
   const unknown = run(work, ["--shell", "zsh,tcsh", "--yes"]);
   expect(unknown.code).toBe(2);
-  expect(unknown.err).toBe("figxit setup: tcsh is not supported, use zsh, bash, fish\n");
+  expect(unknown.err).toBe("figxit setup: tcsh is not supported, use zsh, bash or fish\n");
   expect(run(work, ["--ui", "floating", "--yes"]).code).toBe(2);
   expect(readdirSync(work)).toEqual([]);
 });
@@ -189,9 +191,9 @@ test("the first run shows what it will set up, and Set up writes the login shell
   const found = deps();
   const typed = keys("enter");
   expect(await setup([], found, typed.io)).toBe(0);
-  expect(typed.screen()).toContain("Figxit will set up:");
-  expect(typed.screen()).toContain("Change settings first");
-  expect(typed.last()).toMatch(/Shells\s+zsh\s+adds one line to /);
+  expect(typed.screen()).toContain("Setup will:");
+  expect(typed.screen()).toContain("Settings");
+  expect(typed.last()).toMatch(/Shells\s+zsh\s+Adds one line to /);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
   expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
   expect(found.doctors).toBe(1);
@@ -208,12 +210,12 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(typed.screen()).not.toContain("Figxit will set up:");
-  expect(typed.last()).toMatch(/› Shells\s+zsh loads Figxit/);
-  expect(typed.last()).toMatch(/Look\s+Inline list, en3sis colors, Nerd Font icons/);
-  expect(typed.last()).toMatch(/Keys\s+Enter runs the selected row/);
-  expect(typed.last()).toMatch(/History\s+Records commands/);
-  expect(typed.last()).toMatch(/Updates\s+Tells you when one is out/);
+  expect(typed.screen()).not.toContain("Setup will:");
+  expect(typed.last()).toMatch(/› Shells\s+zsh\r?\n/);
+  expect(typed.last()).toMatch(/Look\s+Inline · en3sis · Nerd Font/);
+  expect(typed.last()).toMatch(/Keys\s+Enter runs the row/);
+  expect(typed.last()).toMatch(/History\s+On/);
+  expect(typed.last()).toMatch(/Updates\s+Notify/);
   expect(typed.last()).not.toContain("IDE-style");
   expect(typed.last()).not.toContain("List style");
   expect(typed.last()).not.toContain("❯ ls");
@@ -240,7 +242,7 @@ test("space adds and removes a shell's line at once", async () => {
   const typed = keys("enter", "space");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");
-  expect(typed.last()).toMatch(/○ zsh .*Off. Space adds it/);
+  expect(typed.last()).toMatch(/○ zsh .*Not set up/);
 });
 
 test("left and right change a value and save it as it changes", async () => {
@@ -249,8 +251,8 @@ test("left and right change a value and save it as it changes", async () => {
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = omarchy\nicons = ascii\n");
   expect(typed.screen()).toContain("‹ en3sis ›");
-  expect(typed.screen()).toContain("No Omarchy theme is set, so en3sis colors");
-  expect(typed.last()).toMatch(/Look\s+Inline list, en3sis colors, ASCII icons/);
+  expect(typed.screen()).toContain("No Omarchy theme found");
+  expect(typed.last()).toMatch(/Look\s+Inline · en3sis · ASCII/);
 });
 
 test("the theme recolors the setup screen as it changes", async () => {
@@ -281,8 +283,8 @@ test("Never record opens a list of patterns that says what each one skips, to ad
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *, op\n");
   expect(typed.last()).toContain("figxit setup › History › Never record");
-  expect(typed.last()).toContain('Skips lines that start with "vault "');
-  expect(typed.last()).toContain('Skips lines that contain "op"');
+  expect(typed.last()).toContain('Skips lines starting "vault "');
+  expect(typed.last()).toContain('Skips lines with "op"');
   expect(typed.last()).toContain("+ Add a pattern");
   const edited = keys(...history, "down", "enter", "backspace", "backspace", ..."1password", "enter", "up", "delete", "cancel");
   expect(await setup([], deps(), edited.io)).toBe(0);
@@ -305,7 +307,7 @@ test("with IDE-style, a helper that does not start shows as a thing to fix on it
   const failing = { ...deps(), prepare: async () => "Figxit.app was not found, so the popup helper was not started", accessAllowed: async () => true };
   const typed = keys("up", "enter");
   await setup([], failing, typed.io);
-  expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! The Figxit app is not running/);
+  expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! App not running/);
   expect(typed.screen()).toContain("1 thing to fix");
   expect(typed.last()).toContain("figxit setup › IDE-style");
   expect(typed.last()).toContain("Editor terminals");
@@ -326,7 +328,7 @@ test("choosing Nerd icons with no Nerd Font found says how to get the font", asy
   } finally {
     spy.mockRestore();
   }
-  expect(logs.join("\n")).toContain("Nerd icons need a Nerd Font.");
+  expect(logs.join("\n")).toContain("No Nerd Font found");
 });
 
 test("--yes refuses a login shell that is too old and writes nothing", async () => {
@@ -342,17 +344,17 @@ test("when the init command fails, setup refuses and writes nothing", async () =
 });
 
 test("IDE-style names what it needs only where it needs it, and its steps show in the review", () => {
-  expect(popupNote("darwin", {})).toBe("asks for Accessibility access on macOS");
+  expect(popupNote("darwin", {})).toBe("Needs Accessibility");
   expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "KDE" })).toBe("");
   expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "ubuntu:GNOME" })).toBe("");
   expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "Hyprland" })).toBe("");
   expect(popupNote("linux", { HYPRLAND_INSTANCE_SIGNATURE: "abc" })).toBe("");
-  expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "XFCE" })).toBe("needs KDE Plasma, GNOME or Hyprland");
-  expect(popupNote("linux", {})).toBe("needs KDE Plasma, GNOME or Hyprland");
-  const steps = (platform: NodeJS.Platform) => reviewLines(plan([], "popup", ["figxit"], platform)).filter((line) => line.startsWith("then"));
-  expect(steps("darwin")).toEqual(["then   start the IDE-style helper", "then   ask for Accessibility access"]);
-  expect(steps("linux")).toEqual(["then   start the IDE-style helper"]);
-  expect(reviewLines(plan([], "inline", ["figxit"], "darwin")).some((line) => line.startsWith("then"))).toBe(false);
+  expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "XFCE" })).toBe("Needs KDE Plasma, GNOME or Hyprland");
+  expect(popupNote("linux", {})).toBe("Needs KDE Plasma, GNOME or Hyprland");
+  const steps = (ui: string, platform: NodeJS.Platform) => plan([], ui, ["figxit"], platform).flatMap((change) => (change.step ? [change.step] : []));
+  expect(steps("popup", "darwin")).toEqual(["helper", "access"]);
+  expect(steps("popup", "linux")).toEqual(["helper"]);
+  expect(steps("inline", "darwin")).toEqual([]);
 });
 
 test.skipIf(process.platform === "darwin")("on Linux without the helper, choosing IDE-style names the missing packages at once", () => {
@@ -370,9 +372,9 @@ test.skipIf(process.platform === "darwin")("on Linux without the helper, choosin
 test("settings end with the list's footer, and a long status drops its last parts to fit", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keysAt(48, "cancel");
-  expect(await setup([], { ...deps(), status: async () => "✓ Engine running · 2 shells · v2.0.0" }, typed.io)).toBe(0);
+  expect(await setup([], { ...deps(), status: async () => "✓ engine running · 2 shells · v2.0.0" }, typed.io)).toBe(0);
   await Bun.sleep(5);
   const lines = typed.last().split("\n").map((line) => line.trimEnd());
-  expect(lines[0]).toMatch(/^figxit setup +✓ Engine running · 2 shells$/);
+  expect(lines[0]).toMatch(/^figxit setup +✓ engine running · 2 shells$/);
   expect(lines.at(-1)!.trim()).toBe("❯≡ FIGXIT   \uf0dc move  \u{f0311} open  \u{f12b7} done");
 });

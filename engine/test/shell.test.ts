@@ -4681,7 +4681,7 @@ describe("a socket path over 103 bytes", () => {
         return { out: result.stdout.toString(), lines: result.stderr.toString().split("\n").filter((line) => line.startsWith("figxit:")) };
       };
       for (const sock of [`/tmp/${"x".repeat(98)}/e.sock`, `/tmp/${"é".repeat(49)}/e.sock`]) {
-        expect(run(sock)).toEqual({ out: "off\n", lines: [`figxit: the socket path ${sock} is 110 bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK to a shorter path`] });
+        expect(run(sock)).toEqual({ out: "off\n", lines: ["figxit: socket path is 110 bytes, limit 103. Set a shorter FIGXIT_SOCK"] });
       }
       expect(run(`/tmp/${"x".repeat(91)}/e.sock`)).toEqual({ out: "", lines: [] });
     }, 20000);

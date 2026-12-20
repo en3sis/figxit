@@ -30,8 +30,8 @@ test("uninstall --yes removes only the lines setup wrote, the fish file and the 
   const result = run(work, ["--yes"]);
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
-  expect(result.out).toContain("remove the figxit line from ~/.zshrc");
-  expect(result.out).toContain("Kept ~/config/figxit, your settings. Run figxit uninstall --purge to remove them too.");
+  expect(result.out).toContain("Remove figxit from ~/.zshrc");
+  expect(result.out).toMatch(/^Kept ~\/config\/figxit.*\. Run figxit uninstall --purge to delete (it|them)$/m);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\n# eval "$(figxit init zsh)"\nexport EDITOR=vim\n');
   expect(existsSync(join(work, "config/fish/conf.d/figxit.fish"))).toBe(false);
   expect(existsSync(join(work, "state"))).toBe(false);
@@ -42,7 +42,7 @@ test("uninstall --purge also deletes the settings and says so", () => {
   const work = installed();
   const result = run(work, ["--purge", "--yes"]);
   expect(result.code).toBe(0);
-  expect(result.out).toContain("delete ~/config/figxit, your settings");
+  expect(result.out).toContain("Delete your settings in ~/config/figxit");
   expect(result.out).not.toContain("Kept");
   expect(existsSync(join(work, "config/figxit"))).toBe(false);
 });
@@ -51,7 +51,7 @@ test("uninstall without a terminal or --yes removes nothing, and an unknown opti
   const work = installed();
   const plain = run(work, []);
   expect(plain.code).toBe(2);
-  expect(plain.err).toContain("pass --yes");
+  expect(plain.err).toBe("figxit uninstall: input is not a terminal. Run figxit uninstall --yes\n");
   expect(run(work, ["--force"]).code).toBe(2);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toContain('eval "$(figxit init zsh)"\nexport');
   expect(existsSync(join(work, "state/updates.json"))).toBe(true);
@@ -65,7 +65,7 @@ test("uninstall keeps the command history, and --purge deletes it", () => {
     expect(result.code).toBe(0);
     expect(existsSync(join(work, "state/history.db"))).toBe(!purge);
     expect(existsSync(join(work, "state/updates.json"))).toBe(false);
-    if (!purge) expect(result.out).toContain("and ~/state/history.db, your command history");
+    if (!purge) expect(result.out).toContain("Kept ~/config/figxit and ~/state/history.db");
   }
 });
 

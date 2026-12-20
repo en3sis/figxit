@@ -1,10 +1,11 @@
+import * as say from "../say";
 import { settings } from "../config";
 import { HISTORY_DB, tilde } from "../paths";
 import { importAll, type Imported } from "./import";
 import { ignoreList, matcher } from "./secrets";
 import { Store, type Row } from "./store";
 
-const USAGE = "Usage: figxit history list [n] | search <text> | forget <pattern> | import | stats | clear [--yes]";
+const USAGE = `Usage:  figxit history [list [n] | search <text> | forget <pattern> | import | stats | clear [--yes]]`;
 
 function when(ts: number): string {
   const date = new Date(ts);
@@ -25,7 +26,7 @@ function megabytes(bytes: number): string {
 }
 
 function importedText(found: Imported[]): string {
-  if (found.length === 0) return "Found no atuin database and no shell history files to import";
+  if (found.length === 0) return "No shell or atuin history found";
   const added = found.reduce((sum, item) => sum + item.added, 0);
   return `Imported ${added.toLocaleString("en-US")} commands from ${found.map((item) => tilde(item.source)).join(", ")}`;
 }
@@ -34,7 +35,8 @@ export function importOnce(path = HISTORY_DB): string | null {
   const store = new Store(path);
   try {
     if (store.meta("imported") !== null || store.count() > 0) return null;
-    return importedText(importAll(store, ignoreList(settings()["history-ignore"].value)));
+    const found = importAll(store, ignoreList(settings()["history-ignore"].value));
+    return found.length ? importedText(found) : null;
   } finally {
     store.close();
   }
@@ -43,8 +45,8 @@ export function importOnce(path = HISTORY_DB): string | null {
 export function storeSummary(path = HISTORY_DB): string {
   const store = new Store(path);
   try {
-    const recording = settings().history.value === "on" ? "" : ", recording is off";
-    return `${store.count().toLocaleString("en-US")} commands in ${tilde(path)}, ${megabytes(store.bytes())}${recording}`;
+    const recording = settings().history.value === "on" ? "" : " · recording off";
+    return `${store.count().toLocaleString("en-US")} commands · ${megabytes(store.bytes())}${recording}`;
   } finally {
     store.close();
   }
@@ -52,25 +54,29 @@ export function storeSummary(path = HISTORY_DB): string {
 
 export function historyCommand(args: string[], path = HISTORY_DB): number {
   const [action = "list", ...rest] = args;
+  if (action === "--help" || action === "-h") {
+    console.log(USAGE);
+    return 0;
+  }
   const known = ["list", "search", "forget", "import", "stats", "clear"];
   if (!known.includes(action)) {
-    console.error(`figxit history: unknown action '${action}'\n${USAGE}`);
+    say.fail("figxit history", `unknown action ${action}`, "figxit history --help");
     return 2;
   }
   const text = rest.filter((arg) => arg !== "--yes").join(" ");
   if ((action === "search" || action === "forget") && text.trim() === "") {
-    console.error(`figxit history ${action}: give ${action === "search" ? "the text to look for" : "a pattern, like 'vault *'"}\n${USAGE}`);
+    say.fail(`figxit history ${action}`, action === "search" ? "missing text to look for" : "missing pattern", action === "search" ? "figxit history search <text>" : "figxit history forget 'vault *'");
     return 2;
   }
   if (action === "list" && rest.length > 0 && !/^\d+$/.test(rest[0]!)) {
-    console.error(`figxit history list: give a number of commands, like 50\n${USAGE}`);
+    say.fail("figxit history list", `${rest[0]} is not a number`, "figxit history list 50");
     return 2;
   }
   let store: Store;
   try {
     store = new Store(path);
   } catch (error) {
-    console.error(`figxit history: can't open ${tilde(path)}: ${(error as Error).message}`);
+    say.fail("figxit history", `can't open ${tilde(path)}: ${(error as Error).message}`);
     return 1;
   }
   try {
@@ -83,19 +89,22 @@ export function historyCommand(args: string[], path = HISTORY_DB): number {
         return 0;
       case "forget": {
         const count = store.forget(matcher(text));
-        console.log(`Forgot ${commands(count)}.`);
+        say.done(`Forgot ${commands(count)}`);
         return 0;
       }
       case "import":
-        console.log(importedText(importAll(store, ignoreList(settings()["history-ignore"].value))));
+        const found = importAll(store, ignoreList(settings()["history-ignore"].value));
+        if (found.length) say.done(importedText(found));
+        else console.log(importedText(found));
         return 0;
       case "stats": {
-        const recording = settings().history.value === "on" ? "on" : "off, run figxit config set history on to record";
-        console.log(`${store.count().toLocaleString("en-US")} commands in ${tilde(path)}, ${megabytes(store.bytes())}`);
-        console.log(`Recording: ${recording}`);
-        console.log("\nMost used commands:");
+        say.rows([
+          { state: "ok", name: "stored", value: `${store.count().toLocaleString("en-US")} commands · ${megabytes(store.bytes())} · ${tilde(path)}` },
+          settings().history.value === "on" ? { state: "ok", name: "recording", value: "on" } : { state: "off", name: "recording", value: "off", fix: "figxit config set history on" },
+        ]);
+        console.log("\nTop commands");
         for (const { name, count } of store.top("command", 10)) console.log(`  ${String(count).padStart(6)}  ${name}`);
-        console.log("\nMost used folders:");
+        console.log("\nTop folders");
         for (const { name, count } of store.top("cwd", 5)) console.log(`  ${String(count).padStart(6)}  ${tilde(name)}`);
         return 0;
       }
@@ -103,16 +112,16 @@ export function historyCommand(args: string[], path = HISTORY_DB): number {
         const count = store.count();
         if (!rest.includes("--yes")) {
           if (!process.stdin.isTTY) {
-            console.error("figxit history clear: input is not a terminal, so pass --yes");
+            say.fail("figxit history clear", "input is not a terminal", "figxit history clear --yes");
             return 2;
           }
           if (!/^y(es)?$/i.test((prompt(`Delete all ${count.toLocaleString("en-US")} stored commands? [y/N]`) ?? "").trim())) {
-            console.log("Nothing was deleted.");
+            console.log("Nothing deleted");
             return 1;
           }
         }
         store.clear();
-        console.log(`Deleted ${commands(count)}.`);
+        say.done(`Deleted ${commands(count)}`);
         return 0;
       }
     }

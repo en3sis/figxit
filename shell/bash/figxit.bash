@@ -17,7 +17,7 @@ unset _figxit_aliased
 [[ -z ${_figxit_sep-} ]] || return 0
 FIGXIT_HOME=${FIGXIT_HOME:-$(cd "${BASH_SOURCE[0]%/*}/../.." 2>/dev/null && pwd -P)}
 if (( BASH_VERSINFO[0] < 5 )); then
-  echo "figxit: bash 5 or later is needed, this shell is bash $BASH_VERSION. Install a newer bash (on macOS: brew install bash), then run figxit setup" >&2
+  echo "figxit: bash $BASH_VERSION is too old, 5 or later is needed. Run figxit doctor" >&2
   return 0
 fi
 
@@ -26,7 +26,7 @@ _figxit_sock=${FIGXIT_SOCK:-$HOME/.local/state/figxit/engine.sock}
 (
   LC_ALL=C
   (( ${#_figxit_sock} > 103 )) || exit 0
-  echo "figxit: the socket path $_figxit_sock is ${#_figxit_sock} bytes, over the limit of 103, so Figxit can't start. Set FIGXIT_SOCK to a shorter path" >&2
+  echo "figxit: socket path is ${#_figxit_sock} bytes, limit 103. Set a shorter FIGXIT_SOCK" >&2
   exit 1
 ) || return 0
 _figxit_out= _figxit_in= _figxit_pid= _figxit_last= _figxit_cell= _figxit_pushed=

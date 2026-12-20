@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import * as say from "./say";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
@@ -99,7 +100,7 @@ function invalidLines(text: string): string[] {
   return text.split("\n").flatMap((raw, at) => {
     const match = /^([a-z-]+)\s*=\s*(.*)$/.exec(raw.replace(/#.*/, "").trim());
     if (!match || !isKey(match[1]!) || valid(match[1], match[2]!.trim())) return [];
-    return [`line ${at + 1}: ${match[1]} = ${match[2]!.trim()} is not valid, so it is ignored`];
+    return [`line ${at + 1}: ${match[1]} = ${match[2]!.trim()} is not valid and is ignored`];
   });
 }
 
@@ -134,11 +135,11 @@ export function settings(): Record<Key, Setting> {
 }
 
 export function sourceText(setting: Setting): string {
-  if (setting.source === "user") return `set in ${tilde(userConfig())}`;
-  if (setting.source === "system") return `set in ${systemConfig()}`;
-  if (setting.source === "helper") return "set in Figxit Settings";
-  if (setting.source === "env") return "set by FIGXIT_THEME";
-  if (setting.source === "earlier") return "kept from the Figxit app you used before";
+  if (setting.source === "user") return tilde(userConfig());
+  if (setting.source === "system") return systemConfig();
+  if (setting.source === "helper") return "Figxit Settings";
+  if (setting.source === "env") return "environment";
+  if (setting.source === "earlier") return "old Figxit app";
   return "default";
 }
 
@@ -148,9 +149,10 @@ function shownValue(key: Key, value: string): string {
 
 export function setSetting(key: Key, value: string): string | null {
   if (!valid(key, value)) {
-    if (key === "rows") return "rows takes a number from 1 to 20";
-    if (key === "history-ignore") return "history-ignore takes patterns separated by commas, with no # in them";
-    return `${key} takes one of: ${SETTINGS[key].values.join(", ")}`;
+    if (key === "rows") return "rows must be a number from 1 to 20";
+    if (key === "history-ignore") return "history-ignore must be patterns separated by commas, without #";
+    const values = SETTINGS[key].values;
+    return `${key} must be ${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
   }
   const path = userConfig();
   let lines: string[] = [];
@@ -187,19 +189,19 @@ export function configCommand(args: string[], nerdFont = () => nerdAvailable(she
   const [action, key, value] = args;
   const all = settings();
   if (action === undefined || action === "list") {
-    for (const name of Object.keys(SETTINGS) as Key[]) console.log(`${name} = ${shownValue(name, all[name].value)}`.padEnd(26) + `  ${sourceText(all[name])}`);
+    say.table((Object.keys(SETTINGS) as Key[]).map((name) => [name, shownValue(name, all[name].value) || "none", sourceText(all[name])]));
     for (const path of [systemConfig(), userConfig()]) {
       let text = "";
       try {
         text = readFileSync(path, "utf8");
       } catch {}
-      for (const problem of invalidLines(text)) console.error(`figxit config: ${tilde(path)}, ${problem}`);
+      for (const problem of invalidLines(text)) say.fail("figxit config", `${tilde(path)}: ${problem}`);
     }
     return 0;
   }
   if ((action === "get" || action === "set") && (key === undefined || !isKey(key))) {
     const keys = Object.keys(SETTINGS).join(", ");
-    console.error(key === undefined ? `figxit config: give a key: ${keys}` : `figxit config: unknown key '${key}'. Keys: ${keys}`);
+    say.fail("figxit config", key === undefined ? `missing key. Keys: ${keys}` : `unknown key ${key}. Keys: ${keys}`);
     return 2;
   }
   if (action === "get") {
@@ -208,10 +210,15 @@ export function configCommand(args: string[], nerdFont = () => nerdAvailable(she
   }
   if (action === "set" && value !== undefined) {
     const error = setSetting(key as Key, value);
-    if (error) console.error(`figxit config: ${error}`);
-    else if (key === "icons" && value === "nerd" && !nerdFont()) console.log(fontHint());
+    if (error) say.fail("figxit config", error);
+    else if (key === "icons" && value === "nerd" && !nerdFont()) say.problem(...fontHint());
     return error ? (valid(key as Key, value) ? 1 : 2) : 0;
   }
-  console.error("Usage: figxit config list | get <key> | set <key> <value>");
+  const usage = "Usage:  figxit config [list | get <key> | set <key> <value>]";
+  if (action === "--help" || action === "-h") {
+    console.log(usage);
+    return 0;
+  }
+  console.error(usage);
   return 2;
 }
