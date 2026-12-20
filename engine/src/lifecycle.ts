@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { version } from "../package.json";
 import { dirname, join } from "node:path";
 import { settings } from "./config";
 import { launchApp } from "./popup/launch";
@@ -54,6 +55,23 @@ async function tell(command: string): Promise<boolean> {
 
 async function trusted(): Promise<boolean> {
   return Boolean((await request(HELPER_SOCK, { cmd: "probe" }, 1000)).reply?.axTrusted);
+}
+
+export async function accessAllowed(): Promise<boolean> {
+  return trusted();
+}
+
+export async function askAccess(): Promise<void> {
+  await tell("access");
+}
+
+export async function statusLine(): Promise<string> {
+  if (!(await reachable(ENGINE_SOCK))) return "! engine not running, open a new terminal to start it";
+  let shells = 0;
+  try {
+    shells = Number(readFileSync(join(dirname(ENGINE_SOCK), "shells"), "utf8")) || 0;
+  } catch {}
+  return `✓ engine running · ${shells} shell${shells === 1 ? "" : "s"} connected · v${version}`;
 }
 
 export async function allowAccess(wait: boolean): Promise<boolean> {

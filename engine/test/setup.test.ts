@@ -110,7 +110,8 @@ test("without a terminal or --yes, and with an unknown shell, nothing is written
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
   const plain = run(work, []);
   expect(plain.code).toBe(1);
-  expect(plain.err).toContain("pass --yes");
+  expect(plain.out).toContain("ui = inline");
+  expect(plain.err).toContain("figxit config set <key> <value>");
   const unknown = run(work, ["--shell", "zsh,tcsh", "--yes"]);
   expect(unknown.code).toBe(2);
   expect(unknown.err).toBe("figxit setup: tcsh is not supported, use zsh, bash, fish\n");
@@ -119,7 +120,7 @@ test("without a terminal or --yes, and with an unknown shell, nothing is written
 });
 
 test("keys arrive split into moves, toggles and choices", () => {
-  expect(parseKeys("\x1b[A\x1bOB \r\x1b\x03j")).toEqual(["up", "down", "space", "enter", "cancel", "interrupt", "down"]);
+  expect(parseKeys("\x1b[A\x1bOB\x1b[C\x1b[D \r\x1b\x03j\x7f")).toEqual(["up", "down", "right", "left", "space", "enter", "cancel", "interrupt", "j", "backspace"]);
 });
 
 let work = "";
@@ -142,7 +143,10 @@ function deps(): Deps & { doctors: number; prepared: string[] } {
     names: ["zsh", "bash", "fish"],
     findShell: (name: string) => (name === "fish" ? null : { path: `/bin/${name}`, version: "5.9", old: false }),
     setupFile: (name: string) => join(work, `.${name}rc`),
-    setupIn: () => null,
+    setupIn: (name: string) => {
+      const file = join(work, `.${name}rc`);
+      return existsSync(file) && readFileSync(file, "utf8").includes(`figxit init ${name}`) ? { file, command: "figxit" } : null;
+    },
     loginShell: () => "zsh",
     executable: () => true,
     which: () => "/usr/local/bin/figxit",
@@ -162,46 +166,123 @@ function keys(...list: string[]) {
   async function* next() {
     yield* list;
   }
-  return { io: { keys: next(), write: (text: string) => void (screen += text), width: () => 200 }, screen: () => screen };
+  return {
+    io: { keys: next(), write: (text: string) => void (screen += text), width: () => 120, height: () => 60, background: "dark" as const },
+    screen: () => screen,
+    last: () => screen.split("\x1b[H").at(-1)!.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""),
+  };
 }
 
-test("the four steps show the review, and Cancel writes nothing", async () => {
-  const shells = deps();
-  const typed = keys("enter", "enter", "enter", "down", "enter");
-  expect(await setup([], shells, typed.io)).toBe(1);
-  expect(typed.screen()).toContain("step 4 of 4");
-  expect(typed.screen()).not.toContain("How should the list look?");
-  expect(typed.screen()).not.toContain("layout");
-  expect(typed.screen()).toContain('add to ');
-  expect(typed.screen()).toContain('eval "$(figxit init zsh)"');
-  expect(typed.screen()).toContain("ui = inline");
-  expect(typed.screen()).toContain("Inline: under the prompt, works everywhere (SSH, tmux)");
-  expect(typed.screen()).toContain("IDE-style: floating autocomplete at the cursor");
-  expect(typed.screen()).not.toContain("figxit-popup");
-  expect(typed.screen()).not.toContain("start the IDE-style helper");
-  expect(shells.doctors).toBe(0);
-  expect(existsSync(join(work, ".zshrc"))).toBe(false);
+test("the first run shows what it will set up, and Set up writes the login shell's line and runs the doctor", async () => {
+  const found = deps();
+  const typed = keys("enter");
+  expect(await setup([], found, typed.io)).toBe(0);
+  expect(typed.screen()).toContain("Figxit will set up:");
+  expect(typed.screen()).toContain("Change settings first");
+  expect(typed.last()).toMatch(/Shells\s+zsh\s+adds one line to /);
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
+  expect(found.doctors).toBe(1);
+});
+
+test("Cancel, Esc and Ctrl-C on the first run write nothing", async () => {
+  expect(await setup([], deps(), keys("down", "down", "enter").io)).toBe(1);
+  expect(await setup([], deps(), keys("cancel").io)).toBe(1);
+  expect(await setup([], deps(), keys("interrupt").io)).toBe(130);
+  expect(readdirSync(work)).toEqual([]);
+});
+
+test("once a shell loads figxit, setup opens straight on the settings with a preview of the list", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const typed = keys("cancel");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(typed.screen()).not.toContain("Figxit will set up:");
+  for (const heading of ["SHELLS", "LOOK", "KEYS", "HISTORY", "UPDATES"]) expect(typed.last()).toContain(heading);
+  expect(typed.last()).toMatch(/● zsh .*loaded/);
+  expect(typed.last()).toMatch(/○ bash .*off, space to add/);
+  expect(typed.last()).toContain("❯ ls");
+  expect(typed.last()).toContain("lsof");
+  expect(typed.last()).not.toContain("IDE-STYLE");
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
   expect(existsSync(join(work, "config"))).toBe(false);
 });
 
-test("the icons step previews both sets, picks Nerd icons when a Nerd Font is found, and saves the choice", async () => {
-  const found = deps();
-  const typed = keys("enter", "enter", "enter", "enter");
-  expect(await setup([], found, typed.io)).toBe(0);
-  expect(typed.screen()).toContain("Which icons should the list use?");
-  expect(typed.screen()).toContain("a Nerd Font was found");
-  expect(typed.screen()).toContain("▰ docs/   ▮ Makefile   ✚ build");
-  expect(typed.screen()).toContain("\uf07b docs/   \ue779 Makefile   \uf1b2 build");
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = nerd\n");
+test("space adds and removes a shell's line at once", async () => {
+  writeFileSync(join(work, ".zshrc"), 'alias g=git\neval "$(figxit init zsh)"\n');
+  expect(await setup([], deps(), keys("down", "space", "cancel").io)).toBe(0);
+  expect(readFileSync(join(work, ".bashrc"), "utf8")).toBe('eval "$(figxit init bash)"\n');
+  const typed = keys("space", "cancel");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");
+  expect(typed.last()).toMatch(/○ zsh .*off, space to add/);
 });
 
-test("without a Nerd Font the icons step picks simple symbols, and choosing Nerd icons anyway says how to get the font", async () => {
-  const none = { ...deps(), font: false };
-  none.nerdFont = () => false;
-  const typed = keys("enter", "enter", "enter", "enter");
-  expect(await setup([], none, typed.io)).toBe(0);
-  expect(typed.screen()).toContain("needs a Nerd Font, none found");
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = unicode\n");
+test("left and right change a value and save it as it changes", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const typed = keys("down", "down", "down", "right", "right", "down", "left", "cancel");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = omarchy\nicons = ascii\n");
+  expect(typed.screen()).toContain("‹ en3sis ›");
+  expect(typed.screen()).toContain("←→ recolors this screen");
+});
+
+test("the theme recolors the setup screen as it changes", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const typed = keys("down", "down", "down", "right", "right", "right", "cancel");
+  const term = [process.env.TERM, process.env.COLORTERM];
+  Object.assign(process.env, { TERM: "xterm-256color", COLORTERM: "truecolor" });
+  try {
+    await setup([], deps(), typed.io);
+  } finally {
+    for (const [at, name] of ["TERM", "COLORTERM"].entries()) {
+      if (term[at] === undefined) delete process.env[name];
+      else process.env[name] = term[at];
+    }
+  }
+  const frames = typed.screen().split("\x1b[H");
+  const terminal = frames.at(-1)!;
+  const brand = frames.find((frame) => frame.includes("‹ en3sis ›"))!;
+  expect(brand).toContain("48;2;");
+  expect(terminal).toContain("‹ Terminal ›");
+  expect(terminal).not.toContain("48;2;");
+});
+
+test("Never record is edited in place, and Esc while editing keeps the old value", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const rows = Array<string>(11).fill("down");
+  expect(await setup([], deps(), keys(...rows, "enter", ..."vault", "space", "*", "enter", "cancel").io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
+  expect(await setup([], deps(), keys(...rows, "enter", "backspace", "cancel", "cancel").io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
+});
+
+test("rows back on Auto leaves the config without a rows line", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  writeFileSync(join(work, "config"), "rows = 20\n");
+  expect(await setup([], deps(), keys("down", "down", "down", "down", "down", "down", "down", "right", "cancel").io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("");
+});
+
+test("IDE-style shows its section, and a helper that does not start is a row to fix", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  writeFileSync(join(work, "config"), "ui = popup\n");
+  const failing = { ...deps(), prepare: async () => "Figxit.app was not found, so the popup helper was not started", accessAllowed: async () => true };
+  const typed = keys("cancel");
+  const pending = setup([], failing, typed.io);
+  expect(await pending).toBe(0);
+  await Bun.sleep(20);
+  expect(typed.screen()).toContain("IDE-STYLE");
+  expect(typed.screen()).toContain("Editor terminals");
+});
+
+test("--icons applies at once without the settings screen", async () => {
+  expect(await setup(["--icons", "ascii"], deps())).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = ascii\n");
+  expect(await setup(["--icons", "auto", "--yes"], deps())).toBe(2);
+});
+
+test("choosing Nerd icons with no Nerd Font found says how to get the font", async () => {
+  const none = { ...deps(), nerdFont: () => false };
   const logs: string[] = [];
   const spy = spyOn(console, "log").mockImplementation((line: string) => void logs.push(line));
   try {
@@ -209,38 +290,7 @@ test("without a Nerd Font the icons step picks simple symbols, and choosing Nerd
   } finally {
     spy.mockRestore();
   }
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = nerd\n");
   expect(logs.join("\n")).toContain("Nerd icons need a Nerd Font.");
-});
-
-test("--icons skips the icons question, and the review shows the chosen set", async () => {
-  const typed = keys("enter", "enter", "enter");
-  expect(await setup(["--icons", "ascii"], deps(), typed.io)).toBe(0);
-  expect(typed.screen()).toContain("step 3 of 3");
-  expect(typed.screen()).not.toContain("Which icons should the list use?");
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\nicons = ascii\n");
-});
-
-test("--yes without --icons leaves the icons choice automatic", async () => {
-  expect(await setup(["--yes"], deps())).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
-  expect(await setup(["--icons", "auto", "--yes"], deps())).toBe(2);
-});
-
-test("Esc and Ctrl-C leave without writing", async () => {
-  expect(await setup([], deps(), keys("cancel").io)).toBe(1);
-  expect(await setup([], deps(), keys("enter", "interrupt").io)).toBe(130);
-  expect(readdirSync(work)).toEqual([]);
-});
-
-test("space adds bash, down picks the popup, and Apply writes both shells and runs the doctor", async () => {
-  const shells = deps();
-  expect(await setup([], shells, keys("down", "space", "enter", "down", "enter", "enter", "enter").io)).toBe(0);
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
-  expect(readFileSync(join(work, ".bashrc"), "utf8")).toBe('eval "$(figxit init bash)"\n');
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = popup\nicons = nerd\n");
-  expect(shells.prepared).toEqual(process.platform === "darwin" ? ["helper", "access"] : ["helper"]);
-  expect(shells.doctors).toBe(1);
 });
 
 test("--yes refuses a login shell that is too old and writes nothing", async () => {

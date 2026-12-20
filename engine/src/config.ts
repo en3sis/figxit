@@ -170,6 +170,18 @@ export function setSetting(key: Key, value: string): string | null {
   }
 }
 
+export function unsetSetting(key: Key): string | null {
+  const path = userConfig();
+  try {
+    const lines = readFileSync(path, "utf8").split("\n");
+    const kept = lines.filter((line) => !new RegExp(`^\\s*${key}\\s*=`).test(line));
+    if (kept.length !== lines.length) writeFileSync(path, kept.join("\n"));
+    return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : `can't write ${path}: ${(error as Error).message}`;
+  }
+}
+
 export function configCommand(args: string[], nerdFont = () => nerdAvailable(shellTerminals(), overSsh())): number {
   const [action, key, value] = args;
   const all = settings();

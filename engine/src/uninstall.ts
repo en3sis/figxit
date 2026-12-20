@@ -11,7 +11,7 @@ type Step = { text: string; run: () => Promise<string | null> | string | null };
 const USAGE = "Usage: figxit uninstall [--yes] [--purge]";
 const FLAGS = ["--yes", "--purge"];
 
-function withoutInit(file: string, command: string, shell: string): string | null {
+export function withoutInit(file: string, command: string, shell: string): string | null {
   const text = readFileSync(file, "utf8");
   const init = new RegExp(String.raw`\binit\s+${shell}\b`);
   const kept = text.split("\n").filter((line) => line.trimStart().startsWith("#") || !line.includes(command) || !init.test(line));

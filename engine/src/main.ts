@@ -4,7 +4,7 @@ import { configCommand } from "./config";
 import { doctor } from "./doctor";
 import { importOnce } from "./history/command";
 import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
-import { access, applyInput, prepare, start, stop } from "./lifecycle";
+import { access, accessAllowed, applyInput, askAccess, prepare, start, statusLine, stop } from "./lifecycle";
 import { findShell, init, isExecutable, loginShell, setupFile, setupIn, SHELLS } from "./shells";
 
 const HELP = `figxit ${version}
@@ -115,6 +115,9 @@ switch (command) {
         doctor: () => doctor(false, false),
         nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
         prepare,
+        status: statusLine,
+        accessAllowed,
+        askAccess,
         history: () => {
           try {
             return importOnce();

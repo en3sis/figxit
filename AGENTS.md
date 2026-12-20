@@ -74,7 +74,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/shells.ts` | Finding shells, rc files and init lines, `figxit init` |
 | `engine/src/lifecycle.ts` | `figxit start`, `stop`, `access`, and the steps setup runs for the popup |
 | `engine/src/doctor.ts` | `figxit doctor` |
-| `engine/src/setup.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply, and its step-by-step prompt |
+| `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
 | `engine/src/update.ts` | `figxit update` (on macOS it replaces Figxit.app with the signed `figxit-macos.tar.gz` of the release) and the daily check |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |

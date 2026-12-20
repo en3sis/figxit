@@ -1,11 +1,13 @@
 import { settings } from "./config";
-import { accent, palette } from "./palette";
+import { accent, background, palette, type Background } from "./palette";
 import { depth } from "./ui";
 
 export interface Io {
   keys: AsyncIterator<string>;
   write(text: string): void;
   width(): number;
+  height(): number;
+  background?: Background;
 }
 
 export interface Look {
@@ -15,7 +17,7 @@ export interface Look {
   color: boolean;
 }
 
-type Segment = [string, string];
+const NAMED: Record<string, string> = { A: "up", B: "down", C: "right", D: "left", H: "home", F: "end" };
 
 export function parseKeys(text: string): string[] {
   const keys: string[] = [];
@@ -23,18 +25,19 @@ export function parseKeys(text: string): string[] {
   while (at < text.length) {
     const sequence = /^\x1b(?:\[[0-9;]*([A-Za-z~])|O([A-Za-z]))/.exec(text.slice(at));
     if (sequence) {
-      const final = sequence[1] ?? sequence[2];
-      keys.push(final === "A" ? "up" : final === "B" ? "down" : "other");
+      keys.push(NAMED[sequence[1] ?? sequence[2] ?? ""] ?? "other");
       at += sequence[0].length;
       continue;
     }
-    const char = text[at++]!;
+    const char = [...text.slice(at)][0]!;
+    at += char.length;
     if (char === "\r" || char === "\n") keys.push("enter");
     else if (char === " ") keys.push("space");
     else if (char === "\x03") keys.push("interrupt");
-    else if (char === "\x1b" || char === "\x04" || char === "q") keys.push("cancel");
-    else if (char === "k") keys.push("up");
-    else if (char === "j") keys.push("down");
+    else if (char === "\x1b" || char === "\x04") keys.push("cancel");
+    else if (char === "\x7f" || char === "\b") keys.push("backspace");
+    else if (char === "\t") keys.push("tab");
+    else if (char >= " ") keys.push(char);
     else keys.push("other");
   }
   return keys;
@@ -47,83 +50,46 @@ export function lookNow(color: boolean): Look {
   return { accent: accent(theme, level), select: colors.select, dim: colors.dim, color };
 }
 
-function render(segments: Segment[], width: number, look: Look): string {
-  let left = width;
-  let out = "";
-  for (const [code, text] of segments) {
-    if (left <= 0) break;
-    const part = [...text].slice(0, left).join("");
-    left -= [...part].length;
-    out += look.color && code ? `\x1b[${code}m${part}\x1b[0m` : part;
-  }
-  return out;
+export function backgroundReply(text: string): string {
+  return /\x1b\]11;([^\x07\x1b]*)/.exec(text)?.[1] ?? "";
 }
 
-export function screen(io: Io) {
-  let drawn = 0;
-  const home = () => (drawn > 1 ? `\x1b[${drawn - 1}F` : "\r") + "\x1b[J";
-  return {
-    draw(lines: string[]) {
-      io.write(home() + lines.join("\r\n"));
-      drawn = lines.length;
-    },
-    erase() {
-      if (drawn) io.write(home());
-      drawn = 0;
-    },
-  };
-}
-
-interface Question {
-  step: number;
-  steps: number;
-  question: string;
-  before?: Segment[][];
-  options: { text: string; note?: string; more?: string; locked?: boolean }[];
-  multi: boolean;
-  hint: string;
-}
-
-type Answer = { cursor: number; picked: Set<number> } | "cancel" | "interrupt";
-
-export async function ask(io: Io, look: Look, draw: ReturnType<typeof screen>, step: Question, cursor: number, picked: Set<number>): Promise<Answer> {
-  const wide = Math.max(...step.options.map((option) => option.text.length)) + (step.multi ? 6 : 2);
-  for (;;) {
-    const lines: Segment[][] = [
-      [[look.accent, "figxit setup"], ["", "  "], [look.dim, `step ${step.step} of ${step.steps}`]],
-      [],
-      [[look.accent, step.question]],
-      [],
-      ...(step.before ? [...step.before, []] : []),
-      ...step.options.flatMap((option, at): Segment[][] => {
-        const mark = step.multi ? (picked.has(at) ? "[x] " : "[ ] ") : "";
-        const here = at === cursor;
-        const row: Segment[] = [[here ? look.select : "", `${here ? ">" : " "} ${mark}${option.text}`.padEnd(wide)]];
-        if (option.note) row.push([look.dim, `  ${option.note}`]);
-        return option.more ? [row, [[look.dim, `  ${step.multi ? "    " : ""}${option.more}`]]] : [row];
-      }),
-      [],
-      [[look.dim, step.hint]],
-    ];
-    draw.draw(lines.map((line) => render(line, io.width() - 1, look)));
-    const { value: key, done } = await io.keys.next();
-    if (done || key === "cancel") return "cancel";
-    if (key === "interrupt") return "interrupt";
-    if (key === "up") cursor = (cursor + step.options.length - 1) % step.options.length;
-    if (key === "down") cursor = (cursor + 1) % step.options.length;
-    if (key === "space" && step.multi && !step.options[cursor]!.locked) {
-      if (picked.has(cursor)) picked.delete(cursor);
-      else picked.add(cursor);
-    }
-    if (key === "enter") return { cursor, picked };
-  }
-}
-
-export function terminal(): { io: Io; restore(): void } {
+export async function terminal(): Promise<{ io: Io; restore(): void }> {
   process.stdin.setRawMode(true);
-  process.stdout.write("\x1b[?25l");
+  const queue: string[] = [];
+  let wake: (() => void) | null = null;
+  let asking = "";
+  let answered: (() => void) | null = null;
+  const take = (chunk: Buffer) => {
+    if (answered) {
+      asking += chunk.toString("latin1");
+      if (asking.includes("\x1b[0n")) answered();
+      return;
+    }
+    queue.push(...parseKeys(chunk.toString()));
+    wake?.();
+  };
+  process.stdin.on("data", take);
+  process.stdin.resume();
+  let shade: Background = background(process.env.COLORFGBG ?? "");
+  if (!shade) {
+    process.stdout.write("\x1b]11;?\x07\x1b[5n");
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => answered?.(), 400);
+      answered = () => {
+        clearTimeout(timer);
+        answered = null;
+        resolve();
+      };
+    });
+    const rest = asking.replace(/\x1b\]11;[^\x07\x1b]*(\x07|\x1b\\)?/, "").replace("\x1b[0n", "");
+    if (rest) queue.push(...parseKeys(rest));
+    shade = background("", backgroundReply(asking));
+  }
+  process.stdout.write("\x1b[?1049h\x1b[?25l");
   const restore = () => {
-    process.stdout.write("\x1b[0m\x1b[?25h");
+    process.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l");
+    process.stdin.off("data", take);
     try {
       process.stdin.setRawMode(false);
     } catch {}
@@ -131,7 +97,14 @@ export function terminal(): { io: Io; restore(): void } {
   };
   for (const signal of ["SIGTERM", "SIGHUP"] as const) process.once(signal, () => (restore(), process.exit(143)));
   async function* keys() {
-    for await (const chunk of process.stdin) yield* parseKeys(chunk.toString());
+    for (;;) {
+      while (queue.length === 0) await new Promise<void>((resolve) => (wake = resolve));
+      wake = null;
+      yield queue.shift()!;
+    }
   }
-  return { io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80 }, restore };
+  return {
+    io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80, height: () => process.stdout.rows || 24, background: shade },
+    restore,
+  };
 }

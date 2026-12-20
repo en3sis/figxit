@@ -1,11 +1,12 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { adoptEarlier, settings, setSetting, userConfig, valid, type Key } from "./config";
+import { adoptEarlier, settings, setSetting, sourceText, userConfig, valid, type Key } from "./config";
 import { fontHint } from "./fonts";
-import { glyph } from "./inline";
 import { selfCommand, tilde } from "./paths";
 import { shellQuote } from "./shells";
-import { ask, lookNow, screen, terminal, type Io, type Look } from "./prompt";
+import { firstRun, menu, themeNote, type MenuDeps } from "./menu";
+import { lookNow, terminal, type Io, type Look } from "./prompt";
+import { iconSet } from "./ui";
 
 export interface Deps {
   names: string[];
@@ -47,7 +48,9 @@ export interface Change {
 
 export const USAGE = `Usage: figxit setup [--shell zsh,bash,fish] [--ui inline|popup] [--icons nerd|unicode|ascii] [--yes]
 
-With no options, figxit setup asks which shells load figxit and how the list looks.
+With no options, figxit setup opens the settings: shells, look, keys, history and updates.
+The first time, it shows what it will set up and asks once.
+Options apply at once, without the settings screen.
   --shell   Shells to set up, comma separated. Default: your login shell
   --ui      inline or popup, the IDE-style list. Default: the style in use now
   --icons   nerd, unicode or ascii. Default: nerd when a Nerd Font is found, else unicode
@@ -153,77 +156,6 @@ export function reviewLines(changes: Change[]): string[] {
   return changes.map((change) => (change.action === "run" ? `${VERBS.run.padEnd(6)} ${change.text}` : `${VERBS[change.action].padEnd(6)} ${tilde(change.file).padEnd(wide)}  ${change.text}`));
 }
 
-function shellNote(shell: Shell): string {
-  if (shell.old) return "too old";
-  if (shell.stale) return "points to a missing figxit, will be fixed";
-  if (shell.found) return "already set up";
-  return shell.login ? "login shell" : "";
-}
-
-export function iconsPreview(set: "nerd" | "unicode"): string {
-  return [["sf:folder.fill", "docs/"], ["sf:doc.fill", "Makefile"], ["sf:hammer.fill", "build"]].map(([icon, name]) => `${glyph(icon, set, name)} ${name}`).join("   ");
-}
-
-export async function wizard(io: Io, look: Look, shells: Shell[], wanted: string[], ui: string, command: string[], nerd = false, icons?: string): Promise<Change[] | "cancel" | "interrupt"> {
-  const steps = icons ? 3 : 4;
-  const draw = screen(io);
-  const finish = (answer: "cancel" | "interrupt") => {
-    draw.erase();
-    return answer;
-  };
-  const versions = Math.max(...shells.map((shell) => shell.version.length));
-  const first = await ask(io, look, draw, {
-    step: 1,
-    steps,
-    question: "Which shells should load figxit?",
-    options: shells.map((shell) => ({ text: `${shell.name.padEnd(5)} ${shell.version.padEnd(versions)}  ${tilde(shell.file)}`, note: shellNote(shell), locked: shell.old })),
-    multi: true,
-    hint: "↑↓ move · space toggle · enter next · esc cancel",
-  }, 0, new Set(shells.flatMap((shell, at) => (wanted.includes(shell.name) && !shell.old ? [at] : []))));
-  if (typeof first === "string") return finish(first);
-  const chosen = shells.filter((_, at) => first.picked.has(at));
-  const styles = ["inline", "popup"];
-  const note = popupNote(process.platform);
-  const second = await ask(io, look, draw, {
-    step: 2,
-    steps,
-    question: "How should the list appear?",
-    options: [
-      { text: "Inline: under the prompt, works everywhere (SSH, tmux)" },
-      { text: "IDE-style: floating autocomplete at the cursor", ...(note ? { more: note } : {}) },
-    ],
-    multi: false,
-    hint: "↑↓ move · enter choose · esc cancel",
-  }, Math.max(0, styles.indexOf(ui)), new Set());
-  if (typeof second === "string") return finish(second);
-  const sets = ["nerd", "unicode"] as const;
-  const third = icons ? { cursor: -1 } : await ask(io, look, draw, {
-    step: 3,
-    steps,
-    question: "Which icons should the list use?",
-    options: [
-      { text: "Nerd Font icons: a symbol for each file type and folder", note: nerd ? "a Nerd Font was found" : "needs a Nerd Font, none found", more: iconsPreview("nerd") },
-      { text: "Simple symbols: work with any font", more: iconsPreview("unicode") },
-    ],
-    multi: false,
-    hint: "↑↓ move · enter choose · esc cancel",
-  }, nerd ? 0 : 1, new Set());
-  if (typeof third === "string") return finish(third);
-  const changes = plan(chosen, styles[second.cursor]!, command, process.platform, icons ?? sets[third.cursor]);
-  const fourth = await ask(io, look, draw, {
-    step: steps,
-    steps,
-    question: "Apply these changes?",
-    before: reviewLines(changes).map((line, at) => [[changes[at]!.action === "keep" ? look.dim : "", `  ${line}`]]),
-    options: [{ text: "Apply" }, { text: "Cancel" }],
-    multi: false,
-    hint: "↑↓ move · enter choose · esc cancel",
-  }, 0, new Set());
-  if (typeof fourth === "string") return finish(fourth);
-  draw.erase();
-  return fourth.cursor === 0 ? changes : "cancel";
-}
-
 interface Flags {
   shells?: string[];
   ui?: string;
@@ -284,7 +216,7 @@ async function finish(changes: Change[], chosen: string[], deps: Deps, look: Loo
   return 0;
 }
 
-export async function setup(args: string[], deps: Deps, io?: Io): Promise<number> {
+export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<number> {
   const flags = parseFlags(args);
   if (typeof flags === "string") {
     console.error(`figxit setup: ${flags}\n\n${USAGE}`);
@@ -295,11 +227,15 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
     return 0;
   }
   const interactive = io !== undefined || (Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY));
-  if (!flags.yes && !interactive) {
-    console.error(`figxit setup: input is not a terminal, so pass --yes to apply without asking\n\n${USAGE}`);
+  const direct = flags.yes || flags.shells !== undefined || flags.ui !== undefined || flags.icons !== undefined;
+  const shells = detect(deps);
+  if (!direct && !interactive) {
+    for (const shell of shells) console.log(`${shell.name.padEnd(24)}  ${shell.found ? `loaded from ${tilde(shell.file)}` : "off"}`);
+    const all = settings();
+    for (const key of Object.keys(all) as (keyof typeof all)[]) console.log(`${`${key} = ${all[key].value}`.padEnd(24)}  ${sourceText(all[key])}`);
+    console.error(`\nfigxit setup: input is not a terminal. Change a value with figxit config set <key> <value>, or set up shells with figxit setup --yes`);
     return 1;
   }
-  const shells = detect(deps);
   for (const name of flags.shells ?? []) {
     const shell = shells.find((found) => found.name === name);
     if (!deps.names.includes(name)) {
@@ -323,7 +259,7 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
     return 1;
   }
   const look = lookNow(io !== undefined || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR));
-  if (flags.yes) {
+  if (direct) {
     const chosen = shells.filter((shell) => wanted.includes(shell.name));
     const problem = chosen.length === 0 ? `${login} was not found` : chosen.find((shell) => shell.old) ? `${login} ${chosen[0]!.version} is too old` : null;
     if (problem) {
@@ -336,16 +272,43 @@ export async function setup(args: string[], deps: Deps, io?: Io): Promise<number
     console.error("figxit setup: no zsh, bash or fish was found");
     return 1;
   }
-  const own = io ? null : terminal();
-  let result: Awaited<ReturnType<typeof wizard>>;
+  const own = io ? null : await terminal();
+  const screenIo = io ?? own!.io;
+  const color = io !== undefined || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
+  let result: { done: string[]; code: number };
   try {
-    result = await wizard(io ?? own!.io, look, shells, [...wanted, ...shells.filter((shell) => shell.found).map((shell) => shell.name)], ui, command, deps.nerdFont(), flags.icons);
+    if (shells.every((shell) => !shell.found)) {
+      const chosen = shells.filter((shell) => shell.name === login && !shell.old);
+      const choice = await firstRun(screenIo, summary(chosen, ui, deps.nerdFont()), color);
+      if (choice === "cancel" || choice === "interrupt") {
+        own?.restore();
+        console.log("Cancelled. Nothing was written.");
+        return choice === "interrupt" ? 130 : 1;
+      }
+      if (choice === "setup") {
+        own?.restore();
+        return finish(plan(chosen, ui, command, process.platform), chosen.map((shell) => shell.name), deps, look, command);
+      }
+    }
+    result = await menu(screenIo, deps, command, color);
   } finally {
     own?.restore();
   }
-  if (typeof result === "string") {
-    console.log("Cancelled. Nothing was written.");
-    return result === "interrupt" ? 130 : 1;
-  }
-  return finish(result, result.flatMap((change) => (change.shell ? [change.shell] : [])), deps, look, command);
+  const paint = (code: string, text: string) => (look.color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
+  for (const line of result.done) console.log(line.startsWith("! ") ? `figxit setup: ${line.slice(2)}` : `${paint(look.accent, "✓")} ${line}`);
+  if (result.done.some((line) => / figxit (to|from|in) /.test(line))) console.log(`\nOpen a new terminal, or run exec ${deps.loginShell()}`);
+  if (result.done.includes("icons = nerd") && !deps.nerdFont()) console.log(fontHint());
+  if (result.done.length === 0) console.log("Nothing changed.");
+  return result.code;
+}
+
+function summary(chosen: Shell[], ui: string, nerd: boolean): [string, string, string][] {
+  const icons = iconSet(settings().icons.value, false, () => nerd);
+  return [
+    ["Shells", chosen.map((shell) => shell.name).join(", ") || "none", chosen.length ? `adds one line to ${chosen.map((shell) => tilde(shell.file)).join(" and ")}` : "no supported shell found"],
+    ["List", ui === "popup" ? "IDE-style" : "Inline", ui === "popup" ? popupNote(process.platform) || "a floating list at the cursor" : "under the prompt, works over SSH and in tmux"],
+    ["Icons", icons === "nerd" ? "Nerd Font" : "Simple", icons === "nerd" ? "a Nerd Font was found" : "no Nerd Font found, works with any font"],
+    ["Theme", settings().theme.value === "auto" ? "Auto" : settings().theme.value, themeNote(settings().theme.value)],
+    ["History", settings().history.value === "on" ? "On" : "Off", "imports your shell and atuin history"],
+  ];
 }
