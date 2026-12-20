@@ -34,6 +34,7 @@ typeset -gi _figxit_visible=0 _figxit_retry=0 _figxit_depth=0 _figxit_reports=1 
 typeset -g _figxit_mirror _figxit_free _figxit_lone_map
 typeset -ga _figxit_deferred
 typeset -gA _figxit_wrapped
+(( ${+_figxit_keys} )) ||
 typeset -gA _figxit_keys=(
   $'\t' figxit-tab
   $'\r' figxit-enter
@@ -67,6 +68,8 @@ zle -N figxit-enter
 zle -N figxit-up
 zle -N figxit-down
 zle -N figxit-esc
+zle -N figxit-close
+zle -N figxit-unbound
 zle -N figxit-esc-esc
 zle -N figxit-focus
 zle -N figxit-focus-pending

@@ -33,6 +33,18 @@ describe("figxit config keys", () => {
     expect(list.err).toBe("figxit config: ~/config: line 2: ui = popop is not valid and is ignored");
   });
 
+  test("list keys are set by name, a key can move to another action, and two set actions can't share a key", () => {
+    writeFileSync(join(work, "config"), "");
+    expect(run("set", "keys-next", "tab,down")).toMatchObject({ code: 0, out: "✓ New shells use these keys" });
+    expect(run("set", "keys-previous", "shift-tab,up").code).toBe(0);
+    expect(run("set", "keys-insert", "down")).toMatchObject({ code: 2, err: "figxit config: down is already in keys-next" });
+    expect(run("set", "keys-run", "ctrl-c").code).toBe(2);
+    expect(run("set", "keys-next", "escape")).toMatchObject({ code: 2, err: "figxit config: keys-next must be keys separated by commas: tab, shift-tab, enter, up, down, left, right, or ctrl- and a letter other than c, i, m, q, s, x, z" });
+    expect(run("list").out).toMatch(/^keys-insert +tab +default$/m);
+    const init = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/main.ts"), "init", "zsh"], { env }).stdout.toString();
+    expect(init).toContain("typeset -gA _figxit_keys=($'\\t' figxit-down $'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[Z' figxit-up $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\n");
+  });
+
   test("a missing key or value is a usage error", () => {
     expect(run("get").code).toBe(2);
     expect(run("set", "ui").code).toBe(2);

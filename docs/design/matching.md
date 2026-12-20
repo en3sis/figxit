@@ -48,7 +48,7 @@ A complete file or folder name after a command also gets a `Run` row first when 
 - The `Run` row, when there is one.
 - After a space, the row history marks as likely.
 - Once a letter of the word is typed, the best match.
-- Down and Up move the selection. Tab inserts the selected row, Enter inserts it and runs the line.
+- Down and Up move the selection. Tab inserts the selected row, Enter inserts it and runs the line. The `keys-*` settings change which keys do this.
 - A selected production row inserts on Enter and never runs.
 
 ## A command that is not installed

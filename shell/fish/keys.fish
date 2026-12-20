@@ -64,6 +64,7 @@ end
 function _figxit_move
     _figxit_state
     if _figxit_visible; and test "$_figxit_cursor$_figxit_sep$_figxit_buffer" = "$_figxit_last"
+        test $argv[2] = esc -a -n "$_figxit_pid" -a -d "$_figxit_dir"; and echo 0 >$_figxit_dir/shown
         _figxit_send "K$_figxit_sep$argv[2]"
     else
         _figxit_pass $argv[1]
@@ -75,6 +76,7 @@ function _figxit_esc
     test -n "$_figxit_pid" -a -d "$_figxit_dir"; and echo 0 >$_figxit_dir/shown
     if _figxit_visible
         _figxit_send "K$_figxit_sep"esc
+        test $_figxit_mode = insert; and _figxit_pass $argv[1]
     else
         _figxit_pass $argv[1]
         _figxit_hook

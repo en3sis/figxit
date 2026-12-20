@@ -2,6 +2,8 @@ import { accessSync, closeSync, constants, existsSync, mkdtempSync, openSync, re
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import * as say from "./say";
+import { keys } from "./config";
+import { shellKeys } from "./keys";
 import { appPath, bundlePath, tilde } from "./paths";
 
 export const SHELLS: Record<string, { file: string; lines: string[]; setup: string; reload: string }> = {
@@ -164,6 +166,7 @@ export function init(shell: string | undefined): number {
   const pinned = process.env.FIGXIT_APP && process.env.FIGXIT_APP.replace(/\/+$/, "") !== ownApp;
   if (!bundlePath() && !pinned && !Bun.main.startsWith("/$bunfs/") && existsSync(tree)) {
     console.log(shell === "fish" ? "set -e FIGXIT_APP" : "unset FIGXIT_APP");
+    console.log(shellKeys(shell as "zsh" | "bash" | "fish", keys()));
     console.log(`source ${shellQuote(tree, shell)}`);
     return 0;
   }
@@ -173,6 +176,7 @@ export function init(shell: string | undefined): number {
     return 1;
   }
   console.log(shell === "fish" ? `set -gx FIGXIT_APP ${shellQuote(app, shell)}` : `export FIGXIT_APP=${shellQuote(app, shell)}`);
+  console.log(shellKeys(shell as "zsh" | "bash" | "fish", keys()));
   for (const line of entry.lines) console.log(line);
   return 0;
 }

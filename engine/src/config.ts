@@ -3,12 +3,18 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import * as say from "./say";
 import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
+import { ACTIONS, type Action, clash, DEFAULT_KEYS, keyProblem, type KeyTable, keyTable, validKeys } from "./keys";
 import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
 export const SETTINGS = {
   ui: { values: ["inline", "popup"] },
   rows: { values: [] },
   enter: { values: ["run", "insert"] },
+  "keys-next": { values: [] },
+  "keys-previous": { values: [] },
+  "keys-insert": { values: [] },
+  "keys-run": { values: [] },
+  "keys-close": { values: [] },
   icons: { values: ["auto", "unicode", "nerd", "ascii"] },
   hints: { values: ["on", "off"] },
   badge: { values: ["logo-name", "logo", "name", "none"] },
@@ -81,6 +87,7 @@ function isKey(key: string): key is Key {
 export function valid(key: Key, value: string): boolean {
   if (key === "rows") return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 20;
   if (key === "history-ignore") return !/[\n#]/.test(value);
+  if (key.startsWith("keys-")) return validKeys(key.slice(5) as Action, value);
   return (SETTINGS[key].values as readonly string[]).includes(value);
 }
 
@@ -115,6 +122,7 @@ function read(path: string): Partial<Record<Key, string>> {
 function fallback(key: Key): string {
   if (key === "rows") return "6";
   if (key === "history-ignore") return "";
+  if (key.startsWith("keys-")) return DEFAULT_KEYS[key.slice(5) as Action].join(",");
   return SETTINGS[key].values[0]!;
 }
 
@@ -134,6 +142,14 @@ export function settings(): Record<Key, Setting> {
   return all;
 }
 
+function chosenKeys(all: Record<Key, Setting>): Partial<Record<Action, string>> {
+  return Object.fromEntries(ACTIONS.filter((action) => all[`keys-${action}`].source !== "default").map((action) => [action, all[`keys-${action}`].value]));
+}
+
+export function keys(all = settings()): KeyTable {
+  return keyTable(chosenKeys(all));
+}
+
 export function sourceText(setting: Setting): string {
   if (setting.source === "user") return tilde(userConfig());
   if (setting.source === "system") return systemConfig();
@@ -151,8 +167,13 @@ export function setSetting(key: Key, value: string): string | null {
   if (!valid(key, value)) {
     if (key === "rows") return "rows must be a number from 1 to 20";
     if (key === "history-ignore") return "history-ignore must be patterns separated by commas, without #";
+    if (key.startsWith("keys-")) return keyProblem(key.slice(5) as Action);
     const values = SETTINGS[key].values;
     return `${key} must be ${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
+  }
+  if (key.startsWith("keys-")) {
+    const problem = clash(key.slice(5) as Action, value, chosenKeys(settings()));
+    if (problem) return problem;
   }
   const path = userConfig();
   let lines: string[] = [];
@@ -212,7 +233,8 @@ export function configCommand(args: string[], nerdFont = () => nerdAvailable(she
     const error = setSetting(key as Key, value);
     if (error) say.fail("figxit config", error);
     else if (key === "icons" && value === "nerd" && !nerdFont()) say.problem(...fontHint());
-    return error ? (valid(key as Key, value) ? 1 : 2) : 0;
+    else if (key!.startsWith("keys-")) say.done("New shells use these keys");
+    return error ? (valid(key as Key, value) && !key!.startsWith("keys-") ? 1 : 2) : 0;
   }
   const usage = "Usage:  figxit config [list | get <key> | set <key> <value>]";
   if (action === "--help" || action === "-h") {

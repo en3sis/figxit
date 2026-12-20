@@ -235,6 +235,13 @@ describe("the inline list", () => {
     expect(footOf("ascii")).toContain("Up/Down move . tab insert");
   });
 
+  test("the footer names the keys you bound, and leaves out an action with no key", () => {
+    const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    const keys = { next: ["tab", "down"], previous: ["shift-tab", "up"], insert: [], run: ["enter"], close: ["escape"] };
+    const foot = strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, keys })).match(/FIGXIT[^\r\n]*/)![0].trimEnd();
+    expect(foot).toBe("FIGXIT   1/4   tab next · shift-tab previous · enter run · esc close");
+  });
+
   test("the footer badge shows the logo and FIGXIT by default, or the logo, FIGXIT or nothing", () => {
     const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
     const footOf = (badge: Look["badge"], icons: Look["icons"] = "unicode") => strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, badge, icons })).split("\r").find((line) => line.includes("1/4"))!.trim();

@@ -70,6 +70,18 @@ figxit-down() {
   _figxit_recalled $?
 }
 
+figxit-close() {
+  if (( _figxit_visible && ! _figxit_depth )); then
+    _figxit_shown=0
+    _figxit_send "K${_figxit_sep}esc" && return
+  fi
+  _figxit_fallback ${1:-undefined-key} "${@:2}"
+}
+
+figxit-unbound() {
+  _figxit_widget undefined-key "$@"
+}
+
 figxit-esc() {
   _figxit_shown=0
   if (( _figxit_visible && ! _figxit_depth )); then

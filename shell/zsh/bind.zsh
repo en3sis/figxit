@@ -37,14 +37,19 @@ _figxit_scan() {
 _figxit_bind() {
   local line key esc=figxit-esc map double=
   local -a lines=(${(f)"$(bindkey -lL main; bindkey -M main)"})
+  local -A seen
   _figxit_scan "${(@)lines[2,-1]}"
   for line in $lines[2,-1]; do
     key=${(g:c:)${(Q)${line%% *}}}
     [[ -n $_figxit_keys[$key] ]] || continue
+    seen[$key]=1
     [[ $key == $'\e' ]] && esc=${line##* }
     [[ $key == $'\e\e' ]] && double=1
     [[ ${line#* } == \"* ]] && continue
     _figxit_wrap ${line##* }
+  done
+  for key in ${(k)_figxit_keys}; do
+    [[ -n $seen[$key] || $key == $'\e'(|$'\e') ]] || bindkey -M main $key figxit-unbound
   done
   _figxit_free=
   if [[ $esc == figxit-esc ]]; then

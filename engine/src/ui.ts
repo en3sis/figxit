@@ -1,5 +1,5 @@
 import { nerdAvailable } from "./fonts";
-import { settings, sourceText, type Setting } from "./config";
+import { keys, settings, sourceText, type Setting } from "./config";
 import { version } from "../package.json";
 import type { Look, Update } from "./inline";
 import { DAY, newer, type UpdateState } from "./update";
@@ -79,6 +79,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     graphics: graphicsFor(outer[0] ?? "", term, outer[1] ?? "", depth(term, colorterm) === "true"),
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls }),
     enter: all.enter.value as Look["enter"],
+    keys: keys(all),
   };
 }
 

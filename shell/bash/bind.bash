@@ -1,7 +1,7 @@
 _figxit_bind() {
   local map=$1 tag=${1:0:1} line key value id=0 name wrap insert=
   local -A function macro command colon raw
-  local -A nav=(['\C-i']=tab ['\C-m']=enter ['\C-j']=enter ['\e[A']='move up' ['\eOA']='move up' ['\e[B']='move down' ['\eOB']='move down')
+  local -n nav=_figxit_nav
   local edit=' \C-? \C-h \C-w \C-u \C-k \C-y \C-_ \C-b \C-f \C-a \C-e \C-p \C-n \e[C \e[D \eOC \eOD \e[H \e[F \eOH \eOF \e[3~ \e\C-? \e\C-h \ed \eb \ef '
   local search=' \C-? \C-h \C-w \C-y reverse-search-history forward-search-history quoted-insert bracketed-paste-begin ' plain="bind -m $map" wrapped="bind -m $map"
   _figxit_plain["$map-complete"]="bind -m $map" _figxit_wrapped["$map-complete"]="bind -m $map"

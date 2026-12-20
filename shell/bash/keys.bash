@@ -93,6 +93,7 @@ _figxit_move() {
   _figxit_unpush
   _figxit_drain
   if (( _figxit_visible )) && [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] && _figxit_send "K${_figxit_sep}$2"; then
+    [[ $2 == esc ]] && _figxit_shown=0
     _figxit_to "$1" eat
   else
     _figxit_to "$1" pass

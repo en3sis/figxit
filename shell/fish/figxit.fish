@@ -44,6 +44,9 @@ set -g _figxit_interrupted 0
 set -g _figxit_plain 1
 test -n "$TMUX" -a -n "$TMUX_PANE"; and set _figxit_plain 0
 set -g _figxit_functions (bind --function-names)
+set -q _figxit_keys; or set -g _figxit_keys down up tab ctrl-i enter ctrl-m ctrl-j escape
+set -q _figxit_handlers; or set -g _figxit_handlers 'move down' 'move up' tab tab enter enter enter esc
+set -g _figxit_mode default
 
 for _figxit_module in connect keys bind hooks
     source (status dirname)/$_figxit_module.fish

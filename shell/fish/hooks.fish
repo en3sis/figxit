@@ -85,9 +85,9 @@ end
 function _figxit_prompt --on-event fish_prompt
     if test $_figxit_bound -eq 0
         set _figxit_bound 1
-        if test "$fish_key_bindings" != fish_default_key_bindings
+        if not contains -- "$fish_key_bindings" fish_default_key_bindings fish_vi_key_bindings
             set _figxit_bound 2
-            echo "figxit: fish vi mode is not supported, the list is off in this shell" >&2
+            echo "figxit: these fish key bindings are not supported, the list is off in this shell" >&2
         else
             _figxit_bind
         end
@@ -165,4 +165,8 @@ end
 function _figxit_exit --on-event fish_exit
     _figxit_send q
     _figxit_watch 0
+end
+
+function _figxit_bind_mode --on-variable fish_bind_mode
+    test $_figxit_bound -eq 1 -a "$fish_bind_mode" != insert -a "$_figxit_mode" = insert; and _figxit_clear
 end

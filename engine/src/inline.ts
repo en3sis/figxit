@@ -1,3 +1,4 @@
+import { type Action, DEFAULT_KEYS, type KeyTable } from "./keys";
 import { pictureLogo, type Graphics } from "./logo";
 import { fileColor, type Palette } from "./palette";
 import FILETYPES from "./filetypes.json";
@@ -22,6 +23,7 @@ export interface Look {
   graphics?: Graphics;
   palette: Palette;
   enter: "run" | "insert";
+  keys?: KeyTable;
 }
 
 export interface Update {
@@ -171,14 +173,20 @@ const KEYS: Record<Look["icons"], [string, string, string, string]> = {
   ascii: ["Up/Down", "tab", "enter", "esc"],
 };
 
-const keyGroups = (look: Look, caution: boolean): [string, string][] => {
-  const [move, tab, enter, esc] = KEYS[look.icons];
-  return [
-    [move, "move"],
-    [tab, "insert"],
-    [enter, look.enter === "insert" || caution ? "insert" : "run"],
-    [esc, "close"],
-  ];
+const NAMES: Record<Look["icons"], Record<string, string>> = {
+  nerd: { tab: "\u{f0312}", enter: "\u{f0311}", escape: "\u{f12b7}", up: "↑", down: "↓", left: "←", right: "→" },
+  unicode: { tab: "tab", enter: "enter", escape: "esc", up: "↑", down: "↓", left: "←", right: "→" },
+  ascii: { tab: "tab", enter: "enter", escape: "esc", up: "Up", down: "Down", left: "Left", right: "Right" },
+};
+
+type Hint = [string, string, Action | "move"];
+
+const keyGroups = (look: Look, caution: boolean): Hint[] => {
+  const keys = look.keys ?? DEFAULT_KEYS;
+  const first = (action: Action) => keys[action][0];
+  const shown = (action: Action, word: string): Hint[] => (first(action) ? [[NAMES[look.icons][first(action)!] ?? first(action)!, word, action]] : []);
+  const moves: Hint[] = first("next") === "down" && first("previous") === "up" ? [[KEYS[look.icons][0], "move", "move"]] : [...shown("next", "next"), ...shown("previous", "previous")];
+  return [...moves, ...shown("insert", "insert"), ...shown("run", look.enter === "insert" || caution ? "insert" : "run"), ...shown("close", "close")];
 };
 
 const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "▣", ascii: "" };
@@ -296,9 +304,10 @@ export function footer(look: Look, place: Place, caution: boolean, width: number
   const colors = look.palette;
   const panel = colors.panel;
   const groups = keyGroups(look, caution);
-  const short = groups.slice(1).map(([key, action], at): [string, string] => [key, at === 1 && caution ? action : ""]);
+  const short = groups.filter(([, , action]) => ["insert", "run", "close"].includes(action)).map(([key, word, action]): [string, string] => [key, action === "run" && caution ? word : ""]);
+  const runs = groups.filter(([, , action]) => action === "run").map(([key, word]): [string, string] => [key, word]);
   const none: [string, number] = ["", 0];
-  const [full, brief, last] = [hintText(look, groups), hintText(look, short), hintText(look, [groups[2]!])];
+  const [full, brief, last] = [hintText(look, groups.map(([key, word]): [string, string] => [key, word])), hintText(look, short), runs.length ? hintText(look, runs) : none];
   const marks = place.update ? updateMarks(look.icons, place.update) : null;
   const forms: [string, [string, number]][] = marks
     ? [[marks[0], full], [marks[0], brief], [marks[1], brief], ...(caution ? ([[marks[1], last], ["", brief], ["", last]] as [string, [string, number]][]) : [[marks[1], none] as [string, [string, number]]]), ["", none]]
