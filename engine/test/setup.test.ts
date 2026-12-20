@@ -230,6 +230,7 @@ test("Look opens its settings with a preview of the list, and Esc goes back to t
   expect(typed.last()).toMatch(/› List style\s+‹ Inline ›/);
   expect(typed.last()).toContain("❯ ls");
   expect(typed.last()).toContain("lsof");
+  expect(typed.last()).not.toContain("1/4");
   const back = keys("down", "enter", "cancel");
   await setup([], deps(), back.io);
   expect(back.last()).toMatch(/› Look\s+Inline/);
@@ -245,19 +246,19 @@ test("space adds and removes a shell's line at once", async () => {
   expect(typed.last()).toMatch(/○ zsh .*Not set up/);
 });
 
-test("left and right change a value and save it as it changes", async () => {
+test("left and right change a value and save it as it changes, skipping Omarchy when it is not installed", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("down", "enter", "down", "right", "right", "down", "left", "cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = omarchy\nicons = ascii\n");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = terminal\nicons = ascii\n");
   expect(typed.screen()).toContain("‹ en3sis ›");
-  expect(typed.screen()).toContain("No Omarchy theme found");
-  expect(typed.last()).toMatch(/Look\s+Inline · en3sis · ASCII/);
+  expect(typed.screen()).not.toContain("‹ Omarchy ›");
+  expect(typed.last()).toMatch(/Look\s+Inline · terminal · ASCII/);
 });
 
 test("the theme recolors the setup screen as it changes", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const typed = keys("down", "enter", "down", "right", "right", "right");
+  const typed = keys("down", "enter", "down", "right", "right");
   const term = [process.env.TERM, process.env.COLORTERM];
   Object.assign(process.env, { TERM: "xterm-256color", COLORTERM: "truecolor" });
   try {

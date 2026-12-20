@@ -88,7 +88,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
       name: "Look",
       items: [
         value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor")),
-        value("theme", "Theme", THEMES, themeNote),
+        value("theme", "Theme", THEMES, themeNote, Object.keys(THEMES).filter((theme) => theme !== "omarchy" || omarchyColors() || current("theme") === "omarchy")),
         value("icons", "Icons", ICON_SETS, (icons) =>
           icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : "Works with any font",
         ),
@@ -96,7 +96,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
         value("hints", "Key hints", ON_OFF, (hints) => (hints === "on" ? "Shows keys under the list" : "Hides keys")),
         value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, (badge) => (badge === "none" ? "Hides the badge" : "Shows before the count")),
         value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the height, at least 8" : `At most ${rows}`)),
-        value("preview", "Preview", ON_OFF, (preview) => (preview === "on" ? "Shows the rest of the name in zsh" : "Hides it")),
+        value("preview", "Ghost text", ON_OFF, (preview) => (preview === "on" ? "Grays the rest of the name after the cursor, zsh only" : "Off")),
       ],
       summary: `${shown("ui", UI)} · ${themeInUse} · ${iconsInUse}`,
     },
@@ -301,7 +301,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
   const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: all.badge.value as ListLook["badge"], graphics: color ? screenGraphics() : "", palette: colors, enter: "run" };
   const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
-  const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, { text: p(colors.dim, "preview"), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
+  const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
   const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
   const room = Math.max(4, height - tail.length);
   const top = out.length <= room ? 0 : Math.min(Math.max(0, out.findIndex((line) => line.band) - Math.floor(room / 2)), out.length - room);
@@ -315,7 +315,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"] };
+  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: false, badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"] };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
     { label: "lsof", detail: "command", ...ICONS.command },
