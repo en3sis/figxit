@@ -269,6 +269,27 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.at(2).height(), rig.surface->places.at(1).height());
     }
 
+    void aListWithMoreRowsThanItShowsHasAPosition()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        QByteArray more = showRequest;
+        more.replace(R"("selected":0})", R"("selected":0,"first":0,"total":40})");
+        QVERIFY(ok(rig.send(more)));
+        QVERIFY(rig.surface->places.at(1).height() > rig.surface->places.at(0).height());
+    }
+
+    void aLongNameStaysInsideTheList()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QByteArray request = showRequest;
+        request.replace("deploy", QByteArray("long-branch-").repeated(20));
+        QVERIFY(ok(rig.send(request)));
+        QVERIFY(rig.surface->places.at(0).width() <= ListWindow::maxWidth);
+    }
+
     void compactListIsSmallerWhenItOpens()
     {
         QTemporaryDir dir;

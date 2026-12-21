@@ -67,7 +67,9 @@ void GnomeSurface::send()
     if (m_rect.isEmpty()) return;
     const QImage image = m_list->render(m_rect.size(), m_ratio);
     QDBusMessage message = GnomeShell::call(QStringLiteral("Show"));
+    const QMargins shadow(ListWindow::shadow, ListWindow::shadow, ListWindow::shadow, ListWindow::shadow);
+    const QRect whole = m_rect.marginsAdded(shadow);
     message << QByteArray(reinterpret_cast<const char *>(image.constBits()), image.sizeInBytes()) << image.width() << image.height()
-            << int(image.bytesPerLine()) << m_rect.x() << m_rect.y() << m_rect.width() << m_rect.height();
+            << int(image.bytesPerLine()) << whole.x() << whole.y() << whole.width() << whole.height();
     QDBusConnection::sessionBus().send(message);
 }

@@ -15,7 +15,6 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
-#include <QPainter>
 #include <QScreen>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -30,7 +29,7 @@ static int snapshot(const QStringList &args)
 {
     const qsizetype at = args.indexOf(QStringLiteral("--snapshot"));
     if (at + 2 >= args.size()) {
-        std::fprintf(stderr, "usage: figxit-helper --snapshot items.json out.png [--light | --dark] [--compact] [--scale N] [--note TEXT]\n");
+        std::fprintf(stderr, "usage: figxit-helper --snapshot items.json out.png [--light | --dark] [--compact] [--scale N] [--note TEXT] [--total N]\n");
         return 2;
     }
     QFile file(args.at(at + 1));
@@ -46,15 +45,12 @@ static int snapshot(const QStringList &args)
     const QPalette palette = dark || args.contains(QStringLiteral("--light")) ? breezePalette(dark) : desktopPalette();
     ListWindow list;
     list.setLook(palette, args.contains(QStringLiteral("--compact")) ? Metrics::compact() : Metrics());
-    list.setItems(items, note, 0);
-    const QSize size = list.sizeFor(items, note);
-    QImage image(size * scale, QImage::Format_ARGB32_Premultiplied);
-    image.setDevicePixelRatio(scale);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    list.paint(painter, size, palette);
-    painter.end();
-    return image.save(args.at(at + 2)) ? 0 : 3;
+    const qsizetype totalAt = args.indexOf(QStringLiteral("--total"));
+    const int total = totalAt >= 0 && totalAt + 1 < args.size() ? args.at(totalAt + 1).toInt() : int(items.size());
+    const Rows rows{items, note, 0, 0, total};
+    const qreal column = list.columnFor(items);
+    list.setRows(rows, column);
+    return list.render(list.sizeFor(rows, column), scale).save(args.at(at + 2)) ? 0 : 3;
 }
 
 static bool lockInstance(const QString &socket)

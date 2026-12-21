@@ -1,5 +1,6 @@
 #include "theme.h"
 
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -15,28 +16,54 @@ namespace
 {
 
 std::optional<bool> portalDark;
+QColor portalAccent;
 
-std::optional<uint> colorScheme(const QDBusMessage &reply)
+QVariant settingIn(const QDBusMessage &reply)
 {
-    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) return std::nullopt;
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) return {};
     QVariant value = reply.arguments().at(0);
     while (value.metaType() == QMetaType::fromType<QDBusVariant>()) value = value.value<QDBusVariant>().variant();
-    bool ok = false;
-    const uint scheme = value.toUInt(&ok);
-    return ok ? std::optional(scheme) : std::nullopt;
+    return value;
 }
 
-void askPortal(const QString &method = QStringLiteral("ReadOne"))
+void readScheme(const QVariant &value)
+{
+    bool ok = false;
+    const uint scheme = value.toUInt(&ok);
+    if (ok) portalDark = scheme == 1;
+}
+
+void readAccent(const QVariant &value)
+{
+    if (value.metaType() != QMetaType::fromType<QDBusArgument>()) return;
+    const QDBusArgument argument = value.value<QDBusArgument>();
+    if (argument.currentSignature() != QLatin1String("(ddd)")) return;
+    double red = -1, green = -1, blue = -1;
+    argument.beginStructure();
+    argument >> red >> green >> blue;
+    argument.endStructure();
+    const auto within = [](double part) { return part >= 0 && part <= 1; };
+    portalAccent = within(red) && within(green) && within(blue) ? QColor::fromRgbF(red, green, blue) : QColor();
+}
+
+void askPortal(const QString &key, void (*read)(const QVariant &), const QString &method = QStringLiteral("ReadOne"))
 {
     QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
                                                        QStringLiteral("org.freedesktop.portal.Settings"), method);
-    call << QStringLiteral("org.freedesktop.appearance") << QStringLiteral("color-scheme");
+    call << QStringLiteral("org.freedesktop.appearance") << key;
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 1000));
-    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, [method](QDBusPendingCallWatcher *finished) {
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, [key, read, method](QDBusPendingCallWatcher *finished) {
         finished->deleteLater();
-        if (const std::optional<uint> scheme = colorScheme(finished->reply())) portalDark = *scheme == 1;
-        else if (method == QLatin1String("ReadOne")) askPortal(QStringLiteral("Read"));
+        const QVariant value = settingIn(finished->reply());
+        if (value.isValid()) read(value);
+        else if (method == QLatin1String("ReadOne")) askPortal(key, read, QStringLiteral("Read"));
     });
+}
+
+void askDesktop()
+{
+    askPortal(QStringLiteral("color-scheme"), readScheme);
+    askPortal(QStringLiteral("accent-color"), readAccent);
 }
 
 }
@@ -74,6 +101,23 @@ QPalette breezePalette(bool dark)
                          QColor(61, 174, 233), QColor(252, 252, 252));
     return paletteOf(QColor(239, 240, 241), QColor(35, 38, 41), QColor(255, 255, 255), QColor(35, 38, 41), QColor(252, 252, 252), QColor(35, 38, 41),
                      QColor(61, 174, 233), QColor(252, 252, 252));
+}
+
+static qreal contrast(const QColor &a, const QColor &b);
+
+QPalette adwaitaPalette(bool dark, const QColor &accent)
+{
+    const QColor highlight = accent.isValid() ? accent : QColor(53, 132, 228);
+    const QColor window = dark ? QColor(54, 54, 58) : QColor(255, 255, 255);
+    const QColor text = dark ? QColor(255, 255, 255) : QColor(51, 51, 56);
+    const QColor onAccent = contrast(highlight, Qt::white) >= 2.5 ? QColor(Qt::white) : QColor(0, 0, 0);
+    return paletteOf(window, text, window, text, window, text, highlight, onAccent);
+}
+
+QColor highlightInk(const QPalette &palette)
+{
+    const QColor accent = palette.color(QPalette::Highlight);
+    return contrast(accent, palette.color(QPalette::Window)) >= 2.2 ? accent : palette.color(QPalette::WindowText);
 }
 
 QPalette paletteFromKdeGlobals(const QString &text)
@@ -138,9 +182,18 @@ static bool onHyprland()
     return qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE") || qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("Hyprland"));
 }
 
+static bool onGnome()
+{
+    return qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("GNOME"));
+}
+
 QPalette popupPalette(Theme theme)
 {
     if (theme == Theme::System) return desktopPalette();
+    if (onGnome()) {
+        askDesktop();
+        return adwaitaPalette(theme == Theme::Dark, portalAccent);
+    }
     return breezePalette(theme == Theme::Dark);
 }
 
@@ -155,11 +208,15 @@ QPalette desktopPalette()
                 if (const std::optional<QPalette> palette = paletteFromOmarchyColors(QString::fromUtf8(omarchy.readAll()))) return *palette;
         }
     }
+    if (onGnome()) {
+        askDesktop();
+        return adwaitaPalette(portalDark.value_or(false), portalAccent);
+    }
     QFile file(config + QStringLiteral("/kdeglobals"));
     if (file.open(QIODevice::ReadOnly)) {
         const QString text = QString::fromUtf8(file.readAll());
         if (text.contains(QLatin1String("[Colors:Window]"))) return paletteFromKdeGlobals(text);
     }
-    askPortal();
+    askDesktop();
     return breezePalette(portalDark.value_or(false));
 }

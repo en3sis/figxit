@@ -42,9 +42,7 @@ private:
     struct Shown {
         std::optional<WindowInfo> window;
         Grid grid;
-        QList<Item> items;
-        QString note;
-        int selected = 0;
+        Rows rows;
         QString focus;
         int id = 0;
     };

@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
@@ -8,6 +9,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const API = 1;
 const LARGEST = 4096;
+const FADE_MS = 80;
 const INTERFACE = `<node>
   <interface name="org.figxit.Shell">
     <method name="Version"><arg type="u" direction="out"/></method>
@@ -68,6 +70,7 @@ export default class FigxitExtension extends Extension {
             invocation.return_dbus_error('org.figxit.Shell.Error.Invalid', 'The image does not match its size');
             return;
         }
+        const opening = !this._list?.visible;
         if (!this._list) {
             this._list = new St.Widget({reactive: false});
             Main.layoutManager.uiGroup.add_child(this._list);
@@ -78,7 +81,11 @@ export default class FigxitExtension extends Extension {
         this._list.set_content(content);
         this._list.set_position(x, y);
         this._list.set_size(width, height);
-        this._list.show();
+        if (opening) {
+            this._list.opacity = 0;
+            this._list.show();
+            this._list.ease({opacity: 255, duration: FADE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        }
         this._followCaller(invocation.get_sender());
         invocation.return_value(null);
     }

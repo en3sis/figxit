@@ -7,6 +7,7 @@
 #include <QFont>
 #include <QPalette>
 #include <QRasterWindow>
+#include <QVariantAnimation>
 
 class PopupSurface;
 class QScreen;
@@ -34,34 +35,42 @@ class ListWindow : public QRasterWindow
 
 public:
     static constexpr int maxWidth = 580;
+    static constexpr int shadow = 18;
+    static constexpr int fadeMs = 80;
+    static constexpr qreal detailMinimum = 80;
 
     ListWindow();
 
-    QSize sizeFor(const QList<Item> &items, const QString &note = {}) const;
+    qreal columnFor(const QList<Item> &items) const;
+    QSize sizeFor(const Rows &rows, qreal column) const;
     void setLook(const QPalette &colors, const Metrics &metrics);
-    void setItems(const QList<Item> &items, const QString &note, int selected);
+    void setRows(const Rows &rows, qreal column);
     void select(int index);
     void paint(QPainter &painter, const QSizeF &size, const QPalette &palette) const;
     QImage render(const QSize &size, qreal ratio) const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     QRectF rowRect(int index, qreal width) const;
     qreal footerHeight() const;
     qreal headerHeight() const;
     void paintHeader(QPainter &painter, const QString &group, const QRectF &row, const QColor &color) const;
-    void paintNote(QPainter &painter, const QSizeF &size, const QColor &color) const;
+    void paintFooter(QPainter &painter, const QSizeF &size, const QColor &color) const;
+    void paintName(QPainter &painter, const Item &item, const QRectF &area, const QColor &ink, const QColor &highlight) const;
+    qreal nameRoom() const;
+    bool showsDetails(qreal column) const;
 
     Metrics m_metrics;
     QString m_icons;
     QFont m_labelFont;
     QFont m_detailFont;
     QPalette m_colors;
-    QList<Item> m_items;
-    QString m_note;
-    int m_selected = -1;
+    Rows m_rows;
+    qreal m_column = 0;
+    QVariantAnimation m_fade;
 };
 
 class Popup
@@ -73,7 +82,7 @@ public:
 
     void setPreferences(const Preferences *preferences);
 
-    QRect show(const QList<Item> &items, const QString &note, int selected, const Placement &placement, QScreen *screen);
+    QRect show(const Rows &rows, const Placement &placement, QScreen *screen);
     void select(int index);
     void hide();
 
@@ -82,4 +91,5 @@ private:
     PopupSurface *m_surface;
     const Preferences *m_preferences = nullptr;
     int m_width = 0;
+    qreal m_column = 0;
 };

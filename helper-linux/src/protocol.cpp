@@ -42,12 +42,15 @@ static QList<Item> itemsFrom(const QJsonArray &array)
     items.reserve(array.size());
     for (const QJsonValue &value : array) {
         const QJsonObject object = value.toObject();
+        QSet<int> hits;
+        for (const QJsonValue &hit : object.value(QLatin1String("hits")).toArray()) hits.insert(hit.toInt(-1));
         items.append({
             object.value(QLatin1String("label")).toString(),
             object.value(QLatin1String("detail")).toString(),
             object.value(QLatin1String("icon")).toString(),
             object.value(QLatin1String("tint")).toString(),
             object.value(QLatin1String("group")).toString(),
+            hits,
         });
     }
     return items;
@@ -71,6 +74,8 @@ std::optional<Request> Request::parse(const QByteArray &line)
     if (object.value(QLatin1String("items")).isArray()) request.items = itemsFrom(object.value(QLatin1String("items")).toArray());
     request.note = object.value(QLatin1String("note")).toString();
     request.selected = object.value(QLatin1String("selected")).toInt(0);
+    request.first = object.value(QLatin1String("first")).toInt(0);
+    if (object.value(QLatin1String("total")).isDouble()) request.total = object.value(QLatin1String("total")).toInt();
     request.caret = object.value(QLatin1String("caret")).toInt(0);
     return request;
 }

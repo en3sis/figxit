@@ -1,4 +1,5 @@
 #include "layershell.h"
+#include "../popup.h"
 
 #include <LayerShellQt/Window>
 #include <QScreen>
@@ -21,7 +22,9 @@ void LayerShellSurface::place(const QRect &rect, QScreen *screen)
 {
     if (screen != m_screen && m_window->isVisible()) m_window->hide();
     m_screen = screen;
-    QPoint at = rect.topLeft();
+    const QMargins shadow(ListWindow::shadow, ListWindow::shadow, ListWindow::shadow, ListWindow::shadow);
+    const QRect whole = rect.marginsAdded(shadow);
+    QPoint at = whole.topLeft();
     if (screen) {
         m_layer->setScreen(screen);
         at -= screen->geometry().topLeft();
@@ -29,5 +32,5 @@ void LayerShellSurface::place(const QRect &rect, QScreen *screen)
         m_layer->setWantsToBeOnActiveScreen(true);
     }
     m_layer->setMargins(QMargins(at.x(), at.y(), 0, 0));
-    if (m_window->size() != rect.size()) m_window->resize(rect.size());
+    if (m_window->size() != whole.size()) m_window->resize(whole.size());
 }

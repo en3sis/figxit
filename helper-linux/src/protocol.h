@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <optional>
 
@@ -28,6 +29,15 @@ struct Item {
     QString icon;
     QString tint;
     QString group;
+    QSet<int> hits;
+};
+
+struct Rows {
+    QList<Item> items;
+    QString note;
+    int selected = 0;
+    int first = 0;
+    int total = 0;
 };
 
 struct Request {
@@ -38,6 +48,8 @@ struct Request {
     std::optional<QList<Item>> items;
     QString note;
     int selected = 0;
+    int first = 0;
+    std::optional<int> total;
     int caret = 0;
 
     static std::optional<Request> parse(const QByteArray &line);

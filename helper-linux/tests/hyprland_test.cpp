@@ -9,6 +9,17 @@ class HyprlandTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void gnomeColorsFollowTheAccentAndStayReadable()
+    {
+        const QPalette blue = adwaitaPalette(false);
+        QCOMPARE(blue.color(QPalette::Window), QColor(Qt::white));
+        QCOMPARE(blue.color(QPalette::HighlightedText), QColor(Qt::white));
+        const QPalette yellow = adwaitaPalette(false, QColor(0xFFCC00));
+        QCOMPARE(yellow.color(QPalette::Highlight), QColor(0xFFCC00));
+        QCOMPARE(yellow.color(QPalette::HighlightedText), QColor(Qt::black));
+        QCOMPARE(highlightInk(yellow), yellow.color(QPalette::WindowText));
+    }
+
     void activeWindowTakesOutputAndScaleFromItsMonitor()
     {
         const QByteArray window = R"({"address": "0xb7b756262150", "mapped": true, "hidden": false, "visible": true, "at": [12, 44], "size": [1704, 1061],
