@@ -142,7 +142,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     ...engineErrorRows(),
     ...(running && shells === 0 ? [[false, "shells", "none connected", login.reload] as Check] : []),
     [app !== null, "app", app ? tilde(app) : "not found", app ? undefined : "figxit update"],
-    helperUp ? [true, "popup helper", "running"] : ui.ui === "popup" ? [false, "popup helper", "not running", "figxit start"] : [false, "popup helper", "off"],
+    helperUp ? [true, "popup helper", "running"] : ui.ui === "ide" ? [false, "popup helper", "not running", "figxit start"] : [false, "popup helper", "off"],
     ...stateRows(),
     [specCount > 0, "specs", specs ? String(specCount) : "not found", specs ? undefined : "figxit update"],
     ...userFileRows(),

@@ -1,6 +1,6 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { adoptEarlier, settings, setSetting, userConfig, valid, type Key } from "./config";
+import { adoptEarlier, settings, setSetting, uiName, userConfig, valid, type Key } from "./config";
 import { fontHint } from "./fonts";
 import * as say from "./say";
 import { selfCommand, tilde } from "./paths";
@@ -55,7 +55,7 @@ Open the settings. With options, apply them without the screen
 
 Options:
   --shell   Shells to set up, like zsh,bash (default: login shell)
-  --ui      inline or popup (default: current)
+  --ui      inline or ide (default: current)
   --icons   nerd, unicode or ascii (default: from the fonts found)
   --yes     Apply without asking`;
 
@@ -104,7 +104,7 @@ export function plan(chosen: Shell[], ui: string, command: string[], platform = 
   });
   changes.push(setting("ui", ui));
   if (icons) changes.push(setting("icons", icons));
-  if (ui === "popup") {
+  if (ui === "ide") {
     changes.push({ action: "run", file: "", text: "start the IDE-style helper", step: "helper" });
     if (platform === "darwin") changes.push({ action: "run", file: "", text: "ask for Accessibility access", step: "access" });
   }
@@ -173,8 +173,8 @@ function parseFlags(args: string[]): Flags | string {
       flags.shells = list.split(",").map((shell) => shell.trim()).filter(Boolean);
     } else if (name === "--ui") {
       const ui = value();
-      if (!ui || !valid("ui", ui)) return "--ui takes inline or popup";
-      flags.ui = ui;
+      if (!ui || !valid("ui", ui)) return "--ui takes inline or ide";
+      flags.ui = uiName(ui);
     } else if (name === "--icons") {
       const icons = value();
       if (!icons || icons === "auto" || !valid("icons", icons)) return "--icons takes nerd, unicode or ascii";
@@ -325,7 +325,7 @@ function summary(chosen: Shell[], ui: string, nerd: boolean): [string, string, s
   const icons = iconSet(settings().icons.value, false, () => nerd);
   return [
     ["Shells", chosen.map((shell) => shell.name).join(", ") || "none", chosen.length ? `Adds one line to ${chosen.map((shell) => tilde(shell.file)).join(" and ")}` : "No supported shell found"],
-    ["List", ui === "popup" ? "IDE-style" : "Inline", ui === "popup" ? popupNote(process.platform) || "Floats at the cursor" : "Opens under the prompt"],
+    ["List", ui === "ide" ? "IDE-style" : "Inline", ui === "ide" ? popupNote(process.platform) || "Floats at the cursor" : "Opens under the prompt"],
     ["Icons", icons === "nerd" ? "Nerd Font" : "Symbols", icons === "nerd" ? "Nerd Font found" : "No Nerd Font found"],
     ["Theme", settings().theme.value === "auto" ? "System" : settings().theme.value, themeNote(settings().theme.value)],
     ["History", settings().history.value === "on" ? "On" : "Off", "Imports shell and atuin history"],

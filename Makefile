@@ -13,7 +13,7 @@ help: ## List the commands
 
 ##@ Develop
 
-dev: ## Run the engine from source, with reload. Builds and opens the helper only when ui = popup. Ctrl-C stops both
+dev: ## Run the engine from source, with reload. Builds and opens the helper only when ui = ide. Ctrl-C stops both
 	@scripts/dev.sh
 
 shell: ## Open a zsh (or SH=bash) that loads this tree's shell scripts, with no change to your dotfiles

@@ -3,7 +3,7 @@
 Figxit is autocomplete for the terminal on macOS and Linux. As you type in zsh, bash or fish, it lists commands, subcommands, options, files and history. The list has two styles, which you pick in `figxit setup` or with `figxit config set ui`:
 
 - **inline** (default): drawn under the prompt by the shell itself. Works over SSH, in tmux and on the Linux console.
-- **popup** ("IDE-style" in prose and UI text): a floating list at the cursor, drawn by a small native helper app.
+- **ide** ("IDE-style" in prose and UI text): a floating list at the cursor, drawn by a small native helper app.
 
 Read this file before changing Figxit.
 
@@ -100,7 +100,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 
 Everything goes through the Makefile at the root. Run `make help` for the full list.
 
-- `make dev` runs the engine from source with reload. It builds and opens the popup helper only when `ui = popup`. Ctrl-C stops it.
+- `make dev` runs the engine from source with reload. It builds and opens the popup helper only when `ui = ide`. Ctrl-C stops it.
 - `make shell` opens a zsh that loads this tree's shell scripts, with no change to your dotfiles. `make shell SH=bash` opens bash.
 - A zsh or bash that loads the shell scripts from a source checkout re-sources them at the next prompt when one changes. The engine reloads itself under `make dev`.
 - `make vm` copies the tree to `~/figxit-dev` on the Omarchy VM (`VM=omarchy`) and runs `bun install` there. Then, on the VM, run `make dev` and `make -C ~/figxit-dev shell`.
@@ -122,7 +122,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 
 | Key | Values (default first) | Meaning |
 |---|---|---|
-| `ui` | `inline`, `popup` | Style of the list. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `popup` until `figxit setup` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
+| `ui` | `inline`, `ide` | Style of the list. `popup`, the earlier name, still reads as `ide`. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `ide` until `figxit setup` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
 | `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
 | `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close` | `down`, `up`, `tab`, `enter`, `escape` | Keys for the open list, separated by commas: `tab`, `shift-tab`, `enter`, `up`, `down`, `left`, `right`, `escape`, or `ctrl-` and a letter (not c, i, m, q, s, x or z). A key you set leaves the action that has it by default. Esc always closes. In bash and fish, Ctrl-J acts as Enter unless an action has it. New shells pick up a change |
@@ -160,7 +160,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
   - 130: setup interrupted with Ctrl-C.
   - Setup's Cancel exits 1.
 - **Errors** start with `figxit <command>:`, go to stderr, and say what to run next.
-- **Naming:** `popup` is the config value and the flag (`--ui popup`). Prose and UI text say "IDE-style". Doctor and `config list` show `popup (IDE-style)`.
+- **Naming:** `ide` is the config value and the flag (`--ui ide`). Prose and UI text say "IDE-style". Doctor and `config list` show `ide (IDE-style)`.
 
 ## Conventions
 

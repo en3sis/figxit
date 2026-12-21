@@ -106,10 +106,10 @@ export function themeNote(value: string): string {
 
 function sections(deps: MenuDeps, state: State): Section[] {
   const nerd = deps.nerdFont();
-  const popup = current("ui") === "popup";
+  const popup = current("ui") === "ide";
   const value = (key: Key, label: string, names: Record<string, string>, note: (value: string) => string = () => "", values = Object.keys(names)): Item => ({ kind: "value", key, label, values, names, note });
   const shown = (key: Key, names: Record<string, string>) => names[current(key)] ?? current(key);
-  const UI = { inline: "Inline", popup: "IDE-style" };
+  const UI = { inline: "Inline", ide: "IDE-style" };
   const THEMES = { auto: "System", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
   const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Symbols", ascii: "ASCII" };
   const ENTER = { run: "Runs the line", insert: "Only inserts" };
@@ -472,7 +472,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
   const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, key: "history-ignore", at: 0, edit: null }, picking: null, helper: "", access: "unknown", status: "", done: [] };
   const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color, io.ink).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
-    if (current("ui") === "popup") {
+    if (current("ui") === "ide") {
       if (state.helper === "") state.helper = "starting";
       draw();
       const error = await deps.prepare("helper");

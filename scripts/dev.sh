@@ -8,11 +8,12 @@ build=$root/helper-linux/build
 helper=
 
 case ${FIGXIT_UI:-} in
-  inline | popup) ui=$FIGXIT_UI ;;
+  inline | ide) ui=$FIGXIT_UI ;;
+  popup) ui=ide ;;
   *) ui=$(cd engine && bun src/main.ts config get ui) ;;
 esac
 
-if [ "$ui" = popup ]; then
+if [ "$ui" = ide ]; then
   if [ "$(uname)" = Darwin ]; then
     scripts/build.sh helper
   else
@@ -39,7 +40,7 @@ stop_helper() {
 }
 trap '[ -n "$kept" ] || rm -f "$state/stopped" || true; stop_helper; exit 0' INT TERM EXIT
 
-if [ "$ui" = popup ]; then
+if [ "$ui" = ide ]; then
   if [ "$(uname)" = Darwin ]; then
     env=()
     for name in FIGXIT_SOCK FIGXIT_HELPER_SOCK; do

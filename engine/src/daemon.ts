@@ -6,7 +6,7 @@ import { helper, parseShell, place, show, termPad, tmuxQuery, type Grid, type Or
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
-import { adoptEarlier, settings } from "./config";
+import { adoptEarlier, settings, uiName } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SHELL_ALIASES } from "./paths";
@@ -230,7 +230,7 @@ function choose(s: Session) {
 }
 
 function fallBack(s: Session): boolean {
-  if (s.inline || process.platform === "darwin" || !s.hints?.inline || s.hints.ui === "popup") return false;
+  if (s.inline || process.platform === "darwin" || !s.hints?.inline || uiName(s.hints.ui) === "ide") return false;
   s.inline = s.forcedInline = true;
   s.rows = Number(settings().rows.value);
   if (active === s && s.visible) helper.send({ cmd: "hide" });

@@ -396,16 +396,16 @@ describe("the list a session uses", () => {
   test("inline is the Linux default, and a shell without inline support keeps the popup", () => {
     expect(chooseUi(hints(["1", "", "", "1", "xterm-256color"]), fallback, "linux")).toEqual({ ui: "inline", reason: "the default" });
     expect(chooseUi(hints(["1", "", "", "", "xterm-256color"]), fallback, "darwin")).toEqual({ ui: "inline", reason: "the default" });
-    expect(chooseUi(hints(["", "", "", "1", "xterm"]), fallback, "linux").ui).toBe("popup");
+    expect(chooseUi(hints(["", "", "", "1", "xterm"]), fallback, "linux").ui).toBe("ide");
   });
 
-  test("FIGXIT_UI wins over the config file, and FIGXIT_UI=popup falls back only when there is no display", () => {
+  test("FIGXIT_UI wins over the config file, FIGXIT_UI=popup still means ide, and ide falls back only when there is no display", () => {
     expect(chooseUi(hints(["1", "inline", "", "1", "xterm"]), user, "linux")).toEqual({ ui: "inline", reason: "set by FIGXIT_UI" });
-    expect(chooseUi(hints(["1", "popup", "", "1", "xterm"]), fallback, "linux").ui).toBe("popup");
-    expect(chooseUi(hints(["1", "popup", "", "1", "linux"]), fallback, "linux").ui).toBe("popup");
-    expect(chooseUi(hints(["1", "popup", "", "", "xterm"]), fallback, "linux")).toEqual({ ui: "inline", reason: "IDE-style is set by FIGXIT_UI, but this session has no graphical desktop" });
-    expect(chooseUi(hints(["1", "popup", "1", "1", "xterm"]), fallback, "linux").reason).toContain("over SSH");
-    expect(chooseUi(hints(["1", "popup", "1", "", "xterm"]), fallback, "darwin").ui).toBe("popup");
+    expect(chooseUi(hints(["1", "popup", "", "1", "xterm"]), fallback, "linux").ui).toBe("ide");
+    expect(chooseUi(hints(["1", "ide", "", "1", "linux"]), fallback, "linux").ui).toBe("ide");
+    expect(chooseUi(hints(["1", "ide", "", "", "xterm"]), fallback, "linux")).toEqual({ ui: "inline", reason: "IDE-style is set by FIGXIT_UI, but this session has no graphical desktop" });
+    expect(chooseUi(hints(["1", "ide", "1", "1", "xterm"]), fallback, "linux").reason).toContain("over SSH");
+    expect(chooseUi(hints(["1", "ide", "1", "", "xterm"]), fallback, "darwin").ui).toBe("ide");
   });
 
   test("a popup that can't be placed falls back to inline, and says why", () => {
@@ -415,14 +415,14 @@ describe("the list a session uses", () => {
     expect(chooseUi(hints(["1", "", "1", "", "xterm"]), user, "linux").ui).toBe("inline");
   });
 
-  test("on macOS, ui = popup keeps the app popup, even over SSH", () => {
-    expect(chooseUi(hints(["1", "", "1", "", "xterm"]), user, "darwin").ui).toBe("popup");
+  test("on macOS, ui = ide keeps the IDE-style list, even over SSH", () => {
+    expect(chooseUi(hints(["1", "", "1", "", "xterm"]), user, "darwin").ui).toBe("ide");
   });
 });
 
 describe("the config file", () => {
-  test("reads key = value lines, skips comments, unknown keys and bad values", () => {
-    expect(parseConfig("# figxit\nui = popup\nrows=9 # more\nicons = emoji\ncolor = red\nhints = off\n")).toEqual({ ui: "popup", rows: "9", hints: "off" });
+  test("reads key = value lines, skips comments, unknown keys and bad values, and reads ui = popup as ide", () => {
+    expect(parseConfig("# figxit\nui = popup\nrows=9 # more\nicons = emoji\ncolor = red\nhints = off\n")).toEqual({ ui: "ide", rows: "9", hints: "off" });
     expect(parseConfig("rows = 0\nrows = 99")).toEqual({});
   });
 });
@@ -438,7 +438,7 @@ describe("figxit config", () => {
   test("the user file wins over the system file, and set keeps the other lines", () => {
     writeFileSync(join(work, "system"), "ui = popup\nrows = 9\n");
     writeFileSync(join(work, "config"), "# mine\nrows = 4\n");
-    expect(run("get", "ui").out).toBe("popup");
+    expect(run("get", "ui").out).toBe("ide");
     expect(run("get", "rows").out).toBe("4");
     expect(run("set", "ui", "inline").code).toBe(0);
     expect(readFileSync(join(work, "config"), "utf8")).toBe("# mine\nrows = 4\nui = inline\n");
@@ -453,7 +453,7 @@ describe("figxit config", () => {
       expect(get({})).toMatch(/^ui +inline +default$/);
       writeFileSync(join(fresh, "dev.figxit.helper.plist"), "");
       const earlier = get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") });
-      if (process.platform === "darwin") expect(earlier).toMatch(/^ui +popup \(IDE-style\) +old Figxit app$/);
+      if (process.platform === "darwin") expect(earlier).toMatch(/^ui +ide \(IDE-style\) +old Figxit app$/);
       else expect(earlier).toMatch(/^ui +inline +default$/);
       writeFileSync(join(fresh, "figxit-config"), "ui = inline\n");
       expect(get({ FIGXIT_EARLIER_APP: join(fresh, "dev.figxit.helper.plist") })).toMatch(/^ui +inline +~/);

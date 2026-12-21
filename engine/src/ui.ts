@@ -1,12 +1,12 @@
 import { nerdAvailable } from "./fonts";
-import { keys, settings, sourceText, type Setting } from "./config";
+import { keys, settings, sourceText, uiName, type Setting } from "./config";
 import { version } from "../package.json";
 import type { Look, Update } from "./inline";
 import { DAY, newer, type UpdateState } from "./update";
 import { background, palette, type Depth } from "./palette";
 import { graphicsFor } from "./logo";
 
-type Ui = "inline" | "popup";
+type Ui = "inline" | "ide";
 
 export interface Hints {
   inline: boolean;
@@ -46,14 +46,15 @@ function popupBlocked(hints: Hints, platform: string, forced: boolean): string |
 }
 
 export function chooseUi(hints: Hints, configured: Setting, platform = process.platform): Choice {
-  if (!hints.inline) return { ui: "popup", reason: "this shell draws no inline list yet" };
-  const fromEnv = hints.ui === "inline" || hints.ui === "popup";
-  const wanted = (fromEnv ? hints.ui : configured.value) as Ui;
+  if (!hints.inline) return { ui: "ide", reason: "this shell draws no inline list yet" };
+  const asked = uiName(hints.ui);
+  const fromEnv = asked === "inline" || asked === "ide";
+  const wanted = (fromEnv ? asked : uiName(configured.value)) as Ui;
   const why = fromEnv ? "set by FIGXIT_UI" : configured.source === "default" ? "the default" : sourceText(configured);
   if (wanted === "inline") return { ui: wanted, reason: why };
   const blocked = popupBlocked(hints, platform, fromEnv);
   if (blocked) return { ui: "inline", reason: `IDE-style is ${why}, but ${blocked}` };
-  return { ui: "popup", reason: why };
+  return { ui: "ide", reason: why };
 }
 
 export function depth(term: string, colorterm: string): Depth {

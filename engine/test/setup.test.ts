@@ -35,10 +35,10 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
   expect(result.out).toContain("• Added figxit to ~/.zshrc\n");
-  expect(result.out).toContain("• Set ui to popup\n");
+  expect(result.out).toContain("• Set ui to ide\n");
   expect(result.out).toContain("Open a new terminal or run exec zsh");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\n');
-  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = popup\n");
+  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = ide\n");
   if (fish) expect(readFileSync(join(work, "config/fish/conf.d/figxit.fish"), "utf8")).toBe("status is-interactive; and figxit init fish | source\n");
 });
 
@@ -51,7 +51,7 @@ test.skipIf(process.platform !== "darwin")("--yes keeps IDE-style for someone wh
   const result = run(work, ["--shell", "zsh", "--yes"], true, { FIGXIT_EARLIER_APP: join(work, "earlier.plist") });
   helper.stop(true);
   expect(result.code).toBe(0);
-  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("popup-theme = dark\ncompact = on\nzed-terminals = on\nenter = insert\nui = popup\n");
+  expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("popup-theme = dark\ncompact = on\nzed-terminals = on\nenter = insert\nui = ide\n");
   expect(existsSync(join(work, "enter-inserts"))).toBe(false);
   expect(existsSync(join(work, "zed-input"))).toBe(false);
 });
@@ -443,8 +443,8 @@ test("IDE-style names what it needs only where it needs it, and its steps show i
   expect(popupNote("linux", { XDG_CURRENT_DESKTOP: "XFCE" })).toBe("Needs KDE Plasma, GNOME or Hyprland");
   expect(popupNote("linux", {})).toBe("Needs KDE Plasma, GNOME or Hyprland");
   const steps = (ui: string, platform: NodeJS.Platform) => plan([], ui, ["figxit"], platform).flatMap((change) => (change.step ? [change.step] : []));
-  expect(steps("popup", "darwin")).toEqual(["helper", "access"]);
-  expect(steps("popup", "linux")).toEqual(["helper"]);
+  expect(steps("ide", "darwin")).toEqual(["helper", "access"]);
+  expect(steps("ide", "linux")).toEqual(["helper"]);
   expect(steps("inline", "darwin")).toEqual([]);
 });
 

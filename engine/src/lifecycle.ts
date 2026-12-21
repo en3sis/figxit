@@ -134,8 +134,8 @@ export async function access(): Promise<number> {
     console.log("Not needed on Linux");
     return 0;
   }
-  if (sessionUi().ui !== "popup") {
-    console.log(`Only IDE-style needs Accessibility. Run ${say.command("figxit config set ui popup")}`);
+  if (sessionUi().ui !== "ide") {
+    console.log(`Only IDE-style needs Accessibility. Run ${say.command("figxit config set ui ide")}`);
     return 0;
   }
   const problem = await prepare("helper");

@@ -337,7 +337,7 @@ test("access says when IDE-style is off that only IDE-style needs it", () => {
   try {
     const result = Bun.spawnSync([process.execPath, cli, "access"], { env: { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") }, stdout: "pipe" });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toBe(process.platform === "darwin" ? "Only IDE-style needs Accessibility. Run figxit config set ui popup\n" : "Not needed on Linux\n");
+    expect(result.stdout.toString()).toBe(process.platform === "darwin" ? "Only IDE-style needs Accessibility. Run figxit config set ui ide\n" : "Not needed on Linux\n");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

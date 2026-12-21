@@ -38,7 +38,7 @@ Nothing else is colored: no colored words inside a sentence, no green for "on". 
 - Values are lowercase words or numbers. Descriptions and Done lines start with a capital. No period at the end of a single phrase.
 - `·` joins facts on one line. Lines that do not fit drop facts from the end, never wrap.
 - No "please", "successfully", "now", "just", "simply", "note that".
-- Names are the ones the user types: `figxit doctor`, `ui`, `popup`. Prose and UI text say IDE-style for `popup`.
+- Names are the ones the user types: `figxit doctor`, `ui`, `ide`. Prose and UI text say IDE-style for `ide`.
 
 ## Before and after
 

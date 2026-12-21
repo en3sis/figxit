@@ -7,7 +7,7 @@ import { ACTIONS, type Action, clash, DEFAULT_KEYS, keyProblem, type KeyTable, k
 import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
 export const SETTINGS = {
-  ui: { values: ["inline", "popup"] },
+  ui: { values: ["inline", "ide"] },
   rows: { values: [] },
   enter: { values: ["run", "insert"] },
   "keys-next": { values: [] },
@@ -88,11 +88,16 @@ export function adoptEarlier(): void {
   } catch {}
 }
 
+export function uiName(value: string): string {
+  return value === "popup" ? "ide" : value;
+}
+
 function isKey(key: string): key is Key {
   return Object.hasOwn(SETTINGS, key);
 }
 
 export function valid(key: Key, value: string): boolean {
+  if (key === "ui") return value === "inline" || value === "ide" || value === "popup";
   if (key === "rows") return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 20;
   if (key === "history-ignore") return !/[\n#]/.test(value);
   if (key.startsWith("keys-")) return validKeys(key.slice(5) as Action, value);
@@ -107,7 +112,7 @@ export function parseConfig(text: string): Partial<Record<Key, string>> {
     const match = /^([a-z-]+)\s*=\s*(.*)$/.exec(line);
     if (!match) continue;
     const [, key, value] = match;
-    if (isKey(key!) && valid(key, value!.trim())) found[key] = value!.trim();
+    if (isKey(key!) && valid(key, value!.trim())) found[key] = key === "ui" ? uiName(value!.trim()) : value!.trim();
   }
   return found;
 }
@@ -143,7 +148,7 @@ export function settings(): Record<Key, Setting> {
     if (user[key] !== undefined) all[key] = { value: user[key]!, source: "user" };
     else if (system[key] !== undefined) all[key] = { value: system[key]!, source: "system" };
     else if (key === "enter" && existsSync(enterFlag())) all[key] = { value: "insert", source: "helper" };
-    else if (key === "ui" && process.platform === "darwin" && existsSync(earlierApp())) all[key] = { value: "popup", source: "earlier" };
+    else if (key === "ui" && process.platform === "darwin" && existsSync(earlierApp())) all[key] = { value: "ide", source: "earlier" };
     else all[key] = { value: fallback(key), source: "default" };
   }
   const theme = process.env.FIGXIT_THEME;
@@ -169,10 +174,11 @@ export function sourceText(setting: Setting): string {
 }
 
 function shownValue(key: Key, value: string): string {
-  return key === "ui" && value === "popup" ? "popup (IDE-style)" : value;
+  return key === "ui" && value === "ide" ? "ide (IDE-style)" : value;
 }
 
-export function setSetting(key: Key, value: string): string | null {
+export function setSetting(key: Key, given: string): string | null {
+  const value = key === "ui" ? uiName(given) : given;
   if (!valid(key, value)) {
     if (key === "rows") return "rows must be a number from 1 to 20";
     if (key === "history-ignore") return "history-ignore must be patterns separated by commas, without #";

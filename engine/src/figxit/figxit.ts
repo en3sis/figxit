@@ -47,7 +47,7 @@ export const figxit: Spec = {
       description: "Choose shells, look and keys",
       options: [
         { name: ["--shell", "--shells"], description: "Shells to set up, like zsh,bash", args: { name: "shells", suggestions: ["zsh", "bash", "fish", "zsh,bash", "zsh,bash,fish"] } },
-        { name: "--ui", description: "List style", args: { name: "ui", suggestions: ["inline", "popup"] } },
+        { name: "--ui", description: "List style", args: { name: "ui", suggestions: ["inline", "ide"] } },
         { name: "--icons", description: "Icon set", args: { name: "icons", suggestions: ["auto", "unicode", "nerd", "ascii"] } },
         { name: ["--yes", "-y"], description: "Apply without asking" },
       ],
