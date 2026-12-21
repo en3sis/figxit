@@ -9,7 +9,7 @@ helper() {
   mkdir -p "$contents/MacOS" "$contents/Resources"
   cp helper/.build/release/figxit-helper "$contents/MacOS/figxit-helper"
   cp helper/Info.plist "$contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(version)" -c "Set :CFBundleVersion $(version)" "$contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(bundle_version)" -c "Set :CFBundleVersion $(bundle_version)" "$contents/Info.plist"
   rm -rf "$contents/Frameworks" "$contents/Resources/icons"
   cp -R helper/Resources/icons "$contents/Resources/icons"
   cp "$ICON.icns" "$contents/Resources/AppIcon.icns"
@@ -18,7 +18,7 @@ helper() {
   mkdir -p "$input/MacOS"
   cp helper/.build/release/figxit-input "$input/MacOS/figxit-input"
   cp helper/InputMethod.plist "$input/Info.plist"
-  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(version)" -c "Set :CFBundleVersion $(version)" "$input/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(bundle_version)" -c "Set :CFBundleVersion $(bundle_version)" "$input/Info.plist"
 }
 
 engine() {

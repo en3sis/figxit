@@ -34,3 +34,18 @@ feed_view() {
 version() {
   sed -n 's/.*"version": "\(.*\)".*/\1/p' engine/package.json
 }
+
+bundle_version() {
+  local full
+  full=$(version)
+  echo "${full%%-*}"
+}
+
+release_files() {
+  local out=$1
+  case $(version) in
+    *-*) sed 's|releases/latest/download|releases/download/preview|' install/get.sh >"$out/get.sh" ;;
+    *) cp install/get.sh "$out/get.sh" ;;
+  esac
+  version >"$out/version"
+}

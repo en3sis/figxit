@@ -17,7 +17,6 @@ for platform in amd64 arm64; do
     tar -C /w/dist/linux -czf "/out/figxit-linux-$(uname -m).tar.gz" figxit'
 done
 
-cp install/get.sh "$out/get.sh"
-version >"$out/version"
+release_files "$out"
 (cd "$out" && shasum -a 256 figxit-linux-*.tar.gz get.sh >SHA256SUMS)
 ls -l "$out"
