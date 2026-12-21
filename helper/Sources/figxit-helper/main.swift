@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) { try? SMAppService.mainApp.unregister() }
         let server = SocketServer(path: Self.socketPath, handler: { [weak self] in self?.handle($0, from: $1) }, closed: { [weak self] in self?.closed($0) })
         switch server.start() {
         case .listening:
