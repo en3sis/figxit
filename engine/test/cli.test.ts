@@ -728,3 +728,17 @@ test("init from a source checkout loads that checkout's shell scripts, not a bui
   const child = Bun.spawnSync([process.execPath, cli, "init", "zsh"], { env, stdout: "pipe" });
   expect(child.stdout.toString()).toBe(`unset FIGXIT_ROOT\ntypeset -gA _figxit_keys=($'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\t' figxit-tab $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\nsource '${join(import.meta.dir, "../../shell/zsh/figxit.zsh")}'\n`);
 });
+
+test("a folder that holds only the IDE-style helper counts as the install, as make dev builds it", () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-root-"));
+  try {
+    const helper = process.platform === "darwin" ? join(work, "FigxitHelper.app") : join(work, "bin/figxit-helper");
+    const script = `import { installRoot } from ${JSON.stringify(join(import.meta.dir, "../src/paths.ts"))}; console.log(installRoot());`;
+    const root = () => Bun.spawnSync([process.execPath, "-e", script], { env: { ...process.env, FIGXIT_ROOT: work }, stdout: "pipe" }).stdout.toString().trim();
+    expect(root()).not.toBe(work);
+    mkdirSync(helper, { recursive: true });
+    expect(root()).toBe(work);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

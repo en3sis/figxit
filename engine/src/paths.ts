@@ -37,7 +37,7 @@ export function oldBundle(path = selfPath()): string | null {
 
 export function installRoot(): string | null {
   const candidates = [process.env.FIGXIT_ROOT, ownRoot(), join(import.meta.dir, "../../dist/figxit")];
-  return candidates.find((path) => path && existsSync(join(path, "share"))) ?? null;
+  return candidates.find((path) => path && (existsSync(join(path, "share")) || existsSync(helperPath(path)))) ?? null;
 }
 
 export function helperPath(root: string, platform = process.platform): string {
