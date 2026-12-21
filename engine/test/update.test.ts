@@ -56,15 +56,18 @@ describe("previews", () => {
   const publish = (base: string, version: string) => (releases[`${base}/version`] = version);
 
   test("a stable install is never offered a preview", async () => {
+    const pinned = process.env.FIGXIT_BASE_URL;
     delete process.env.FIGXIT_BASE_URL;
-    expect(releaseBases("0.8.1")).toEqual(["https://github.com/en3sis/figxit/releases/latest/download"]);
+    const bases = [releaseBases("0.8.1"), releaseBases("2.0.0-preview.1")];
+    if (pinned !== undefined) process.env.FIGXIT_BASE_URL = pinned;
+    expect(bases[1]).toEqual(["https://github.com/en3sis/figxit/releases/download/preview", "https://github.com/en3sis/figxit/releases/latest/download"]);
+    expect(bases[0]).toEqual(["https://github.com/en3sis/figxit/releases/latest/download"]);
     publish(stable, "2.0.0-preview.1");
     expect(await availableUpdate([stable], "0.8.1")).toBeNull();
     expect(updateMark({ latest: "2.0.0-preview.1" }, "notify", 0, Date.now(), "0.8.1")).toBeNull();
   });
 
   test("a preview install gets later previews, then the stable release", async () => {
-    expect(releaseBases("2.0.0-preview.1")).toEqual(["https://github.com/en3sis/figxit/releases/download/preview", "https://github.com/en3sis/figxit/releases/latest/download"]);
     publish(preview, "2.0.0-preview.2");
     publish(stable, "0.8.1");
     expect(await availableUpdate([preview, stable], "2.0.0-preview.1")).toEqual({ version: "2.0.0-preview.2", base: preview });
@@ -74,7 +77,7 @@ describe("previews", () => {
   });
 
   test("a preview install still finds an update when one channel can't be reached", async () => {
-    publish(stable, "0.8.1");
+    publish(preview, "2.0.0-preview.2");
     expect(await availableUpdate([preview, `${stable}/missing`], "2.0.0-preview.1")).toEqual({ version: "2.0.0-preview.2", base: preview });
     await expect(availableUpdate([`${preview}/missing`, `${stable}/missing`], "2.0.0-preview.1")).rejects.toThrow("404");
   });
