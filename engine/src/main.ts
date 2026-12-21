@@ -102,52 +102,13 @@ switch (command) {
   case "uninstall":
     process.exit(await (await import("./uninstall")).uninstall(process.argv.slice(3)));
   case "config": {
+    if (process.argv[3] === "set" && process.argv[4] === undefined && process.stdin.isTTY && process.stdout.isTTY) process.exit(await setupCommand([]));
     const code = configCommand(process.argv.slice(3));
     if (code === 0 && process.argv[3] === "set" && process.argv[4] === "zed-terminals") process.exit(await applyInput());
     process.exit(code);
   }
   case "setup":
-    process.exit(
-      await (await import("./setup")).setup(process.argv.slice(3), {
-        names: Object.keys(SHELLS),
-        findShell,
-        setupFile,
-        setupIn,
-        loginShell,
-        executable: isExecutable,
-        which: (name: string) => Bun.which(name),
-        initFails: (command: string[], shell: string) => {
-          const result = Bun.spawnSync([...command, "init", shell], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
-          return result.exitCode === 0 ? null : result.stderr.toString().trim() || `exit ${result.exitCode}`;
-        },
-        doctor: () => doctor(false, false),
-        nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
-        ask: (question: string) =>
-          new Promise<boolean>((resolve) => {
-            if (!process.stdin.isTTY) return resolve(false);
-            process.stdout.write(`${question} [y/N] `);
-            const take = (chunk: Buffer) => {
-              process.stdin.off("data", take);
-              process.stdin.pause();
-              resolve(/^y(es)?$/i.test(chunk.toString().trim()));
-            };
-            process.stdin.on("data", take);
-            process.stdin.resume();
-          }),
-        install: async (command: string) => (await Bun.spawn(["/bin/sh", "-c", command], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0,
-        prepare,
-        status: statusLine,
-        accessAllowed,
-        askAccess,
-        history: () => {
-          try {
-            return importOnce();
-          } catch {
-            return null;
-          }
-        },
-      }),
-    );
+    process.exit(await setupCommand(process.argv.slice(3)));
   case "history":
     process.exit((await import("./history/command")).historyCommand(process.argv.slice(3)));
   case "doctor":
@@ -166,4 +127,46 @@ switch (command) {
   default:
     say.fail("figxit", `unknown command ${command}`, "figxit help");
     process.exit(2);
+}
+
+async function setupCommand(args: string[]): Promise<number> {
+  return (await import("./setup")).setup(args, {
+    names: Object.keys(SHELLS),
+    findShell,
+    setupFile,
+    setupIn,
+    loginShell,
+    executable: isExecutable,
+    which: (name: string) => Bun.which(name),
+    initFails: (command: string[], shell: string) => {
+      const result = Bun.spawnSync([...command, "init", shell], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+      return result.exitCode === 0 ? null : result.stderr.toString().trim() || `exit ${result.exitCode}`;
+    },
+    doctor: () => doctor(false, false),
+    nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
+    ask: (question: string) =>
+      new Promise<boolean>((resolve) => {
+        if (!process.stdin.isTTY) return resolve(false);
+        process.stdout.write(`${question} [y/N] `);
+        const take = (chunk: Buffer) => {
+          process.stdin.off("data", take);
+          process.stdin.pause();
+          resolve(/^y(es)?$/i.test(chunk.toString().trim()));
+        };
+        process.stdin.on("data", take);
+        process.stdin.resume();
+      }),
+    install: async (command: string) => (await Bun.spawn(["/bin/sh", "-c", command], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0,
+    prepare,
+    status: statusLine,
+    accessAllowed,
+    askAccess,
+    history: () => {
+      try {
+        return importOnce();
+      } catch {
+        return null;
+      }
+    },
+  });
 }
