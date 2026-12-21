@@ -65,6 +65,17 @@ test("uninstall removes the folder and the link, and leaves shell files to figxi
   expect(result.out).not.toContain("rc");
 });
 
+test("installing again after an uninstall starts the engine", () => {
+  const { work, from, run } = setup();
+  const engine = `#!/bin/sh\necho "$@" >>"${work}/engine.log"\nif [ "$1" = stop ]; then mkdir -p "${work}/state"; touch "${work}/state/stopped"; fi\n`;
+  writeFileSync(join(from, "bin/figxit-engine"), engine, { mode: 0o755 });
+  run("--from", from);
+  run("--uninstall");
+  writeFileSync(join(work, "engine.log"), "");
+  run("--from", from);
+  expect(readFileSync(join(work, "engine.log"), "utf8").split("\n")).toContain("start");
+});
+
 test("get.sh installs nothing from an archive that does not match SHA256SUMS", () => {
   const { work, env } = setup();
   const release = join(work, "release");

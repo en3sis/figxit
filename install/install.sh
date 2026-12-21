@@ -145,6 +145,7 @@ install() {
 uninstall() {
   stop
   rm -rf "$prefix"
+  rm -f "$state/stopped"
   echo "• Removed $(short "$prefix")"
   unlink_command
   remove_gnome_extension
