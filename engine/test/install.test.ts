@@ -77,3 +77,17 @@ test("get.sh installs nothing from an archive that does not match SHA256SUMS", (
   expect(result.stderr.toString()).toContain("the download does not match SHA256SUMS");
   expect(existsSync(join(work, "lib/figxit"))).toBe(false);
 });
+
+test("a preview's get.sh installs from the preview release, and a stable get.sh from the latest", () => {
+  const out = temp(mkdtempSync(join(tmpdir(), "figxit-release-")));
+  const files = (release: string) => {
+    const script = `source scripts/lib.sh; version() { echo ${release}; }; release_files "$1"`;
+    Bun.spawnSync(["bash", "-c", script, "bash", out], { cwd: join(import.meta.dir, "../.."), env: pinnedEnv(out) });
+    return { getter: readFileSync(join(out, "get.sh"), "utf8"), version: readFileSync(join(out, "version"), "utf8").trim() };
+  };
+  const preview = files("2.0.0-preview.1");
+  expect(preview.version).toBe("2.0.0-preview.1");
+  expect(preview.getter).toContain("https://github.com/en3sis/figxit/releases/download/preview");
+  expect(preview.getter).not.toContain("releases/latest");
+  expect(files("2.0.0").getter).toBe(readFileSync(getter, "utf8"));
+});

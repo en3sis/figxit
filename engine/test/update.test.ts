@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, newer, readState, updateDetail, upgradeCommand, whatChanged } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, newer, readState, releaseBases, updateDetail, upgradeCommand, whatChanged } from "../src/update";
+import { updateMark } from "../src/ui";
 import { figxit } from "../src/figxit/figxit";
 
 describe("update", () => {
@@ -13,6 +14,15 @@ describe("update", () => {
     expect(newer("0.8.1", "0.8.1")).toBe(false);
     expect(newer("0.8.0", "0.8.1")).toBe(false);
     expect(newer("not a version", "0.8.1")).toBe(false);
+  });
+
+  test("orders previews before their release and by number", () => {
+    expect(newer("2.0.0-preview.1", "0.8.1")).toBe(true);
+    expect(newer("2.0.0-preview.10", "2.0.0-preview.9")).toBe(true);
+    expect(newer("2.0.0", "2.0.0-preview.10")).toBe(true);
+    expect(newer("2.0.0-preview.2", "2.0.0")).toBe(false);
+    expect(newer("2.0.0-preview.1", "2.0.0-preview.1")).toBe(false);
+    expect(newer("2.0.0-preview", "2.0.0-preview.1")).toBe(false);
   });
 
   let published = "0.9.0\n";
@@ -29,11 +39,47 @@ describe("update", () => {
 
   test("reads the published version and offers it only when it is newer", async () => {
     const base = `http://localhost:${server.port}`;
-    expect(await availableUpdate(base, "0.8.1")).toBe("0.9.0");
-    expect(await availableUpdate(base, "0.9.0")).toBeNull();
+    expect(await availableUpdate([base], "0.8.1")).toEqual({ version: "0.9.0", base });
+    expect(await availableUpdate([base], "0.9.0")).toBeNull();
     published = "<html>";
-    await expect(availableUpdate(base, "0.8.1")).rejects.toThrow("does not hold a version");
-    await expect(availableUpdate(`${base}/missing`, "0.8.1")).rejects.toThrow("404");
+    await expect(availableUpdate([base], "0.8.1")).rejects.toThrow("does not hold a version");
+    await expect(availableUpdate([`${base}/missing`], "0.8.1")).rejects.toThrow("404");
+  });
+});
+
+describe("previews", () => {
+  const releases: Record<string, string> = {};
+  const server = Bun.serve({ port: 0, fetch: (request) => (request.url in releases ? new Response(releases[request.url]) : new Response("", { status: 404 })) });
+  afterAll(() => server.stop(true));
+  const stable = `http://localhost:${server.port}/latest`;
+  const preview = `http://localhost:${server.port}/preview`;
+  const publish = (base: string, version: string) => (releases[`${base}/version`] = version);
+
+  test("a stable install is never offered a preview", async () => {
+    const pinned = process.env.FIGXIT_BASE_URL;
+    delete process.env.FIGXIT_BASE_URL;
+    const bases = [releaseBases("0.8.1"), releaseBases("2.0.0-preview.1")];
+    if (pinned !== undefined) process.env.FIGXIT_BASE_URL = pinned;
+    expect(bases[1]).toEqual(["https://github.com/en3sis/figxit/releases/download/preview", "https://github.com/en3sis/figxit/releases/latest/download"]);
+    expect(bases[0]).toEqual(["https://github.com/en3sis/figxit/releases/latest/download"]);
+    publish(stable, "2.0.0-preview.1");
+    expect(await availableUpdate([stable], "0.8.1")).toBeNull();
+    expect(updateMark({ latest: "2.0.0-preview.1" }, "notify", 0, Date.now(), "0.8.1")).toBeNull();
+  });
+
+  test("a preview install gets later previews, then the stable release", async () => {
+    publish(preview, "2.0.0-preview.2");
+    publish(stable, "0.8.1");
+    expect(await availableUpdate([preview, stable], "2.0.0-preview.1")).toEqual({ version: "2.0.0-preview.2", base: preview });
+    expect(updateMark({ latest: "2.0.0-preview.2" }, "notify", 0, Date.now(), "2.0.0-preview.1")).toEqual({ state: "available", version: "2.0.0-preview.2" });
+    publish(stable, "2.0.0");
+    expect(await availableUpdate([preview, stable], "2.0.0-preview.2")).toEqual({ version: "2.0.0", base: stable });
+  });
+
+  test("a preview install still finds an update when one channel can't be reached", async () => {
+    publish(preview, "2.0.0-preview.2");
+    expect(await availableUpdate([preview, `${stable}/missing`], "2.0.0-preview.1")).toEqual({ version: "2.0.0-preview.2", base: preview });
+    await expect(availableUpdate([`${preview}/missing`, `${stable}/missing`], "2.0.0-preview.1")).rejects.toThrow("404");
   });
 });
 
@@ -59,18 +105,18 @@ describe("update checks", () => {
 
   test("a check runs at most once in 24 hours and stores the latest version", async () => {
     const now = 1_000_000_000_000;
-    expect((await check(now, base, state)).latest).toBe("99.0.0");
+    expect((await check(now, [base], state)).latest).toBe("99.0.0");
     expect(readState(state)).toEqual({ latest: "99.0.0", checked: now });
-    await check(now + DAY - 1, base, state);
+    await check(now + DAY - 1, [base], state);
     expect(asked).toBe(1);
-    await check(now + DAY, base, state);
+    await check(now + DAY, [base], state);
     expect(asked).toBe(2);
     expect(due({ checked: now }, now - 1)).toBe(true);
   });
 
   test("with updates = off nothing is checked", async () => {
     writeFileSync(process.env.FIGXIT_CONFIG!, "updates = off\n");
-    expect(await check(Date.now(), base, state)).toEqual({});
+    expect(await check(Date.now(), [base], state)).toEqual({});
     expect(asked).toBe(0);
     expect(updateDetail("off", { latest: "99.0.0" }, Date.now())).toBe("off");
   });
@@ -100,9 +146,9 @@ describe("update checks", () => {
   });
 
   test("a failed check is silent and is tried again next time", async () => {
-    expect(await check(Date.now(), "http://127.0.0.1:9", state)).toEqual({});
+    expect(await check(Date.now(), ["http://127.0.0.1:9"], state)).toEqual({});
     published = "<html>";
-    expect(await check(Date.now(), base, state)).toEqual({});
+    expect(await check(Date.now(), [base], state)).toEqual({});
     expect(() => readFileSync(state)).toThrow();
   });
 });

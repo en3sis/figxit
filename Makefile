@@ -6,7 +6,7 @@ BUMP ?= patch
 export SIGN_ID NOTARY_PROFILE
 
 .DEFAULT_GOAL := help
-.PHONY: help dev shell vm test e2e smoke stop clean build install dmg mac linux
+.PHONY: help dev shell vm test e2e smoke stop clean build install dmg mac linux assets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(filter-out .env,$(MAKEFILE_LIST))
@@ -56,10 +56,13 @@ dmg: build ## Build dist/Figxit.dmg: the last Sparkle update, which moves the ol
 	@scripts/bridge.sh
 	@scripts/dmg.sh
 
-mac: build ## Build dist/mac-release: figxit-macos.tar.gz and get.sh, which install and update Figxit, and their SHA256SUMS
+mac: build ## Build dist/mac-release: figxit-macos.tar.gz and get.sh, which install and update Figxit, and their SHA256SUMS. Notarized when SIGN_ID is set
 	@scripts/mac.sh
 
 linux: ## Build the Linux archives and SHA256SUMS in dist/linux-release, with Docker
 	@scripts/linux.sh
+
+assets: ## Put the macOS and Linux builds in dist/release with one SHA256SUMS, as a release publishes them
+	@scripts/assets.sh
 
 -include internal/local.mk

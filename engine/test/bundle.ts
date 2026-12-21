@@ -33,7 +33,7 @@ try {
   check("the engine is a child of the helper", children(helper.pid).includes("figxit-engine"), children(helper.pid));
 
   const version = run("--version");
-  check("--version prints the version", /^\d+\.\d+\.\d+\n$/.test(version.out), version);
+  check("--version prints the version", /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?\n$/.test(version.out), version);
   check("no arguments prints help and does not start a daemon", run().out.includes("figxit init zsh"));
   check("an unknown command fails", run("nope").code === 1);
   check("init needs a known shell", run("init", "nope").code === 1);
