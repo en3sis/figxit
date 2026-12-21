@@ -212,6 +212,7 @@ export class Bridge {
         return;
       }
       case "L":
+        this.inline = false;
         this.erase("\x1b[J");
         this.idle();
         this.paused = false;

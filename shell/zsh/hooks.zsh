@@ -4,7 +4,7 @@ _figxit_editing() {
 
 _figxit_line_init() {
   _figxit_last= _figxit_typed= _figxit_cleared=
-  _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0
+  _figxit_visible=0 _figxit_held=0 _figxit_shown=0 _figxit_watching=0 _figxit_inline=0
   _figxit_stale=1
   _figxit_measure
   _figxit_lone 0

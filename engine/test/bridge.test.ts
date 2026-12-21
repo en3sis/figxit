@@ -1217,6 +1217,19 @@ describe("the inline list in bash", () => {
     expect(shell).toEqual([line("S", 1)]);
   });
 
+  test("after switching to IDE-style, the next prompt hears that the popup is open", () => {
+    const { bridge, shell } = rig();
+    bridge.fromShell(BASH);
+    bridge.fromShell(line("E", 3, "/", "git", "80 24"));
+    bridge.fromEngine(line("P", 3, "git", "frame"));
+    bridge.fromEngine(line("S", 1));
+    bridge.fromShell(line("L"));
+    shell.length = 0;
+    bridge.fromShell(line("E", 4, "/", "git", "80 24"));
+    bridge.fromEngine(line("S", 1));
+    expect(shell).toEqual([line("S", 1)]);
+  });
+
   test("a frame for an older line is not drawn and closes nothing, and the next frame opens the list", () => {
     const { bridge, drawn, shell, engine } = rig();
     bridge.fromShell(BASH);
