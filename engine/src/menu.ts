@@ -1,8 +1,8 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { ICONS } from "./brands";
-import { settings, setSetting, unsetSetting, type Key } from "./config";
-import { body, keyBar, keyName, type Look as ListLook, type Row } from "./inline";
+import { keys, settings, setSetting, unsetSetting, type Key } from "./config";
+import { badge, body, keyBar, keyName, type Look as ListLook, type Row } from "./inline";
 import { omarchyColors, palette, type Background, type Palette } from "./palette";
 import { tilde } from "./paths";
 import type { Io } from "./prompt";
@@ -12,6 +12,7 @@ import { fontCommand } from "./fonts";
 
 const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 import { depth, iconSet } from "./ui";
+import { DEFAULT_KEYS, type Action } from "./keys";
 import { withoutInit } from "./uninstall";
 
 export interface MenuDeps extends Deps {
@@ -24,6 +25,7 @@ type Item =
   | { kind: "shell"; shell: Shell }
   | { kind: "value"; key: Key; label: string; values: string[]; names: Record<string, string>; note(value: string): string }
   | { kind: "text"; key: ListKey; label: string }
+  | { kind: "keys"; label: string; options: KeyOption[] }
   | { kind: "check"; label: string; check: "helper" | "access" };
 
 interface Section {
@@ -44,6 +46,36 @@ interface State {
   access: "unknown" | "allowed" | "off" | "waiting";
   status: string;
   done: string[];
+}
+
+interface KeyOption {
+  name: string;
+  keys: Partial<Record<Key, string>>;
+  note: string;
+}
+
+const MOVE: KeyOption[] = [
+  { name: "Arrows", keys: { "keys-next": "down", "keys-previous": "up" }, note: "Up and Down" },
+  { name: "Arrows + Ctrl-J/K", keys: { "keys-next": "down,ctrl-j", "keys-previous": "up,ctrl-k" }, note: "Ctrl-J next, Ctrl-K previous, like Vim" },
+  { name: "Arrows + Ctrl-N/P", keys: { "keys-next": "down,ctrl-n", "keys-previous": "up,ctrl-p" }, note: "Ctrl-N next, Ctrl-P previous, like Emacs" },
+];
+const INSERT: KeyOption[] = [
+  { name: "Tab", keys: { "keys-insert": "tab" }, note: "Puts the row on the line" },
+  { name: "Tab + Right", keys: { "keys-insert": "tab,right" }, note: "Right arrow also puts the row on the line" },
+];
+const CLOSE: KeyOption[] = [
+  { name: "Esc", keys: { "keys-close": "escape" }, note: "Closes the list" },
+  { name: "Esc + Ctrl-G", keys: { "keys-close": "escape,ctrl-g" }, note: "Ctrl-G also closes the list" },
+];
+
+const sameKeys = (a: string, b: string) => a.split(",").map((name) => name.trim().toLowerCase()).join(",") === b;
+
+function chosenOption(options: KeyOption[]): number {
+  return options.findIndex((option) => Object.entries(option.keys).every(([key, value]) => sameKeys(current(key as Key), value!)));
+}
+
+function customKeys(options: KeyOption[]): string {
+  return Object.keys(options[0]!.keys).map((key) => `${key.slice(5)} ${current(key as Key)}`).join(" · ");
 }
 
 const ON_OFF = { on: "On", off: "Off" };
@@ -105,8 +137,13 @@ function sections(deps: MenuDeps, state: State): Section[] {
     },
     {
       name: "Keys",
-      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the row and runs" : "Inserts the row"))],
-      summary: current("enter") === "run" ? "Enter runs the row" : "Enter inserts the row",
+      items: [
+        { kind: "keys", label: "Move", options: MOVE },
+        { kind: "keys", label: "Insert", options: INSERT },
+        value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the row and runs" : "Inserts the row")),
+        { kind: "keys", label: "Close", options: CLOSE },
+      ],
+      summary: [chosenOption(MOVE) < 0 ? "Custom keys" : MOVE[chosenOption(MOVE)]!.name, current("enter") === "run" ? "Enter runs" : "Enter inserts"].join(" · "),
     },
     {
       name: "History",
@@ -257,6 +294,13 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     const note = all[item.key].source === "env" ? `Set by FIGXIT_${item.key.toUpperCase()}` : item.note(value);
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
+  if (item.kind === "keys") {
+    const at = chosenOption(item.options);
+    const name = at < 0 ? "Custom" : item.options[at]!.name;
+    const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
+    const note = at < 0 ? customKeys(item.options) : item.options[at]!.note;
+    return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
+  }
   if (item.kind === "text") {
     const list = entries(item.key);
     const value = counted(list.length, LISTS[item.key].noun);
@@ -289,12 +333,15 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const open = state.open === null ? null : list[state.open] ?? null;
   const fixes = list.filter((section) => section.problem).length;
   const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : [open.name]) : [];
-  const path = ["figxit setup", ...trail];
-  const title = path.map((part) => p("1", part)).join(` ${p(colors.dim, "›")} `);
-  const titleWidth = Bun.stringWidth(path.join(" › "));
+  const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
+  const path = ["Settings", ...trail];
+  const [brand, brandWidth] = color ? badge({ badge: "logo-name", icons, palette: colors, graphics: screenGraphics() }) : ["FIGXIT", 6];
+  const title = `${brand}\x1b[0m  ${path.map((part) => p("1", part)).join(` ${p(colors.dim, "›")} `)}`;
+  const titleWidth = brandWidth + 2 + Bun.stringWidth(path.join(" › "));
   const status = fitted(fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status, width - titleWidth - 2);
   const out: { text: string; band: boolean }[] = [
     { text: `${title}${" ".repeat(Math.max(2, width - titleWidth - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false },
+    { text: p(colors.dim, open?.name === "Keys" ? "Changes save as you make them. New shells use new keys" : "Changes save as you make them"), band: false },
     { text: "", band: false },
   ];
   if (open && state.ignore.open) {
@@ -326,7 +373,6 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       out.push({ text: `${mark} ${p("1", pad(section.name, LABEL))}${summary}`, band: here });
     }
   }
-  const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
   const key = (name: "move" | "enter" | "esc") => keyName(icons, name);
   const sides = icons === "nerd" ? "←→" : "Left/Right";
   const groups: [string, string][] =
@@ -337,13 +383,13 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("enter"), "done"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
-  const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: all.badge.value as ListLook["badge"], graphics: color ? screenGraphics() : "", palette: colors, enter: "run" };
+  const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: "none", palette: colors, enter: "run" };
   const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
-  const preview = open?.name === "Look" || open?.name === "Keys" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
+  const preview = open?.name === "Look" ? [{ text: "", band: false }, { text: p(colors.faint, "─".repeat(Math.max(10, Math.min(width - 2, 78)))), band: false }, ...previewLines(deps, colors, width).map((text) => ({ text, band: false }))] : [];
   const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
   const room = Math.max(4, height - tail.length);
   const top = out.length <= room ? 0 : Math.min(Math.max(0, out.findIndex((line) => line.band) - Math.floor(room / 2)), out.length - room);
-  const shown = [...out.slice(0, 2), ...out.slice(Math.max(2, top + 2), top + room)];
+  const shown = [...out.slice(0, 3), ...out.slice(Math.max(3, top + 3), top + room)];
   return [...shown, ...tail].map(({ text, band }) => {
     const back = band && color ? `\x1b[${colors.band}m` : tint;
     return `${back}${cut(text, width).replaceAll("\x1b[0m", `\x1b[0m${back}`)}\x1b[K\x1b[0m`;
@@ -353,14 +399,15 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: false, badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"] };
+  const look: ListLook = { cols: Math.min(width, 80), lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
     { label: "lsof", detail: "command", ...ICONS.command },
     { label: "docs/", detail: "folder", ...ICONS.folder },
     { label: "Makefile", detail: "file", ...ICONS.file },
   ];
-  return [`\x1b[1m›\x1b[0m ls`, ...body(rows, 0, { index: 0, total: rows.length, typed: "ls" }, look)];
+  const ghost = all.preview.value === "on" ? `\x1b[${colors.dim}mof\x1b[0m` : "";
+  return [`\x1b[1m›\x1b[0m ls${ghost}`, ...body(rows, 1, { index: 1, total: rows.length, typed: "ls" }, look)];
 }
 
 function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | null {
@@ -380,6 +427,13 @@ function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | 
   const error = apply(change);
   if (error) return `! ${error}`;
   return `${change.action === "fix" ? "Fixed figxit in" : "Added figxit to"} ${tilde(change.file)}`;
+}
+
+function setKeys(key: Key, value: string): string | null {
+  if (sameKeys(current(key), value)) return null;
+  if (value !== DEFAULT_KEYS[key.slice(5) as Action].join(",")) return setValue(key, value);
+  const error = unsetSetting(key);
+  return error ? `! ${error}` : `${key} = ${value}`;
 }
 
 function setValue(key: Key, value: string): string | null {
@@ -468,7 +522,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
       continue;
     }
     if (key === "interrupt") return { done: state.done, code: 130 };
-    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value") || (key === "enter" && (item.kind === "value" || item.kind === "shell"))) {
+    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value" && item.kind !== "keys") || (key === "enter" && (item.kind === "value" || item.kind === "keys" || item.kind === "shell"))) {
       state.open = null;
       state.section = Math.min(state.section, sections(deps, state).length - 1);
     } else if (key === "up" || key === "k") state.at = (state.at + selectable.length - 1) % selectable.length;
@@ -485,6 +539,12 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         state.helper = "";
         void refresh();
       }
+    } else if (item.kind === "keys" && ["left", "right", "h", "l", "space"].includes(key)) {
+      const options = item.options;
+      const step = key === "left" || key === "h" ? -1 : 1;
+      const at = chosenOption(options);
+      const next = options[at < 0 ? 0 : (at + step + options.length) % options.length]!;
+      for (const [name, keys] of Object.entries(next.keys)) note(setKeys(name as Key, keys!));
     } else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, key: item.key, at: 0, edit: null };
     else if (item.kind === "check" && key === "enter") {
       if (item.check === "helper") {
@@ -508,11 +568,11 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
   }
 }
 
-export function firstRunLines(rows: [string, string, string][], cursor: number, color: boolean): string[] {
+export function firstRunLines(rows: [string, string, string][], cursor: number, color: boolean, brand = "FIGXIT"): string[] {
   const p = (code: string, text: string) => (color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
   const choices = ["Set up", "Settings", "Cancel"];
   return [
-    p("1", "figxit setup"),
+    `${brand}\x1b[0m  ${p("1", "Setup")}`,
     "",
     "Setup will:",
     "",
@@ -526,8 +586,10 @@ export function firstRunLines(rows: [string, string, string][], cursor: number, 
 
 export async function firstRun(io: Io, rows: [string, string, string][], color: boolean): Promise<"setup" | "settings" | "cancel" | "interrupt"> {
   let cursor = 0;
+  const colors = palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: false, ink: io.ink });
+  const brand = color ? badge({ badge: "logo-name", icons: "unicode", palette: colors, graphics: screenGraphics() })[0] : "FIGXIT";
   for (;;) {
-    io.write(`\x1b[H${firstRunLines(rows, cursor, color).join("\r\n")}\x1b[J`);
+    io.write(`\x1b[H${firstRunLines(rows, cursor, color, brand).join("\r\n")}\x1b[J`);
     const { value: key, done } = await io.keys.next();
     if (done || key === "cancel" || key === "q") return "cancel";
     if (key === "interrupt") return "interrupt";

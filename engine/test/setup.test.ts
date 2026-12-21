@@ -215,7 +215,7 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   expect(typed.screen()).not.toContain("Setup will:");
   expect(typed.last()).toMatch(/› Shells\s+zsh\r?\n/);
   expect(typed.last()).toMatch(/Look\s+Inline · en3sis · Nerd Font/);
-  expect(typed.last()).toMatch(/Keys\s+Enter runs the row/);
+  expect(typed.last()).toMatch(/Keys\s+Arrows · Enter runs/);
   expect(typed.last()).toMatch(/History\s+On/);
   expect(typed.last()).toMatch(/Updates\s+Notify/);
   expect(typed.last()).not.toContain("IDE-style");
@@ -242,11 +242,36 @@ test("with Symbols icons, the first run and every settings section use only char
   expect(outside).toEqual([]);
 });
 
+test("Keys sets Vim-style Ctrl-J/K moves next to the arrows, and going back to Arrows removes them", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const vim = keys("down", "down", "enter", "right", "cancel", "cancel");
+  await setup([], deps(), vim.io);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("keys-next = down,ctrl-j\nkeys-previous = up,ctrl-k\n");
+  expect(vim.screen()).toContain("‹ Arrows + Ctrl-J/K ›");
+  expect(vim.screen()).toContain("New shells use new keys");
+  expect(vim.screen()).not.toContain("lsof");
+  await setup([], deps(), keys("down", "down", "enter", "left", "cancel", "cancel").io);
+  expect(readFileSync(join(work, "config"), "utf8").trim()).toBe("");
+});
+
+test("the Look preview shows the list's footer only with Key hints on, and the grayed rest of the name only with Ghost text on", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const on = keys("down", "enter");
+  await setup([], deps(), on.io);
+  expect(on.last()).toContain("› lsof");
+  expect(on.last()).toMatch(/FIGXIT\s+2\/4/);
+  writeFileSync(join(work, "config"), "hints = off\npreview = off\n");
+  const off = keys("down", "enter");
+  await setup([], deps(), off.io);
+  expect(off.last()).not.toMatch(/FIGXIT\s+2\/4/);
+  expect(off.last()).toMatch(/› ls\s*\n/);
+});
+
 test("Look opens its settings with a preview of the list, and Esc goes back to the sections", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("down", "enter");
   await setup([], deps(), typed.io);
-  expect(typed.last()).toContain("figxit setup › Look");
+  expect(typed.last()).toContain("Settings › Look");
   expect(typed.last()).toMatch(/› List style\s+‹ Inline ›/);
   expect(typed.last()).toContain("› ls");
   expect(typed.last()).toContain("lsof");
@@ -303,7 +328,7 @@ test("Never record opens a list of patterns that says what each one skips, to ad
   const typed = keys(...history, "enter", ..."vault", "space", "*", "enter", "enter", ..."op", "enter");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *, op\n");
-  expect(typed.last()).toContain("figxit setup › History › Never record");
+  expect(typed.last()).toContain("Settings › History › Never record");
   expect(typed.last()).toContain('Skips lines starting "vault "');
   expect(typed.last()).toContain('Skips lines with "op"');
   expect(typed.last()).toContain("+ Add a pattern");
@@ -322,7 +347,7 @@ test("Files lists the commands that put files or folders first, and takes only c
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("files-first = exa\nfolders-first = vim\n");
   const plain = typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
-  expect(plain).toContain("figxit setup › Files › Files first");
+  expect(plain).toContain("Settings › Files › Files first");
   expect(plain).toContain("exa lists files first");
   expect(typed.last()).toMatch(/Files\s+exa files first · vim folders first/);
 });
@@ -350,7 +375,7 @@ test("with IDE-style, a helper that does not start shows as a thing to fix on it
   await setup([], failing, typed.io);
   expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! App not running/);
   expect(typed.screen()).toContain("1 thing to fix");
-  expect(typed.last()).toContain("figxit setup › IDE-style");
+  expect(typed.last()).toContain("Settings › IDE-style");
   expect(typed.last()).toContain("Editor terminals");
 });
 
@@ -430,12 +455,12 @@ test.skipIf(process.platform === "darwin")("on Linux without the helper, choosin
   expect(result.err).toBe(`figxit setup: ${note}\n`);
 });
 
-test("settings end with the list's footer, and a long status drops its last parts to fit", async () => {
+test("settings open with the Figxit badge, end with the keys, and a long status drops its last parts to fit", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keysAt(48, "cancel");
   expect(await setup([], { ...deps(), status: async () => "• engine running · 2 shells · v2.0.0" }, typed.io)).toBe(0);
   await Bun.sleep(5);
   const lines = typed.last().split("\n").map((line) => line.trimEnd());
-  expect(lines[0]).toMatch(/^figxit setup +• engine running · 2 shells$/);
-  expect(lines.at(-1)!.trim()).toBe("❯≡ FIGXIT   \uf0dc move  \u{f0311} open  \u{f12b7} done");
+  expect(lines[0]).toMatch(/^ ❯≡ FIGXIT   Settings +• engine running$/);
+  expect(lines.at(-1)!.trim()).toBe("\uf0dc move  \u{f0311} open  \u{f12b7} done");
 });
