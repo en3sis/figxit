@@ -322,7 +322,7 @@ describe("the inline list", () => {
     const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
     expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»››>+××#~v^*/•◊·*");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
-    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f061 f0142 f0142 f04b f00c f04d f1f8 f1b2 f0d0 f063 f135 f013 f07b f15b f005 f1da f126");
+    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0a9 f138 f138 f04b f058 f04d f1f8 f1b2 f0e7 f0ab f135 f013 f07b f15b f005 f0954 f02a2");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
   });
 });

@@ -60,31 +60,31 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` offers Auto, Nerd Font and Symbols, with the detected one preselected; ASCII is not offered, since only basic terminals need it. Picking Nerd Font with none found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. Nerd glyphs are plain shapes: no glyph inside a circle or a box (a chevron, not a circled chevron; a check, not a check in a circle), so every icon has the weight of a bold `›`.
+`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` offers Auto, Nerd Font and Symbols, with the detected one preselected; ASCII is not offered, since only basic terminals need it. Picking Nerd Font with none found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. Nerd glyphs are all filled: a solid shape (play, cube, folder, file), or, where the meaning only exists as a line (a chevron, a check, a question mark, an arrow), that line cut out of a solid circle. No outline or line icons, so every row has the same weight.
 
 | Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |
-| typed line | `U+F061` arrow right | `»` | `<` |
-| command | `U+F0142` chevron right | `›` | `$` |
-| help, docs | `U+F128` question, `U+F02D` book | `?` | `?` |
+| typed line | `U+F0A9` arrow in a circle | `»` | `<` |
+| command | `U+F138` chevron in a circle | `›` | `$` |
+| help, docs | `U+F059` question in a circle, `U+F02D` book | `?` | `?` |
 | run | `U+F04B` play | `>` | `>` |
-| test | `U+F00C` check | `+` | `+` |
+| test | `U+F058` check in a circle | `+` | `+` |
 | stop | `U+F04D` stop | `×` | `x` |
 | clean | `U+F1F8` trash | `×` | `x` |
 | build | `U+F1B2` cube | `#` | `#` |
-| check | `U+F0D0` magic | `~` | `~` |
+| check | `U+F0E7` bolt | `~` | `~` |
 | data | `U+F1C0` database | `=` | `=` |
-| install | `U+F063` arrow down | `v` | `v` |
+| install | `U+F0AB` arrow down in a circle | `v` | `v` |
 | release | `U+F135` rocket | `^` | `^` |
 | generate | `U+F013` gear | `*` | `*` |
 | folder, `z` folder | well-known folders get their own, else `U+F07B` folder | `/` | `/` |
 | file | its type, else `U+F15B` file | `•` | `-` |
 | option | `U+F024` flag | `-` | `-` |
 | `z` best match | `U+F005` star | `◊` | `o` |
-| history | `U+F1DA` history | `·` | `h` |
-| local branch | `U+F126` fork | `*` | `*` |
+| history | `U+F0954` clock | `·` | `h` |
+| local branch | `U+F02A2` git | `*` | `*` |
 | remote branch, remote | `U+F0C2` cloud | `@` | `@` |
-| current branch | `U+F00C` check | `+` | `+` |
+| current branch | `U+F058` check in a circle | `+` | `+` |
 
 Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote branch has the same name) and put the current branch last, since checking it out does nothing.
 
