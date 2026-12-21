@@ -214,10 +214,10 @@ test("figxit history lists, searches and forgets stored commands, and clear asks
   };
   expect(cli("list").out.split("\n").filter(Boolean).map((line) => line.slice(18))).toEqual(["  0  docker compose up", "  0  docker ps", "  2  make deploy"]);
   expect(cli("search", "docker").out).not.toContain("make deploy");
-  expect(cli("forget", "docker *").out).toBe("✓ Forgot 2 commands\n");
+  expect(cli("forget", "docker *").out).toBe("• Forgot 2 commands\n");
   expect(cli("clear").code).toBe(2);
   expect(cli("list").out).toContain("make deploy");
-  expect(cli("clear", "--yes").out).toBe("✓ Deleted 1 command\n");
+  expect(cli("clear", "--yes").out).toBe("• Deleted 1 command\n");
   expect(cli("forget").code).toBe(2);
 });
 

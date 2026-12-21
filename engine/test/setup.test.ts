@@ -28,14 +28,14 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   const result = run(work, ["--shell", shells, "--ui", "popup", "--yes"]);
   await Bun.sleep(200);
   helper.stop(true);
-  expect(result.out).toContain("✓ Started the IDE-style app");
+  expect(result.out).toContain("• Started the IDE-style app");
   if (process.platform === "darwin") {
     expect(told).toContain('{"cmd":"access"}');
   } else expect(told).not.toContain("access");
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
-  expect(result.out).toContain("✓ Added figxit to ~/.zshrc\n");
-  expect(result.out).toContain("✓ Set ui to popup\n");
+  expect(result.out).toContain("• Added figxit to ~/.zshrc\n");
+  expect(result.out).toContain("• Set ui to popup\n");
   expect(result.out).toContain("Open a new terminal or run exec zsh");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\n');
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = popup\n");
@@ -62,7 +62,7 @@ test("a second run keeps the lines that are already there", () => {
   const again = run(work, ["--shell", "zsh", "--yes"]);
   expect(again.code).toBe(0);
   expect(again.out).toContain("· ~/.zshrc already loads figxit");
-  expect(again.out).not.toContain("✓ Set ui");
+  expect(again.out).not.toContain("• Set ui");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\n");
 });
@@ -80,7 +80,7 @@ test("a line that points to a missing figxit is replaced in place", () => {
   writeFileSync(join(work, ".zshrc"), `alias g=git\neval "$('/gone/Figxit.app/Contents/MacOS/figxit-engine' init zsh)"\nalias h=history\n`);
   const result = run(work, ["--shell", "zsh", "--yes"]);
   expect(result.code).toBe(0);
-  expect(result.out).toContain("✓ Fixed figxit in ~/.zshrc");
+  expect(result.out).toContain("• Fixed figxit in ~/.zshrc");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\nalias h=history\n');
 });
 
@@ -433,9 +433,9 @@ test.skipIf(process.platform === "darwin")("on Linux without the helper, choosin
 test("settings end with the list's footer, and a long status drops its last parts to fit", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keysAt(48, "cancel");
-  expect(await setup([], { ...deps(), status: async () => "✓ engine running · 2 shells · v2.0.0" }, typed.io)).toBe(0);
+  expect(await setup([], { ...deps(), status: async () => "• engine running · 2 shells · v2.0.0" }, typed.io)).toBe(0);
   await Bun.sleep(5);
   const lines = typed.last().split("\n").map((line) => line.trimEnd());
-  expect(lines[0]).toMatch(/^figxit setup +✓ engine running · 2 shells$/);
+  expect(lines[0]).toMatch(/^figxit setup +• engine running · 2 shells$/);
   expect(lines.at(-1)!.trim()).toBe("❯≡ FIGXIT   \uf0dc move  \u{f0311} open  \u{f12b7} done");
 });

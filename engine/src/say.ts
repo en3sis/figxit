@@ -43,7 +43,7 @@ export function command(text: string, stream: NodeJS.WriteStream = process.stdou
 }
 
 export function doneLine(text: string, stream: NodeJS.WriteStream = process.stdout): string {
-  return `${paint(tones(stream)?.accent, "✓")} ${text}`;
+  return `${paint(tones(stream)?.accent, "•")} ${text}`;
 }
 
 export function done(text: string) {
@@ -69,7 +69,7 @@ export function rowLines(rows: Row[], stream: NodeJS.WriteStream = process.stdou
   const nameWidth = Math.max(...rows.map((row) => width(row.name)), 0) + 2;
   const valueWidth = Math.max(...rows.filter((row) => row.fix).map((row) => width(row.value)), 0) + 3;
   return rows.map((row) => {
-    const mark = row.state === "ok" ? paint(tone?.accent, "✓") : row.state === "bad" ? paint(tone?.danger, "!") : paint(tone?.faint, "·");
+    const mark = row.state === "ok" ? paint(tone?.accent, "•") : row.state === "bad" ? paint(tone?.danger, "!") : paint(tone?.faint, "·");
     const name = paint(tone ? "1" : "", row.name) + " ".repeat(nameWidth - width(row.name));
     const value = tone ? row.value.replaceAll(" · ", ` ${paint(tone.faint, "·")} `) : row.value;
     const fix = row.fix ? `${" ".repeat(Math.max(1, valueWidth - width(row.value)))}${paint(tone?.accent, row.fix)}` : "";

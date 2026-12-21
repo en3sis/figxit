@@ -73,7 +73,7 @@ export async function statusLine(): Promise<string> {
   try {
     shells = Number(readFileSync(join(dirname(ENGINE_SOCK), "shells"), "utf8")) || 0;
   } catch {}
-  return `✓ engine running · ${shells} shell${shells === 1 ? "" : "s"} · v${version}`;
+  return `• engine running · ${shells} shell${shells === 1 ? "" : "s"} · v${version}`;
 }
 
 async function allowAccess(wait: boolean): Promise<boolean> {

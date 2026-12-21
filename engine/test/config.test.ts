@@ -35,7 +35,7 @@ describe("figxit config keys", () => {
 
   test("list keys are set by name, a key can move to another action, and two set actions can't share a key", () => {
     writeFileSync(join(work, "config"), "");
-    expect(run("set", "keys-next", "tab,down")).toMatchObject({ code: 0, out: "✓ New shells use these keys" });
+    expect(run("set", "keys-next", "tab,down")).toMatchObject({ code: 0, out: "• New shells use these keys" });
     expect(run("set", "keys-previous", "shift-tab,up").code).toBe(0);
     expect(run("set", "keys-insert", "down")).toMatchObject({ code: 2, err: "figxit config: down is already in keys-next" });
     expect(run("set", "keys-run", "ctrl-c").code).toBe(2);

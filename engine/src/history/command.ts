@@ -14,7 +14,7 @@ function when(ts: number): string {
 }
 
 function show(rows: Row[]) {
-  for (const row of rows) console.log(`${when(row.ts)}  ${String(row.exit === -1 ? "" : row.exit).padStart(3)}  ${row.command.replaceAll("\n", " ⏎ ")}`);
+  for (const row of rows) console.log(`${when(row.ts)}  ${String(row.exit === -1 ? "" : row.exit).padStart(3)}  ${row.command.replaceAll("\n", " ¶ ")}`);
 }
 
 function commands(count: number): string {

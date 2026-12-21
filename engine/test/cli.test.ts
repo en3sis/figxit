@@ -447,7 +447,7 @@ test("stop with a helper that quits and takes the engine with it: says figxit st
   const helper = fakeHelper(work, () => engine.stop(true));
   try {
     const result = await stop(work);
-    expect([result.code, result.out, result.err]).toEqual([0, "✓ Stopped Figxit\n", ""]);
+    expect([result.code, result.out, result.err]).toEqual([0, "• Stopped Figxit\n", ""]);
   } finally {
     helper.stop(true);
     engine.stop(true);
@@ -460,7 +460,7 @@ test("stop with an engine but no helper: writes the stopped flag and and tells t
   const { engine, received } = fakeEngine(work, true);
   try {
     const result = await stop(work);
-    expect([result.code, result.out, result.err]).toEqual([0, "✓ Stopped Figxit\n", ""]);
+    expect([result.code, result.out, result.err]).toEqual([0, "• Stopped Figxit\n", ""]);
     expect(received.join("")).toBe("T\n");
     expect(existsSync(join(work, "stopped"))).toBe(true);
   } finally {
@@ -491,7 +491,7 @@ test("doctor exits 1 when the helper and the engine are down, and --json still e
   try {
     const env = { ...pinnedEnv(work), FIGXIT_APP: work, FIGXIT_HELPER_SOCK: join(work, "h.sock"), FIGXIT_SOCK: join(work, "e.sock") };
     const plain = Bun.spawnSync([process.execPath, cli, "doctor"], { env, stdout: "pipe", stderr: "pipe" });
-    expect(plain.stdout.toString()).toMatch(/^✓ app +~$/m);
+    expect(plain.stdout.toString()).toMatch(/^• app +~$/m);
     expect(plain.stdout.toString()).toMatch(/^! popup helper +not running +figxit start$/m);
     expect(plain.exitCode).toBe(1);
     expect(Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
@@ -646,7 +646,7 @@ test("start with ui = inline starts only the engine and leaves the app closed", 
     writeFileSync(join(work, "open"), `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
     const env = { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_APP: join(work, "Figxit.app"), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), PATH: `${work}:${process.env.PATH}` };
     const start = Bun.spawnSync([process.execPath, cli, "start"], { env, stdout: "pipe", stderr: "pipe" });
-    expect(start.stdout.toString()).toBe("✓ Started Figxit\n");
+    expect(start.stdout.toString()).toBe("• Started Figxit\n");
     expect(existsSync(opened)).toBe(false);
     expect(Bun.spawnSync([process.execPath, cli, "stop"], { env }).exitCode).toBe(0);
   } finally {
