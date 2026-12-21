@@ -5,7 +5,7 @@ import ApplicationServices
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private let popup = PopupController()
-    private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, items: [Item], note: String?, selected: Int, caret: Int, id: Int)?
+    private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, rows: Rows, caret: Int, id: Int)?
     private var shownBy: Int32?
     private var seen: [Int: (window: Int?, floating: Bool)] = [:]
     private var hosts: [pid_t: Terminal?] = [:]
@@ -184,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .kept: break
         case .hidden: dismiss(shown.id)
         case .caret: placeAtCaret()
-        case .placed(let placement): popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: placement)
+        case .placed(let placement): popup.show(shown.rows, placement: placement)
         }
     }
 
@@ -208,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         caret.ask { [weak self] rect in
             guard let self = self, let shown = self.shown, shown.id == id else { return }
             guard let rect = rect, Geometry.frontTerminal()?.pid == shown.terminal.pid else { return self.dismiss(id) }
-            self.popup.show(items: shown.items, note: shown.note, selected: shown.selected, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
+            self.popup.show(shown.rows, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
             self.report("shown", id)
         }
     }
@@ -235,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return try? encoder.encode(StatusReply(ok: false, error: "show needs grid and items", placement: nil))
             }
             let id = request.id ?? 0
+            let rows = Rows(items: items, note: request.note, selected: request.selected ?? 0, first: request.first ?? 0, total: request.total ?? items.count)
             let target: Target
             var placement: Placement?
             let outcome = Geometry.show(Geometry.target(pid: request.pid, client: request.client, seen: seen, host: host), grid: grid, offer: offer)
@@ -249,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 target = found
                 placement = placed
             }
-            shown = (target.terminal, target.floating, target.window?.id, target.window?.frame, grid, items, request.note, request.selected ?? 0, request.caret ?? 0, id)
+            shown = (target.terminal, target.floating, target.window?.id, target.window?.frame, grid, rows, request.caret ?? 0, id)
             shownBy = client
             watch()
             guard let placement = placement else {
@@ -257,14 +258,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
             }
             observe(pid: target.terminal.pid)
-            popup.show(items: items, note: request.note, selected: request.selected ?? 0, placement: placement)
+            popup.show(rows, placement: placement)
             report("shown", id)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: placement))
         case "select":
             guard let selected = request.selected, shown != nil else {
                 return try? encoder.encode(StatusReply(ok: false, error: "nothing shown", placement: nil))
             }
-            shown?.selected = selected
+            shown?.rows.selected = selected
             popup.select(selected)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
         case "hide":
@@ -302,11 +303,10 @@ func snapshot(itemsPath: String, outPath: String, dark: Bool, scale: CGFloat, no
     guard let data = FileManager.default.contents(atPath: itemsPath),
           let items = try? JSONDecoder().decode([Item].self, from: data)
     else { exit(2) }
+    let rows = Rows(items: items, note: note, selected: 0, first: 0, total: items.count)
     let view = ListView(frame: NSRect(origin: .zero, size: ListView.size(for: items, note: note)))
     view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-    view.items = items
-    view.note = note
-    view.selected = 0
+    view.fill(rows, column: ListView.column(for: items, metrics: view.metrics))
     view.background = dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)
     guard let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale), pixelsHigh: Int(view.bounds.height * scale),

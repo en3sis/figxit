@@ -48,6 +48,7 @@ struct Item: Decodable {
     let icon: String?
     let tint: String?
     let group: String?
+    let hits: [Int]?
 }
 
 struct Request: Decodable {
@@ -59,6 +60,8 @@ struct Request: Decodable {
     let items: [Item]?
     let note: String?
     let selected: Int?
+    let first: Int?
+    let total: Int?
     let caret: Int?
 }
 

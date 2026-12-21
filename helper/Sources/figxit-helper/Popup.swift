@@ -129,6 +129,14 @@ enum PopupTheme: String, CaseIterable {
     }
 }
 
+struct Rows {
+    let items: [Item]
+    let note: String?
+    var selected: Int
+    let first: Int
+    let total: Int
+}
+
 final class ListView: NSView {
     static let maxWidth: CGFloat = 580
     static let detailColor = NSColor(name: nil) { appearance in
@@ -142,20 +150,61 @@ final class ListView: NSView {
     var items: [Item] = []
     var note: String?
     var selected = 0
+    var first = 0
+    var total = 0
+    var column: CGFloat = 0
+    static let detailMinimum: CGFloat = 80
+    static let highlight = NSColor(name: nil) { appearance in
+        let accent = NSColor.controlAccentColor
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return !dark && needsDarkInk(accent) ? .labelColor : accent
+    }
 
     override var isFlipped: Bool { true }
 
-    static func size(for items: [Item], note: String? = nil, metrics m: ListMetrics = .current) -> NSSize {
-        let rows = items.map { item -> CGFloat in
-            let label = (item.label as NSString).size(withAttributes: [.font: m.labelFont]).width
-            let detail = item.detail.map { ($0 as NSString).size(withAttributes: [.font: m.detailFont]).width + m.detailGap + 8 } ?? 0
-            return label + detail
-        }
-        let footer = note.map { ($0 as NSString).size(withAttributes: [.font: m.detailFont]).width } ?? 0
-        let widest = (rows + [footer]).max() ?? 0
-        let width = min(max(widest + 2 * m.inset + m.labelOffset + 14, m.minWidth), maxWidth)
+    func fill(_ rows: Rows, column: CGFloat) {
+        items = rows.items
+        note = rows.note
+        first = rows.first
+        total = rows.total
+        selected = rows.selected < 0 ? -1 : min(rows.selected, items.count - 1)
+        self.column = column
+    }
+
+    static func needsDarkInk(_ color: NSColor) -> Bool {
+        IconStore.luminance(color) > 0.72
+    }
+
+    private static func measure(_ text: String, _ font: NSFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+    }
+
+    static func nameRoom(_ m: ListMetrics) -> CGFloat {
+        maxWidth - 2 * m.inset - m.labelOffset - 10
+    }
+
+    static func column(for items: [Item], metrics m: ListMetrics) -> CGFloat {
+        min(items.map { measure($0.label, m.labelFont) }.max() ?? 0, nameRoom(m))
+    }
+
+    static func showsDetails(column: CGFloat, metrics m: ListMetrics) -> Bool {
+        nameRoom(m) - column - m.detailGap >= detailMinimum
+    }
+
+    static func hasFooter(items: [Item], note: String?, total: Int) -> Bool {
+        note != nil || total > items.count
+    }
+
+    static func size(for items: [Item], note: String? = nil, total: Int = 0, column: CGFloat? = nil, metrics m: ListMetrics = .current) -> NSSize {
+        let column = column ?? Self.column(for: items, metrics: m)
+        let details = items.compactMap(\.detail).filter { !$0.isEmpty }.map { measure($0, m.detailFont) }.max() ?? 0
+        let row = column + (details > 0 && showsDetails(column: column, metrics: m) ? m.detailGap + details : 0)
+        let counter = total > items.count ? measure("\(total)/\(total)", m.detailFont) + m.detailGap : 0
+        let footer = (note.map { measure($0, m.detailFont) } ?? 0) + counter
+        let width = min(max(max(row, footer) + 2 * m.inset + m.labelOffset + 14, m.minWidth), maxWidth)
         let headers = CGFloat(headed(items).filter { $0 }.count) * headerHeight(m)
-        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + headers + 2 * m.inset + (note == nil ? 0 : footerHeight(m)))
+        let bottom = hasFooter(items: items, note: note, total: total) ? footerHeight(m) : 0
+        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + headers + 2 * m.inset + bottom)
     }
 
     static func headed(_ items: [Item]) -> [Bool] {
@@ -193,22 +242,56 @@ final class ListView: NSView {
         (m.rowHeight * 0.85).rounded()
     }
 
-    private func drawNote(_ text: String) {
+    private var footerRect: NSRect {
         let top = (items.isEmpty ? metrics.inset : rowRect(items.count - 1).maxY) + metrics.inset / 2
-        let height = Self.footerHeight(metrics)
+        return NSRect(x: 0, y: top, width: bounds.width, height: metrics.inset / 2 + Self.footerHeight(metrics))
+    }
+
+    private static func draw(_ text: NSAttributedString, in rect: NSRect, cut: NSLineBreakMode) {
+        let line = NSMutableAttributedString(attributedString: text)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = cut
+        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+        let height = line.size().height
+        line.draw(in: NSRect(x: rect.minX, y: rect.midY - height / 2, width: rect.width, height: height))
+    }
+
+    private func drawFooter() {
+        let footer = footerRect
         NSColor.separatorColor.setFill()
-        NSRect(x: metrics.inset + 6, y: top, width: bounds.width - 2 * metrics.inset - 12, height: 0.5).fill()
-        let mid = top + metrics.inset / 2 + height / 2
+        NSRect(x: metrics.inset + 6, y: footer.minY, width: bounds.width - 2 * metrics.inset - 12, height: 0.5).fill()
+        let line = NSRect(x: 0, y: footer.minY + metrics.inset / 2, width: bounds.width, height: Self.footerHeight(metrics))
+        let attributes: [NSAttributedString.Key: Any] = [.font: metrics.detailFont, .foregroundColor: Self.detailColor]
+        var right = bounds.width - metrics.inset - 10
+        if total > items.count {
+            let text = selected < 0 ? "\(total)" : "\(first + selected + 1)/\(total)"
+            let counter = NSAttributedString(string: text, attributes: attributes)
+            let width = counter.size().width.rounded(.up)
+            Self.draw(counter, in: NSRect(x: right - width, y: line.minY, width: width, height: line.height), cut: .byClipping)
+            right -= width + metrics.detailGap
+        }
+        guard let note = note else { return }
         let config = NSImage.SymbolConfiguration(pointSize: metrics.detailFont.pointSize, weight: .medium)
             .applying(NSImage.SymbolConfiguration(paletteColors: [Self.detailColor]))
         if let symbol = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
             let x = metrics.inset + metrics.tileX + (metrics.tile - symbol.size.width) / 2
-            symbol.draw(in: NSRect(x: x, y: mid - symbol.size.height / 2, width: symbol.size.width, height: symbol.size.height),
+            symbol.draw(in: NSRect(x: x, y: line.midY - symbol.size.height / 2, width: symbol.size.width, height: symbol.size.height),
                         from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        let label = NSAttributedString(string: text, attributes: [.font: metrics.detailFont, .foregroundColor: Self.detailColor])
-        let size = label.size()
-        label.draw(at: NSPoint(x: metrics.inset + metrics.labelOffset, y: mid - size.height / 2))
+        let x = metrics.inset + metrics.labelOffset
+        Self.draw(NSAttributedString(string: note, attributes: attributes), in: NSRect(x: x, y: line.minY, width: right - x, height: line.height), cut: .byTruncatingTail)
+    }
+
+    private func name(_ item: Item, ink: NSColor, active: Bool) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: item.label, attributes: [.font: metrics.labelFont, .foregroundColor: ink])
+        guard let hits = item.hits, !hits.isEmpty else { return text }
+        let bold = NSFont.monospacedSystemFont(ofSize: metrics.labelFont.pointSize, weight: .bold)
+        let marked = Set(hits)
+        for (at, index) in item.label.unicodeScalars.indices.enumerated() where marked.contains(at) {
+            let end = item.label.unicodeScalars.index(after: index)
+            text.addAttributes([.font: bold, .foregroundColor: active ? ink : Self.highlight], range: NSRange(index..<end, in: item.label))
+        }
+        return text
     }
 
     private func drawIcon(_ item: Item, in row: NSRect) {
@@ -241,6 +324,7 @@ final class ListView: NSView {
         guard index != selected else { return }
         for row in [selected, index] where row >= 0 && row < items.count { setNeedsDisplay(rowRect(row)) }
         selected = index
+        if total > items.count { setNeedsDisplay(footerRect) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -259,19 +343,17 @@ final class ListView: NSView {
                 NSBezierPath(roundedRect: row, xRadius: metrics.rowRadius, yRadius: metrics.rowRadius).fill()
             }
             drawIcon(item, in: row)
-            let labelColor: NSColor = active ? .white : .labelColor
-            let detailColor: NSColor = active ? NSColor.white.withAlphaComponent(0.8) : Self.detailColor
-            let label = NSAttributedString(string: item.label, attributes: [.font: metrics.labelFont, .foregroundColor: labelColor])
-            let labelSize = label.size()
-            label.draw(at: NSPoint(x: row.minX + metrics.labelOffset, y: row.midY - labelSize.height / 2))
-            if let text = item.detail {
-                let detail = NSAttributedString(string: text, attributes: [.font: metrics.detailFont, .foregroundColor: detailColor])
-                let size = detail.size()
-                let x = max(row.minX + metrics.labelOffset + labelSize.width + metrics.detailGap, row.maxX - 10 - size.width)
-                detail.draw(at: NSPoint(x: x, y: row.midY - size.height / 2))
-            }
+            let onAccent: NSColor = Self.needsDarkInk(.controlAccentColor) ? .black : .white
+            let ink: NSColor = active ? onAccent : .labelColor
+            let x = row.minX + metrics.labelOffset
+            let right = row.maxX - 10
+            Self.draw(name(item, ink: ink, active: active), in: NSRect(x: x, y: row.minY, width: min(column, right - x), height: row.height), cut: .byTruncatingMiddle)
+            guard let text = item.detail, !text.isEmpty, Self.showsDetails(column: column, metrics: metrics) else { continue }
+            let start = x + column + metrics.detailGap
+            let detail = NSAttributedString(string: text, attributes: [.font: metrics.detailFont, .foregroundColor: active ? onAccent.withAlphaComponent(0.8) : Self.detailColor])
+            Self.draw(detail, in: NSRect(x: start, y: row.minY, width: right - start, height: row.height), cut: .byTruncatingTail)
         }
-        if let note = note { drawNote(note) }
+        if Self.hasFooter(items: items, note: note, total: total) { drawFooter() }
     }
 }
 
@@ -324,14 +406,16 @@ final class PopupController {
         }
     }
 
-    func show(items: [Item], note: String?, selected: Int, placement: Placement) {
+    func show(_ rows: Rows, placement: Placement) {
+        let items = rows.items
         guard !items.isEmpty else { return hide() }
         let opening = !panel.isVisible
         if opening {
             applyMetrics(.current)
             applyTheme(.current)
         }
-        let needed = ListView.size(for: items, note: note, metrics: list.metrics)
+        let column = max(opening ? 0 : list.column, ListView.column(for: items, metrics: list.metrics))
+        let needed = ListView.size(for: items, note: rows.note, total: rows.total, column: column, metrics: list.metrics)
         width = min(max(opening ? 0 : width, (needed.width / Self.widthStep).rounded(.up) * Self.widthStep), ListView.maxWidth)
         let size = NSSize(width: width, height: needed.height)
         let primary = Geometry.primaryHeight()
@@ -345,9 +429,7 @@ final class PopupController {
         )
         guard let frame = Self.frame(size: size, placement: placement, primary: primary, visible: visible) else { return hide() }
 
-        list.items = items
-        list.note = note
-        list.selected = selected < 0 ? -1 : min(selected, items.count - 1)
+        list.fill(rows, column: column)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         if list.superview === panel.contentView { list.frame = panel.contentView?.bounds ?? .zero }
         list.needsDisplay = true

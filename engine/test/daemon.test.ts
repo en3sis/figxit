@@ -300,6 +300,18 @@ describe("daemon", () => {
     ]);
   }, 20000);
 
+  test("the popup gets the typed letters of each row, and its place in a list longer than it shows", async () => {
+    const dir = join(work, "long");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Makefile"), Array.from({ length: 12 }, (_, at) => `task${String(at).padStart(2, "0")}:\n`).join(""));
+    const message = await show(type("make ta", 7, dir));
+    expect([message?.items.length, message?.first, message?.total, message?.items[0].hits]).toEqual([8, 0, 12, [0, 1]]);
+    for (let step = 0; step < 7; step++) await down();
+    const from = shown.length;
+    write(`${line("K", "down")}\n`);
+    expect((await show(from))?.first).toBe(1);
+  }, 20000);
+
   test("an emoji before the word: the popup completes the word and Tab replaces only the word", async () => {
     const message = await show(type("echo 🎉 && make dep"));
     expect(message?.items.map((item: any) => item.label)).toEqual(["deploy"]);

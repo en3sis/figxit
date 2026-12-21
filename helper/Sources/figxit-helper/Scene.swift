@@ -20,8 +20,7 @@ enum Scene {
         let view = ListView(frame: NSRect(origin: .zero, size: ListView.size(for: items)))
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         view.appearance = appearance
-        view.items = items
-        view.selected = 0
+        view.fill(Rows(items: items, note: nil, selected: 0, first: 0, total: items.count), column: ListView.column(for: items, metrics: view.metrics))
         view.background = dark ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.96, alpha: 1)
         guard let rep = bitmap(view.bounds.size) else { return nil }
         appearance?.performAsCurrentDrawingAppearance { view.cacheDisplay(in: view.bounds, to: rep) }
