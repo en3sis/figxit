@@ -110,7 +110,7 @@ It applies to Makefile targets, `package.json` scripts, and live values like SSH
 
 ### Icons from the name
 
-A verb in a target or script name picks the icon: `dev`, `start`, and `serve` get play, `test` a check, `build` a hammer, `lint` a wand, `db:migrate` a database, and `dev-down` a stop. The list is in `engine/src/verbs.ts`.
+A verb in a target, script or subcommand name picks the icon: `dev`, `start`, and `serve` get play, `test` a check, `build` a hammer, `lint` a checklist, `db:migrate` a database, and `dev-down` a stop. The list is in `engine/src/verbs.ts`.
 
 ## Install
 

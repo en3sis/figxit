@@ -436,9 +436,9 @@ function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] 
   const look: ListLook = { cols: width, lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
-    { label: "lsof", detail: "command", ...ICONS.command },
-    { label: "docs/", detail: "folder", ...ICONS.folder },
-    { label: "Makefile", detail: "file", ...ICONS.file },
+    { label: "lsof", detail: "", ...ICONS.command },
+    { label: "docs/", detail: "", ...ICONS.folder },
+    { label: "Makefile", detail: "", ...ICONS.file },
   ];
   const ghost = all.preview.value === "on" ? `\x1b[${colors.dim}mof\x1b[0m` : "";
   return [`\x1b[1m›\x1b[0m ls${ghost}`, ...body(rows, 1, { index: 1, total: rows.length, typed: "ls" }, look)];

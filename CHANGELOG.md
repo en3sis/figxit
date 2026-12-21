@@ -15,6 +15,8 @@
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. See `figxit history`; `history-ignore` keeps lines out.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - `files-first` and `folders-first` set the order of files and folders per command.
+- Subcommands show an icon for what they do, such as add, pull, log or commit, instead of the same icon on every row.
+- Descriptions that only said `folder`, `file` or `subcommand` are gone.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
 - One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.

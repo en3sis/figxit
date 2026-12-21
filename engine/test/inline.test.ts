@@ -230,7 +230,7 @@ describe("the inline list", () => {
   test("the footer keys follow the icon set: Nerd key symbols in Nerd mode, bold words otherwise", () => {
     const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
     const footOf = (icons: Look["icons"]) => strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, icons })).match(/FIGXIT[^\r\n]*/)![0].trimEnd();
-    expect(footOf("nerd")).toBe("FIGXIT   1/4   \uf0dc move  \u{f0312} insert  \u{f0311} run  \u{f12b7} close");
+    expect(footOf("nerd")).toBe("FIGXIT   1/4   \uf0dc move  \u{f0312} insert  \u{f0311} run  esc close");
     expect(footOf("unicode")).toBe("FIGXIT   1/4   Up/Down move · tab insert · enter run · esc close");
     expect(footOf("ascii")).toContain("Up/Down move . tab insert");
   });
@@ -305,7 +305,7 @@ describe("the inline list", () => {
 
   test("with Symbols icons the list uses only characters every default macOS and Linux monospace font has", () => {
     const everyFont = new Set([..."‹›«»•×·…◊─│"]);
-    const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
+    const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:magnifyingglass", "sf:smallcircle.filled.circle", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
     const rows: Row[] = [...kinds.map((icon, at) => ({ label: `row${at}`, detail: "kind", icon })), { label: "~/a/very/long/path/that/does/not/fit/in/the/row/at/all/anymore/really", detail: "folder", icon: "sf:folder.fill" }];
     const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"] } as Look["keys"];
     const drawn = [false, true].flatMap((moved) =>
@@ -319,10 +319,10 @@ describe("the inline list", () => {
   });
 
   test("each verb and kind has one glyph per icon set, one cell wide", () => {
-    const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
+    const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
     expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»››>+××#~v^*/•◊·*");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
-    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0a9 f138 f138 f04b f058 f04d f1f8 f1b2 f0e7 f0ab f135 f013 f07b f15b f005 f0954 f02a2");
+    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0a9 203a 203a f04b f058 f04d f1f8 f1b2 f0e7 f019 f135 f013 f07b f15b f005 f0954 f02a2");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
   });
 });
@@ -560,7 +560,7 @@ const TOKYO_FULL = 'accent = "#7aa2f7"\nbackground = "#1a1b26"\nselection = "#29
 const GROUPED: Row[] = [
   { label: "dev", detail: "Start the dev server", icon: "sf:play.fill", group: "Develop" },
   { label: "test", detail: "Run the tests", icon: "sf:checkmark.circle.fill", group: "Develop" },
-  { label: "lint", detail: "Check the code", icon: "sf:wand.and.stars", group: "Develop" },
+  { label: "lint", detail: "Check the code", icon: "sf:checklist", group: "Develop" },
   { label: "release", detail: "Publish a release", icon: "sf:paperplane.fill", group: "Deploy", tint: CAUTION },
   { label: "stage", detail: "Deploy to staging", icon: "sf:paperplane.fill", group: "Deploy" },
 ];

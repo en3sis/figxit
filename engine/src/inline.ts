@@ -46,10 +46,11 @@ const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
-  "arrow.down.circle.fill": ["v", "\uf0ab", "v"],
+  "arrow.down.circle.fill": ["v", "\uf019", "v"],
   "arrow.triangle.branch": ["*", "\u{f02a2}", "*"],
   "arrowshape.turn.up.right.fill": ["/", "\uf07b", "/"],
   "book.fill": ["?", "\uf02d", "?"],
+  checklist: ["~", "\uf0e7", "~"],
   "checkmark.circle.fill": ["+", "\uf058", "+"],
   "clock.arrow.circlepath": ["·", "\u{f0954}", "h"],
   "cloud.fill": ["@", "\uf0c2", "@"],
@@ -59,16 +60,18 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "folder.fill": ["/", "\uf07b", "/"],
   "gearshape.2.fill": ["*", "\uf013", "*"],
   "hammer.fill": ["#", "\uf1b2", "#"],
+  magnifyingglass: ["?", "\uf002", "?"],
   "paperplane.fill": ["^", "\uf135", "^"],
   "play.fill": [">", "\uf04b", ">"],
+  "plus.circle.fill": ["+", "\uf067", "+"],
   "questionmark.circle.fill": ["?", "\uf059", "?"],
   return: ["»", "\uf0a9", "<"],
   scope: ["◊", "\uf005", "o"],
+  "smallcircle.filled.circle": ["o", "\uf417", "o"],
   "stop.fill": ["×", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
-  "terminal.fill": ["›", "\uf138", "$"],
+  "terminal.fill": ["›", "›", "$"],
   "trash.fill": ["×", "\uf1f8", "x"],
-  "wand.and.stars": ["~", "\uf0e7", "~"],
 };
 
 export function plain(text: string): string {
@@ -168,13 +171,13 @@ function fill(back: string, room: number): string {
 }
 
 const KEYS: Record<Look["icons"], [string, string, string, string]> = {
-  nerd: ["\uf0dc", "\u{f0312}", "\u{f0311}", "\u{f12b7}"],
+  nerd: ["\uf0dc", "\u{f0312}", "\u{f0311}", "esc"],
   unicode: ["Up/Down", "tab", "enter", "esc"],
   ascii: ["Up/Down", "tab", "enter", "esc"],
 };
 
 const NAMES: Record<Look["icons"], Record<string, string>> = {
-  nerd: { tab: "\u{f0312}", enter: "\u{f0311}", escape: "\u{f12b7}", up: "↑", down: "↓", left: "←", right: "→" },
+  nerd: { tab: "\u{f0312}", enter: "\u{f0311}", escape: "esc", up: "↑", down: "↓", left: "←", right: "→" },
   unicode: { tab: "tab", enter: "enter", escape: "esc", up: "Up", down: "Down", left: "Left", right: "Right" },
   ascii: { tab: "tab", enter: "enter", escape: "esc", up: "Up", down: "Down", left: "Left", right: "Right" },
 };

@@ -440,7 +440,7 @@ async function complete(
       }
       add({
         label: token,
-        detail: depth === 0 ? "command" : "",
+        detail: "",
         pick: depth === 0,
         score: stat.score,
         ...iconFor(token, depth, command),

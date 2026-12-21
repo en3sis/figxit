@@ -27,7 +27,7 @@ async function zoxideFolders(tokens: string[], run: Run, context: { currentWorki
       const label = tilde(path, home);
       return {
         name: label,
-        description: index === 0 ? "Best match" : "folder",
+        description: index === 0 ? "Best match" : undefined,
         priority: 100 - index,
         insertValue: `${escapePath(label)} `,
         icon: index === 0 ? ICONS.best.icon : ICONS.jump.icon,

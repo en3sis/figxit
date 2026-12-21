@@ -7,6 +7,7 @@ import { extraSource } from "./extras";
 import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
 import type { Candidate } from "./sources";
+import { verbIcon } from "./verbs";
 
 export type Spec = Record<string, any>;
 type Template = "filepaths" | "folders" | "history";
@@ -268,9 +269,11 @@ function kindOf(item: Spec): string {
   return typeof item.description === "string" ? item.description.trim().toLowerCase() : "";
 }
 
+const SHOWN_BY_ICON = new Set(["subcommand", "option", "folder", "file", "suggestion", "argument"]);
+
 function detailOf(item: Spec, fallback: string): string {
   const text = typeof item.description === "string" ? item.description.split("\n")[0]!.trim() : "";
-  if (!text) return fallback;
+  if (!text) return SHOWN_BY_ICON.has(fallback) ? "" : fallback;
   return text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text;
 }
 
@@ -304,6 +307,7 @@ export function toCandidate(
   if (aliases.length === 0 || node.hidden || node.deprecated) return null;
   const name = kind === "subcommand" ? pickName(aliases, prefix) : aliases[0]!;
   if (kindOf(node) === "remote branch" && /(^|\/)HEAD$/.test(name)) return null;
+  const own = kind === "subcommand" ? verbIcon(name) : fallback;
   const label = typeof node.displayName === "string" && node.displayName ? node.displayName : name;
   if (typeof node.type === "string" && node.type !== "arg" && node.type !== "special") kind = node.type;
   const priority = kindOf(node) === "current branch" ? 1 : typeof node.priority === "number" ? node.priority : 50;
@@ -312,7 +316,7 @@ export function toCandidate(
     detail: detailOf(node, kind),
     score: Math.min(Math.max(priority, 1), 100) / 50,
     aliases,
-    ...hintIcon(node, fallback),
+    ...hintIcon(node, own),
   };
   if (typeof node.insertValue === "string") {
     const value = node.insertValue.replace("{cursor}", "");

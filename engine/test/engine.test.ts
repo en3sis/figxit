@@ -823,7 +823,7 @@ describe("matching", () => {
 
   test("ls typed in full offers to run it first, then the other commands, and its files after the space", async () => {
     const before = await listed("qls");
-    expect(before?.items.map((i) => [i.label, i.detail, Boolean(i.run)])).toEqual([["qls", "Run", true], ["qlsof", "command", false]]);
+    expect(before?.items.map((i) => [i.label, i.detail, Boolean(i.run)])).toEqual([["qls", "Run", true], ["qlsof", "", false]]);
     expect((await labelsOf("qls ")).sort()).toEqual(["notes.txt", "src/"]);
   });
 
@@ -2625,6 +2625,21 @@ describe("user specs in ~/.config/figxit/specs", () => {
     utimesSync(next, new Date(NOW), new Date(NOW));
     renameSync(next, group);
     expect(ownGroup(gid, group, passwd)).toBe(false);
+  });
+});
+
+describe("subcommand rows", () => {
+  test("a subcommand's icon follows its verb, and a row with no description repeats nothing", async () => {
+    registerSpec("vc", { name: "vc", subcommands: [{ name: "add" }, { name: "pull" }, { name: "log" }, { name: "commit" }, { name: "frob" }] });
+    const items = (await suggest("vc ", 3, "/a", historyOf([]), NOW))!.items;
+    expect(Object.fromEntries(items.map((item) => [item.label, item.icon]))).toEqual({
+      add: "sf:plus.circle.fill",
+      pull: "sf:arrow.down.circle.fill",
+      log: "sf:magnifyingglass",
+      commit: "sf:smallcircle.filled.circle",
+      frob: "sf:terminal.fill",
+    });
+    expect(items.map((item) => item.detail)).toEqual(["", "", "", "", ""]);
   });
 });
 
