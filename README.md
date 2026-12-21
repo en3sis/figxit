@@ -111,7 +111,9 @@ On macOS and Linux:
 curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
 ```
 
-It checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and runs `figxit setup`, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
+Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit setup`.
+
+The script checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and runs `figxit setup`, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
 
 You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2 and too old.
 
