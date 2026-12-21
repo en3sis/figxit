@@ -5,6 +5,7 @@ export type Graphics = "kitty" | "kitty-tmux" | "iterm" | "";
 type Rgb = [number, number, number];
 
 const SIZE = 48;
+const WIDE = 58;
 const SAMPLES = 4;
 const KITTY_ID = 0x1f2e3d;
 const PLACEHOLDER = "\u{10EEEE}";
@@ -42,14 +43,15 @@ function shapeAt(x: number, y: number): "bright" | "soft" | null {
   return null;
 }
 
-function pixels(bright: Rgb, soft: Rgb, backdrop: Rgb | null = null): Uint8Array {
-  const out = new Uint8Array(SIZE * SIZE * 4);
+function pixels(bright: Rgb, soft: Rgb, backdrop: Rgb | null = null, width = SIZE): Uint8Array {
+  const out = new Uint8Array(width * SIZE * 4);
+  const margin = (width - SIZE) / 2;
   for (let py = 0; py < SIZE; py++) {
-    for (let px = 0; px < SIZE; px++) {
+    for (let px = 0; px < width; px++) {
       let [r, g, b, hits] = [0, 0, 0, 0];
       for (let sy = 0; sy < SAMPLES; sy++) {
         for (let sx = 0; sx < SAMPLES; sx++) {
-          const shape = shapeAt((px + (sx + 0.5) / SAMPLES) / SIZE, (py + (sy + 0.5) / SAMPLES) / SIZE);
+          const shape = shapeAt((px - margin + (sx + 0.5) / SAMPLES) / SIZE, (py + (sy + 0.5) / SAMPLES) / SIZE);
           if (!shape) continue;
           const color = shape === "bright" ? bright : soft;
           r += color[0];
@@ -58,7 +60,7 @@ function pixels(bright: Rgb, soft: Rgb, backdrop: Rgb | null = null): Uint8Array
           hits++;
         }
       }
-      const at = (py * SIZE + px) * 4;
+      const at = (py * width + px) * 4;
       const cover = hits / SAMPLES ** 2;
       if (backdrop) out.set([...backdrop.map((part, index) => Math.round(part * (1 - cover) + (hits ? [r, g, b][index]! / hits : 0) * cover)), 255], at);
       else if (hits) out.set([Math.round(r / hits), Math.round(g / hits), Math.round(b / hits), Math.round(255 * cover)], at);
@@ -76,13 +78,13 @@ function chunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([head, data, crc]);
 }
 
-function png(rgba: Uint8Array): Buffer {
+function png(rgba: Uint8Array, width: number): Buffer {
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(SIZE, 0);
+  header.writeUInt32BE(width, 0);
   header.writeUInt32BE(SIZE, 4);
   header.set([8, 6, 0, 0, 0], 8);
-  const rows = Buffer.alloc(SIZE * (SIZE * 4 + 1));
-  for (let y = 0; y < SIZE; y++) rows.set(rgba.subarray(y * SIZE * 4, (y + 1) * SIZE * 4), y * (SIZE * 4 + 1) + 1);
+  const rows = Buffer.alloc(SIZE * (width * 4 + 1));
+  for (let y = 0; y < SIZE; y++) rows.set(rgba.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", new Uint8Array())]);
 }
 
@@ -107,8 +109,8 @@ function kitty(rgba: Uint8Array, fg: string, tmux: boolean): string {
 }
 
 function iterm(rgba: Uint8Array): string {
-  const data = png(rgba).toString("base64");
-  return `\x1b]1337;File=inline=1;width=2;height=1;preserveAspectRatio=1;size=${Math.ceil((data.length * 3) / 4)}:${data}\x07`;
+  const data = png(rgba, WIDE).toString("base64");
+  return `\x1b]1337;File=inline=1;width=2;height=1;preserveAspectRatio=0;size=${Math.ceil((data.length * 3) / 4)}:${data}\x07`;
 }
 
 const cache = new Map<string, string>();
@@ -120,7 +122,7 @@ export function pictureLogo(graphics: Graphics, badge: string, logo: string): st
   const key = `${graphics} ${bright} ${soft} ${badge}`;
   const found = cache.get(key);
   if (found) return found;
-  const rgba = pixels(bright, soft, graphics === "iterm" ? rgbOf(badge, 48) : null);
+  const rgba = graphics === "iterm" ? pixels(bright, soft, rgbOf(badge, 48), WIDE) : pixels(bright, soft);
   const made = graphics === "iterm" ? iterm(rgba) : kitty(rgba, badge, graphics === "kitty-tmux");
   cache.set(key, made);
   return made;
