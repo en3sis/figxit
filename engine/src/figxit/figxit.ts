@@ -67,6 +67,11 @@ export const figxit: Spec = {
       options: [{ name: "--check", description: "Print a newer version" }],
     },
     {
+      name: "changelog",
+      description: "Show what changed",
+      options: [{ name: "--all", description: "Show every version" }],
+    },
+    {
       name: "history",
       description: "Show the commands you ran",
       subcommands: [

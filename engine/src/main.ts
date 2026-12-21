@@ -19,6 +19,7 @@ Commands:
   history     Show the commands you ran
   extras      Add extra completions
   update      Update Figxit
+  changelog   Show what changed
   start       Start the engine
   stop        Stop the engine
   access      Allow Accessibility (IDE-style, macOS)
@@ -72,7 +73,7 @@ async function extrasCommand(args: string[]): Promise<number> {
 }
 
 const [command, argument] = process.argv.slice(2);
-const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"] };
+const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"], changelog: ["--all"] };
 const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
 if (stray !== undefined) {
   say.fail(`figxit ${command}`, `unknown option ${stray}`, "figxit help");
@@ -99,6 +100,8 @@ switch (command) {
     process.exit(await extrasCommand(process.argv.slice(3)));
   case "update":
     process.exit(await (await import("./update")).update(process.argv.slice(3)));
+  case "changelog":
+    process.exit((await import("./changelog")).changelog(process.argv.slice(3)));
   case "uninstall":
     process.exit(await (await import("./uninstall")).uninstall(process.argv.slice(3)));
   case "config": {
