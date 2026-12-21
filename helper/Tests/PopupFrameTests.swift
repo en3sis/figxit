@@ -38,7 +38,6 @@ final class PopupFrameTests: XCTestCase {
     }
 
     func testFullScreenTerminalWithTheDockOnTheLeftKeepsThePopupAtTheCursor() throws {
-        // Numbers measured in Terminal.app in full screen, with a 84 pt Dock on the left (#193).
         let screen = NSRect(x: 0, y: 0, width: 1920, height: 1243)
         let dockOnTheLeft = NSRect(x: 84, y: 0, width: 1836, height: 1205)
         let placement = Placement(source: "ax", surface: Rect(CGRect(x: 0, y: 74, width: 1917, height: 1169)),
