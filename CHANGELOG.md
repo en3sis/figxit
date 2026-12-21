@@ -5,6 +5,7 @@
 - Figxit runs on Linux. On macOS and Linux it installs the same way, with `curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh`, into `~/.local/lib/figxit`, and `figxit update` installs new versions.
 - Two list styles, on macOS and Linux. Pick one in `figxit setup`, or switch any time with `figxit config set ui inline` or `ide`.
 - Inline, new: the list opens under the prompt, drawn by the shell. It needs no app, no permission and no display, so it works over SSH, in tmux, in any terminal and on the Linux console. zsh and bash for now; fish keeps IDE-style.
+- The inline list has three designs: Icons, Plain (text only) and Card (a frame around the list). Pick one under Look in `figxit setup`, or with `figxit config set look icons`, `plain` or `card`.
 - IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them, and `figxit update` then adds IDE-style.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.

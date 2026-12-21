@@ -112,6 +112,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
   const UI = { inline: "Inline", ide: "IDE-style" };
   const THEMES = { auto: "System", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
   const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Symbols", ascii: "ASCII" };
+  const LOOKS = { icons: "Icons", plain: "Plain", card: "Card" };
   const ENTER = { run: "Runs the line", insert: "Only inserts" };
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
   const iconsInUse = ICON_SETS[iconSet(current("icons"), false, () => nerd)];
@@ -131,16 +132,16 @@ function sections(deps: MenuDeps, state: State): Section[] {
       items: [
         value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor")),
         value("theme", "Theme", THEMES, themeNote, Object.keys(THEMES).filter((theme) => theme !== "omarchy" || omarchyColors() || current("theme") === "omarchy")),
-        value("icons", "Icons", ICON_SETS, (icons) =>
+        value("look", "Design", LOOKS, (look) => (look === "icons" ? "Icons before the names" : look === "plain" ? "Text only" : "A frame around the list")),
+        value("icons", "Icon set", ICON_SETS, (icons) =>
           icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : fontInstallable() ? "No Nerd Font found. Install offered on exit" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : "Works with any font",
         Object.keys(ICON_SETS).filter((set) => set !== "ascii" || current("icons") === "ascii")),
-        value("panel", "Panel", { tint: "Tint", none: "None" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
-        value("hints", "Footer", ON_OFF, (hints) => (hints === "on" ? "Badge, count and keys under the list" : "Nothing under the list")),
-        value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, (badge) => (current("hints") === "off" ? "Footer is off" : badge === "none" ? "Hides the badge" : "Shows before the count")),
+        value("panel", "Panel", { none: "None", tint: "Tint" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
+        value("hints", "Footer", ON_OFF, (hints) => (hints === "on" ? "Keys and count under the list" : "Nothing under the list")),
         value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the height, at least 8" : `At most ${rows}`)),
         value("preview", "Ghost text", ON_OFF, (preview) => (preview === "on" ? "Grays the rest of the name after the cursor, zsh only" : "Off")),
       ],
-      summary: `${shown("ui", UI)} · ${themeInUse} · ${iconsInUse}`,
+      summary: `${shown("ui", UI)} · ${shown("look", LOOKS)} · ${themeInUse} · ${iconsInUse}`,
     },
     {
       name: "Keys",
@@ -334,7 +335,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : state.picking ? [open.name, ACTION_NAMES[state.picking.action].label] : [open.name]) : [];
   const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
   const path = ["Settings", ...trail];
-  const [brand, brandWidth] = color ? badge({ badge: "logo-name", icons, palette: colors, graphics: screenGraphics() }) : ["FIGXIT", 6];
+  const [brand, brandWidth] = color ? badge({ icons, palette: colors, graphics: screenGraphics() }) : ["FIGXIT", 6];
   const title = `${brand}\x1b[0m  ${path.map((part, at) => (at === path.length - 1 ? p(`1;${colors.accent}`, part) : p(colors.dim, part))).join(` ${p(colors.dim, "›")} `)}`;
   const titleWidth = brandWidth + 2 + Bun.stringWidth(path.join(" › "));
   const status = fitted(fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status, width - titleWidth - 2);
@@ -405,7 +406,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("enter"), "done"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
-  const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: "none", palette: colors, enter: "run" };
+  const look: ListLook = { cols: width, lines: height, rows: 4, style: "icons", icons, hints: true, palette: colors, enter: "run" };
   const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
   const preview = open?.name === "Look" ? [{ text: "", band: false }, ...previewCard(deps, colors, width, p).map((text) => ({ text, band: false }))] : [];
   const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
@@ -433,7 +434,7 @@ function previewCard(deps: MenuDeps, colors: Palette, width: number, p: (code: s
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: width, lines: 40, rows: 4, icons, hints: all.hints.value === "on", badge: all.badge.value as ListLook["badge"], graphics: screenGraphics(), palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
+  const look: ListLook = { cols: width, lines: 40, rows: 4, style: all.look.value as ListLook["style"], icons, hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
     { label: "lsof", detail: "", ...ICONS.command },
@@ -441,7 +442,7 @@ function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] 
     { label: "Makefile", detail: "", ...ICONS.file },
   ];
   const ghost = all.preview.value === "on" ? `\x1b[${colors.dim}mof\x1b[0m` : "";
-  return [`\x1b[1m›\x1b[0m ls${ghost}`, ...body(rows, 1, { index: 1, total: rows.length, typed: "ls" }, look)];
+  return [`\x1b[1m›\x1b[0m ls${ghost}`, ...body(rows, 1, { index: 1, total: rows.length, typed: "ls", title: "ls" }, look)];
 }
 
 function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | null {
@@ -637,7 +638,7 @@ export function firstRunLines(rows: [string, string, string][], cursor: number, 
 export async function firstRun(io: Io, rows: [string, string, string][], color: boolean): Promise<"setup" | "settings" | "cancel" | "interrupt"> {
   let cursor = 0;
   const colors = palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: false, ink: io.ink });
-  const brand = color ? badge({ badge: "logo-name", icons: "unicode", palette: colors, graphics: screenGraphics() })[0] : "FIGXIT";
+  const brand = color ? badge({ icons: "unicode", palette: colors, graphics: screenGraphics() })[0] : "FIGXIT";
   for (;;) {
     io.write(`\x1b[H${firstRunLines(rows, cursor, color, brand).join("\r\n")}\x1b[J`);
     const { value: key, done } = await io.keys.next();

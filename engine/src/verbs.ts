@@ -6,7 +6,7 @@ const VERBS: Record<string, { icon: string; words: string }> = {
   stop: { icon: "sf:stop.fill", words: "stop down kill halt" },
   run: { icon: "sf:play.fill", words: "dev start run serve preview watch up storybook exec open" },
   build: { icon: "sf:hammer.fill", words: "build compile bundle dist cross package pack image" },
-  test: { icon: "sf:checkmark.circle.fill", words: "test tests e2e bench cover coverage ci unit integration" },
+  test: { icon: "sf:checkmark.circle.fill", words: "test tests e2e bench cover coverage ci unit integration smoke" },
   check: {
     icon: "sf:checklist",
     words: "lint format fmt check typecheck types tsc vet verify validate prettier eslint fix knip tidy fsck doctor",
@@ -23,7 +23,8 @@ const VERBS: Record<string, { icon: string; words: string }> = {
   create: { icon: "sf:plus.circle.fill", words: "add new create" },
   inspect: { icon: "sf:info.circle.fill", words: "log logs show status list ls info diff inspect describe get view blame search find grep history" },
   commit: { icon: "sf:bookmark.fill", words: "commit" },
-  branch: { icon: "sf:arrow.triangle.branch", words: "branch checkout switch merge rebase worktree cherry" },
+  branch: { icon: "sf:arrow.triangle.branch", words: "branch checkout switch merge rebase worktree" },
+  shell: { icon: "sf:greaterthan.square.fill", words: "shell console repl terminal ssh" },
   help: { icon: "sf:questionmark.circle.fill", words: "help all default" },
 };
 

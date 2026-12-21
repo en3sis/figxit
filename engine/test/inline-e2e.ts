@@ -61,12 +61,12 @@ try {
 
   await keys("make ");
   check("the rows appear under the prompt line", await until(() => lines().slice(promptRow("make ") + 1, promptRow("make ") + 3).some((line) => /admin-url/.test(line))));
-  check("the help text and the hint line show", await until(() => /dev\s+Start the stack/.test(screen()) && /FIGXIT\s+4\s.*esc close/.test(screen())));
+  check("the help text and the hint line show", await until(() => /dev\s+Start the stack/.test(screen()) && /esc close\s+4\b/.test(screen())));
 
   await keys("Down");
-  check("Down highlights the first row and the count follows", await until(() => /FIGXIT\s+1\/4\s/.test(screen())));
+  check("Down highlights the first row and the count follows", await until(() => /esc close\s+1\/4\b/.test(screen())));
   await keys("Down");
-  check("a second Down moves on", await until(() => /FIGXIT\s+2\/4\s/.test(screen())));
+  check("a second Down moves on", await until(() => /esc close\s+2\/4\b/.test(screen())));
   await keys("Tab");
   check("Tab inserts the row", await until(() => promptRow("make build ") >= 0));
   check("and the list is gone", await until(() => !/esc close/.test(screen())));

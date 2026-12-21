@@ -134,12 +134,12 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
 | `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close` | `down`, `up`, `tab`, `enter`, `escape` | Keys for the open list, separated by commas: `tab`, `shift-tab`, `enter`, `up`, `down`, `left`, `right`, `escape`, or `ctrl-` and a letter (not c, i, m, q, s, x or z). A key you set leaves the action that has it by default. Esc always closes. In bash and fish, Ctrl-J acts as Enter unless an action has it. New shells pick up a change |
+| `look` | `icons`, `plain`, `card` | Design of the inline list: icons before the names, text only, or a frame around the list. Settings calls it Design |
 | `icons` | `auto`, `unicode`, `nerd`, `ascii` | Row icons and footer keys. `auto` is `nerd` when a Nerd Font is available (Ghostty, kitty or WezTerm, also as the tmux client, or a Nerd Font installed on this machine; over SSH only the terminal counts), `ascii` on basic terminals, else `unicode`. `figxit setup` asks, and `--icons` sets it. Setting `nerd` with no font found prints how to install one |
-| `hints` | `on`, `off` | The footer under the inline list: badge, count, key hints and updates. `off` leaves no footer. Settings calls it Footer |
-| `badge` | `logo-name`, `logo`, `name`, `none` | The badge before the count under the inline list: the logo and FIGXIT, the logo, FIGXIT, or nothing |
+| `hints` | `on`, `off` | The footer under the inline list: key hints, count and updates. `off` leaves no footer; the card keeps its title and count. Settings calls it Footer |
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background, through the same path as `figxit update` |
-| `panel` | `tint`, `none` | Tinted background behind the inline list |
+| `panel` | `none`, `tint` | Tinted background behind the inline list |
 | `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
 | `history` | `on`, `off` | Record the commands you run. `off` keeps what is stored and still ranks from it |
 | `history-ignore` | patterns, comma separated | Lines never stored. `*` matches anything; without `*` a pattern matches any line containing it |

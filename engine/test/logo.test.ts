@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import { inflateSync } from "node:zlib";
-import { frame, type Look } from "../src/inline";
-import { graphicsFor, pictureLogo } from "../src/logo";
+import { badge } from "../src/inline";
+import { graphicsFor, pictureLogo, type Graphics } from "../src/logo";
 import { brand, plainPalette } from "../src/palette";
 
 const LIGHT = brand("true", "light", true);
-const LOOK: Look = { cols: 80, lines: 12, rows: 6, icons: "unicode", hints: true, palette: LIGHT, enter: "run" };
-const ROWS = [{ label: "ls", detail: "command" }, { label: "lsof", detail: "command" }];
 const visible = (text: string) => text.replace(/\x1b_[^\x1b]*\x1b\\|\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]/g, "");
 
 test("the logo is a picture in Ghostty and kitty with truecolor, text in iTerm2, and in tmux a picture only on Ghostty or kitty with passthrough on", () => {
@@ -37,20 +35,19 @@ test("in Ghostty and kitty the logo is sent once per frame and shown in 2 placeh
   expect(text).toContain("\x1b[38;2;31;46;61m\u{10EEEE}\u0305\u0305\u{10EEEE}\u0305\u030D");
 });
 
-
-test("with a picture the footer keeps its width, and with ASCII icons or one-tone colors it falls back to the text logo", () => {
-  const foot = (look: Look) => frame(ROWS, 0, { index: 0, total: 2 }, look).split("\r").find((line) => visible(line).includes("1/2"))!;
-  const drawn = foot({ ...LOOK, graphics: "kitty" });
-  expect(visible(drawn).replace(/\u{10EEEE}[\u0305\u030D]{2}/gu, "#")).toStartWith("   ## FIGXIT   1/2");
-  expect(visible(foot({ ...LOOK, graphics: "" }))).toStartWith("   ›= FIGXIT   1/2");
-  expect(visible(foot({ ...LOOK, graphics: "kitty", icons: "ascii" }))).toStartWith("   >= FIGXIT   1/2");
-  expect(visible(foot({ ...LOOK, graphics: "kitty", palette: brand("basic") }))).toStartWith("   ›= FIGXIT   1/2");
-});
-
-test("the Terminal theme draws the picture in the terminal's own text and background colors, and falls back to the text logo when the terminal doesn't say them", () => {
-  const foot = (look: Look) => visible(frame(ROWS, 0, { index: 0, total: 2 }, look).split("\r").find((line) => visible(line).includes("1/2"))!);
+test("the settings badge keeps its width with a picture, and with ASCII icons or one-tone colors it is the text logo", () => {
+  const drawn = (graphics: Graphics, icons: "unicode" | "ascii" = "unicode", colors = LIGHT) => {
+    const [text, width] = badge({ graphics, icons, palette: colors });
+    const shown = visible(text).replace(/\u{10EEEE}[\u0305\u030D]{2}/gu, "#");
+    expect(shown.length).toBe(width);
+    return shown;
+  };
+  expect(drawn("kitty")).toBe(" ## FIGXIT ");
+  expect(drawn("")).toBe(" ›= FIGXIT ");
+  expect(drawn("kitty", "ascii")).toBe(" >= FIGXIT ");
+  expect(drawn("kitty", "unicode", brand("basic"))).toBe(" ›= FIGXIT ");
+  expect(drawn("kitty", "unicode", plainPalette("true", "light", true))).toBe(" ›= FIGXIT ");
   const told = plainPalette("true", "light", true, "", "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
   expect(told.badge).toBe("1;48;2;32;33;36;38;2;243;244;248");
-  expect(foot({ ...LOOK, graphics: "kitty", palette: told }).replace(/\u{10EEEE}[\u0305\u030D]{2}/gu, "#")).toStartWith("   ## FIGXIT   1/2");
-  expect(foot({ ...LOOK, graphics: "kitty", palette: plainPalette("true", "light", true) })).toStartWith("   ›= FIGXIT   1/2");
+  expect(drawn("kitty", "unicode", told)).toBe(" ## FIGXIT ");
 });

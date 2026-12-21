@@ -772,8 +772,8 @@ describe("daemon", () => {
     a.send(line("K", "down"));
     const moved = await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1));
     expect(plain(moved)).toContain("2/");
-    expect(moved!.split("\x1b[34m│")).toHaveLength(2);
-    expect(plain(moved!.slice(moved!.indexOf("\x1b[34m│"))).split("\r")[0]).toMatch(/^│ \S+ dev /);
+    expect(moved!.split("›")).toHaveLength(2);
+    expect(plain(moved!.slice(moved!.indexOf("›"))).split("\r")[0]).toMatch(/^› \S+ {2}dev /);
     expect(await a.accept()).toBe(line("A", 1, "dev "));
     expect(shown.slice(from).length).toBe(0);
     expect(a.queries()).toBe(0);
@@ -794,7 +794,7 @@ describe("daemon", () => {
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
     await poll(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("K", "down"));
-    expect(await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;199;215;249m\x1b[38;2;23;100;255m│");
+    expect(await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toMatch(/\x1b\[48;2;217;227;249m\x1b\[38;2;23;100;255m\S/);
     a.end();
   });
 
@@ -1744,7 +1744,7 @@ describe("a daemon that knows of a newer version", () => {
       expect(await poll(() => (JSON.parse(readFileSync(join(work, "updates.json"), "utf8")).latest === "99.0.0" ? true : undefined))).toBe(true);
       started.shell!.write(`${hello}\nL\n${line("E", 6, work, "make d", "120 30")}\n`);
       const painted = await poll(() => got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
-      expect(plain(painted)).toMatch(/FIGXIT +\d+\/\d+ {2}(\S )?v99\.0\.0 available {3}/);
+      expect(plain(painted)).toMatch(/(\S )?v99\.0\.0 available {2}\d+\/\d+/);
       await Bun.sleep(300);
       expect(got.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
     } finally {

@@ -232,7 +232,7 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(typed.screen()).not.toContain("Setup will:");
   expect(typed.last()).toMatch(/› Shells\s+zsh\r?\n/);
-  expect(typed.last()).toMatch(/Look\s+Inline · en3sis · Nerd Font/);
+  expect(typed.last()).toMatch(/Look\s+Inline · Icons · en3sis · Nerd Font/);
   expect(typed.last()).toMatch(/Keys\s+Default keys · Run runs the line/);
   expect(typed.last()).toMatch(/History\s+On/);
   expect(typed.last()).toMatch(/Updates\s+Notify/);
@@ -265,11 +265,11 @@ test("the Look preview shows the list's footer only with Footer on, and the gray
   const on = keys("down", "enter");
   await setup([], deps(), on.io);
   expect(on.last()).toContain("› lsof");
-  expect(on.last()).toMatch(/FIGXIT\s+2\/4/);
+  expect(on.last()).toMatch(/esc close\s+2\/4/);
   writeFileSync(join(work, "config"), "hints = off\npreview = off\n");
   const off = keys("down", "enter");
   await setup([], deps(), off.io);
-  expect(off.last()).not.toMatch(/FIGXIT\s+2\/4/);
+  expect(off.last()).not.toContain("esc close");
   expect(off.last()).toMatch(/│ › ls +│/);
   expect(off.last()).toContain(" Preview ");
 });
@@ -300,12 +300,12 @@ test("space adds and removes a shell's line at once", async () => {
 
 test("left and right change a value and save it as it changes, skipping Omarchy when it is not installed and ASCII icons", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const typed = keys("down", "enter", "down", "right", "right", "down", "left", "cancel");
+  const typed = keys("down", "enter", "down", "right", "right", "down", "right", "right", "down", "left", "cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = terminal\nicons = unicode\n");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = terminal\nlook = card\nicons = unicode\n");
   expect(typed.screen()).toContain("‹ en3sis ›");
   expect(typed.screen()).not.toContain("‹ Omarchy ›");
-  expect(typed.last()).toMatch(/Look\s+Inline · terminal · Symbols/);
+  expect(typed.last()).toMatch(/Look\s+Inline · Card · terminal · Symbols/);
 });
 
 test("the theme recolors the setup screen as it changes", async () => {
@@ -380,7 +380,7 @@ test("arrows change a value and Enter keeps it and goes back to the sections", a
   const typed = keys("down", "enter", "down", "right", "enter");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = en3sis\n");
-  expect(typed.last()).toMatch(/› Look\s+Inline · en3sis/);
+  expect(typed.last()).toMatch(/› Look\s+Inline · Icons · en3sis/);
 });
 
 test("rows back on Auto leaves the config without a rows line", async () => {
@@ -428,7 +428,7 @@ test.skipIf(process.platform !== "darwin")("picking Nerd icons in settings with 
     const none = { ...deps(), nerdFont: () => false, which: () => "/opt/homebrew/bin/brew", ask: async () => answer, install: async (command: string) => (installed.push(command), true) };
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {
-      expect(await setup([], none, keys("down", "enter", "down", "down", "right", "cancel", "cancel").io)).toBe(0);
+      expect(await setup([], none, keys("down", "enter", "down", "down", "down", "right", "cancel", "cancel").io)).toBe(0);
     } finally {
       spy.mockRestore();
     }
@@ -485,5 +485,5 @@ test("settings open with the Figxit badge, end with the keys, and a long status 
   await Bun.sleep(5);
   const lines = typed.last().split("\n").map((line) => line.trimEnd());
   expect(lines[0]).toMatch(/^ ❯≡ FIGXIT   Settings +• engine running$/);
-  expect(lines.at(-1)!.trim()).toBe("\uf0dc move  \u{f0311} open  esc done");
+  expect(lines.at(-1)!.trim()).toBe("\uf0dc move   \u{f0311} open   esc done");
 });

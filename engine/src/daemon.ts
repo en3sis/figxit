@@ -18,6 +18,7 @@ import { check, DAY, install, readState, startAutoUpdate, stateFile, type Notice
 import { reachable, request, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
+import { commandWords, scan } from "./tokenize";
 import { CAUTION } from "./verbs";
 
 const PER_TERMINAL = /SESSION|WINDOW|PANE|TTY|SOCK|PID|^TERM|^COLUMNS$|^LINES$/;
@@ -74,6 +75,7 @@ interface Session {
   env: ShellEnv;
   note: string | undefined;
   typed: string;
+  title: string;
   hints: Hints | null;
   client: string;
   update: Update | null;
@@ -344,7 +346,7 @@ function drawInline(s: Session) {
   s.scroll = view.top;
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
   if (!s.visible) s.update = markForOpen();
-  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, note: s.note, typed: s.typed, update: s.update }, shape);
+  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, title: s.title, note: s.note, typed: s.typed, update: s.update }, shape);
   if (!text) return hide(s);
   const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
   s.socket.write(`P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`);
@@ -375,6 +377,7 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   const previous = keep && chosen(s, s.items[s.selected]) ? s.items[s.selected]?.label : undefined;
   const word = buffer.slice(cursor - result.remove, cursor);
   s.items = grouped(result.items);
+  s.title = commandWords(scan(buffer.slice(0, cursor - result.remove)).segments.at(-1)!)[0]?.split("/").pop() ?? (s.items[0]?.run ? word : "");
   s.typed = word;
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
@@ -692,6 +695,7 @@ function newSession(socket: Writer): Session {
     env: envFrom(process.env),
     note: undefined,
     typed: "",
+    title: "",
     hints: null,
     client: "",
     update: null,

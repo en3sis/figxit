@@ -100,7 +100,7 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
     faint: surface && dim ? paint(mix(surface, dim, 0.5), 38, depth) : paint(dim, 38, depth) || "2",
     danger: paint(colors.color1 ?? colors.red, 38, depth) || "31",
     panel: tint ? paint(surface, 48, depth) : "",
-    band: surface && accent ? paint(mix(surface, accent, 0.2), 48, depth) : "",
+    band: surface && accent ? paint(mix(surface, accent, luminance(surface) > 0.5 ? 0.12 : 0.2), 48, depth) : "",
     accent: paint(accent, 38, depth) || brand(depth).accent,
     folder: paint(colors.color4 ?? colors.blue ?? accent, 38, depth) || "34",
     badge: paint(accent, 48, depth) ? join("1", paint(accent, 48, depth), paint(colors.background ?? "#000000", 38, depth)) : brand(depth).badge,
@@ -116,6 +116,10 @@ export function brand(depth: Depth, background: Background = "", tint = true): P
   if (depth === "basic") return fallback(depth, "44;37");
   if (!background) return fallback(depth, `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`);
   return themed(EN3SIS[background], depth, tint);
+}
+
+export function asForeground(back: string): string {
+  return back.replace(/^48/, "38");
 }
 
 export function foreground(code: string): string {

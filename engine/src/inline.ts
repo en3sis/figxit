@@ -1,6 +1,6 @@
 import { type Action, DEFAULT_KEYS, type KeyTable } from "./keys";
 import { pictureLogo, type Graphics } from "./logo";
-import { fileColor, type Palette } from "./palette";
+import { asForeground, fileColor, type Palette } from "./palette";
 import FILETYPES from "./filetypes.json";
 import { CAUTION } from "./verbs";
 
@@ -17,10 +17,9 @@ export interface Look {
   cols: number;
   lines: number;
   rows: number;
+  style: "icons" | "plain" | "card";
   icons: "unicode" | "nerd" | "ascii";
   hints: boolean;
-  badge?: "logo-name" | "logo" | "name" | "none";
-  graphics?: Graphics;
   palette: Palette;
   enter: "run" | "insert";
   keys?: KeyTable;
@@ -34,6 +33,7 @@ export interface Update {
 interface Place {
   index: number;
   total: number;
+  title?: string;
   note?: string;
   typed?: string;
   update?: Update | null;
@@ -46,33 +46,35 @@ const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
-  "arrow.down.circle.fill": ["v", "\uf0ab", "v"],
-  "arrow.triangle.branch": ["*", "\u{f02a2}", "*"],
-  "arrowshape.turn.up.right.fill": ["/", "\uf07b", "/"],
-  "book.fill": ["?", "\uf02d", "?"],
-  checklist: ["~", "\uf0e7", "~"],
-  "checkmark.circle.fill": ["+", "\uf058", "+"],
-  "clock.arrow.circlepath": ["·", "\u{f0954}", "h"],
-  "cloud.fill": ["@", "\uf0c2", "@"],
-  "cylinder.fill": ["=", "\uf1c0", "="],
-  "doc.fill": ["•", "\uf15b", "-"],
-  "flag.fill": ["-", "\uf024", "-"],
-  "folder.fill": ["/", "\uf07b", "/"],
-  "gearshape.2.fill": ["*", "\uf013", "*"],
-  "hammer.fill": ["#", "\uf1b2", "#"],
-  "info.circle.fill": ["?", "\uf05a", "?"],
-  "paperplane.fill": ["^", "\uf135", "^"],
-  "play.fill": [">", "\uf04b", ">"],
-  "plus.circle.fill": ["+", "\uf055", "+"],
-  "questionmark.circle.fill": ["?", "\uf059", "?"],
-  return: ["»", "\uf0a9", "<"],
-  scope: ["◊", "\uf005", "o"],
-  "bookmark.fill": ["o", "\uf02e", "o"],
-  "stop.fill": ["×", "\uf04d", "x"],
-  "tag.fill": ["#", "\uf02b", "#"],
-  "terminal.fill": ["›", "\uf138", "$"],
-  "trash.fill": ["×", "\uf1f8", "x"],
+  "arrow.down.circle.fill": ["v", "\u{f0120}", "v"],
+  "arrow.triangle.branch": ["*", "\u{f062c}", "*"],
+  "arrowshape.turn.up.right.fill": ["/", "\u{f024b}", "/"],
+  "book.fill": ["?", "\u{f0b64}", "?"],
+  "bookmark.fill": ["o", "\u{f0718}", "o"],
+  checklist: ["~", "\u{f140c}", "~"],
+  checkmark: ["+", "\u{f012c}", "+"],
+  "checkmark.circle.fill": ["+", "\u{f0096}", "+"],
+  "clock.arrow.circlepath": ["«", "\u{f02da}", "h"],
+  "cloud.fill": ["@", "\u{f0163}", "@"],
+  "cylinder.fill": ["=", "\u{f1632}", "="],
+  "doc.fill": ["•", "\u{f0214}", "-"],
+  "flag.fill": ["-", "\u{f023d}", "-"],
+  "folder.fill": ["/", "\u{f024b}", "/"],
+  "gearshape.2.fill": ["*", "\u{f08bb}", "*"],
+  "greaterthan.square.fill": ["›", "\u{f018d}", "$"],
+  "hammer.fill": ["#", "\u{f01a7}", "#"],
+  "info.circle.fill": ["?", "\u{f0349}", "?"],
+  "paperplane.fill": ["^", "\u{f14df}", "^"],
+  "play.fill": [">", "\u{f0f1b}", ">"],
+  "plus.circle.fill": ["+", "\u{f0415}", "+"],
+  "questionmark.circle.fill": ["?", "\u{f02d6}", "?"],
+  return: ["»", "\u{f0311}", "<"],
+  scope: ["◊", "\u{f04ce}", "o"],
+  "stop.fill": ["×", "\u{f0425}", "x"],
+  "tag.fill": ["#", "\u{f04fc}", "#"],
+  "trash.fill": ["×", "\u{f0a7a}", "x"],
 };
+const OTHER = { unicode: "·", nerd: "·", ascii: "." };
 
 export function plain(text: string): string {
   return text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
@@ -105,9 +107,8 @@ export function glyph(icon: string | undefined, icons: Look["icons"], label?: st
     const typed = fileGlyph(name, label);
     if (typed) return typed;
   }
-  const found = GLYPHS[icon?.startsWith("brand:") ? "terminal.fill" : (icon?.replace(/^sf:/, "") ?? "")];
   const column = icons === "unicode" ? 0 : icons === "nerd" ? 1 : 2;
-  return found?.[column] ?? (icons === "ascii" ? "-" : "•");
+  return GLYPHS[name]?.[column] ?? OTHER[icons];
 }
 
 function clip(text: string, width: number, ascii: boolean): string {
@@ -144,23 +145,21 @@ export function fit(text: string, width: number, ascii: boolean): string {
   return `${clip(parts.slice(0, at).join("/"), width - Bun.stringWidth(tail) - 1, ascii)}/${tail}`;
 }
 
-const BAR: Record<Look["icons"], string> = { nerd: "▌", unicode: "│", ascii: "|" };
-const RULE = ["─", "-"];
-const DOT = ["·", "."];
-const LEFT = 2;
-const EDGE = 2;
+const CARET: Record<Look["icons"], string> = { nerd: "❯", unicode: "›", ascii: ">" };
+const FRAME: Record<Look["icons"], string> = { nerd: "╭╮╰╯─│", unicode: "┌┐└┘─│", ascii: "++++-|" };
+const WIDEST = 120;
+const EDGE = 3;
 const GAP = 3;
-const MARK = 4;
 const DETAIL_MIN = 12;
-export function badge(look: Pick<Look, "badge" | "icons" | "palette" | "graphics">): [string, number] {
-  const kind = look.badge ?? "logo-name";
-  if (kind === "none") return ["", 0];
+const indentOf = (look: Look) => (look.style === "plain" ? 4 : 3);
+const leadOf = (look: Look) => (look.style === "plain" ? 4 : 6);
+
+export function badge(look: Pick<Look, "icons" | "palette"> & { graphics: Graphics }): [string, number] {
   const colors = look.palette;
   const [chevron, bars] = look.icons === "ascii" ? [">", "="] : look.icons === "unicode" ? ["›", "="] : ["❯", "≡"];
-  const picture = look.icons === "ascii" ? "" : pictureLogo(look.graphics ?? "", colors.badge, colors.logo);
+  const picture = look.icons === "ascii" ? "" : pictureLogo(look.graphics, colors.badge, colors.logo);
   const logo = picture ? `${RESET}${sgr(colors.badge)}${picture}` : `${seg(chevron, colors.badge, "")}${seg(bars, join(colors.badge, colors.logo), "")}`;
-  const parts = kind === "name" ? [seg(" FIGXIT ", colors.badge, "")] : [seg(" ", colors.badge, ""), logo, seg(kind === "logo" ? " " : " FIGXIT ", colors.badge, "")];
-  return [parts.join(""), kind === "name" ? 8 : kind === "logo" ? 4 : 11];
+  return [`${seg(" ", colors.badge, "")}${logo}${seg(" FIGXIT ", colors.badge, "")}`, 11];
 }
 
 const join = (...codes: string[]) => codes.filter(Boolean).join(";");
@@ -182,14 +181,14 @@ const NAMES: Record<Look["icons"], Record<string, string>> = {
   ascii: { tab: "tab", enter: "enter", escape: "esc", up: "Up", down: "Down", left: "Left", right: "Right" },
 };
 
-type Hint = [string, string, Action | "move"];
+type Hint = [string, string, Action];
 
 const keyGroups = (look: Look, caution: boolean): Hint[] => {
   const keys = look.keys ?? DEFAULT_KEYS;
   const first = (action: Action) => keys[action][0];
   const shown = (action: Action, word: string): Hint[] => (first(action) ? [[NAMES[look.icons][first(action)!] ?? first(action)!, word, action]] : []);
-  const moves: Hint[] = first("next") === "down" && first("previous") === "up" ? [[KEYS[look.icons][0], "move", "move"]] : [...shown("next", "next"), ...shown("previous", "previous")];
-  return [...moves, ...shown("insert", "insert"), ...shown("run", look.enter === "insert" || caution ? "insert" : "run"), ...shown("close", "close")];
+  const arrows = first("next") === "down" && first("previous") === "up";
+  return [...(arrows ? [] : [...shown("next", "next"), ...shown("previous", "previous")]), ...shown("run", look.enter === "insert" || caution ? "insert" : "run"), ...shown("insert", "insert"), ...shown("close", "close")];
 };
 
 const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "", ascii: "" };
@@ -202,14 +201,18 @@ function updateMarks(icons: Look["icons"], update: Update): [string, string] {
 
 const counter = (place: Place) => (place.index >= 0 ? `${place.index + 1}/${place.total}` : String(place.total));
 
+function chromeOf(look: Look, air: boolean): number {
+  if (look.style === "card") return 2;
+  return (look.hints ? 1 : 0) + (air ? 2 + (look.palette.panel ? 1 : 0) : 0);
+}
+
 function airy(look: Look): boolean {
-  return look.lines - 1 - (look.hints ? 2 : 1) - 3 >= Math.min(look.rows, 3);
+  return look.style !== "card" && look.lines - 2 - chromeOf(look, true) >= Math.min(look.rows, 3);
 }
 
 export function capacity(look: Look): number {
   if (look.lines < 4 || look.cols < 20) return 0;
-  const chrome = (look.hints ? 2 : 1) + (airy(look) ? 3 : 0);
-  return Math.max(0, Math.min(look.rows, look.lines - 4, look.lines - 1 - chrome));
+  return Math.max(0, Math.min(look.rows, look.lines - 4, look.lines - 2 - chromeOf(look, airy(look))));
 }
 
 export function typedAt(label: string, typed: string | undefined): Set<number> {
@@ -234,96 +237,137 @@ export function typedAt(label: string, typed: string | undefined): Set<number> {
   return next === want.length ? found : new Set();
 }
 
+function closed(text: string, used: number, look: Look, width: number, back: string, cap = ""): string {
+  const colors = look.palette;
+  const panel = sgr(colors.panel);
+  const card = look.style === "card";
+  const last = card ? seg(FRAME[look.icons][5]!, colors.faint, colors.panel) : `${cap || seg(" ", "", colors.panel)}${seg(" ", "", colors.panel)}`;
+  const room = width - used - (card ? 1 : 2);
+  const erase = width < look.cols || !card ? `${ESC}[K` : "";
+  return `${text}${seg(" ".repeat(Math.max(0, room)), "", back)}${last}${RESET}${panel}${erase}${RESET}`;
+}
+
+function opened(look: Look, size: number): string {
+  const colors = look.palette;
+  return look.style === "card" ? seg(FRAME[look.icons][5]!, colors.faint, colors.panel) + seg(" ".repeat(size - 1), "", colors.panel) : seg(" ".repeat(size), "", colors.panel);
+}
+
 function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, width: number, typed?: string): string {
   const ascii = look.icons === "ascii";
   const caution = row.tint === CAUTION;
   const colors = look.palette;
-  const panel = sgr(colors.panel);
-  const back = selected ? colors.band || colors.panel : colors.panel;
-  const mark = glyph(row.icon, look.icons, row.label);
+  const bare = look.style === "plain";
+  const band = selected && !bare ? colors.band : "";
+  const back = band || colors.panel;
+  const round = band.startsWith("48;") && look.style === "icons" && look.icons === "nerd";
+  const caret = selected && !band ? seg(CARET[look.icons], join("1", colors.accent), colors.panel) : "";
   const name = fit(plain(row.label), nameWidth, ascii);
-  const lead = LEFT + 2 + Bun.stringWidth(mark) + 1 + nameWidth;
-  const room = width - EDGE - lead - GAP;
+  const lead = leadOf(look);
+  const note = bare && caution ? "  prod" : "";
+  const room = width - EDGE - lead - nameWidth - GAP - note.length;
   const detail = room >= DETAIL_MIN ? clip(plain(row.detail ?? ""), room, ascii) : "";
   const folder = isFolder(row.icon) && !caution;
   const tone = join(selected ? "1" : "", caution ? colors.danger : folder ? colors.folder : colors.text);
   const hit = folder ? join("1;4", colors.folder) : join("1", caution ? colors.danger : colors.accent);
   const hits = typedAt(name, typed);
   const label = [...name].map((char, at) => seg(char, hits.has(at) ? hit : tone, back)).join("");
-  const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.text : colors.dim);
-  const parts = [
-    seg(" ".repeat(LEFT), "", colors.panel),
-    seg(BAR[look.icons], caution ? colors.danger : selected ? colors.accent : colors.faint, back),
-    seg(" ", "", back),
-    seg(mark, iconTone, back),
-    seg(" ", "", back),
-    label,
-    seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back),
-    detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected ? colors.text : colors.dim, back) : "",
-  ];
-  const used = lead + (detail ? GAP + Bun.stringWidth(detail) : 0);
-  return `${panel}${parts.join("")}${fill(sgr(back), width - used)}`;
+  const mark = glyph(row.icon, look.icons, row.label);
+  const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : mark === OTHER[look.icons] ? colors.faint : colors.dim);
+  const start = bare
+    ? `${opened(look, 2)}${caret || seg(" ", "", back)}${seg(" ", "", back)}`
+    : `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${seg(mark, iconTone, back)}${seg("  ", "", back)}`;
+  const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected ? colors.text : colors.dim, back) : ""}`;
+  const tail = detail ? seg(note, colors.danger, back) : "";
+  const used = lead + nameWidth + (detail ? GAP + Bun.stringWidth(detail) + note.length : 0);
+  if (look.style === "card") return closed(text, used, look, width, back);
+  return closed(text + tail, used + (round ? 1 : 0), look, width, back, `${round ? seg("\ue0b4", asForeground(band), colors.panel) : ""}${seg(" ", "", colors.panel)}`);
+}
+
+function textLine(text: string, look: Look, width: number): string {
+  const indent = indentOf(look);
+  const shown = clip(plain(text), width - indent - EDGE, look.icons === "ascii");
+  return closed(`${opened(look, indent)}${seg(shown, look.palette.dim, look.palette.panel)}`, indent + Bun.stringWidth(shown), look, width, look.palette.panel);
 }
 
 function headingText(row: Row, look: Look, width: number): string {
-  const colors = look.palette;
-  const title = clip(plain(row.label).toUpperCase(), Math.max(0, width - LEFT - EDGE - 2), look.icons === "ascii");
-  const rule = Math.max(0, width - EDGE - LEFT - Bun.stringWidth(title) - 1);
-  const used = LEFT + Bun.stringWidth(title) + 1 + rule;
-  return `${seg(" ".repeat(LEFT), "", colors.panel)}${seg(title, colors.dim, colors.panel)}${seg(" ", "", colors.panel)}${seg(RULE[look.icons === "ascii" ? 1 : 0]!.repeat(rule), colors.faint, colors.panel)}${fill(sgr(colors.panel), width - used)}`;
+  const { dim, faint, panel } = look.palette;
+  const indent = indentOf(look);
+  const room = width - indent - EDGE;
+  const title = clip(plain(row.label).toUpperCase(), room, look.icons === "ascii");
+  const rule = FRAME[look.icons][4]!.repeat(Math.max(0, room - Bun.stringWidth(title) - 1));
+  return closed(`${opened(look, indent)}${seg(title, dim, panel)}${rule ? seg(` ${rule}`, faint, panel) : ""}`, indent + Bun.stringWidth(title) + (rule ? 1 + rule.length : 0), look, width, panel);
 }
 
-function noteLine(look: Look, note: string, width: number): string {
-  const text = clip(plain(note), Math.max(0, width - LEFT - EDGE), look.icons === "ascii");
-  return `${seg(" ".repeat(LEFT), "", look.palette.panel)}${seg(text, look.palette.dim, look.palette.panel)}${fill(sgr(look.palette.panel), width - LEFT - Bun.stringWidth(text))}`;
+type Part = [string, number];
+const NOTHING: Part = ["", 0];
+
+function edgeLine(look: Look, width: number, corners: string, left: Part, right: Part): string {
+  const colors = look.palette;
+  const rule = FRAME[look.icons][4]!;
+  const line = (text: string) => seg(text, colors.faint, colors.panel);
+  const set = ([text, size]: Part): Part => (size ? [`${seg(" ", "", colors.panel)}${text}${seg(" ", "", colors.panel)}`, size + 2] : NOTHING);
+  const [[before, first], [after, second]] = [set(left), set(right)];
+  const middle = line(rule.repeat(Math.max(0, width - 4 - first - second)));
+  return `${line(corners[0]! + rule)}${before}${middle}${after}${line(rule + corners[1]!)}${RESET}${sgr(colors.panel)}${width < look.cols ? `${ESC}[K` : ""}${RESET}`;
 }
 
-function hintText(look: Look, groups: [string, string][]): [string, number] {
+function hintText(look: Look, groups: [string, string][]): Part {
   const colors = look.palette;
-  const panel = colors.panel;
-  const between = look.icons === "nerd" ? "  " : ` ${DOT[look.icons === "ascii" ? 1 : 0]} `;
-  const dot = seg(between, colors.faint, panel);
-  const keyTone = join("1", colors.text);
+  const between = "   ";
   return [
-    groups.map(([key, action]) => `${seg(key, keyTone, panel)}${action ? seg(` ${action}`, colors.dim, panel) : ""}`).join(dot),
-    groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + Bun.stringWidth(action) : 0), 0) + (groups.length - 1) * between.length,
+    groups.map(([key, action]) => `${seg(key, colors.text, colors.panel)}${action ? seg(` ${action}`, colors.dim, colors.panel) : ""}`).join(seg(between, "", colors.panel)),
+    groups.reduce((sum, [key, action]) => sum + Bun.stringWidth(key) + (action ? 1 + Bun.stringWidth(action) : 0), 0) + Math.max(0, groups.length - 1) * between.length,
   ];
 }
 
 export function keyBar(look: Look, groups: [string, string][], width: number): string {
   const panel = look.palette.panel;
-  const [mark, size] = badge(look);
-  const [hints, room] = hintText(look, groups);
-  const fits = size + (size ? 2 : 0) + room <= width;
-  const used = size + (size && fits ? 2 : 0) + (fits ? room : 0);
-  return `${mark}${fits ? `${size ? seg("  ", "", panel) : ""}${hints}` : ""}${fill(sgr(panel), width - used)}`;
+  const [hints, size] = hintText(look, groups);
+  return size <= width ? `${hints}${fill(sgr(panel), width - size)}` : fill(sgr(panel), width);
 }
 
 export function keyName(icons: Look["icons"], key: "move" | "tab" | "enter" | "esc"): string {
   return KEYS[icons][["move", "tab", "enter", "esc"].indexOf(key)]!;
 }
 
+function footerParts(look: Look, place: Place, caution: boolean, fits: (hints: number, mark: number) => boolean): { hints: Part; mark: Part } {
+  const groups = keyGroups(look, caution);
+  const pairs = (list: Hint[], word: (hint: Hint) => string) => hintText(look, list.map((hint): [string, string] => [hint[0], word(hint)]));
+  const runs = groups.filter(([, , action]) => action === "run");
+  const full = pairs(groups, ([, word]) => word);
+  const brief = pairs(groups.filter(([, , action]) => action !== "next" && action !== "previous"), ([, word, action]) => (action === "run" && caution ? word : ""));
+  const last = runs.length ? pairs(runs, ([, word]) => word) : NOTHING;
+  const tone = place.update?.state === "available" ? look.palette.accent : look.palette.dim;
+  const marks = place.update ? updateMarks(look.icons, place.update).map((text): Part => [seg(text, tone, look.palette.panel), Bun.stringWidth(text)]) : null;
+  const forms: [Part, Part][] = marks
+    ? [[full, marks[0]!], [brief, marks[0]!], [brief, marks[1]!], ...(caution ? ([[last, marks[1]!], [brief, NOTHING], [last, NOTHING]] as [Part, Part][]) : ([[NOTHING, marks[1]!]] as [Part, Part][]))]
+    : [[full, NOTHING], [brief, NOTHING], ...(caution ? ([[last, NOTHING]] as [Part, Part][]) : [])];
+  const [hints, mark] = forms.find(([hints, mark]) => fits(hints[1], mark[1])) ?? [NOTHING, NOTHING];
+  return { hints, mark };
+}
+
 export function footer(look: Look, place: Place, caution: boolean, width: number): string {
   const colors = look.palette;
-  const panel = colors.panel;
-  const groups = keyGroups(look, caution);
-  const short = groups.filter(([, , action]) => ["insert", "run", "close"].includes(action)).map(([key, word, action]): [string, string] => [key, action === "run" && caution ? word : ""]);
-  const runs = groups.filter(([, , action]) => action === "run").map(([key, word]): [string, string] => [key, word]);
-  const none: [string, number] = ["", 0];
-  const [full, brief, last] = [hintText(look, groups.map(([key, word]): [string, string] => [key, word])), hintText(look, short), runs.length ? hintText(look, runs) : none];
-  const marks = place.update ? updateMarks(look.icons, place.update) : null;
-  const forms: [string, [string, number]][] = marks
-    ? [[marks[0], full], [marks[0], brief], [marks[1], brief], ...(caution ? ([[marks[1], last], ["", brief], ["", last]] as [string, [string, number]][]) : [[marks[1], none] as [string, [string, number]]]), ["", none]]
-    : [["", full], ["", brief], ...(caution ? [["", last] as [string, [string, number]]] : []), ["", none]];
+  const indent = indentOf(look);
   const count = counter(place);
-  const [shownBadge, badgeWidth] = badge(look);
-  const lead = LEFT + (badgeWidth ? badgeWidth + 2 : 0) + count.length;
-  const fits = ([mark, [, size]]: [string, [string, number]]) => lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (size ? GAP + size : 0) <= width - EDGE;
-  const [mark, [hints, size]] = forms.find(fits) ?? ["", none];
-  const markTone = place.update?.state === "available" ? colors.accent : colors.dim;
-  const used = lead + (mark ? 2 + Bun.stringWidth(mark) : 0) + (hints ? GAP + size : 0);
-  const text = `${seg(" ".repeat(LEFT), "", panel)}${badgeWidth ? shownBadge + seg("  ", "", panel) : ""}${seg(count, colors.text, panel)}${mark ? seg("  ", "", panel) + seg(mark, markTone, panel) : ""}${hints ? seg(" ".repeat(GAP), "", panel) + hints : ""}`;
-  return `${text}${fill(sgr(panel), width - used)}`;
+  const right = (mark: number) => (mark ? mark + 2 : 0) + count.length;
+  const { hints, mark } = footerParts(look, place, caution, (hints, mark) => indent + (hints ? hints + GAP : 0) + right(mark) <= width - EDGE);
+  const space = width - EDGE - indent - hints[1] - right(mark[1]);
+  const text = `${opened(look, indent)}${hints[0]}${seg(" ".repeat(Math.max(0, space)), "", colors.panel)}${mark[1] ? mark[0] + seg("  ", "", colors.panel) : ""}${seg(count, colors.dim, colors.panel)}`;
+  return closed(text, width - EDGE, look, width, colors.panel);
+}
+
+function cardTop(look: Look, place: Place, width: number): string {
+  const colors = look.palette;
+  const count = counter(place);
+  const title = clip(plain(place.title ?? ""), width - count.length - 10, look.icons === "ascii");
+  return edgeLine(look, width, FRAME[look.icons].slice(0, 2), [seg(title, join("1", colors.text), colors.panel), Bun.stringWidth(title)], [seg(count, colors.dim, colors.panel), count.length]);
+}
+
+function cardBottom(look: Look, place: Place, caution: boolean, width: number): string {
+  const taken = (size: number) => (size ? size + 2 : 0);
+  const { hints, mark } = look.hints ? footerParts(look, place, caution, (hints, mark) => 5 + taken(hints) + taken(mark) <= width) : { hints: NOTHING, mark: NOTHING };
+  return edgeLine(look, width, FRAME[look.icons].slice(2, 4), mark, hints);
 }
 
 export function grouped<T extends { group?: string }>(items: T[]): T[] {
@@ -368,19 +412,20 @@ export function windowed(items: Row[], selected: number, top: number, rows: numb
 export function body(lines: Row[], selected: number, place: Place, look: Look): string[] {
   const count = Math.min(lines.length, capacity(look));
   if (count === 0) return [];
-  const width = look.cols;
+  const width = Math.min(look.cols, WIDEST);
   const visible = lines.slice(0, count);
-  const entries = visible.filter((row) => !row.heading);
-  const nameWidth = Math.max(1, Math.min(width - LEFT - MARK - EDGE, Math.max(1, ...entries.map((row) => Bun.stringWidth(plain(row.label))))));
-  const blank = `${sgr(look.palette.panel)}${fill(sgr(look.palette.panel), width)}`;
+  const caution = visible[selected]?.tint === CAUTION;
+  const longest = Math.max(1, ...visible.filter((row) => !row.heading).map((row) => Bun.stringWidth(plain(row.label))));
+  const nameWidth = Math.max(1, Math.min(width - leadOf(look) - EDGE, longest));
+  const rows = visible.map((row, at) => (row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, nameWidth, width, place.typed)));
+  if (place.note) rows.push(textLine(place.note, look, width));
+  if (look.style === "card") return [cardTop(look, place, width), ...rows, cardBottom(look, place, caution, width)];
+  const blank = fill(sgr(look.palette.panel), look.cols);
   const air = airy(look);
-  const out = air ? [blank] : [];
-  for (const [at, row] of visible.entries()) out.push(row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, nameWidth, width, place.typed));
-  if (air && (place.note || look.hints)) out.push(blank);
-  if (place.note) out.push(noteLine(look, place.note, width));
-  if (look.hints) out.push(footer(look, place, visible[selected]?.tint === CAUTION, width));
-  if (air) out.push(blank);
-  return out;
+  if (air && place.note) rows.splice(-1, 0, blank);
+  if (air && look.hints && !place.note) rows.push(blank);
+  if (look.hints) rows.push(footer(look, place, caution, width));
+  return air ? [blank, ...rows, ...(look.palette.panel ? [blank] : [])] : rows;
 }
 
 export function frame(lines: Row[], selected: number, place: Place, look: Look): string {
