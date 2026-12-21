@@ -60,6 +60,14 @@ check_helper() {
   echo "Figxit installs without IDE-style. $note"
 }
 
+terminal() {
+  for fd in 2 1; do
+    name=$(tty <&"$fd" 2>/dev/null) || continue
+    [ "$name" != /dev/tty ] && [ -r "$name" ] && echo "$name" && return
+  done
+  echo /dev/tty
+}
+
 main() {
   base=${FIGXIT_BASE_URL:-https://github.com/en3sis/figxit/releases/latest/download}
   command -v bash >/dev/null || fail "install bash first"
@@ -75,8 +83,9 @@ main() {
   [ -x "$tmp/figxit/bin/figxit-engine" ] || fail "$name holds no figxit/bin/figxit-engine"
   check_helper "$tmp/figxit"
 
-  if [ -z "${FIGXIT_UPDATING:-}" ] && (exec </dev/tty) 2>/dev/null; then
-    bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" </dev/tty
+  keys=$(terminal)
+  if [ -z "${FIGXIT_UPDATING:-}" ] && (exec <"$keys") 2>/dev/null; then
+    bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" <"$keys"
   else
     bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" </dev/null
   fi
