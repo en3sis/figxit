@@ -332,7 +332,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       : state.ignore.open
         ? [[key("move"), "move"], [key("enter"), state.ignore.at === entries(state.ignore.key).length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
         : open
-          ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("esc"), "back"]]
+          ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("enter"), "done"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
   const look: ListLook = { cols: width, lines: height, rows: 4, icons, hints: true, badge: all.badge.value as ListLook["badge"], graphics: color ? screenGraphics() : "", palette: colors, enter: "run" };
   const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
@@ -465,15 +465,15 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
       continue;
     }
     if (key === "interrupt") return { done: state.done, code: 130 };
-    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value")) {
+    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value") || (key === "enter" && (item.kind === "value" || item.kind === "shell"))) {
       state.open = null;
       state.section = Math.min(state.section, sections(deps, state).length - 1);
     } else if (key === "up" || key === "k") state.at = (state.at + selectable.length - 1) % selectable.length;
     else if (key === "down" || key === "j" || key === "tab") state.at = (state.at + 1) % selectable.length;
-    else if (item.kind === "shell" && (key === "space" || key === "enter")) {
+    else if (item.kind === "shell" && key === "space") {
       note(toggleShell(deps, item.shell, command));
       state.shells = detect(deps);
-    } else if (item.kind === "value" && ["left", "right", "h", "l", "enter", "space"].includes(key)) {
+    } else if (item.kind === "value" && ["left", "right", "h", "l", "space"].includes(key)) {
       const values = item.values;
       const step = key === "left" || key === "h" ? -1 : 1;
       const next = values[(values.indexOf(current(item.key)) + step + values.length) % values.length]!;

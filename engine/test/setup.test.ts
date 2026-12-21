@@ -307,6 +307,14 @@ test("Files lists the commands that put files or folders first, and takes only c
   expect(typed.last()).toMatch(/Files\s+exa files first · vim folders first/);
 });
 
+test("arrows change a value and Enter keeps it and goes back to the sections", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const typed = keys("down", "enter", "down", "right", "enter");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = en3sis\n");
+  expect(typed.last()).toMatch(/› Look\s+Inline · en3sis/);
+});
+
 test("rows back on Auto leaves the config without a rows line", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   writeFileSync(join(work, "config"), "rows = 20\n");
