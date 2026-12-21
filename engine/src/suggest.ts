@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { expandCommandWords, type Aliases } from "./aliases";
 import { commandList, settings } from "./config";
 import { ICONS, type Icon } from "./brands";
+import { installedPrograms } from "./figxit";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, type GenContext, type Lookup } from "./generators";
 import type { History, TokenStat } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
@@ -342,6 +343,7 @@ async function complete(
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (!installed || installed(prefix)) && (await loadSpec(prefix)) !== null;
+  const programs = depth === 0 ? await installedPrograms(prefix) : [];
   if (stale()) return EMPTY;
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
@@ -373,6 +375,7 @@ async function complete(
     const pick = (candidate: Candidate) => add({ ...candidate, pick: true });
     const pickValue = (candidate: Candidate) => pick(withHead(candidate, optionHead));
     project.candidates.forEach(pick);
+    for (const program of programs) pick(toCandidate(program, ICONS.command, "command")!);
     emitted?.statics.forEach(pickValue);
     for (const { item, head, filtered } of dynamic) {
       const candidate = toCandidate(item as never, brand, "suggestion");

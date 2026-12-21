@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
-import { FIGXIT_ICONS, FIGXIT_SPECS, PATCHES } from "./figxit";
+import { FIGXIT_ICONS, FIGXIT_SPECS, installedSpec, PATCHES } from "./figxit";
 import { extraSource } from "./extras";
 import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
@@ -113,7 +113,7 @@ export function loadSpec(name: string): Promise<Spec | null> {
 
 function bundledSpec(name: string): Promise<Spec | null> {
   if (!SPEC_NAME.test(name)) return Promise.resolve(null);
-  const hit = modules.get(name);
+  const hit = modules.get(name) ?? installedSpec(name);
   if (hit) return hit;
   const loading = (async () => {
     const extra = extraSource(name);

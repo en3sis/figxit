@@ -39,6 +39,10 @@ History only orders rows: what you ran more often, and more recently, comes firs
 
 A first word from history is a command suggestion only when it runs in this shell: a program on the shell's PATH, an alias, a builtin or a function. A typo such as `cago` never shows. Until the shell has reported its commands, history words are not checked.
 
+## Omarchy's programs
+
+A first word that starts with `omarchy-` lists the installed `omarchy-*` programs, besides those from history. The ones Omarchy hides from `omarchy commands` don't show, but complete their options and values once typed.
+
 ## A complete command
 
 When the word under the cursor is a command that runs in this shell and Figxit knows it, the list opens with a `Run` row for the typed line, selected. Enter runs the line.

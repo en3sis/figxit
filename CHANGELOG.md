@@ -15,6 +15,7 @@
 - `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. See `figxit history`; `history-ignore` keeps lines out.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
+- On Omarchy, `omarchy` and every `omarchy-*` command complete their subcommands, options and values, read from the Omarchy you have installed. Themes, fonts, packages and the like list what is there.
 - `files-first` and `folders-first` set the order of files and folders per command.
 - Subcommands show an icon for what they do, such as add, pull, log or commit, instead of the same icon on every row.
 - Descriptions that only said `folder`, `file` or `subcommand` are gone.

@@ -93,6 +93,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/popup/` | IDE-style only: `index.ts` (the one entry the daemon imports: placing and showing the popup), `geometry.ts` (tmux, herdr, terminal reports), `helper.ts` (the helper client), `launch.ts` (launching the helper). The helper never starts an engine: `figxit start` and the shell do |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
 | `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
+| `engine/src/figxit/omarchy.ts`, `omarchy-args.ts`, `omarchy-values.ts` | The Omarchy spec, built from the installed `omarchy-*` scripts: their headers and usage text, the argument grammar, and the lists of themes, fonts, packages and other values |
 | `engine/test/` | Bun tests. `e2e.ts`, `inline-e2e.ts` and `bundle.ts` are scripts, not `bun test` files |
 | `shell/<shell>/figxit.<shell>` | Entry file each shell sources. It loads `connect`, `cursor` (zsh and bash), `keys`, `bind` and `hooks` |
 | `helper/` | macOS popup helper (SwiftPM) |
@@ -112,6 +113,7 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 - `cd engine && bun run check` type-checks the engine with tsc.
 - `make e2e` runs `engine/test/e2e.ts` for zsh, bash and fish, with and without tmux.
 - To test the inline list end to end in tmux: `cd engine && FIGXIT_E2E_SHELL=zsh bun run test/inline-e2e.ts`, or set `FIGXIT_E2E_SHELL=bash`.
+- `cd engine && bun run test/omarchy.ts`, on an Omarchy machine, compares the Omarchy spec with `omarchy commands --all --json` and the installed scripts. `--extras` lists the options that come only from usage text.
 - `make smoke` builds the app, then tests the bundle and the `figxit` command.
 - `make outside` tests Figxit as a new user gets it, on macOS. It builds a release signed ad hoc, serves it on 127.0.0.1, and runs `curl … | sh` in tmux with an empty temp home. Then it checks setup's keys and screens, the inline list, `figxit update`, `figxit uninstall` and a second install. `make outside-linux` does the same in an `ubuntu:26.04` container. Run both before a preview or a release.
 - `make build` builds `dist/figxit`, and `make install` installs it into `~/.local/lib/figxit` the way `get.sh` does.

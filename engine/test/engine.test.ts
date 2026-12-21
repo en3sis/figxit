@@ -2836,3 +2836,127 @@ describe("a group of short flags", () => {
     expect(await labels("seal -s -ao a.txt -")).toEqual(["-r"]);
   });
 });
+
+describe("Omarchy", () => {
+  const omarchy = (() => {
+    const bin = project({
+      omarchy: [
+        "#!/bin/bash",
+        'GROUP_DESCRIPTIONS[theme]="Theme management"',
+        'GROUP_DESCRIPTIONS[bar]="Bar layout"',
+        "cat <<'EOF'",
+        "Omarchy command center",
+        "",
+        "Common commands:",
+        "  omarchy theme list          List available themes",
+        "",
+        "Discovery:",
+        "  omarchy commands            List all commands",
+        "EOF",
+        "cat <<'EOF'",
+        "  omarchy commands [--all] [--json]",
+        "",
+        "Options:",
+        "  --all       Include hidden commands",
+        "EOF",
+      ].join("\n"),
+      "omarchy-theme-set": "#!/bin/bash\n\n# omarchy:summary=Apply an Omarchy theme.\n# omarchy:args=<theme-name>\n",
+      "omarchy-theme-list": "#!/bin/bash\n\n# omarchy:summary=List available themes\n# omarchy:args=[--folders]\nprintf 'nord\\ntokyo-night\\n'\n",
+      "omarchy-theme-remove": "#!/bin/bash\n# omarchy:summary=Remove a theme\n# omarchy:args=[theme-name]\n",
+      "omarchy-theme-color": "#!/bin/bash\n# omarchy:summary=Print a color\n# omarchy:hidden=true\n# omarchy:args=(--all | --raw)\n",
+      "omarchy-font-set": "#!/bin/bash\n# omarchy:summary=Set the font\n# omarchy:args=<font-name>\n",
+      "omarchy-font-list": "#!/bin/bash\n# omarchy:summary=List fonts\nprintf 'JetBrainsMono Nerd Font\\n'\n",
+      "omarchy-system": "#!/bin/bash\n# omarchy:summary=System controls\n# omarchy:args=<logout|reboot>\n# omarchy:aliases=omarchy logout | omarchy reboot\n",
+      "omarchy-capture-screenshot": "#!/bin/bash\n# omarchy:summary=Take a screenshot\n# omarchy:args=[smart|region] [copy|save]\n# omarchy:aliases=omarchy screenshot\n",
+      "omarchy-menu-share": "#!/bin/bash\n# omarchy:summary=Share files\n# omarchy:group=share\n# omarchy:name=\n# omarchy:args=<clipboard|file> [path...]\n",
+      "omarchy-snapshot": "#!/bin/bash\n# omarchy:summary=Manage snapshots\n# omarchy:args=<create|boot NUMBER|restore [NUMBER|backup|--cancel]>\n",
+      "omarchy-osd": "#!/bin/bash\n# omarchy:summary=Show the display\n# omarchy:args=[-i|--icon <icon>] [--size=<small|large>] [--print|--quiet]\n",
+      "omarchy-bar": [
+        "#!/bin/bash",
+        "# omarchy:summary=Configure the bar",
+        "# omarchy:subcommand=reset \u2014 Return to the built-in bar",
+        "# omarchy:subcommand=on|off [--json] \u2014 Show or hide the bar",
+        "# omarchy:subcommand=put <id> [placement] \u2014 Put a widget on the bar",
+        "cat <<USAGE",
+        "Usage: omarchy bar <command> [args...]",
+        "",
+        "Placement:",
+        "  --section <section>                  Target section: left, center or right",
+        "USAGE",
+      ].join("\n"),
+      "omarchy-native-bridge": "#!/usr/bin/python3\n\"\"\"Bridge.\"\"\"\n",
+    });
+    for (const name of readdirSync(bin)) chmodSync(join(bin, name), 0o755);
+    return bin;
+  })();
+  const vars = { PATH: `${omarchy}:/usr/bin:/bin` };
+  const list = (line: string) => shellEnv.run({ vars, id: omarchy }, () => suggest(line, line.length, "/", new History(), NOW));
+  const labels = async (line: string) => (await list(line))?.items.map((item) => item.label) ?? [];
+  const row = async (line: string, label: string) => (await list(line))?.items.find((item) => item.label === label);
+
+  test("omarchy lists the groups and aliases of the installed Omarchy, common ones first", async () => {
+    expect(await labels("omarchy ")).toEqual(["theme", "bar", "capture", "commands", "font", "logout", "menu", "native", "osd", "reboot", "screenshot", "share", "snapshot", "system"]);
+    expect((await row("omarchy ", "theme"))?.detail).toBe("Theme management");
+  });
+
+  test("a group lists its commands with Omarchy's descriptions, without the hidden ones", async () => {
+    expect(await labels("omarchy theme ")).toEqual(["list", "remove", "set"]);
+    expect((await row("omarchy theme ", "set"))?.detail).toBe("Apply an Omarchy theme");
+    expect((await row("omarchy native ", "bridge"))?.detail).toBe("");
+  });
+
+  test("a hidden command typed in full still completes its options", async () => {
+    expect(await labels("omarchy theme color --")).toEqual(["--all", "--help", "--raw"]);
+  });
+
+  test("theme and font names come from what is installed, with spaces escaped", async () => {
+    expect(await labels("omarchy theme set ")).toEqual(["nord", "tokyo-night"]);
+    expect((await row("omarchy font set ", "JetBrainsMono Nerd Font"))?.insert).toBe("JetBrainsMono\\ Nerd\\ Font ");
+  });
+
+  test("fixed values show in the place they belong", async () => {
+    expect(await labels("omarchy screenshot ")).toEqual(["region", "smart"]);
+    expect((await row("omarchy screenshot ", "region"))?.detail).toBe("");
+    expect(await labels("omarchy capture screenshot smart ")).toEqual(["copy", "save"]);
+    expect(await labels("omarchy snapshot ")).toEqual(["boot", "create", "restore"]);
+    expect(await labels("omarchy snapshot restore ")).toEqual(["backup"]);
+    expect(await labels("omarchy snapshot restore --c")).toEqual(["--cancel"]);
+  });
+
+  test("options show once with their short name, and different options stay apart", async () => {
+    expect(await labels("omarchy osd -")).toEqual(["--help", "--icon", "--print", "--quiet", "--size"]);
+    expect(await labels("omarchy osd -i x -")).toEqual(["--help", "--print", "--quiet", "--size"]);
+    expect(await labels("omarchy osd --size=")).toEqual(["--size=large", "--size=small"]);
+  });
+
+  test("a command's own subcommands and the options in its usage text show", async () => {
+    expect(await labels("omarchy bar ")).toEqual(["off", "on", "put", "reset"]);
+    expect(await labels("omarchy bar off --j")).toEqual(["--json"]);
+    expect((await row("omarchy bar put clock --", "--section"))?.detail).toBe("Target section");
+    expect((await row("omarchy commands --", "--all"))?.detail).toBe("Include hidden commands");
+  });
+
+  test("Enter doesn't run a destructive command from the list", async () => {
+    expect((await row("omarchy theme ", "remove"))?.hold).toBe(true);
+    expect((await row("omarchy ", "reboot"))?.hold).toBe(true);
+    expect((await row("omarchy system ", "reboot"))?.hold).toBe(true);
+    expect((await row("omarchy theme ", "list"))?.hold).toBeUndefined();
+  });
+
+  test("omarchy- lists the installed programs, and each completes its own arguments", async () => {
+    expect(await labels("omarchy-t")).toEqual(["omarchy-theme-set", "omarchy-theme-list", "omarchy-theme-remove"]);
+    expect(await labels("omarchy-theme-set ")).toEqual(["nord", "tokyo-night"]);
+  });
+
+  test("a command added by an Omarchy update shows without a restart", async () => {
+    await labels("omarchy theme ");
+    writeFileSync(join(omarchy, "omarchy-theme-next"), "#!/bin/bash\n# omarchy:summary=Go to the next theme\n");
+    chmodSync(join(omarchy, "omarchy-theme-next"), 0o755);
+    utimesSync(omarchy, new Date(NOW), new Date(NOW));
+    expect(await labels("omarchy theme ")).toContain("next");
+  });
+
+  test("nothing shows where Omarchy isn't installed", async () => {
+    expect(await shellEnv.run({ vars: { PATH: "/usr/bin:/bin" }, id: "none" }, () => suggest("omarchy ", 8, "/", new History(), NOW))).toBeNull();
+  });
+});
