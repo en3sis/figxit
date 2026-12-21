@@ -3,12 +3,12 @@
 [[ -o aliases ]] && typeset -g _figxit_aliased=1
 setopt noaliases
 figxit() {
-  if [[ -n $FIGXIT_APP ]]; then
-    "$FIGXIT_APP/Contents/MacOS/figxit-engine" "$@"
+  if [[ -n $FIGXIT_ROOT ]]; then
+    "$FIGXIT_ROOT/bin/figxit-engine" "$@"
   elif [[ -f $FIGXIT_HOME/engine/src/main.ts ]] && (( $+commands[bun] )); then
     bun run "$FIGXIT_HOME/engine/src/main.ts" "$@"
   else
-    "$FIGXIT_HOME/dist/Figxit.app/Contents/MacOS/figxit-engine" "$@"
+    "$FIGXIT_HOME/dist/figxit/bin/figxit-engine" "$@"
   fi
 }
 (( $+_figxit_aliased )) && setopt aliases

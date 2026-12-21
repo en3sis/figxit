@@ -25,18 +25,23 @@ export function selfCommand(main = Bun.main, runtime = process.execPath): string
   return main.startsWith("/$bunfs/") ? [runtime] : [runtime, main];
 }
 
-export function bundlePath(): string | null {
-  return /^(.+\.app)\/Contents\/MacOS\//.exec(selfPath())?.[1] ?? null;
+export const HELPER_APP = "FigxitHelper.app";
+
+export function ownRoot(path = selfPath()): string | null {
+  return /^(.+)\/bin\/figxit-engine$/.exec(path)?.[1] ?? null;
 }
 
-export function appPath(): string | null {
-  const candidates = [
-    process.env.FIGXIT_APP,
-    bundlePath(),
-    join(dirname(selfPath()), "Figxit.app"),
-    join(import.meta.dir, "../../dist/Figxit.app"),
-  ];
-  return candidates.find((path) => path && existsSync(path)) ?? null;
+export function oldBundle(path = selfPath()): string | null {
+  return /^(.+\.app)\/Contents\/MacOS\//.exec(path)?.[1] ?? null;
+}
+
+export function installRoot(): string | null {
+  const candidates = [process.env.FIGXIT_ROOT, ownRoot(), join(import.meta.dir, "../../dist/figxit")];
+  return candidates.find((path) => path && existsSync(join(path, "share"))) ?? null;
+}
+
+export function helperPath(root: string, platform = process.platform): string {
+  return platform === "darwin" ? join(root, HELPER_APP) : join(root, "bin/figxit-helper");
 }
 
 export function configDir(): string {
@@ -291,7 +296,7 @@ export function specsDir(): string | null {
   if (process.env.FIGXIT_SPECS === "off") return null;
   const candidates = [
     process.env.FIGXIT_SPECS,
-    join(dirname(selfPath()), "../Resources/specs"),
+    join(dirname(selfPath()), "../share/specs"),
     join(import.meta.dir, "../node_modules/@withfig/autocomplete/build"),
   ];
   return candidates.find((path) => path && existsSync(join(path, "index.js"))) ?? null;

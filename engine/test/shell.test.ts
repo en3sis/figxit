@@ -350,7 +350,7 @@ describe("focus reports", () => {
       FIGXIT_USER_SPECS: join(dir, "specs"),
     };
     delete env.FIGXIT_SPECS;
-    delete env.FIGXIT_APP;
+    delete env.FIGXIT_ROOT;
     daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
     for (const stop = performance.now() + 15000; !existsSync(engineSock) && performance.now() < stop; ) await Bun.sleep(10);
   }
@@ -4548,12 +4548,12 @@ describe("zsh with the engine", () => {
   }, 60000);
 });
 
-describe("zsh launching the app", () => {
+describe("zsh launching the engine", () => {
   const shim = join(work, "launch-bin");
   const zdot = join(work, "launch-zdot");
   mkdirSync(shim);
   mkdirSync(zdot);
-  const launched = join(work, "Fake.app/Contents/MacOS/figxit-engine");
+  const launched = join(work, "fake/bin/figxit-engine");
   mkdirSync(dirname(launched), { recursive: true });
   writeFileSync(launched, '#!/bin/sh\necho "start $*" >> "$OPEN_LOG"\nsleep 5\necho end >> "$OPEN_LOG"\n', { mode: 0o755 });
   writeFileSync(join(zdot, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
@@ -4569,13 +4569,13 @@ describe("zsh launching the app", () => {
     writeFileSync(
       script,
       [
-        `typeset -g _figxit_sock=${join(state, folder, "engine.sock")} _figxit_fd= FIGXIT_APP=${state}/Fake.app`,
+        `typeset -g _figxit_sock=${join(state, folder, "engine.sock")} _figxit_fd= FIGXIT_ROOT=${state}/fake`,
         "typeset -gi _figxit_retry=0 _figxit_relaunch=0 _figxit_delay=3 up=0",
         body("shell/zsh/connect.zsh", "_figxit_launch"),
         "zsocket() { (( up )) && REPLY=7 }",
         "zle() { : }",
         "_figxit_send() { : }",
-        `function ${state}/Fake.app/Contents/MacOS/figxit-engine { [[ $1 == start ]] && print -r -- $EPOCHSECONDS >> ${log} }`,
+        `function ${state}/fake/bin/figxit-engine { [[ $1 == start ]] && print -r -- $EPOCHSECONDS >> ${log} }`,
         body("shell/zsh/connect.zsh", "_figxit_start"),
         body("shell/zsh/connect.zsh", "_figxit_connect"),
         ...steps(state),
@@ -4619,7 +4619,7 @@ describe("zsh launching the app", () => {
     let out = "";
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: work,
-      env: { PATH: `${shim}:/usr/bin:/bin`, HOME: work, ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_APP: join(work, "Fake.app"), OPEN_LOG: log, TERM: "xterm", LANG: "en_US.UTF-8" },
+      env: { PATH: `${shim}:/usr/bin:/bin`, HOME: work, ZDOTDIR: zdot, FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_ROOT: join(work, "fake"), OPEN_LOG: log, TERM: "xterm", LANG: "en_US.UTF-8" },
       terminal: { cols: 120, rows: 35, data: (_terminal, data) => (out += Buffer.from(data).toString("latin1")) },
     });
     return {

@@ -7,26 +7,26 @@ import { figxit } from "../src/figxit/figxit";
 import { pinnedEnv } from "./env";
 
 const cli = join(import.meta.dir, "../src/main.ts");
-const launcher = [process.execPath, "-e", `import { launchApp } from ${JSON.stringify(join(import.meta.dir, "../src/popup/launch.ts"))}; process.exit(await launchApp(process.env.FIGXIT_APP));`];
+const launcher = [process.execPath, "-e", `import { launchHelper } from ${JSON.stringify(join(import.meta.dir, "../src/popup/launch.ts"))}; process.exit(await launchHelper(process.env.FIGXIT_ROOT));`];
 const fish = Bun.which("fish");
 
-test("the helper app is launched in the background and its exit code comes back", () => {
+test("the IDE-style helper is launched in the background and its exit code comes back", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-open-"));
   try {
-    const app = join(work, "App With Spaces.app");
+    const root = join(work, "Folder With Spaces");
     const args = join(work, "args");
-    mkdirSync(app);
+    mkdirSync(root);
     const darwin = process.platform === "darwin";
-    const helper = join(app, "Contents/MacOS/figxit-helper");
+    const helper = join(root, "bin/figxit-helper");
     if (!darwin) {
       mkdirSync(dirname(helper), { recursive: true });
       writeFileSync(helper, "", { mode: 0o755 });
     }
-    const expected = darwin ? `-g\n${app}\n` : `-f\n${helper}\n`;
+    const expected = darwin ? `-g\n${root}/FigxitHelper.app\n` : `-f\n${helper}\n`;
     writeFileSync(join(work, darwin ? "open" : "setsid"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$OPEN_ARGS"\nexit "$OPEN_EXIT"\n', { mode: 0o755 });
     for (const code of [0, 1]) {
       const result = Bun.spawnSync(launcher, {
-        env: { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: work, OPEN_ARGS: args, OPEN_EXIT: String(code) },
+        env: { ...process.env, FIGXIT_ROOT: root, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: work, OPEN_ARGS: args, OPEN_EXIT: String(code) },
         stdout: "pipe", stderr: "pipe",
       });
       expect(result.stderr.toString()).toBe("");
@@ -41,8 +41,8 @@ test("the helper app is launched in the background and its exit code comes back"
 test.skipIf(process.platform === "darwin")("on Linux the helper starts as a user service, or else in a session of its own from /", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-launch-"));
   try {
-    const app = join(work, "Figxit.app");
-    const helper = join(app, "Contents/MacOS/figxit-helper");
+    const root = join(work, "figxit");
+    const helper = join(root, "bin/figxit-helper");
     const bin = join(work, "bin");
     mkdirSync(dirname(helper), { recursive: true });
     mkdirSync(bin);
@@ -52,7 +52,7 @@ test.skipIf(process.platform === "darwin")("on Linux the helper starts as a user
     const open = (unitExit: number) => {
       rmSync(join(work, "unit"), { force: true });
       rmSync(join(work, "setsid"), { force: true });
-      const env: Record<string, string | undefined> = { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work, UNIT_EXIT: String(unitExit) };
+      const env: Record<string, string | undefined> = { ...process.env, FIGXIT_ROOT: root, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work, UNIT_EXIT: String(unitExit) };
       env.WAYLAND_DISPLAY = "wayland-test";
       delete env.DISPLAY;
       return Bun.spawnSync(launcher, { env, cwd: work, stdout: "pipe", stderr: "pipe" }).exitCode;
@@ -80,8 +80,8 @@ test.skipIf(process.platform === "darwin")("on Linux the helper starts as a user
 test.skipIf(process.platform === "darwin")("on Linux a helper service that is still quitting is waited for, not started beside it", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-launch-"));
   try {
-    const app = join(work, "Figxit.app");
-    const helper = join(app, "Contents/MacOS/figxit-helper");
+    const root = join(work, "figxit");
+    const helper = join(root, "bin/figxit-helper");
     const bin = join(work, "bin");
     mkdirSync(dirname(helper), { recursive: true });
     mkdirSync(bin);
@@ -89,7 +89,7 @@ test.skipIf(process.platform === "darwin")("on Linux a helper service that is st
     writeFileSync(join(bin, "systemd-run"), '#!/bin/sh\necho run >> "$WORK/runs"\n[ -e "$WORK/b" ] && exit 0\n[ -e "$WORK/a" ] && : > "$WORK/b"\n: > "$WORK/a"\nexit 1\n', { mode: 0o755 });
     writeFileSync(join(bin, "systemctl"), "#!/bin/sh\necho loaded\n", { mode: 0o755 });
     writeFileSync(join(bin, "setsid"), '#!/bin/sh\necho started > "$WORK/setsid"\n', { mode: 0o755 });
-    const env = { ...process.env, FIGXIT_APP: app, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work };
+    const env = { ...process.env, FIGXIT_ROOT: root, FIGXIT_HELPER_SOCK: join(work, "none.sock"), PATH: bin, WORK: work };
     const result = Bun.spawnSync(launcher, { env, cwd: work, stdout: "pipe", stderr: "pipe" });
 
     expect(result.exitCode).toBe(0);
@@ -99,13 +99,13 @@ test.skipIf(process.platform === "darwin")("on Linux a helper service that is st
     rmSync(work, { recursive: true, force: true });
   }
 });
-test("init quotes the app path, so the shell runs nothing from the folder name", () => {
+test("init quotes the install path, so the shell runs nothing from the folder name", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-init-"));
   try {
-    const app = join(work, "Jo's \"Apps\" $(touch ran) `touch ran` \\' $HOME", "Figxit.app");
+    const root = join(work, "Jo's \"Apps\" $(touch ran) `touch ran` \\' $HOME", "figxit");
     for (const shell of ["zsh", "bash", "fish"]) {
-      mkdirSync(join(app, "Contents/Resources/shell", shell), { recursive: true });
-      writeFileSync(join(app, "Contents/Resources/shell", shell, `figxit.${shell}`), 'echo "app=$FIGXIT_APP"\n');
+      mkdirSync(join(root, "share/shell", shell), { recursive: true });
+      writeFileSync(join(root, "share/shell", shell, `figxit.${shell}`), 'echo "root=$FIGXIT_ROOT"\n');
     }
     const runs: [string, string[]][] = [
       ["zsh", ["/bin/zsh", "-f", "-c"]],
@@ -116,10 +116,10 @@ test("init quotes the app path, so the shell runs nothing from the folder name",
       const script = shell === "fish" ? '"$FX_BUN" "$FX_CLI" init fish | source; echo after' : `eval "$("$FX_BUN" "$FX_CLI" init ${shell})"; echo after`;
       const result = Bun.spawnSync([...run, script], {
         cwd: work,
-        env: { HOME: work, PATH: "/usr/bin:/bin", FIGXIT_APP: app, FX_BUN: process.execPath, FX_CLI: cli },
+        env: { HOME: work, PATH: "/usr/bin:/bin", FIGXIT_ROOT: root, FX_BUN: process.execPath, FX_CLI: cli },
         stdout: "pipe", stderr: "pipe",
       });
-      expect(`${shell}: ${result.stdout}`).toBe(`${shell}: app=${app}\nafter\n`);
+      expect(`${shell}: ${result.stdout}`).toBe(`${shell}: root=${root}\nafter\n`);
     }
     expect(existsSync(join(work, "ran"))).toBe(false);
   } finally {
@@ -212,7 +212,7 @@ test("doctor stops waiting for a slow ~/.zshenv after 2 seconds", () => {
 test("doctor says when zsh's line points to a missing Figxit", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-rc-"));
   try {
-    const engine = join(work, "gone/Figxit.app/Contents/MacOS/figxit-engine");
+    const engine = join(work, "gone/figxit/bin/figxit-engine");
     writeFileSync(join(work, ".zshrc"), `eval "$('${engine}' init zsh)"\n`);
     const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
       env: { HOME: work, PATH: process.env.PATH ?? "/usr/bin:/bin", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
@@ -253,14 +253,15 @@ test("doctor says when the state folder can't be created and when a socket path 
   }
 });
 
-test.skipIf(!Bun.which("make"))("make stop matches only the helper and engine of this checkout's dist/Figxit.app", () => {
+test.skipIf(!Bun.which("make"))("make stop matches only the helper and engine of this checkout's dist/figxit", () => {
   const root = realpathSync(join(import.meta.dir, "../.."));
   const printed = Bun.spawnSync(["make", "-n", "-C", root, "stop"], { stdout: "pipe", stderr: "pipe" }).stdout.toString();
   expect(printed).not.toContain("pkill -x");
   const pattern = new RegExp(/pkill -f "([^"]+)"/.exec(printed)?.[1] ?? "^$");
-  const app = `${root}/dist/Figxit.app/Contents/MacOS`;
-  expect([`${app}/figxit-helper`, `${app}/figxit-engine daemon`, `${app}/figxit-engine bridge`].every((line) => pattern.test(line))).toBe(true);
-  for (const line of ["/Applications/Figxit.app/Contents/MacOS/figxit-helper", "/Applications/Figxit.app/Contents/MacOS/figxit-engine bridge", `${app}/figxit-engine-old daemon`, `/x${app}/figxit-helper`]) {
+  const dist = `${root}/dist/figxit`;
+  const helper = `${dist}/FigxitHelper.app/Contents/MacOS/figxit-helper`;
+  expect([helper, `${dist}/bin/figxit-engine daemon`, `${dist}/bin/figxit-engine bridge`].every((line) => pattern.test(line))).toBe(true);
+  for (const line of ["/Users/me/.local/lib/figxit/FigxitHelper.app/Contents/MacOS/figxit-helper", "/Users/me/.local/lib/figxit/bin/figxit-engine bridge", `${dist}/bin/figxit-engine-old daemon`, `/x${helper}`]) {
     expect(pattern.test(line)).toBe(false);
   }
 });
@@ -387,7 +388,7 @@ test("stop with a helper that does not answer quit: exits 1 and says so", async 
   try {
     const result = await stop(work);
     expect([result.code, result.out]).toEqual([1, ""]);
-    expect(result.err).toContain("the IDE-style app did not answer");
+    expect(result.err).toContain("the IDE-style helper did not answer");
   } finally {
     helper.stop(true);
     rmSync(work, { recursive: true, force: true });
@@ -405,7 +406,7 @@ test.skipIf(!python)("stop with a helper that never accepts the connection: exit
     await (listener.stdout as ReadableStream<Uint8Array>).getReader().read();
     const result = await stop(work);
     expect([result.code, result.out]).toEqual([1, ""]);
-    expect(result.err).toContain("the IDE-style app did not answer");
+    expect(result.err).toContain("the IDE-style helper did not answer");
   } finally {
     listener.kill();
     rmSync(work, { recursive: true, force: true });
@@ -489,9 +490,10 @@ test("stop with a helper that quits and an engine that keeps running: exits 1 an
 test("doctor exits 1 when the helper and the engine are down, and --json still exits 0", () => {
   const work = mkdtempSync("/tmp/fx");
   try {
-    const env = { ...pinnedEnv(work), FIGXIT_APP: work, FIGXIT_HELPER_SOCK: join(work, "h.sock"), FIGXIT_SOCK: join(work, "e.sock") };
+    mkdirSync(join(work, "share"));
+    const env = { ...pinnedEnv(work), FIGXIT_ROOT: work, FIGXIT_HELPER_SOCK: join(work, "h.sock"), FIGXIT_SOCK: join(work, "e.sock") };
     const plain = Bun.spawnSync([process.execPath, cli, "doctor"], { env, stdout: "pipe", stderr: "pipe" });
-    expect(plain.stdout.toString()).toMatch(/^• app +~$/m);
+    expect(plain.stdout.toString()).toMatch(/^• install +~$/m);
     expect(plain.stdout.toString()).toMatch(/^! popup helper +not running +figxit start$/m);
     expect(plain.exitCode).toBe(1);
     expect(Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
@@ -589,7 +591,7 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
 test("init refuses a shell name that only Object.prototype has", async () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
   try {
-    const env = { ...pinnedEnv(work), FIGXIT_APP: work };
+    const env = { ...pinnedEnv(work), FIGXIT_ROOT: work };
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
       expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 2, stderr: "figxit init: missing shell, use zsh, bash or fish. Run figxit init zsh\n" });
     }
@@ -639,12 +641,12 @@ test("doctor counts no connected shell as a problem only after a shell has conne
   }
 }, 30000);
 
-test("start with ui = inline starts only the engine and leaves the app closed", () => {
+test("start with ui = inline starts only the engine and leaves the helper closed", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-start-"));
   try {
     const opened = join(work, "opened");
     writeFileSync(join(work, "open"), `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
-    const env = { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_APP: join(work, "Figxit.app"), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), PATH: `${work}:${process.env.PATH}` };
+    const env = { ...pinnedEnv(work), FIGXIT_UI: "inline", FIGXIT_ROOT: join(work, "figxit"), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), PATH: `${work}:${process.env.PATH}` };
     const start = Bun.spawnSync([process.execPath, cli, "start"], { env, stdout: "pipe", stderr: "pipe" });
     expect(start.stdout.toString()).toBe("• Started Figxit\n");
     expect(existsSync(opened)).toBe(false);
@@ -696,7 +698,7 @@ test("doctor right after setup says the shell is set up and a new terminal loads
     writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
     writeFileSync(join(work, ".bashrc"), 'eval "$(figxit init bash)"\n');
     const env = { ...pinnedEnv(work), SHELL: "/bin/zsh", ZDOTDIR: work, FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") };
-    delete (env as Record<string, string | undefined>).FIGXIT_APP;
+    delete (env as Record<string, string | undefined>).FIGXIT_ROOT;
     const rows: { level: string; name: string; detail: string }[] = JSON.parse(Bun.spawnSync([process.execPath, cli, "doctor", "--json"], { env, stdout: "pipe" }).stdout.toString());
     expect(rows.find((row) => row.name === "this terminal")).toEqual({ level: "ok", name: "this terminal", detail: "loads in a new terminal" });
   } finally {
@@ -721,8 +723,8 @@ test("doctor names the desktop the helper reports", async () => {
   }
 }, 30000);
 
-test("init from a source checkout loads that checkout's shell scripts, not a built app", () => {
-  const env = { ...process.env, FIGXIT_APP: join(import.meta.dir, "../../dist/Figxit.app"), FIGXIT_CONFIG: "/dev/null", FIGXIT_SYSTEM_CONFIG: "/dev/null" };
+test("init from a source checkout loads that checkout's shell scripts, not a build", () => {
+  const env = { ...process.env, FIGXIT_ROOT: join(import.meta.dir, "../../dist/figxit"), FIGXIT_CONFIG: "/dev/null", FIGXIT_SYSTEM_CONFIG: "/dev/null" };
   const child = Bun.spawnSync([process.execPath, cli, "init", "zsh"], { env, stdout: "pipe" });
-  expect(child.stdout.toString()).toBe(`unset FIGXIT_APP\ntypeset -gA _figxit_keys=($'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\t' figxit-tab $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\nsource '${join(import.meta.dir, "../../shell/zsh/figxit.zsh")}'\n`);
+  expect(child.stdout.toString()).toBe(`unset FIGXIT_ROOT\ntypeset -gA _figxit_keys=($'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\t' figxit-tab $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\nsource '${join(import.meta.dir, "../../shell/zsh/figxit.zsh")}'\n`);
 });

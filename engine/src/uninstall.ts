@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as say from "./say";
 import { restart } from "./lifecycle";
-import { bundlePath, configDir, ENGINE_SOCK, HISTORY_DB, tilde } from "./paths";
+import { configDir, ENGINE_SOCK, helperPath, HISTORY_DB, ownRoot, tilde } from "./paths";
 import { setupsIn } from "./shells";
 import { install } from "./update";
 
@@ -42,15 +42,16 @@ function linuxSteps(): Step[] {
     .map((path) => ({ text: `Delete ${tilde(path)}`, run: () => (rmSync(path, { recursive: true, force: true }), null) }));
 }
 
-export function steps(app = bundlePath(), kind = install(), platform = process.platform, purge = false): Step[] {
+export function steps(root = ownRoot(), kind = install(), platform = process.platform, purge = false): Step[] {
   const all: Step[] = [];
-  if (app && platform === "darwin") {
+  const helper = root && platform === "darwin" ? join(helperPath(root, platform), "Contents/MacOS/figxit-helper") : null;
+  if (helper && existsSync(helper)) {
     all.push({
-      text: "Clear the old app's input method, login item and settings",
-      run: async () => ((await Bun.spawn([join(app, "Contents/MacOS/figxit-helper"), "uninstall"], { stdio: ["ignore", "ignore", "ignore"] }).exited) === 0 ? null : "the app could not clear its settings"),
+      text: "Clear the IDE-style helper's input method, login item and settings",
+      run: async () => ((await Bun.spawn([helper, "uninstall"], { stdio: ["ignore", "ignore", "ignore"] }).exited) === 0 ? null : "the helper could not clear its settings"),
     });
   }
-  all.push({ text: "Stop the engine and the IDE-style app", run: restart });
+  all.push({ text: "Stop the engine and the IDE-style helper", run: restart });
   all.push(...shellSteps());
   const state = dirname(ENGINE_SOCK);
   if (existsSync(state)) {
@@ -58,17 +59,12 @@ export function steps(app = bundlePath(), kind = install(), platform = process.p
     const text = kept.length > 0 ? `Delete ${tilde(state)}, except ${basename(HISTORY_DB)}` : `Delete ${tilde(state)}`;
     all.push({ text, run: () => (kept.length > 0 ? clearExcept(state, kept) : rmSync(state, { recursive: true, force: true }), null) });
   }
-  const installer = app && platform !== "darwin" && kind === "own" ? join(app, "Contents/Resources/install.sh") : null;
+  const installer = root && kind === "own" ? join(root, "share/install.sh") : null;
   if (installer && existsSync(installer)) {
-    all.push({ text: `Run ${tilde(installer)} --uninstall`, run: async () => ((await Bun.spawn(["bash", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
+    all.push({ text: `Delete ${tilde(root!)} and the figxit link`, run: async () => ((await Bun.spawn(["bash", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
     return all;
   }
   if (platform !== "darwin") all.push(...linuxSteps());
-  if (app && kind === "cask") {
-    all.push({ text: "Run brew uninstall --cask figxit", run: async () => ((await Bun.spawn(["brew", "uninstall", "--cask", "figxit"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "brew uninstall --cask figxit failed") });
-  } else if (app && kind === "own") {
-    all.push({ text: `Delete ${tilde(app)}`, run: () => (rmSync(app, { recursive: true, force: true }), null) });
-  }
   return all;
 }
 

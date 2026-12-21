@@ -35,7 +35,7 @@ stop_helper() {
   if [ -n "$helper" ]; then
     kill "$helper" 2>/dev/null || true
   elif [ "$(uname)" = Darwin ]; then
-    pkill -f "^$root/$APP/Contents/MacOS/figxit-helper" || true
+    pkill -f "^$root/$HELPER/Contents/MacOS/figxit-helper" || true
   fi
 }
 trap '[ -n "$kept" ] || rm -f "$state/stopped" || true; stop_helper; exit 0' INT TERM EXIT
@@ -46,7 +46,7 @@ if [ "$ui" = ide ]; then
     for name in FIGXIT_SOCK FIGXIT_HELPER_SOCK; do
       [ -z "${!name:-}" ] || env+=(--env "$name=${!name}")
     done
-    open -g -n ${env[@]+"${env[@]}"} "$APP"
+    open -g -n ${env[@]+"${env[@]}"} "$HELPER"
   else
     FIGXIT_DEBUG=1 "$build/figxit-helper" 2>"$state/helper.log" &
     helper=$!

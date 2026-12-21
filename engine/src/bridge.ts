@@ -342,7 +342,7 @@ function stopped(dir: string): boolean {
   }
 }
 
-export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void, open = (app: string) => spawn([join(app, "Contents/MacOS/figxit-engine"), "start"])) {
+export function launcher(sock: string, env: Record<string, string | undefined>, spawn: (command: string[]) => void, open = (root: string) => spawn([join(root, "bin/figxit-engine"), "start"])) {
   let at = 0;
   let wait = RETRY_MS;
   return {
@@ -351,10 +351,10 @@ export function launcher(sock: string, env: Record<string, string | undefined>, 
       at = now + wait;
       wait = Math.min(wait * 2, LAUNCH_MS);
       const home = env.FIGXIT_HOME;
-      if (env.FIGXIT_APP) open(env.FIGXIT_APP);
+      if (env.FIGXIT_ROOT) open(env.FIGXIT_ROOT);
       else if (!env.FIGXIT_AUTOSTART) return;
       else if (env.FIGXIT_ENGINE) spawn(["sh", "-c", `${env.FIGXIT_ENGINE} >/dev/null 2>&1 &`]);
-      else if (home && existsSync(join(home, "dist/Figxit.app"))) open(join(home, "dist/Figxit.app"));
+      else if (home && existsSync(join(home, "dist/figxit"))) open(join(home, "dist/figxit"));
     },
     connected() {
       at = 0;

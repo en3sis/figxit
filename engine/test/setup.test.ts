@@ -28,7 +28,7 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   const result = run(work, ["--shell", shells, "--ui", "popup", "--yes"]);
   await Bun.sleep(200);
   helper.stop(true);
-  expect(result.out).toContain("• Started the IDE-style app");
+  expect(result.out).toContain("• Started the IDE-style helper");
   if (process.platform === "darwin") {
     expect(told).toContain('{"cmd":"access"}');
   } else expect(told).not.toContain("access");
@@ -86,10 +86,10 @@ test("a line that points to a missing figxit is replaced in place", () => {
 
 test("with no figxit on PATH, setup writes the absolute command it runs from, and keeps it on a second run", () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
-  const app = temp(mkdtempSync(join(tmpdir(), "figxit-app-")));
-  mkdirSync(join(app, "Figxit.app/Contents/Resources/shell/zsh"), { recursive: true });
-  writeFileSync(join(app, "Figxit.app/Contents/Resources/shell/zsh/figxit.zsh"), "");
-  const withApp = { FIGXIT_APP: join(app, "Figxit.app") };
+  const root = temp(mkdtempSync(join(tmpdir(), "figxit-root-")));
+  mkdirSync(join(root, "share/shell/zsh"), { recursive: true });
+  writeFileSync(join(root, "share/shell/zsh/figxit.zsh"), "");
+  const withApp = { FIGXIT_ROOT: root };
   const result = run(work, ["--shell", "zsh", "--yes"], false, withApp);
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
@@ -375,7 +375,7 @@ test("rows back on Auto leaves the config without a rows line", async () => {
 test("with IDE-style, a helper that does not start shows as a thing to fix on its section", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   writeFileSync(join(work, "config"), "ui = popup\n");
-  const failing = { ...deps(), prepare: async () => "Figxit.app was not found, so the popup helper was not started", accessAllowed: async () => true };
+  const failing = { ...deps(), prepare: async () => "the IDE-style helper is not installed. Run figxit update", accessAllowed: async () => true };
   const typed = keys("up", "enter");
   await setup([], failing, typed.io);
   expect(typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")).toMatch(/IDE-style\s+! App not running/);
@@ -429,7 +429,7 @@ test("--yes refuses a login shell that is too old and writes nothing", async () 
 });
 
 test("when the init command fails, setup refuses and writes nothing", async () => {
-  const failing = { ...deps(), initFails: () => "Figxit.app with its shell files was not found" };
+  const failing = { ...deps(), initFails: () => "the shell files were not found" };
   expect(await setup(["--shell", "zsh", "--yes"], failing)).toBe(1);
   expect(readdirSync(work)).toEqual([]);
 });
@@ -450,12 +450,12 @@ test("IDE-style names what it needs only where it needs it, and its steps show i
 
 test.skipIf(process.platform === "darwin")("on Linux without the helper, choosing IDE-style names the missing packages at once", () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-setup-")));
-  const app = join(work, "Figxit.app");
-  mkdirSync(join(app, "Contents/Resources"), { recursive: true });
+  const root = join(work, "figxit");
+  mkdirSync(join(root, "share"), { recursive: true });
   const note = "IDE-style needs packages this system does not have. Run sudo apt install cmake, then run helper-linux/install.sh again.";
-  writeFileSync(join(app, "Contents/Resources/helper-missing"), `${note}\n`);
+  writeFileSync(join(root, "share/helper-missing"), `${note}\n`);
   const started = Date.now();
-  const result = run(work, ["--shell", "zsh", "--ui", "popup", "--yes"], true, { FIGXIT_APP: app });
+  const result = run(work, ["--shell", "zsh", "--ui", "ide", "--yes"], true, { FIGXIT_ROOT: root });
   expect(Date.now() - started).toBeLessThan(3000);
   expect(result.err).toBe(`figxit setup: ${note}\n`);
 });

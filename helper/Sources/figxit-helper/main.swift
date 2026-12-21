@@ -21,6 +21,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.caret = caret
     }
 
+    static func moveToInstall() -> Bool {
+        guard let payload = Bundle.main.resourceURL?.appendingPathComponent("figxit/bin/figxit-engine"),
+              FileManager.default.isExecutableFile(atPath: payload.path),
+              let engine = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("figxit-engine")
+        else { return false }
+        let start = Process()
+        start.executableURL = engine
+        start.arguments = ["start"]
+        start.standardInput = FileHandle.nullDevice
+        start.standardOutput = FileHandle.nullDevice
+        start.standardError = FileHandle.nullDevice
+        try? start.run()
+        start.waitUntilExit()
+        return true
+    }
+
     static var socketPath: String {
         if let override = ProcessInfo.processInfo.environment["FIGXIT_HELPER_SOCK"] { return override }
         return NSHomeDirectory() + "/.local/state/figxit/helper.sock"
@@ -28,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) { try? SMAppService.mainApp.unregister() }
+        if Self.moveToInstall() { exit(0) }
         let server = SocketServer(path: Self.socketPath, handler: { [weak self] in self?.handle($0, from: $1) }, closed: { [weak self] in self?.closed($0) })
         switch server.start() {
         case .listening:

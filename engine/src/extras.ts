@@ -52,7 +52,7 @@ function valid(entry: any): entry is Extra {
 }
 
 export function manifest(): Record<string, Extra> {
-  const path = process.env.FIGXIT_EXTRAS_MANIFEST ?? join(dirname(selfPath()), "../Resources/extras.json");
+  const path = process.env.FIGXIT_EXTRAS_MANIFEST ?? join(dirname(selfPath()), "../share/extras.json");
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
     return Object.fromEntries(Object.entries(parsed).filter(([name, entry]) => Object.hasOwn(EXTRAS, name) && valid(entry))) as Record<string, Extra>;

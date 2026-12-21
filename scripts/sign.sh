@@ -8,13 +8,14 @@ sign() {
   codesign --force $flags --sign "$SIGN_ID" "$@"
 }
 
-engine=$APP/Contents/MacOS/figxit-engine
-
+engine=$ROOT/bin/figxit-engine
 if [ -f "$engine" ]; then
   sign --entitlements helper/engine.entitlements "$engine"
 fi
-input="$APP/Contents/Library/Input Methods/FigxitInput.app"
+input="$HELPER/Contents/Library/Input Methods/FigxitInput.app"
 if [ -d "$input" ]; then
   sign "$input"
 fi
-sign "$APP"
+if [ -d "$HELPER" ]; then
+  sign "$HELPER"
+fi

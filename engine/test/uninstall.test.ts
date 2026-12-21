@@ -68,18 +68,3 @@ test("uninstall keeps the command history, and --purge deletes it", () => {
     if (!purge) expect(result.out).toContain("Kept ~/config/figxit and ~/state/history.db");
   }
 });
-
-test.skipIf(process.platform === "darwin")("on Linux the app's install.sh --uninstall removes the app and says nothing about shell files", () => {
-  const work = temp(mkdtempSync(join(tmpdir(), "figxit-install-sh-")));
-  const app = join(work, "lib/Figxit.app");
-  mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
-  writeFileSync(join(app, "Contents/MacOS/figxit-engine"), "#!/bin/sh\n", { mode: 0o755 });
-  mkdirSync(join(work, "bin"));
-  for (const tool of ["pkill", "pgrep", "gsettings"]) writeFileSync(join(work, "bin", tool), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  const installer = join(import.meta.dir, "../../helper-linux/install.sh");
-  const env = { ...pinnedEnv(work), HOME: work, FIGXIT_PREFIX: join(work, "lib"), PATH: `${join(work, "bin")}:/usr/bin:/bin` };
-  const result = Bun.spawnSync(["bash", installer, "--uninstall"], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  expect(result.exitCode).toBe(0);
-  expect(existsSync(app)).toBe(false);
-  expect(result.stdout.toString()).not.toContain("bashrc");
-});

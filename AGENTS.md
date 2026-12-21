@@ -76,9 +76,10 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/doctor.ts` | `figxit doctor` |
 | `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
-| `engine/src/update.ts` | `figxit update` (on macOS it replaces Figxit.app with the signed `figxit-macos.tar.gz` of the release) and the daily check |
+| `engine/src/update.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
+| `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
-| `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the app and its settings. Keeps the config |
+| `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
@@ -87,14 +88,15 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
 | `docs/design/matching.md` | Which rows match what you typed, their order, and the list on a complete command |
-| `engine/src/popup/` | IDE-style only: `index.ts` (the one entry the daemon imports: placing and showing the popup), `geometry.ts` (tmux, herdr, terminal reports), `helper.ts` (the helper client), `launch.ts` (launching the app). The helper never starts an engine: `figxit start` and the shell do |
+| `engine/src/popup/` | IDE-style only: `index.ts` (the one entry the daemon imports: placing and showing the popup), `geometry.ts` (tmux, herdr, terminal reports), `helper.ts` (the helper client), `launch.ts` (launching the helper). The helper never starts an engine: `figxit start` and the shell do |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
 | `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
 | `engine/test/` | Bun tests. `e2e.ts`, `inline-e2e.ts` and `bundle.ts` are scripts, not `bun test` files |
 | `shell/<shell>/figxit.<shell>` | Entry file each shell sources. It loads `connect`, `cursor` (zsh and bash), `keys`, `bind` and `hooks` |
 | `helper/` | macOS popup helper (SwiftPM) |
-| `helper-linux/` | Linux popup helper (CMake, Qt 6), its `install.sh` and `get.sh` |
-| `scripts/` | `dev.sh`, `shell.sh`, `vm.sh`, `build.sh`, `dmg.sh`, `linux.sh` |
+| `install/` | `get.sh` (download, check, install) and `install.sh` (place the files, link `figxit`, migrate, setup, uninstall), the same on macOS and Linux |
+| `helper-linux/` | Linux popup helper (CMake, Qt 6), and `install.sh`, which builds and installs from source on Linux |
+| `scripts/` | `dev.sh`, `shell.sh`, `vm.sh`, `build.sh`, `mac.sh`, `linux.sh`, and `bridge.sh` and `dmg.sh` for the last Figxit.app update |
 
 ## Run it
 
@@ -109,7 +111,8 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 - `make e2e` runs `engine/test/e2e.ts` for zsh, bash and fish, with and without tmux.
 - To test the inline list end to end in tmux: `cd engine && FIGXIT_E2E_SHELL=zsh bun run test/inline-e2e.ts`, or set `FIGXIT_E2E_SHELL=bash`.
 - `make smoke` builds the app, then tests the bundle and the `figxit` command.
-- `make mac` builds `dist/mac-release`: `figxit-macos.tar.gz`, which `figxit update` installs on macOS, and its SHA256SUMS line. A release publishes one SHA256SUMS with the Linux and macOS lines.
+- `make build` builds `dist/figxit`, and `make install` installs it into `~/.local/lib/figxit` the way `get.sh` does.
+- `make mac` builds `dist/mac-release`: `figxit-macos.tar.gz` and `get.sh`. A release publishes one SHA256SUMS with the Linux and macOS lines and `get.sh`.
 - Linux helper:
   - `cmake -S helper-linux -B helper-linux/build`
   - `cmake --build helper-linux/build`
@@ -149,7 +152,7 @@ The macOS helper reads these from the same files:
 
 On a Mac that ran the old app, the engine moves the app's theme, compact, Electron and Zed settings and the Enter flag into the config once.
 
-Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_HISTORY_DB`, `FIGXIT_ATUIN_DB`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_APP`.
+Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_HISTORY_DB`, `FIGXIT_ATUIN_DB`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_ROOT`, `FIGXIT_PREFIX`, `FIGXIT_BIN`, `FIGXIT_OLD_APPS`.
 
 ## CLI conventions
 
@@ -176,7 +179,10 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 
 ## Platforms
 
-- macOS: the popup is `helper/`. It needs Accessibility access for split panes and editor terminals. `make test` runs the Swift tests.
-- Linux: the popup is `helper-linux/`, and core installs without it. It supports KDE Plasma 6.6 or later, GNOME 50 and Hyprland, all on Wayland. Updates come from GitHub releases through `get.sh`.
+- Install layout, the same on both: `~/.local/lib/figxit/` holds `bin/figxit-engine` and `share/` (specs, shell scripts, `extras.json`, `install.sh`), and `~/.local/bin/figxit` links to the engine. Shells get `FIGXIT_ROOT` from `figxit init`. A checkout builds the same layout in `dist/figxit`.
+- macOS: the popup is `helper/`, built as `FigxitHelper.app` inside the install folder (bundle id `dev.figxit.helper`, so the Accessibility permission of the old app still applies). It needs Accessibility access for split panes and editor terminals, and carries the Zed input method. `make test` runs the Swift tests.
+- Linux gets no app bundle: `bin/figxit-helper`, with Qt in `lib` and `plugins`.
+- In tests on the Mac, never run the helper or `figxit-helper uninstall`: AppKit ignores `$HOME`, so they change the real login item, input method and settings. Set `FIGXIT_OLD_APPS` so `install.sh` and `migrate` leave `/Applications/Figxit.app` alone.
+- Linux: the popup is `helper-linux/`, and core installs without it. It supports KDE Plasma 6.6 or later, GNOME 50 and Hyprland, all on Wayland. Updates come from GitHub releases through `get.sh`, as on macOS.
 - Run Linux-only code paths only in an OrbStack container from `ubuntu:26.04`, or on the Omarchy VM (`ssh omarchy`, no sudo). Never run them on the Mac.
 - Bun on macOS sends Linux signal numbers for `Subprocess.kill("SIGSTOP")` and `kill("SIGCONT")`. In tests, use `process.kill(pid, …)` instead.

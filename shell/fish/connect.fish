@@ -1,13 +1,13 @@
 function _figxit_command
     if test -n "$FIGXIT_BRIDGE"
         string split ' ' -- $FIGXIT_BRIDGE
-    else if test -n "$FIGXIT_APP"
-        echo $FIGXIT_APP/Contents/MacOS/figxit-engine
+    else if test -n "$FIGXIT_ROOT"
+        echo $FIGXIT_ROOT/bin/figxit-engine
         echo bridge
     else if test -f $_figxit_home/engine/src/main.ts; and command -q bun
         printf '%s\n' bun run $_figxit_home/engine/src/main.ts bridge
-    else if test -x $_figxit_home/dist/Figxit.app/Contents/MacOS/figxit-engine
-        echo $_figxit_home/dist/Figxit.app/Contents/MacOS/figxit-engine
+    else if test -x $_figxit_home/dist/figxit/bin/figxit-engine
+        echo $_figxit_home/dist/figxit/bin/figxit-engine
         echo bridge
     end
 end

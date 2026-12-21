@@ -997,13 +997,13 @@ describe("bash bridge", () => {
     expect(tty).toEqual([QUERY]);
   });
 
-  test("launches the app at most once in 3, 6, 12 s and so on, and again at once after a connection", () => {
+  test("launches the engine at most once in 3, 6, 12 s and so on, and again at once after a connection", () => {
     const state = mkdtempSync("/tmp/fx");
     try {
       const launched: number[] = [];
       const commands: string[][] = [];
       let now = 0;
-      const app = launcher(join(state, "e.sock"), { FIGXIT_APP: "/x/Figxit.app" }, (command) => {
+      const app = launcher(join(state, "e.sock"), { FIGXIT_ROOT: "/x/figxit" }, (command) => {
         launched.push(now);
         commands.push(command);
       });
@@ -1012,16 +1012,16 @@ describe("bash bridge", () => {
       app.connected();
       for (now = 42000; now <= 48000; now += 3000) app.launch(now);
       expect(launched).toEqual([0, 3000, 9000, 21000, 42000, 45000]);
-      expect(commands.at(-1)).toEqual(["/x/Figxit.app/Contents/MacOS/figxit-engine", "start"]);
+      expect(commands.at(-1)).toEqual(["/x/figxit/bin/figxit-engine", "start"]);
     } finally {
       rmSync(state, { recursive: true, force: true });
     }
   });
 
-  test("does not launch the app while stopped, when the state folder or a folder above it can't be searched, or for a socket path over 103 bytes", () => {
+  test("does not launch the engine while stopped, when the state folder or a folder above it can't be searched, or for a socket path over 103 bytes", () => {
     const state = mkdtempSync("/tmp/fx");
     const launched: string[] = [];
-    const attempt = (sock: string) => launcher(sock, { FIGXIT_APP: "/x/Figxit.app" }, () => void launched.push(sock)).launch(0);
+    const attempt = (sock: string) => launcher(sock, { FIGXIT_ROOT: "/x/figxit" }, () => void launched.push(sock)).launch(0);
     try {
       writeFileSync(join(state, "stopped"), "");
       attempt(join(state, "e.sock"));

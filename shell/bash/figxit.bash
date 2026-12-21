@@ -3,12 +3,12 @@
 shopt -q expand_aliases && _figxit_aliased=1
 shopt -u expand_aliases
 figxit() {
-  if [[ -n $FIGXIT_APP ]]; then
-    "$FIGXIT_APP/Contents/MacOS/figxit-engine" "$@"
+  if [[ -n $FIGXIT_ROOT ]]; then
+    "$FIGXIT_ROOT/bin/figxit-engine" "$@"
   elif [[ -f $FIGXIT_HOME/engine/src/main.ts ]] && type -P bun >/dev/null; then
     bun run "$FIGXIT_HOME/engine/src/main.ts" "$@"
   else
-    "$FIGXIT_HOME/dist/Figxit.app/Contents/MacOS/figxit-engine" "$@"
+    "$FIGXIT_HOME/dist/figxit/bin/figxit-engine" "$@"
   fi
 }
 [[ -n ${_figxit_aliased-} ]] && shopt -s expand_aliases

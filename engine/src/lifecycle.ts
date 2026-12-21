@@ -3,8 +3,8 @@ import { version } from "../package.json";
 import { dirname, join } from "node:path";
 import * as say from "./say";
 import { settings } from "./config";
-import { launchApp } from "./popup/launch";
-import { appPath, ENGINE_SOCK, HELPER_SOCK, selfCommand } from "./paths";
+import { launchHelper } from "./popup/launch";
+import { ENGINE_SOCK, HELPER_SOCK, helperPath, installRoot, selfCommand } from "./paths";
 import { isExecutable } from "./shells";
 import { chooseUi, envHints } from "./ui";
 import { reachable, request } from "./socket";
@@ -35,19 +35,19 @@ async function startEngine(): Promise<number> {
 export async function start(): Promise<number> {
   const engine = await startEngine();
   if (engine !== 0 || sessionUi().ui === "inline" || (await reachable(HELPER_SOCK))) return engine;
-  const app = appPath();
-  if (!app) {
+  const root = installRoot();
+  if (!root) {
     if (process.platform !== "darwin") return 0;
-    say.fail("figxit start", "Figxit.app not found", "figxit update");
+    say.fail("figxit start", "the IDE-style helper is not installed", "figxit update");
     return 1;
   }
-  if ((await launchApp(app)) !== 0 && process.platform !== "darwin") return 0;
+  if ((await launchHelper(root)) !== 0 && process.platform !== "darwin") return 0;
   for (let attempt = 0; attempt < 30; attempt++) {
     await Bun.sleep(100);
     if (await reachable(HELPER_SOCK)) return 0;
   }
   if (process.platform !== "darwin") return 0;
-  say.fail("figxit start", "the IDE-style app did not start", "figxit doctor");
+  say.fail("figxit start", "the IDE-style helper did not start", "figxit doctor");
   return 1;
 }
 
@@ -99,26 +99,26 @@ async function allowAccess(wait: boolean): Promise<boolean> {
   return false;
 }
 
-function helperMissing(app: string): string {
+function helperMissing(root: string): string {
   try {
-    return readFileSync(join(app, "Contents/Resources/helper-missing"), "utf8").trim();
+    return readFileSync(join(root, "share/helper-missing"), "utf8").trim();
   } catch {
-    return `the IDE-style app is missing from ${app}. Run figxit update`;
+    return `the IDE-style helper is missing from ${root}. Run figxit update`;
   }
 }
 
 export async function prepare(step: "helper" | "access"): Promise<string | null> {
   if (step === "access") return (await allowAccess(Boolean(process.stdin.isTTY)), null);
   if (await reachable(HELPER_SOCK)) return null;
-  const app = appPath();
-  if (!app) return "Figxit.app not found. Run figxit update";
-  if (process.platform !== "darwin" && !isExecutable(join(app, "Contents/MacOS/figxit-helper"))) return helperMissing(app);
-  await launchApp(app);
+  const root = installRoot();
+  if (!root) return "the IDE-style helper is not installed. Run figxit update";
+  if (process.platform !== "darwin" && !isExecutable(helperPath(root))) return helperMissing(root);
+  await launchHelper(root);
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(100);
     if (await reachable(HELPER_SOCK)) return null;
   }
-  return "the IDE-style app did not start. Run figxit doctor";
+  return "the IDE-style helper did not start. Run figxit doctor";
 }
 
 export async function applyInput(): Promise<number> {
@@ -165,8 +165,8 @@ function byHand(name: string): string {
 
 async function quitAll(): Promise<{ problem: string | null; ran: boolean }> {
   const helper = await quitHelper();
-  if (helper === false) return { problem: `the IDE-style app did not answer. ${byHand("figxit-helper")}`, ran: true };
-  if (helper && !(await gone(HELPER_SOCK))) return { problem: `the IDE-style app is still running. ${byHand("figxit-helper")}`, ran: true };
+  if (helper === false) return { problem: `the IDE-style helper did not answer. ${byHand("figxit-helper")}`, ran: true };
+  if (helper && !(await gone(HELPER_SOCK))) return { problem: `the IDE-style helper is still running. ${byHand("figxit-helper")}`, ran: true };
   if (!(await reachable(ENGINE_SOCK))) return { problem: null, ran: helper === true };
   try {
     const engine = await Bun.connect({ unix: ENGINE_SOCK, socket: { data() {} } });

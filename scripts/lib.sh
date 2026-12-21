@@ -1,6 +1,8 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+ROOT=dist/figxit
+HELPER=$ROOT/FigxitHelper.app
 APP=dist/Figxit.app
 DMG=dist/Figxit.dmg
 FEED=dist/feed

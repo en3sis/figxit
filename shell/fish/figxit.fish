@@ -1,12 +1,12 @@
 status is-interactive; or return 0
 
 function figxit
-    if test -n "$FIGXIT_APP"
-        $FIGXIT_APP/Contents/MacOS/figxit-engine $argv
+    if test -n "$FIGXIT_ROOT"
+        $FIGXIT_ROOT/bin/figxit-engine $argv
     else if test -f $_figxit_home/engine/src/main.ts; and command -q bun
         bun run $_figxit_home/engine/src/main.ts $argv
     else
-        $_figxit_home/dist/Figxit.app/Contents/MacOS/figxit-engine $argv
+        $_figxit_home/dist/figxit/bin/figxit-engine $argv
     end
 end
 

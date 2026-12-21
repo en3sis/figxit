@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 
-const app = join(import.meta.dir, "../../dist/Figxit.app");
-const cli = join(app, "Contents/MacOS/figxit-engine");
+const root = join(import.meta.dir, "../../dist/figxit");
+const cli = join(root, "bin/figxit-engine");
 const work = mkdtempSync("/tmp/fxa-");
 const env = {
   ...pinnedEnv(work),
@@ -24,12 +24,12 @@ const children = (pid: number) =>
 
 const flag = join(work, "stopped");
 await Bun.write(flag, "");
-const helper = Bun.spawn([join(app, "Contents/MacOS/figxit-helper")], { env, stdout: "ignore", stderr: "ignore" });
+const helper = Bun.spawn([join(root, "FigxitHelper.app/Contents/MacOS/figxit-helper")], { env, stdout: "ignore", stderr: "ignore" });
 try {
   await Bun.sleep(2500);
   check("the helper opens its socket", existsSync(env.FIGXIT_HELPER_SOCK!));
   check("the helper starts the engine", existsSync(env.FIGXIT_SOCK!));
-  check("opening the app clears the stop flag", !existsSync(flag));
+  check("starting the helper clears the stop flag", !existsSync(flag));
   check("the engine is a child of the helper", children(helper.pid).includes("figxit-engine"), children(helper.pid));
 
   const version = run("--version");
@@ -43,13 +43,13 @@ try {
   }
 
   const init = run("init", "zsh");
-  check("init prints the app path", init.out.includes(`export FIGXIT_APP='${app}'`), init);
-  const loaded = Bun.spawnSync(["zsh", "-ic", `eval "$(${cli} init zsh)"; print -r -- "$FIGXIT_APP|$+widgets[figxit-tab]|$(figxit --version)"`], {
+  check("init prints the install path", init.out.includes(`export FIGXIT_ROOT='${root}'`), init);
+  const loaded = Bun.spawnSync(["zsh", "-ic", `eval "$(${cli} init zsh)"; print -r -- "$FIGXIT_ROOT|$+widgets[figxit-tab]|$(figxit --version)"`], {
     env: { ...env, ZDOTDIR: work },
     stdout: "pipe",
     stderr: "pipe",
   });
-  check("the init lines load the adapter and the figxit command in zsh", loaded.stdout.toString().trim() === `${app}|1|${version.out.trim()}`, loaded.stdout.toString());
+  check("the init lines load the adapter and the figxit command in zsh", loaded.stdout.toString().trim() === `${root}|1|${version.out.trim()}`, loaded.stdout.toString());
 
   const doctor = run("doctor");
   check("doctor reports the helper, engine, and specs", /ok\s+popup helper/.test(doctor.out) && /ok\s+engine/.test(doctor.out) && /ok\s+completion specs\s+\d{3}/.test(doctor.out), doctor.out);
@@ -64,7 +64,7 @@ try {
   const stopped = run("stop");
   await Bun.sleep(500);
   check("stop ends the helper and the engine", stopped.out.includes("stopped") && helper.exitCode !== null && children(helper.pid) === "", { stopped, exit: helper.exitCode });
-  check("stop leaves the stop flag, so shells do not start the app again", existsSync(flag));
+  check("stop leaves the stop flag, so shells do not start the engine again", existsSync(flag));
   check("stop removes the sockets from use", run("doctor").out.includes("--   popup helper"));
 } finally {
   helper.kill();

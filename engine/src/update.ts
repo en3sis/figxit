@@ -1,19 +1,16 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import * as say from "./say";
 import { settings } from "./config";
-import { restart } from "./lifecycle";
-import { bundlePath, ENGINE_SOCK, selfPath } from "./paths";
+import { ENGINE_SOCK, selfPath } from "./paths";
 
-export const MAC_ARCHIVE = "figxit-macos.tar.gz";
-const CASKROOMS = ["/opt/homebrew/Caskroom/figxit", "/usr/local/Caskroom/figxit"];
 const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 export const DAY = 24 * 60 * 60 * 1000;
 const VERSION = /^\d+\.\d+\.\d+$/;
 
-export type Install = "own" | "source" | "brew" | "cask" | "package";
+export type Install = "own" | "source" | "brew" | "package";
 
 export interface UpdateState {
   checked?: number;
@@ -54,15 +51,15 @@ function releaseBase(): string {
   return process.env.FIGXIT_BASE_URL ?? RELEASES;
 }
 
-export function install(path = selfPath(), compiled = Bun.main.startsWith("/$bunfs/"), caskrooms = CASKROOMS): Install {
+export function install(path = selfPath(), compiled = Bun.main.startsWith("/$bunfs/")): Install {
   if (!compiled) return "source";
   if (/\/Cellar\/|^\/opt\/homebrew\/|^\/home\/linuxbrew\/\.linuxbrew\//.test(path)) return "brew";
   if (path.startsWith("/usr/") && !path.startsWith("/usr/local/")) return "package";
-  if (path.includes(".app/Contents/MacOS/") && caskrooms.some((room) => existsSync(room))) return "cask";
   return "own";
 }
 
 export function upgradeCommand(kind: Install): string {
+  if (kind === "source") return "git pull";
   if (kind === "brew") return "brew upgrade figxit";
   if (kind === "package") return "update Figxit with your system's package manager";
   return "figxit update";
@@ -96,8 +93,8 @@ export function due(state: UpdateState, now: number): boolean {
   return state.checked === undefined || now - state.checked >= DAY || now < state.checked;
 }
 
-export function autoInstalls(kind: Install, platform = process.platform): boolean {
-  return kind === "own" || (kind === "cask" && platform === "darwin");
+export function autoInstalls(kind: Install): boolean {
+  return kind === "own";
 }
 
 export type Notice = { key: string; text: string; command: string };
@@ -148,60 +145,6 @@ function listed(sums: string, data: string | Uint8Array, name: string): boolean 
   return sums.split("\n").includes(`${sha256(data)}  ${name}`);
 }
 
-function codesign(args: string[]): { ok: boolean; text: string } {
-  const run = Bun.spawnSync(["codesign", ...args], { stdout: "pipe", stderr: "pipe" });
-  return { ok: run.exitCode === 0, text: `${run.stdout.toString()}${run.stderr.toString()}` };
-}
-
-function team(app: string): string | null {
-  const shown = codesign(["-dv", "--verbose=2", app]);
-  return shown.ok ? (/^TeamIdentifier=(.+)$/m.exec(shown.text)?.[1] ?? null) : null;
-}
-
-export async function replaceApp(app: string, base: string): Promise<void> {
-  const response = await fetch(`${base}/${MAC_ARCHIVE}`, { signal: AbortSignal.timeout(300_000) });
-  if (response.status === 404) throw new Error(`this release has no ${MAC_ARCHIVE}. Download Figxit from https://github.com/en3sis/figxit/releases/latest`);
-  if (!response.ok) throw new Error(`could not download ${base}/${MAC_ARCHIVE} (${response.status})`);
-  const [archive, sums] = await Promise.all([response.bytes(), download(`${base}/SHA256SUMS`)]);
-  if (!listed(sums, archive, MAC_ARCHIVE)) throw new Error(`${MAC_ARCHIVE} does not match SHA256SUMS`);
-  const staging = mkdtempSync(join(dirname(app), ".figxit-update-"));
-  try {
-    writeFileSync(join(staging, MAC_ARCHIVE), archive);
-    const unpacked = Bun.spawnSync(["tar", "-xzf", MAC_ARCHIVE], { cwd: staging, stderr: "pipe" });
-    const fresh = join(staging, "Figxit.app");
-    if (unpacked.exitCode !== 0 || !existsSync(fresh)) throw new Error(`${MAC_ARCHIVE} holds no Figxit.app`);
-    if (!codesign(["--verify", "--deep", "--strict", fresh]).ok) throw new Error("the downloaded Figxit.app is not signed");
-    const expected = team(app);
-    if (team(fresh) !== expected) throw new Error("the downloaded Figxit.app is signed by someone else than the installed one");
-    const old = join(staging, "old.app");
-    renameSync(app, old);
-    try {
-      renameSync(fresh, app);
-    } catch (error) {
-      renameSync(old, app);
-      throw error;
-    }
-  } finally {
-    rmSync(staging, { recursive: true, force: true });
-  }
-}
-
-async function updateMac(latest: string, base: string): Promise<number> {
-  const app = bundlePath();
-  if (!app) throw new Error("run it from the installed Figxit.app");
-  console.log(`Updating Figxit v${version} to v${latest}`);
-  await replaceApp(app, base);
-  writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
-  const problem = await restart();
-  if (problem) {
-    say.fail("figxit update", `updated to v${latest}, but ${problem}`);
-    return 1;
-  }
-  say.done(`Updated to v${latest}`);
-  console.log("Open a new terminal");
-  return 0;
-}
-
 export async function update(args: string[]): Promise<number> {
   const base = releaseBase();
   const kind = install();
@@ -215,16 +158,10 @@ export async function update(args: string[]): Promise<number> {
       console.log(`Figxit v${version} is up to date`);
       return 0;
     }
-    if (kind === "brew" || kind === "package") {
+    if (kind !== "own") {
       console.log(`Figxit v${latest} is out. Run ${say.command(upgradeCommand(kind))}`);
       return 0;
     }
-    if (kind === "cask") {
-      const code = await Bun.spawn(["brew", "upgrade", "--cask", "figxit"], { stdio: ["ignore", "inherit", "inherit"] }).exited;
-      if (code === 0) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
-      return code;
-    }
-    if (process.platform === "darwin") return await updateMac(latest, base);
     console.log(`Updating Figxit v${version} to v${latest}`);
     const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
     if (!listed(sums, script, "get.sh")) throw new Error("get.sh does not match SHA256SUMS");
@@ -232,7 +169,7 @@ export async function update(args: string[]): Promise<number> {
     try {
       writeFileSync(join(dir, "get.sh"), script);
       const quiet = args.includes("--background");
-      const run = Bun.spawn(["sh", join(dir, "get.sh")], { stdio: [quiet ? "ignore" : "inherit", "inherit", "inherit"], env: { ...process.env, FIGXIT_BASE_URL: base } });
+      const run = Bun.spawn(["sh", join(dir, "get.sh")], { stdio: [quiet ? "ignore" : "inherit", "inherit", "inherit"], env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_UPDATING: "1" } });
       const code = await run.exited;
       if (code === 0 && quiet) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
       return code;

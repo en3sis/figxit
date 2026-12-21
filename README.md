@@ -105,33 +105,21 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
 
 ## Install
 
-1. Download [Figxit.dmg](https://figxit.com/download/Figxit.dmg), open it, and move Figxit to Applications. Or install it with Homebrew:
-
-   ```bash
-   brew install --cask en3sis/tap/figxit
-   ```
-
-2. Run setup. It adds one line to your shell's startup file and asks how the list looks:
-
-   ```bash
-   /Applications/Figxit.app/Contents/MacOS/figxit-engine setup
-   ```
-
-3. Open a new terminal and type a command.
-
-You need an Apple Silicon Mac with macOS 13 or later, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2 and too old.
-
-Everything else runs from the `figxit` command: `figxit update` installs new versions (with `updates = auto` they install in the background), `figxit config` changes settings, `figxit doctor` checks the install, and `figxit uninstall` removes Figxit. Figxit.app has no window, Dock icon or menu bar icon: it only draws the IDE-style list.
-
-### Linux (early support)
-
-On KDE Plasma 6.6 or later and GNOME 50, on Wayland, a helper written with Qt draws the list. Install it with:
+On macOS and Linux:
 
 ```bash
 curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
 ```
 
-On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
+It checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and runs `figxit setup`, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
+
+You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2 and too old.
+
+Everything else runs from the `figxit` command: `figxit update` installs new versions (with `updates = auto` they install in the background), `figxit config` changes settings, `figxit doctor` checks the install, and `figxit uninstall` removes Figxit.
+
+On macOS, IDE-style uses a small helper, `~/.local/lib/figxit/FigxitHelper.app`. It has no window, Dock icon or menu bar icon. It draws the list, holds the Accessibility permission, and carries the input method for Zed and Herdr.app. On Linux, a Qt helper draws the list on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
+
+If you installed the earlier Figxit.app, its last update moves you to `~/.local/lib/figxit` once: your settings move into `~/.config/figxit/config`, your shell lines point at the new `figxit`, and Figxit.app goes to the Trash.
 
 Tested on Kubuntu 26.04 in Plasma and GNOME sessions, with bash in Konsole, Ptyxis, and the VS Code terminal. zsh, fish, and other distributions are not tested yet. See [helper-linux/README.md](helper-linux/README.md) for the full list, updates, and building from source.
 
@@ -274,7 +262,8 @@ Words from your history that look like secrets, such as a `--token` value or `AP
 cd engine && bun install   # once
 make dev                   # run the app from source, with reload
 make test                  # unit tests
-make build                 # build dist/Figxit.app
+make build                 # build dist/figxit
+make install               # build, then install it into ~/.local/lib/figxit
 ```
 
 You need [Bun](https://bun.sh) and the Xcode command line tools.

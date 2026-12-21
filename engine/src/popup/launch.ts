@@ -1,18 +1,19 @@
 import { accessSync, constants, existsSync } from "node:fs";
 import { join } from "node:path";
+import { helperPath } from "../paths";
 
 const UNIT = "figxit-helper";
 const SESSION = ["WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"];
 
-export async function launchApp(app: string): Promise<number> {
-  if (process.platform === "darwin") return run(["open", "-g", app]);
-  const helper = join(app, "Contents/MacOS/figxit-helper");
+export async function launchHelper(root: string): Promise<number> {
+  const helper = helperPath(root);
+  if (process.platform === "darwin") return run(["open", "-g", helper]);
   try {
     accessSync(helper, constants.X_OK);
   } catch {
     return 1;
   }
-  const bundle = await bundledQt(app, helper);
+  const bundle = await bundledQt(root, helper);
   if (Bun.which("systemd-run")) {
     const session = SESSION.filter((name) => process.env[name]).map((name) => `--setenv=${name}`);
     session.push(...Object.entries(bundle).map(([name, value]) => `--setenv=${name}=${value}`));
@@ -27,15 +28,15 @@ export async function launchApp(app: string): Promise<number> {
   return run(["setsid", "-f", helper], "/", bundle);
 }
 
-async function bundledQt(app: string, helper: string): Promise<Record<string, string>> {
-  const frameworks = join(app, "Contents/Frameworks");
+async function bundledQt(root: string, helper: string): Promise<Record<string, string>> {
+  const frameworks = join(root, "lib");
   if (!existsSync(frameworks)) return {};
   try {
     const ldd = Bun.spawn(["ldd", "-r", helper], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const output = (await new Response(ldd.stdout).text()) + (await new Response(ldd.stderr).text());
     if ((await ldd.exited) === 0 && !/not found|undefined symbol/.test(output)) return {};
   } catch {}
-  return { LD_LIBRARY_PATH: frameworks, FIGXIT_QT_PLUGINS: join(app, "Contents/PlugIns") };
+  return { LD_LIBRARY_PATH: frameworks, FIGXIT_QT_PLUGINS: join(root, "plugins") };
 }
 
 async function unitExists(): Promise<boolean> {

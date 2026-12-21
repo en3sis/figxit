@@ -22,6 +22,7 @@ export function pinnedEnv(work: string): Record<string, string | undefined> {
     FIGXIT_THEME: "en3sis",
     FIGXIT_BASE_URL: "http://127.0.0.1:9",
     FIGXIT_EARLIER_APP: join(work, "no-earlier-app"),
+    FIGXIT_OLD_APPS: join(work, "no-old-app"),
     FIGXIT_CONFIG: join(work, "figxit-config"),
     FIGXIT_SYSTEM_CONFIG: join(work, "figxit-system-config"),
   };

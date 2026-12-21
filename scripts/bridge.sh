@@ -1,0 +1,13 @@
+#!/bin/bash
+source "$(dirname "$0")/lib.sh"
+
+rm -rf "$APP"
+ditto "$HELPER" "$APP"
+cp "$ROOT/bin/figxit-engine" "$APP/Contents/MacOS/figxit-engine"
+ditto "$ROOT" "$APP/Contents/Resources/figxit"
+
+flags=""
+if [ "$SIGN_ID" != "-" ]; then flags="--options runtime --timestamp"; fi
+codesign --force $flags --sign "$SIGN_ID" --entitlements helper/engine.entitlements "$APP/Contents/MacOS/figxit-engine"
+codesign --force $flags --sign "$SIGN_ID" "$APP"
+echo "built $APP"

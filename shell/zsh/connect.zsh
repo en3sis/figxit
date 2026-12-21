@@ -16,7 +16,7 @@ _figxit_send() {
 }
 
 _figxit_launch() {
-  $1/Contents/MacOS/figxit-engine start &>/dev/null &!
+  $1/bin/figxit-engine start &>/dev/null &!
 }
 
 _figxit_start() {
@@ -26,15 +26,15 @@ _figxit_start() {
   [[ $found == "${_figxit_sock:h}/stopped" || ! -x $found ]] && return 0
   _figxit_relaunch=$(( EPOCHSECONDS + _figxit_delay ))
   (( _figxit_delay = _figxit_delay < 150 ? _figxit_delay * 2 : 300 ))
-  if [[ -n $FIGXIT_APP ]]; then
-    _figxit_launch $FIGXIT_APP
+  if [[ -n $FIGXIT_ROOT ]]; then
+    _figxit_launch $FIGXIT_ROOT
     return 0
   fi
   [[ -n $FIGXIT_AUTOSTART ]] || return 0
   if [[ -n $FIGXIT_ENGINE ]]; then
     ${=FIGXIT_ENGINE} &>/dev/null &!
-  elif [[ -d $FIGXIT_HOME/dist/Figxit.app ]]; then
-    _figxit_launch $FIGXIT_HOME/dist/Figxit.app
+  elif [[ -d $FIGXIT_HOME/dist/figxit ]]; then
+    _figxit_launch $FIGXIT_HOME/dist/figxit
   fi
 }
 

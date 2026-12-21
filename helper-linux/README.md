@@ -55,7 +55,7 @@ Then build and install:
 helper-linux/install.sh
 ```
 
-It installs to `~/.local/lib/figxit/Figxit.app`, with the same layout as the macOS app, links `~/.local/bin/figxit` to its engine, and runs `figxit setup`, which adds Figxit to your shells.
+It installs to `~/.local/lib/figxit` (`bin`, `lib`, `plugins` and `share`), the same layout as on macOS, links `~/.local/bin/figxit` to its engine, and runs `figxit setup`, which adds Figxit to your shells.
 
 Open a new terminal and type a command. The first prompt starts the engine. With IDE-style on, `figxit start` also starts the helper as the systemd user service `figxit-helper`, whose log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit doctor` work as on macOS.
 
@@ -65,9 +65,9 @@ Without CMake, Qt or LayerShellQt, `install.sh` installs Figxit without IDE-styl
 
 Every setting is a `figxit config` key. The helper also reads `theme` (`system`, `light`, `dark`) and `compact` (`true`, `false`) from `~/.config/figxit/helper.conf`, the next time the list opens.
 
-`helper-linux/install.sh --build` only builds into `dist/linux`. `figxit uninstall` removes the figxit lines from your shell files and runs the app's own `install.sh --uninstall`, which stops Figxit and removes it and the `~/.local/bin/figxit` link.
+`helper-linux/install.sh --build` only builds into `dist/linux`. `figxit uninstall` removes the figxit lines from your shell files and runs the installed `share/install.sh --uninstall`, which stops Figxit and removes it and the `~/.local/bin/figxit` link.
 
-`make linux` builds the release archives for both architectures in Docker, into `dist/linux-release`. `bundle.sh` copies Qt, LayerShellQt, and their libraries into `Contents/Frameworks`, and Qt's Wayland plugins into `Contents/PlugIns`. Libraries every desktop has, like glibc, Mesa, Wayland, and fontconfig, stay out. `launchApp` uses the bundled ones only when `ldd` says the helper does not load with the system's.
+`make linux` builds the release archives for both architectures in Docker, into `dist/linux-release`. `bundle.sh` copies Qt, LayerShellQt, and their libraries into `lib`, and Qt's Wayland plugins into `plugins`. Libraries every desktop has, like glibc, Mesa, Wayland, and fontconfig, stay out. `launchHelper` uses the bundled ones only when `ldd` says the helper does not load with the system's.
 
 The completions for aws, az, and gcloud are built in. The macOS app downloads them on demand, but their archives are made with the macOS tar.
 

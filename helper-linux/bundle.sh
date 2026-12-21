@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
-app=${1:?Usage: bundle.sh path/to/Figxit.app}
-helper=$app/Contents/MacOS/figxit-helper
-frameworks=$app/Contents/Frameworks
-plugins=$app/Contents/PlugIns
+root=${1:?Usage: bundle.sh path/to/figxit}
+helper=$root/bin/figxit-helper
+frameworks=$root/lib
+plugins=$root/plugins
 qt=/usr/lib/$(gcc -dumpmachine)/qt6/plugins
 
 system='^(ld-linux.*|linux-vdso.*|lib(c|m|dl|pthread|rt|resolv|util|stdc\+\+|gcc_s)|libGL|libGLX|libGLdispatch|libEGL|libgbm|libdrm|libwayland-.*|libxkbcommon.*|libX11.*|libxcb.*|libdbus-1|libsystemd|libudev|libfontconfig|libfreetype|libharfbuzz|libz|libzstd|libexpat|libpng16|libglib-2\.0|libgobject-2\.0|libgio-2\.0|libgmodule-2\.0|libgthread-2\.0|libproxy|libssl|libcrypto|libgssapi_krb5|libselinux|libmount|libpcre2-8|libffi)\.so'

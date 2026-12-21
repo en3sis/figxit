@@ -72,6 +72,7 @@ async function extrasCommand(args: string[]): Promise<number> {
 }
 
 const [command, argument] = process.argv.slice(2);
+(await import("./migrate")).handOff(process.argv.slice(2));
 const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"] };
 const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
 if (stray !== undefined) {
@@ -89,6 +90,8 @@ switch (command) {
     process.exit((await import("./bridge")).retype(readFileSync(0)) ? 0 : 1);
   case "init":
     process.exit(init(argument));
+  case "migrate":
+    process.exit((await import("./migrate")).migrate());
   case "start":
     process.exit(await start());
   case "access":

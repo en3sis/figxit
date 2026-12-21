@@ -1,0 +1,79 @@
+import { expect, test } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pinnedEnv } from "./env";
+import { temp } from "./temp";
+
+const installer = join(import.meta.dir, "../../install/install.sh");
+const getter = join(import.meta.dir, "../../install/get.sh");
+
+function setup() {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-install-")));
+  const from = join(work, "download/figxit");
+  mkdirSync(join(from, "bin"), { recursive: true });
+  mkdirSync(join(from, "share"));
+  writeFileSync(join(from, "bin/figxit-engine"), `#!/bin/sh\necho "$@" >>"${work}/engine.log"\n`, { mode: 0o755 });
+  writeFileSync(join(from, "share/release"), "new");
+  mkdirSync(join(work, "tools"));
+  for (const tool of ["pkill", "pgrep", "gsettings"]) writeFileSync(join(work, "tools", tool), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const env = {
+    ...pinnedEnv(work),
+    HOME: work,
+    FIGXIT_PREFIX: join(work, "lib/figxit"),
+    FIGXIT_BIN: join(work, "bin"),
+    FIGXIT_OLD_APPS: join(work, "old/Figxit.app"),
+    FIGXIT_SOCK: join(work, "state/engine.sock"),
+    PATH: `${join(work, "tools")}:/usr/bin:/bin`,
+  };
+  const run = (...args: string[]) => {
+    const result = Bun.spawnSync(["bash", installer, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    return { code: result.exitCode, out: result.stdout.toString() + result.stderr.toString() };
+  };
+  return { work, from, env, run };
+}
+
+test("install puts Figxit in its folder, links the figxit command and moves earlier installs", () => {
+  const { work, from, run } = setup();
+  mkdirSync(join(work, "lib/figxit/Figxit.app"), { recursive: true });
+  const result = run("--from", from);
+  expect(result.code).toBe(0);
+  expect(readFileSync(join(work, "lib/figxit/share/release"), "utf8")).toBe("new");
+  expect(existsSync(join(work, "lib/figxit/Figxit.app"))).toBe(false);
+  expect(readlinkSync(join(work, "bin/figxit"))).toBe(join(work, "lib/figxit/bin/figxit-engine"));
+  expect(readFileSync(join(work, "engine.log"), "utf8").split("\n")).toContain("migrate");
+  expect(result.out).toContain("setup to turn on Figxit in your shells");
+});
+
+test("install leaves another program named figxit alone", () => {
+  const { work, from, run } = setup();
+  mkdirSync(join(work, "bin"));
+  writeFileSync(join(work, "bin/figxit"), "#!/bin/sh\n", { mode: 0o755 });
+  const result = run("--from", from);
+  expect(result.code).toBe(0);
+  expect(lstatSync(join(work, "bin/figxit")).isSymbolicLink()).toBe(false);
+  expect(result.out).toContain("figxit is another program");
+});
+
+test("uninstall removes the folder and the link, and leaves shell files to figxit uninstall", () => {
+  const { work, from, run } = setup();
+  run("--from", from);
+  const result = run("--uninstall");
+  expect(result.code).toBe(0);
+  expect(existsSync(join(work, "lib/figxit"))).toBe(false);
+  expect(existsSync(join(work, "bin/figxit"))).toBe(false);
+  expect(result.out).not.toContain("rc");
+});
+
+test("get.sh installs nothing from an archive that does not match SHA256SUMS", () => {
+  const { work, env } = setup();
+  const release = join(work, "release");
+  mkdirSync(release);
+  const name = process.platform === "darwin" ? "figxit-macos.tar.gz" : `figxit-linux-${process.arch === "arm64" ? "aarch64" : "x86_64"}.tar.gz`;
+  Bun.spawnSync(["tar", "-czf", join(release, name), "figxit"], { cwd: join(work, "download"), env: { ...process.env, COPYFILE_DISABLE: "1" } });
+  writeFileSync(join(release, "SHA256SUMS"), `${"0".repeat(64)}  ${name}\n`);
+  const result = Bun.spawnSync(["sh", getter], { env: { ...env, FIGXIT_BASE_URL: `file://${release}` }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain("the download does not match SHA256SUMS");
+  expect(existsSync(join(work, "lib/figxit"))).toBe(false);
+});

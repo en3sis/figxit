@@ -4,24 +4,24 @@ import { join } from "node:path";
 import * as say from "./say";
 import { keys } from "./config";
 import { shellKeys } from "./keys";
-import { appPath, bundlePath, tilde } from "./paths";
+import { installRoot, ownRoot, tilde } from "./paths";
 
 export const SHELLS: Record<string, { file: string; lines: string[]; setup: string; reload: string }> = {
   zsh: {
     file: "shell/zsh/figxit.zsh",
-    lines: ['source "$FIGXIT_APP/Contents/Resources/shell/zsh/figxit.zsh"'],
+    lines: ['source "$FIGXIT_ROOT/share/shell/zsh/figxit.zsh"'],
     setup: 'eval "$(figxit init zsh)"',
     reload: "exec zsh",
   },
   bash: {
     file: "shell/bash/figxit.bash",
-    lines: ['source "$FIGXIT_APP/Contents/Resources/shell/bash/figxit.bash"'],
+    lines: ['source "$FIGXIT_ROOT/share/shell/bash/figxit.bash"'],
     setup: 'eval "$(figxit init bash)"',
     reload: "exec bash",
   },
   fish: {
     file: "shell/fish/figxit.fish",
-    lines: ['source "$FIGXIT_APP/Contents/Resources/shell/fish/figxit.fish"'],
+    lines: ['source "$FIGXIT_ROOT/share/shell/fish/figxit.fish"'],
     setup: "figxit init fish | source",
     reload: "exec fish",
   },
@@ -162,20 +162,20 @@ export function init(shell: string | undefined): number {
     return 2;
   }
   const tree = join(import.meta.dir, "../..", entry.file);
-  const ownApp = join(import.meta.dir, "../../dist/Figxit.app");
-  const pinned = process.env.FIGXIT_APP && process.env.FIGXIT_APP.replace(/\/+$/, "") !== ownApp;
-  if (!bundlePath() && !pinned && !Bun.main.startsWith("/$bunfs/") && existsSync(tree)) {
-    console.log(shell === "fish" ? "set -e FIGXIT_APP" : "unset FIGXIT_APP");
+  const ownDist = join(import.meta.dir, "../../dist/figxit");
+  const pinned = process.env.FIGXIT_ROOT && process.env.FIGXIT_ROOT.replace(/\/+$/, "") !== ownDist;
+  if (!ownRoot() && !pinned && !Bun.main.startsWith("/$bunfs/") && existsSync(tree)) {
+    console.log(shell === "fish" ? "set -e FIGXIT_ROOT" : "unset FIGXIT_ROOT");
     console.log(shellKeys(shell as "zsh" | "bash" | "fish", keys()));
     console.log(`source ${shellQuote(tree, shell)}`);
     return 0;
   }
-  const app = bundlePath() ?? appPath();
-  if (!app || !existsSync(join(app, "Contents/Resources", entry.file))) {
+  const root = ownRoot() ?? installRoot();
+  if (!root || !existsSync(join(root, "share", entry.file))) {
     say.fail("figxit init", "shell files not found", "figxit update");
     return 1;
   }
-  console.log(shell === "fish" ? `set -gx FIGXIT_APP ${shellQuote(app, shell)}` : `export FIGXIT_APP=${shellQuote(app, shell)}`);
+  console.log(shell === "fish" ? `set -gx FIGXIT_ROOT ${shellQuote(root, shell)}` : `export FIGXIT_ROOT=${shellQuote(root, shell)}`);
   console.log(shellKeys(shell as "zsh" | "bash" | "fish", keys()));
   for (const line of entry.lines) console.log(line);
   return 0;

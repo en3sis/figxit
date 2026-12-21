@@ -57,12 +57,12 @@ _figxit_send() {
 _figxit_command() {
   if [[ -n $FIGXIT_BRIDGE ]]; then
     read -r -a _figxit_run <<<"$FIGXIT_BRIDGE"
-  elif [[ -n $FIGXIT_APP ]]; then
-    _figxit_run=("$FIGXIT_APP/Contents/MacOS/figxit-engine" bridge)
+  elif [[ -n $FIGXIT_ROOT ]]; then
+    _figxit_run=("$FIGXIT_ROOT/bin/figxit-engine" bridge)
   elif [[ -f $FIGXIT_HOME/engine/src/main.ts ]] && type -P bun >/dev/null; then
     _figxit_run=(bun run "$FIGXIT_HOME/engine/src/main.ts" bridge)
-  elif [[ -x $FIGXIT_HOME/dist/Figxit.app/Contents/MacOS/figxit-engine ]]; then
-    _figxit_run=("$FIGXIT_HOME/dist/Figxit.app/Contents/MacOS/figxit-engine" bridge)
+  elif [[ -x $FIGXIT_HOME/dist/figxit/bin/figxit-engine ]]; then
+    _figxit_run=("$FIGXIT_HOME/dist/figxit/bin/figxit-engine" bridge)
   fi
 }
 

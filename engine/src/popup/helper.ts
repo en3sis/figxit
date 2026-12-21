@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { launchApp } from "./launch";
-import { appPath, HELPER_SOCK } from "../paths";
+import { launchHelper } from "./launch";
+import { HELPER_SOCK, installRoot } from "../paths";
 import { writer, type Writer } from "../socket";
 
 const SOCK = HELPER_SOCK;
@@ -63,10 +63,10 @@ export class Helper {
   private async connect(): Promise<boolean> {
     if (this.socket) return true;
     if (await this.open()) return true;
-    const app = appPath();
-    if (!app || existsSync(join(dirname(SOCK), "stopped")) || Date.now() - this.launchedAt < 5000) return false;
+    const root = installRoot();
+    if (!root || existsSync(join(dirname(SOCK), "stopped")) || Date.now() - this.launchedAt < 5000) return false;
     this.launchedAt = Date.now();
-    void launchApp(app);
+    void launchHelper(root);
     for (let attempt = 0; attempt < 20; attempt++) {
       await Bun.sleep(100);
       if (await this.open()) return true;

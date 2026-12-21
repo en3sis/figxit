@@ -188,7 +188,7 @@ function changeText(change: Change): string {
   if (change.action === "add") return `Added figxit to ${tilde(change.file)}`;
   if (change.action === "fix") return `Fixed figxit in ${tilde(change.file)}`;
   if (change.action === "write") return `Set ${change.key} to ${change.value}`;
-  if (change.step === "helper") return "Started the IDE-style app";
+  if (change.step === "helper") return "Started the IDE-style helper";
   return change.shell ? `${tilde(change.file)} already loads figxit` : "";
 }
 

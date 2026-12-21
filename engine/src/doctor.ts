@@ -5,7 +5,7 @@ import { fontCommand, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
 import { storeSummary } from "./history/command";
-import { appPath, ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, isExecutable, loginShell, MINIMUM, setupIn, SHELLS } from "./shells";
 import { version } from "../package.json";
 import { rows, type State } from "./say";
@@ -100,7 +100,7 @@ function stateRows(): Check[] {
 const DESKTOPS: Record<string, string> = { gnome: "GNOME", kde: "KDE Plasma", hyprland: "Hyprland" };
 
 function integrationRow(): Check {
-  if (process.env.FIGXIT_APP) return [true, "this terminal", "loaded"];
+  if (process.env.FIGXIT_ROOT) return [true, "this terminal", "loaded"];
   const login = loginShell();
   if (setupIn(login)) return [true, "this terminal", "loads in a new terminal"];
   return [false, "this terminal", "not set up", "figxit setup"];
@@ -119,7 +119,7 @@ function engineRow(running: boolean, stopped: boolean, shells: number): Check {
 }
 
 export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
-  const app = appPath();
+  const root = installRoot();
   const specs = specsDir();
   let specCount = 0;
   if (specs) {
@@ -141,7 +141,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
     engineRow(running, stopped, shells),
     ...engineErrorRows(),
     ...(running && shells === 0 ? [[false, "shells", "none connected", login.reload] as Check] : []),
-    [app !== null, "app", app ? tilde(app) : "not found", app ? undefined : "figxit update"],
+    [root !== null, "install", root ? tilde(root) : "not found", root ? undefined : "figxit update"],
     helperUp ? [true, "popup helper", "running"] : ui.ui === "ide" ? [false, "popup helper", "not running", "figxit start"] : [false, "popup helper", "off"],
     ...stateRows(),
     [specCount > 0, "specs", specs ? String(specCount) : "not found", specs ? undefined : "figxit update"],

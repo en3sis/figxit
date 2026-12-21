@@ -6,7 +6,7 @@ BUMP ?= patch
 export SIGN_ID NOTARY_PROFILE
 
 .DEFAULT_GOAL := help
-.PHONY: help dev shell vm test e2e smoke stop clean build dmg mac linux
+.PHONY: help dev shell vm test e2e smoke stop clean build install dmg mac linux
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(filter-out .env,$(MAKEFILE_LIST))
@@ -38,21 +38,25 @@ smoke: ## Build the app, then test the bundle and the figxit command
 	@SIGN_ID=- scripts/build.sh
 	cd engine && bun run test/bundle.ts
 
-stop: ## Stop the helper and the engine of dist/Figxit.app. The installed app keeps running
-	@pkill -f "^$(CURDIR)/dist/Figxit.app/Contents/MacOS/figxit-(helper|engine)( |$$)"; true
+stop: ## Stop the helper and the engine of dist/figxit. The installed Figxit keeps running
+	@pkill -f "^$(CURDIR)/dist/figxit/(bin/figxit-engine|FigxitHelper.app/Contents/MacOS/figxit-helper)( |$$)"; true
 
 clean: stop ## Remove the build output. Released versions in dist/Figxit-<version>/ stay
-	rm -rf dist/Figxit.app dist/Figxit.dmg dist/dmg dist/feed dist/specs helper/.build
+	rm -rf dist/figxit dist/Figxit.app dist/Figxit.dmg dist/dmg dist/feed dist/specs helper/.build
 
 ##@ Build
 
-build: ## Build dist/Figxit.app. Signed with SIGN_ID from .env, or ad hoc
+build: ## Build dist/figxit: bin/figxit-engine, share/, and on macOS FigxitHelper.app. Signed with SIGN_ID from .env, or ad hoc
 	@scripts/build.sh
 
-dmg: build ## Build dist/Figxit.dmg with the drag-to-Applications window
+install: ## Build, then install into ~/.local/lib/figxit and link ~/.local/bin/figxit, as get.sh does
+	@if [ "$$(uname)" = Darwin ]; then scripts/build.sh && bash install/install.sh --from dist/figxit; else helper-linux/install.sh; fi
+
+dmg: build ## Build dist/Figxit.dmg: the last Sparkle update, which moves the old Figxit.app to ~/.local/lib/figxit
+	@scripts/bridge.sh
 	@scripts/dmg.sh
 
-mac: build ## Build dist/mac-release: figxit-macos.tar.gz, which figxit update installs, and its SHA256SUMS line
+mac: build ## Build dist/mac-release: figxit-macos.tar.gz and get.sh, which install and update Figxit, and their SHA256SUMS
 	@scripts/mac.sh
 
 linux: ## Build the Linux archives and SHA256SUMS in dist/linux-release, with Docker

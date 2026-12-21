@@ -1,7 +1,7 @@
 #!/bin/bash
 source "$(dirname "$0")/lib.sh"
 
-contents=$APP/Contents
+contents=$HELPER/Contents
 specs=engine/node_modules/@withfig/autocomplete/build
 
 helper() {
@@ -22,25 +22,26 @@ helper() {
 }
 
 engine() {
-  mkdir -p "$contents/MacOS"
-  (cd engine && bun build --compile src/main.ts --outfile "../$contents/MacOS/figxit-engine")
+  mkdir -p "$ROOT/bin"
+  (cd engine && bun build --compile src/main.ts --outfile "../$ROOT/bin/figxit-engine")
 }
 
 extras() {
-  (cd engine && bun run scripts/extras.ts "../$contents/Resources/extras.json" ../dist/specs)
+  (cd engine && bun run scripts/extras.ts "../$ROOT/share/extras.json" ../dist/specs)
 }
 
 resources() {
+  mkdir -p "$ROOT/share/specs"
   extras
-  mkdir -p "$contents/Resources/specs"
   rsync -a --delete --exclude=aws --exclude=aws.js --exclude=az --exclude=az.js --exclude=gcloud --exclude=gcloud.js \
-    "$specs/" "$contents/Resources/specs/"
+    "$specs/" "$ROOT/share/specs/"
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
-    shell/ "$contents/Resources/shell/"
+    shell/ "$ROOT/share/shell/"
+  cp install/install.sh "$ROOT/share/install.sh"
 }
 
-case "${1:-app}" in
-  app)
+case "${1:-all}" in
+  all)
     helper
     engine
     resources
@@ -49,7 +50,7 @@ case "${1:-app}" in
     helper
     ;;
   *)
-    echo "Usage: build.sh [app|helper]"
+    echo "Usage: build.sh [all|helper]"
     exit 1
     ;;
 esac

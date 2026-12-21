@@ -7,7 +7,7 @@ want=${1:-}
 dir=$(mktemp -d /tmp/figxit-shell.XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 
-unset FIGXIT_APP FIGXIT_ENGINE FIGXIT_AUTOSTART
+unset FIGXIT_ROOT FIGXIT_ENGINE FIGXIT_AUTOSTART
 export FIGXIT_HOME=$root
 export FIGXIT_BRIDGE="bun run $root/engine/src/main.ts bridge"
 

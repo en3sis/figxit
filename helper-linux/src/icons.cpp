@@ -11,7 +11,7 @@ QString iconDirectory()
 {
     const QString override = qEnvironmentVariable("FIGXIT_ICONS");
     if (!override.isEmpty()) return override;
-    return QCoreApplication::applicationDirPath() + QStringLiteral("/../Resources/icons");
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/../share/icons");
 }
 
 QString iconFile(const QString &directory, const QString &name)

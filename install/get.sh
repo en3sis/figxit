@@ -1,0 +1,85 @@
+#!/bin/sh
+set -eu
+
+fail() {
+  echo "figxit: $*" >&2
+  exit 1
+}
+
+fetch() {
+  if command -v curl >/dev/null; then
+    curl -fsSL "$1" -o "$2"
+  elif command -v wget >/dev/null; then
+    wget -qO "$2" "$1"
+  else
+    fail "install curl or wget first"
+  fi
+}
+
+archive() {
+  case $(uname -s) in
+    Darwin) echo figxit-macos.tar.gz ;;
+    Linux)
+      case $(uname -m) in
+        x86_64 | amd64) echo figxit-linux-x86_64.tar.gz ;;
+        aarch64 | arm64) echo figxit-linux-aarch64.tar.gz ;;
+        *) fail "there is no build for $(uname -m)" ;;
+      esac
+      ;;
+    *) fail "Figxit runs on macOS and Linux" ;;
+  esac
+}
+
+verify() {
+  if command -v sha256sum >/dev/null; then
+    (cd "$1" && grep "  $2\$" SHA256SUMS | sha256sum -c --quiet -)
+  else
+    (cd "$1" && grep "  $2\$" SHA256SUMS | shasum -a 256 -c --quiet -)
+  fi
+}
+
+check_helper() {
+  if [ "$(uname -s)" = Darwin ]; then
+    codesign --verify --strict "$1/bin/figxit-engine" 2>/dev/null || fail "the downloaded figxit-engine is not signed"
+    codesign --verify --deep --strict "$1/FigxitHelper.app" 2>/dev/null || fail "the downloaded IDE-style helper is not signed"
+    return
+  fi
+  helper=$1/bin/figxit-helper
+  [ -f "$helper" ] || return 0
+  if ldd -r "$helper" 2>&1 | grep -qE "not found|undefined symbol"; then
+    missing=$(LD_LIBRARY_PATH=$1/lib ldd -r "$helper" 2>&1 | grep -E "not found|undefined symbol" || true)
+  else
+    missing=
+  fi
+  [ -n "$missing" ] || return 0
+  rm -f "$helper"
+  names=$(echo "$missing" | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
+  [ -n "$names" ] || names="newer versions of its system libraries"
+  note="IDE-style needs libraries this system does not have: $names. Install them, then run figxit update."
+  echo "$note" >"$1/share/helper-missing"
+  echo "Figxit installs without IDE-style. $note"
+}
+
+main() {
+  base=${FIGXIT_BASE_URL:-https://github.com/en3sis/figxit/releases/latest/download}
+  command -v bash >/dev/null || fail "install bash first"
+  name=$(archive)
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+
+  echo "Downloading $name"
+  fetch "$base/$name" "$tmp/$name" || fail "could not download $base/$name"
+  fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
+  verify "$tmp" "$name" || fail "the download does not match SHA256SUMS"
+  tar -xzf "$tmp/$name" -C "$tmp"
+  [ -x "$tmp/figxit/bin/figxit-engine" ] || fail "$name holds no figxit/bin/figxit-engine"
+  check_helper "$tmp/figxit"
+
+  if [ -z "${FIGXIT_UPDATING:-}" ] && (exec </dev/tty) 2>/dev/null; then
+    bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" </dev/tty
+  else
+    bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" </dev/null
+  fi
+}
+
+main "$@"
