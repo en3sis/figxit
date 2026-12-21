@@ -12,6 +12,7 @@ import { fontCommand } from "./fonts";
 
 const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 import { depth, iconSet } from "./ui";
+import { ACTIONS, DEFAULT_KEYS, type Action } from "./keys";
 import { withoutInit } from "./uninstall";
 
 export interface MenuDeps extends Deps {
@@ -24,6 +25,7 @@ type Item =
   | { kind: "shell"; shell: Shell }
   | { kind: "value"; key: Key; label: string; values: string[]; names: Record<string, string>; note(value: string): string }
   | { kind: "text"; key: ListKey; label: string }
+  | { kind: "keys"; action: Action }
   | { kind: "check"; label: string; check: "helper" | "access" };
 
 interface Section {
@@ -40,10 +42,47 @@ interface State {
   at: number;
   editing: string | null;
   ignore: { open: boolean; key: ListKey; at: number; edit: number | null };
+  picking: { action: Action; at: number; adding: number | null } | null;
   helper: string;
   access: "unknown" | "allowed" | "off" | "waiting";
   status: string;
   done: string[];
+}
+
+const ACTION_NAMES: Record<Action, { label: string; note: string; intro: string }> = {
+  next: { label: "Next", note: "Moves to the next row", intro: "Keys that move to the next row" },
+  previous: { label: "Previous", note: "Moves to the previous row", intro: "Keys that move to the previous row" },
+  insert: { label: "Insert", note: "Puts the row on the line", intro: "Keys that put the row on the line" },
+  run: { label: "Run", note: "", intro: "Keys that insert the row, then do what Run does says" },
+  close: { label: "Close", note: "Closes the list", intro: "Keys that close the list. Esc always does" },
+};
+
+const KEY_NAMES = ["down", "up", "tab", "shift-tab", "enter", "right", "left", ...[..."abdefghjklnoprtuvwy"].map((letter) => `ctrl-${letter}`)];
+
+function keyLabel(name: string): string {
+  if (name === "escape") return "Esc";
+  const ctrl = /^ctrl-([a-z])$/.exec(name)?.[1];
+  if (ctrl) return `Ctrl-${ctrl.toUpperCase()}`;
+  return name.split("-").map((part) => part[0]!.toUpperCase() + part.slice(1)).join("-");
+}
+
+function actionKeys(action: Action): string[] {
+  return keys()[action];
+}
+
+function freeKeys(action: Action): string[] {
+  const table = keys();
+  return KEY_NAMES.filter((name) => !ACTIONS.some((other) => table[other].includes(name)));
+}
+
+function saveKeys(action: Action, names: string[]): string | null {
+  const key = `keys-${action}` as Key;
+  const value = names.join(",");
+  if (value === DEFAULT_KEYS[action].join(",") || (action === "close" && value === "")) {
+    const error = unsetSetting(key);
+    return error ? `! ${error}` : `${key} = ${value}`;
+  }
+  return setValue(key, value);
 }
 
 const ON_OFF = { on: "On", off: "Off" };
@@ -73,7 +112,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
   const UI = { inline: "Inline", popup: "IDE-style" };
   const THEMES = { auto: "System", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
   const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Symbols", ascii: "ASCII" };
-  const ENTER = { run: "Runs the line", insert: "Inserts the row" };
+  const ENTER = { run: "Runs the line", insert: "Only inserts" };
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
   const iconsInUse = ICON_SETS[iconSet(current("icons"), false, () => nerd)];
   const themeInUse = current("theme") === "terminal" ? "terminal" : current("theme") !== "en3sis" && omarchyColors() ? "Omarchy" : "en3sis";
@@ -105,8 +144,8 @@ function sections(deps: MenuDeps, state: State): Section[] {
     },
     {
       name: "Keys",
-      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the row and runs" : "Inserts the row"))],
-      summary: current("enter") === "run" ? "Enter runs the row" : "Enter inserts the row",
+      items: [...ACTIONS.map((action): Item => ({ kind: "keys", action })), value("enter", "Run does", ENTER, (enter) => (enter === "run" ? "Runs the line after inserting" : "Leaves the line to edit"))],
+      summary: `${ACTIONS.some((action) => settings()[`keys-${action}`].source !== "default") ? "Your keys" : "Default keys"} · ${current("enter") === "run" ? "Run runs the line" : "Run only inserts"}`,
     },
     {
       name: "History",
@@ -257,6 +296,10 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     const note = all[item.key].source === "env" ? `Set by FIGXIT_${item.key.toUpperCase()}` : item.note(value);
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
+  if (item.kind === "keys") {
+    const names = actionKeys(item.action).map(keyLabel).join(", ");
+    return `${mark} ${pad(ACTION_NAMES[item.action].label, LABEL)}${p("1", names)}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(names)))}${p(colors.dim, item.action === "run" ? (current("enter") === "run" ? "Inserts the row and runs the line" : "Inserts the row") : ACTION_NAMES[item.action].note)}`;
+  }
   if (item.kind === "text") {
     const list = entries(item.key);
     const value = counted(list.length, LISTS[item.key].noun);
@@ -288,7 +331,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const list = sections(deps, state);
   const open = state.open === null ? null : list[state.open] ?? null;
   const fixes = list.filter((section) => section.problem).length;
-  const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : [open.name]) : [];
+  const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : state.picking ? [open.name, ACTION_NAMES[state.picking.action].label] : [open.name]) : [];
   const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
   const path = ["Settings", ...trail];
   const [brand, brandWidth] = color ? badge({ badge: "logo-name", icons, palette: colors, graphics: screenGraphics() }) : ["FIGXIT", 6];
@@ -300,7 +343,25 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
     { text: p(colors.dim, "Changes save as you make them"), band: false },
     { text: "", band: false },
   ];
-  if (open && state.ignore.open) {
+  if (open && state.picking) {
+    const pick = state.picking;
+    out.push({ text: p(colors.dim, `${ACTION_NAMES[pick.action].intro}. New shells use them`), band: false });
+    out.push({ text: "", band: false });
+    const names = actionKeys(pick.action);
+    for (const [index, name] of names.entries()) {
+      const here = index === pick.at && pick.adding === null;
+      const fixed = name === "escape" || (pick.action !== "close" && names.length === 1);
+      out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p("1", pad(keyLabel(name), LABEL + 2))}  ${p(colors.dim, name === "escape" ? "Always closes the list" : fixed ? "The only key, add another to remove it" : "")}`, band: here });
+    }
+    const free = freeKeys(pick.action);
+    if (pick.adding !== null && free.length) {
+      const name = keyLabel(free[pick.adding % free.length]!);
+      out.push({ text: `${p(colors.accent, "›")} ${p(`1;${colors.accent}`, `‹ ${name} ›`)}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(`‹ ${name} ›`)))}${p(colors.dim, "Keys not used by another action")}`, band: true });
+    } else if (free.length) {
+      const here = pick.at === names.length;
+      out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p(colors.accent, "+")} ${here ? p("1", "Add a key") : "Add a key"}`, band: here });
+    }
+  } else if (open && state.ignore.open) {
     const shape = LISTS[state.ignore.key];
     for (const line of shape.intro) out.push({ text: p(colors.dim, line), band: false });
     out.push({ text: "", band: false });
@@ -331,8 +392,13 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   }
   const key = (name: "move" | "enter" | "esc") => keyName(icons, name);
   const sides = icons === "nerd" ? "←→" : "Left/Right";
-  const groups: [string, string][] =
-    state.editing !== null
+  const groups: [string, string][] = state.picking
+    ? state.picking.adding !== null
+      ? [[sides, "pick"], [key("enter"), "add"], [key("esc"), "undo"]]
+      : state.picking.at === actionKeys(state.picking.action).length
+        ? [[key("move"), "move"], [key("enter"), "add"], [key("esc"), "back"]]
+        : [[key("move"), "move"], ["del", "remove"], [key("esc"), "back"]]
+    : state.editing !== null
       ? [[key("enter"), "keep"], [key("esc"), "undo"]]
       : state.ignore.open
         ? [[key("move"), "move"], [key("enter"), state.ignore.at === entries(state.ignore.key).length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
@@ -403,7 +469,7 @@ function setValue(key: Key, value: string): string | null {
 }
 
 export async function menu(io: Io, deps: MenuDeps, command: string[], color: boolean): Promise<{ done: string[]; code: number }> {
-  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, key: "history-ignore", at: 0, edit: null }, helper: "", access: "unknown", status: "", done: [] };
+  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, key: "history-ignore", at: 0, edit: null }, picking: null, helper: "", access: "unknown", status: "", done: [] };
   const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color, io.ink).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
     if (current("ui") === "popup") {
@@ -443,6 +509,34 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     }
     const selectable = list[state.open ?? 0]?.items ?? [];
     const item = selectable[Math.min(state.at, selectable.length - 1)]!;
+    if (state.picking) {
+      const pick = state.picking;
+      const names = actionKeys(pick.action);
+      const free = freeKeys(pick.action);
+      if (key === "interrupt") return { done: state.done, code: 130 };
+      if (pick.adding !== null) {
+        if (key === "left" || key === "h") pick.adding = (pick.adding + free.length - 1) % free.length;
+        else if (key === "right" || key === "l" || key === "space") pick.adding = (pick.adding + 1) % free.length;
+        else if (key === "enter") {
+          note(saveKeys(pick.action, [...names.filter((name) => name !== "escape"), free[pick.adding]!]));
+          pick.at = actionKeys(pick.action).length;
+          pick.adding = null;
+        } else if (key === "cancel") pick.adding = null;
+        draw();
+        continue;
+      }
+      const rows = names.length + (free.length ? 1 : 0);
+      if (key === "cancel" || key === "q" || key === "left" || key === "h" || (key === "enter" && pick.at < names.length)) state.picking = null;
+      else if (key === "up" || key === "k") pick.at = (pick.at + rows - 1) % rows;
+      else if (key === "down" || key === "j" || key === "tab") pick.at = (pick.at + 1) % rows;
+      else if ((key === "enter" || key === "right" || key === "space") && pick.at === names.length) pick.adding = 0;
+      else if ((key === "delete" || key === "backspace") && pick.at < names.length && names[pick.at] !== "escape" && (pick.action === "close" || names.length > 1)) {
+        note(saveKeys(pick.action, names.filter((name, index) => index !== pick.at && name !== "escape")));
+        pick.at = Math.min(pick.at, actionKeys(pick.action).length - 1);
+      }
+      draw();
+      continue;
+    }
     if (state.ignore.open) {
       const ignore = state.ignore;
       const list = entries(ignore.key);
@@ -500,7 +594,8 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         state.helper = "";
         void refresh();
       }
-    } else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, key: item.key, at: 0, edit: null };
+    } else if (item.kind === "keys" && (key === "enter" || key === "right" || key === "space")) state.picking = { action: item.action, at: 0, adding: null };
+    else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, key: item.key, at: 0, edit: null };
     else if (item.kind === "check" && key === "enter") {
       if (item.check === "helper") {
         state.helper = "";

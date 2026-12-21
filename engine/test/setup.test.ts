@@ -215,7 +215,7 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   expect(typed.screen()).not.toContain("Setup will:");
   expect(typed.last()).toMatch(/› Shells\s+zsh\r?\n/);
   expect(typed.last()).toMatch(/Look\s+Inline · en3sis · Nerd Font/);
-  expect(typed.last()).toMatch(/Keys\s+Enter runs the row/);
+  expect(typed.last()).toMatch(/Keys\s+Default keys · Run runs the line/);
   expect(typed.last()).toMatch(/History\s+On/);
   expect(typed.last()).toMatch(/Updates\s+Notify/);
   expect(typed.last()).not.toContain("IDE-style");
@@ -309,6 +309,22 @@ test("the theme recolors the setup screen as it changes", async () => {
   expect(brand).toContain("48;2;");
   expect(terminal).toContain("‹ Terminal ›");
   expect(terminal).not.toContain("48;2;");
+});
+
+test("Keys lists the keys of each list action, adds a key no other action uses, and removes one while another is left", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const next = ["down", "down", "enter", "enter"];
+  const added = keys(...next, "down", "enter", ...Array(10).fill("right"), "enter");
+  expect(await setup([], deps(), added.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("keys-next = down,ctrl-j\n");
+  expect(added.last()).toContain("Settings › Keys › Next");
+  expect(added.last()).toMatch(/Down\s+Ctrl-J\s+› \+ Add a key/);
+  await setup([], deps(), keys(...next, "delete", "delete", "cancel", "cancel").io);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("keys-next = ctrl-j\n");
+  const listed = keys("down", "down", "enter");
+  await setup([], deps(), listed.io);
+  expect(listed.last()).toMatch(/Next\s+Ctrl-J\s+Moves to the next row/);
+  expect(listed.last()).toMatch(/Close\s+Esc\s+Closes the list/);
 });
 
 test("Never record opens a list of patterns that says what each one skips, to add, edit and remove", async () => {
