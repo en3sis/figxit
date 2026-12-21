@@ -62,11 +62,11 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "paperplane.fill": ["▲", "\uf135", "^"],
   "play.fill": ["▶", "\uf04b", ">"],
   "questionmark.circle.fill": ["●", "\uf128", "?"],
-  return: ["➥", "\uf061", "<"],
+  return: ["→", "\uf061", "<"],
   scope: ["◉", "\uf005", "o"],
   "stop.fill": ["■", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
-  "terminal.fill": ["❯", "\u{f0142}", "$"],
+  "terminal.fill": ["›", "\u{f0142}", "$"],
   "trash.fill": ["✖", "\uf1f8", "x"],
   "wand.and.stars": ["◆", "\uf0d0", "~"],
 };

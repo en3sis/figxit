@@ -20,10 +20,10 @@ export function graphicsFor(program: string, term: string, client: string, truec
   return "";
 }
 
-export function rgbOf(code: string): Rgb | null {
+export function rgbOf(code: string, layer = 38): Rgb | null {
   const parts = code.split(";").map(Number);
   for (let at = parts.length - 5; at >= 0; at--) {
-    if (parts[at] === 38 && parts[at + 1] === 2) return [parts[at + 2]!, parts[at + 3]!, parts[at + 4]!];
+    if (parts[at] === layer && parts[at + 1] === 2) return [parts[at + 2]!, parts[at + 3]!, parts[at + 4]!];
   }
   return null;
 }
@@ -42,7 +42,7 @@ function shapeAt(x: number, y: number): "bright" | "soft" | null {
   return null;
 }
 
-function pixels(bright: Rgb, soft: Rgb): Uint8Array {
+function pixels(bright: Rgb, soft: Rgb, backdrop: Rgb | null = null): Uint8Array {
   const out = new Uint8Array(SIZE * SIZE * 4);
   for (let py = 0; py < SIZE; py++) {
     for (let px = 0; px < SIZE; px++) {
@@ -59,7 +59,9 @@ function pixels(bright: Rgb, soft: Rgb): Uint8Array {
         }
       }
       const at = (py * SIZE + px) * 4;
-      if (hits) out.set([Math.round(r / hits), Math.round(g / hits), Math.round(b / hits), Math.round((255 * hits) / SAMPLES ** 2)], at);
+      const cover = hits / SAMPLES ** 2;
+      if (backdrop) out.set([...backdrop.map((part, index) => Math.round(part * (1 - cover) + (hits ? [r, g, b][index]! / hits : 0) * cover)), 255], at);
+      else if (hits) out.set([Math.round(r / hits), Math.round(g / hits), Math.round(b / hits), Math.round(255 * cover)], at);
     }
   }
   return out;
@@ -118,7 +120,7 @@ export function pictureLogo(graphics: Graphics, badge: string, logo: string): st
   const key = `${graphics} ${bright} ${soft} ${badge}`;
   const found = cache.get(key);
   if (found) return found;
-  const rgba = pixels(bright, soft);
+  const rgba = pixels(bright, soft, graphics === "iterm" ? rgbOf(badge, 48) : null);
   const made = graphics === "iterm" ? iterm(rgba) : kitty(rgba, badge, graphics === "kitty-tmux");
   cache.set(key, made);
   return made;

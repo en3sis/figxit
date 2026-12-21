@@ -37,12 +37,14 @@ test("in Ghostty and kitty the logo is sent once per frame and shown in 2 placeh
   expect(text).toContain("\x1b[38;2;31;46;61m\u{10EEEE}\u0305\u0305\u{10EEEE}\u0305\u030D");
 });
 
-test("in iTerm2 the logo is a PNG 2 cells wide and 1 row high", () => {
+test("in iTerm2 the logo is a PNG 2 cells wide and 1 row high, painted on the badge color because iTerm2 shows the window background through clear pixels", () => {
   const text = pictureLogo("iterm", LIGHT.badge, LIGHT.logo);
   expect(text).toStartWith("\x1b]1337;File=inline=1;width=2;height=1;preserveAspectRatio=1;");
   const data = Buffer.from(text.slice(text.indexOf(":") + 1, -1), "base64");
   expect([...data.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
   expect(data.readUInt32BE(16)).toBe(48);
+  const rows = inflateSync(data.subarray(data.indexOf("IDAT") + 4));
+  expect([...rows.subarray(1, 5)]).toEqual([23, 100, 255, 255]);
 });
 
 test("with a picture the footer keeps its width, and with ASCII icons or one-tone colors it falls back to ❯≡", () => {
