@@ -125,8 +125,8 @@ describe("the inline list", () => {
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
     expect(screen.text(1)).toBe("");
-    expect(screen.text(2)).toMatch(/^  ▌ ➦ checkout +Switch branches$/);
-    expect(screen.text(5)).toMatch(/^  ▌ ✖ clean +Remove untracked files$/);
+    expect(screen.text(2)).toMatch(/^  ▌ ⌥ checkout +Switch branches$/);
+    expect(screen.text(5)).toMatch(/^  ▌ × clean +Remove untracked files$/);
     expect(screen.text(6)).toBe("");
     expect(screen.text(7)).toBe("   FIGXIT   1/4   tab · enter · esc");
     expect(screen.text(8)).toBe("");
@@ -305,7 +305,7 @@ describe("the inline list", () => {
 
   test("each verb and kind has one glyph per icon set, one cell wide", () => {
     const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
-    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("→››▶✔■✖✚◆▼▲➲▰▮◉◕➦");
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("→››▶✓■×#✓▼▲*▸•»↑⌥");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
     expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f061 f0142 f0142 f04b f00c f04d f1f8 f1b2 f0d0 f063 f135 f013 f07b f15b f005 f1da f126");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
@@ -321,7 +321,7 @@ describe("file and folder icons", () => {
     expect(nerd("sf:doc.fill", "src/main.ts")).toBe("e628");
     expect(nerd("sf:doc.fill", "notes.final.md")).toBe("f48a");
     expect(nerd("sf:doc.fill", "unknown.zzz")).toBe("f15b");
-    expect(glyph("sf:doc.fill", "unicode", "Makefile")).toBe("▮");
+    expect(glyph("sf:doc.fill", "unicode", "Makefile")).toBe("•");
   });
 
   test("well-known folders get their own icon, in ls and z lists alike", () => {
@@ -342,9 +342,9 @@ describe("file and folder icons", () => {
     const LIGHT = brand("true", "light", true);
     const lines = listOf(ITEMS, -1, { palette: LIGHT, cols: 60 });
     expect(LIGHT.folder).toBe("38;2;23;100;255");
-    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}m▰`);
+    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}m▸`);
     expect(lines[1]).toContain(`\x1b[${LIGHT.folder}md`);
-    expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m▮`);
+    expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m•`);
   });
 
   test("Omarchy folders take the theme's blue, color4", () => {
@@ -358,9 +358,9 @@ describe("file and folder icons", () => {
     const ls = plainPalette("true", "light", true, "di=01;34;42:*.md=38;5;184:*Makefile=33:*.ts=0");
     expect(ls.folder).toBe("1;34");
     const lines = listOf(ITEMS, -1, { palette: ls, cols: 60 });
-    expect(lines[1]).toContain("\x1b[1;34m▰");
-    expect(lines[2]).toContain("\x1b[33m▮");
-    expect(lines[3]).toContain("\x1b[38;5;184m▮");
+    expect(lines[1]).toContain("\x1b[1;34m▸");
+    expect(lines[2]).toContain("\x1b[33m•");
+    expect(lines[3]).toContain("\x1b[38;5;184m•");
     expect(lines[3]).toContain("\x1b[48;5;255mn");
   });
 
@@ -573,7 +573,7 @@ describe("the design", () => {
     expect(text[1]).toMatch(/^  DEVELOP ─+  $/);
     expect(Bun.stringWidth(text[1]!)).toBe(80);
     expect(text[2]).toMatch(/^  ▌ ▶ dev       Start the dev server +$/);
-    expect(text[3]).toMatch(/^  ▌ ✔ test      Run the tests +$/);
+    expect(text[3]).toMatch(/^  ▌ ✓ test      Run the tests +$/);
     expect(text[5]).toMatch(/^  DEPLOY ─+  $/);
     expect(text[6]).toMatch(/^  ▌ ▲ release   Publish a release +$/);
     expect(text.at(-2)).toMatch(/^   FIGXIT   2\/5   ↑↓ move · tab insert · enter run · esc close +$/);
@@ -598,7 +598,7 @@ describe("the design", () => {
     expect(fit("engine/node_modules/@withfig/autocomplete/", 30, false)).toBe("engine…/@withfig/autocomplete/");
     expect(fit("a-plain-long-name", 10, false)).toBe("a-plain-l…");
     const text = listOf([{ label: "~/Documents/Projects/figxit/.claude/worktrees/v2-layouts-a02f85/engine/node_modules/@withfig/autocomplete", icon: "sf:scope" }], 0, { palette: LIGHT, cols: 80 }).map(strip);
-    expect(text[1]).toMatch(/^  ▌ ◉ ~…\/worktrees\/v2-layouts-a02f85\/engine\/node_modules\/@withfig\/autocomplete {2}$/);
+    expect(text[1]).toMatch(/^  ▌ » ~…\/worktrees\/v2-layouts-a02f85\/engine\/node_modules\/@withfig\/autocomplete {2}$/);
   });
 
   test("the selected row has an accent bar and a band from the bar to the edge, with its name bold and its description in ink", () => {
