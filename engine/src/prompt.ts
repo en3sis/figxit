@@ -73,7 +73,10 @@ export async function terminal(): Promise<{ io: Io; restore(): void }> {
   const ink = colorReplies(asking);
   const shade = background(process.env.COLORFGBG ?? "", ink);
   process.stdout.write("\x1b[?1049h\x1b[?25l");
+  let restored = false;
   const restore = () => {
+    if (restored) return;
+    restored = true;
     process.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l");
     process.stdin.off("data", take);
     try {
