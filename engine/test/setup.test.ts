@@ -264,7 +264,8 @@ test("the Look preview shows the list's footer only with Key hints on, and the g
   const off = keys("down", "enter");
   await setup([], deps(), off.io);
   expect(off.last()).not.toMatch(/FIGXIT\s+2\/4/);
-  expect(off.last()).toMatch(/› ls\s*\n/);
+  expect(off.last()).toMatch(/│ › ls +│/);
+  expect(off.last()).toContain(" Preview ");
 });
 
 test("Look opens its settings with a preview of the list, and Esc goes back to the sections", async () => {
