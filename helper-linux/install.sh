@@ -74,7 +74,7 @@ install() {
   echo "installed $dest"
   if [ -n "$running" ]; then "$dest/Contents/MacOS/figxit-engine" start; fi
   add_gnome_extension
-  add_to_bashrc
+  start_setup
 }
 
 extension=figxit@figxit.com
@@ -121,34 +121,40 @@ remove_gnome_extension() {
   esac
 }
 
-add_to_bashrc() {
-  local rc=$HOME/.bashrc
-  local engine="$dest/Contents/MacOS/figxit-engine"
-  local line="[ -x '$engine' ] && eval \"\$('$engine' init bash)\""
-  if grep -qsF "$line" "$rc"; then
-    echo "~/.bashrc already loads Figxit. Open a new terminal to use the new version."
-    return
+link_command() {
+  local engine=$dest/Contents/MacOS/figxit-engine
+  local bin=$HOME/.local/bin
+  mkdir -p "$bin"
+  if [ -e "$bin/figxit" ] && [ ! -L "$bin/figxit" ]; then
+    echo "$bin/figxit is another program. Figxit runs as $engine"
+    return 1
   fi
-  local answer=n
-  if [ -t 0 ]; then
-    read -r -p "Add the line that loads Figxit to ~/.bashrc? [Y/n] " answer
-    answer=${answer:-y}
-  fi
-  case $answer in
-    [Yy]*)
-      printf '\n# Figxit\n%s\n' "$line" >>"$rc"
-      echo "Added to ~/.bashrc. Open a new terminal to use Figxit."
-      ;;
-    *)
-      echo
-      echo "Add this line to ~/.bashrc, then open a new terminal:"
-      echo
-      echo "  $line"
-      ;;
+  ln -sfn "$engine" "$bin/figxit"
+  case ":$PATH:" in
+    *":$bin:"*) ;;
+    *) echo "Add $bin to your PATH to run figxit by name." ;;
   esac
-  case ${SHELL##*/} in
-    zsh) echo "For zsh, add this line to ~/.zshrc: eval \"\$('$engine' init zsh)\"" ;;
-    fish) echo "For fish, add this line to ~/.config/fish/config.fish: '$engine' init fish | source" ;;
+}
+
+start_setup() {
+  local command=figxit
+  link_command || command=$dest/Contents/MacOS/figxit-engine
+  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) command=$dest/Contents/MacOS/figxit-engine ;; esac
+  if [ -t 0 ] && [ -t 1 ]; then
+    "$dest/Contents/MacOS/figxit-engine" setup
+  else
+    echo "Run $command setup to turn on Figxit in your shells."
+  fi
+}
+
+unlink_command() {
+  local link=$HOME/.local/bin/figxit
+  [ -L "$link" ] || return 0
+  case $(readlink "$link") in
+    "$dest"/*)
+      rm -f "$link"
+      echo "removed $link"
+      ;;
   esac
 }
 
@@ -156,6 +162,7 @@ uninstall() {
   stop
   rm -rf "$dest"
   echo "removed $dest"
+  unlink_command
   remove_gnome_extension
   autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/figxit.desktop"
   if [ -f "$autostart" ]; then
