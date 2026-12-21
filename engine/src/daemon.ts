@@ -9,7 +9,7 @@ import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, typ
 import { adoptEarlier, settings, uiName } from "./config";
 import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
-import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SHELL_ALIASES } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP, type HerdrTarget, type TmuxTarget } from "./protocol";
@@ -181,6 +181,12 @@ async function quit() {
   process.exit(0);
 }
 
+async function quitIfReplaced() {
+  if (!replaced()) return;
+  await helper.sendIfConnected({ cmd: "quit" });
+  await quit();
+}
+
 function count(change: number) {
   shells += change;
   try {
@@ -257,6 +263,7 @@ function markForOpen(): Update | null {
 }
 const installed = install();
 const HOUR = 60 * 60 * 1000;
+const REPLACED_MS = 10_000;
 const STYLE_ASKED = join(dirname(ENGINE_SOCK), "style-asked");
 const ACCESS_ASKED = join(dirname(ENGINE_SOCK), "access-asked");
 const SPLIT_SEEN = join(dirname(HELPER_SOCK), "split-pane");
@@ -631,6 +638,7 @@ export async function daemon() {
   updates = readState();
   void checkUpdates();
   setInterval(checkUpdates, HOUR);
+  setInterval(quitIfReplaced, REPLACED_MS);
   updateExtras();
 }
 

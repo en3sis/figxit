@@ -88,8 +88,8 @@ try {
   await keys("seq 40", "Enter");
   await keys("make ");
   const bottom = await until(() => /esc close/.test(screen()));
-  const row = promptRow("make ");
-  check("at the bottom of the screen the output scrolls up and the list fits under the prompt", bottom && row >= 0 && row <= 23 - 6 && lines().slice(row + 1, row + 3).some((line) => /admin-url/.test(line)));
+  const row = lines().findLastIndex((line) => /^\S* ?make( deploy)?\s*$/.test(line));
+  check("at the bottom of the screen the output scrolls up and the list fits under the prompt", bottom && row >= 0 && row <= 23 - 6 && lines().slice(row + 1, row + 4).some((line) => /admin-url/.test(line)));
   await keys("BSpace", "BSpace", "BSpace", "BSpace", "BSpace");
   check("an emptied line closes the list", await until(() => !/esc close/.test(screen())));
 

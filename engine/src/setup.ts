@@ -269,6 +269,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   const login = deps.loginShell();
   const wanted = flags.shells ?? [login];
   adoptEarlier();
+  await (await import("./migrate")).leaveOldApp();
   const ui = flags.ui ?? settings().ui.value;
   const command = figxitCommand(deps.which("figxit"));
   const missing = unresolved(command, deps);

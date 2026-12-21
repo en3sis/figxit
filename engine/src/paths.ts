@@ -32,6 +32,21 @@ export function ownRoot(path = selfPath()): string | null {
   return /^(.+)\/bin\/figxit-engine$/.exec(path)?.[1] ?? null;
 }
 
+export function linkedRoot(root: string): string | null {
+  const keg = /^(.+)\/Cellar\/([^/]+)\/[^/]+\/libexec$/.exec(root);
+  return keg ? join(keg[1]!, "opt", keg[2]!, "libexec") : null;
+}
+
+export function replaced(root = ownRoot()): boolean {
+  const link = root && linkedRoot(root);
+  if (!link) return false;
+  try {
+    return realpathSync(link) !== root;
+  } catch {
+    return !existsSync(root);
+  }
+}
+
 export function oldBundle(path = selfPath()): string | null {
   return /^(.+\.app)\/Contents\/MacOS\//.exec(path)?.[1] ?? null;
 }

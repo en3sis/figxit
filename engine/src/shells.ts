@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as say from "./say";
 import { keys } from "./config";
 import { shellKeys } from "./keys";
-import { installRoot, ownRoot, tilde } from "./paths";
+import { installRoot, linkedRoot, ownRoot, tilde } from "./paths";
 
 export const SHELLS: Record<string, { file: string; lines: string[]; setup: string; reload: string }> = {
   zsh: {
@@ -175,7 +175,9 @@ export function init(shell: string | undefined): number {
     say.fail("figxit init", "shell files not found", "figxit update");
     return 1;
   }
-  console.log(shell === "fish" ? `set -gx FIGXIT_ROOT ${shellQuote(root, shell)}` : `export FIGXIT_ROOT=${shellQuote(root, shell)}`);
+  const link = linkedRoot(root);
+  const stable = shellQuote(link && existsSync(link) ? link : root, shell);
+  console.log(shell === "fish" ? `set -gx FIGXIT_ROOT ${stable}` : `export FIGXIT_ROOT=${stable}`);
   console.log(shellKeys(shell as "zsh" | "bash" | "fish", keys()));
   for (const line of entry.lines) console.log(line);
   return 0;

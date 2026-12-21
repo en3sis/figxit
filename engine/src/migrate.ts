@@ -3,9 +3,11 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import * as say from "./say";
 import { adoptEarlier } from "./config";
+import { restart } from "./lifecycle";
 import { oldBundle, selfPath, tilde } from "./paths";
 import { figxitCommand, initLine, apply } from "./setup";
 import { setupsIn, SHELLS } from "./shells";
+import { install } from "./update";
 
 const OLD_ENGINE = /\.app\/Contents\/MacOS\/figxit-engine$/;
 const BUNDLE_ID = "dev.figxit.helper";
@@ -86,6 +88,13 @@ export function handOff(args: string[], from = payload(), engine = installedEngi
     process.exit(1);
   }
   process.exit(Bun.spawnSync([engine, ...args], { stdio: ["inherit", "inherit", "inherit"], env }).exitCode ?? 1);
+}
+
+export async function leaveOldApp(kind = install()): Promise<void> {
+  if (process.platform !== "darwin" || kind !== "brew" || !oldApps().some((app) => existsSync(app))) return;
+  const problem = await restart();
+  if (problem) say.fail("figxit setup", problem);
+  else migrate();
 }
 
 export function migrate(): number {

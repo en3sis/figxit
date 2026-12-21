@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, newer, readState, releaseBases, updateDetail, upgradeCommand, whatChanged } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, missingHelper, newer, readState, releaseBases, updateDetail, upgradeCommand, whatChanged } from "../src/update";
+import { linkedRoot, replaced } from "../src/paths";
 import { updateMark } from "../src/ui";
 import { figxit } from "../src/figxit/figxit";
 
@@ -154,6 +155,36 @@ describe("update checks", () => {
 });
 
 describe("how Figxit was installed", () => {
+  test("figxit update installs the same version again only when IDE-style was left out", async () => {
+    const root = mkdtempSync(join(tmpdir(), "figxit-root-"));
+    const server = Bun.serve({ port: 0, fetch: () => new Response("2.0.0\n") });
+    const bases = [`http://127.0.0.1:${server.port}`];
+    mkdirSync(join(root, "share"));
+    expect(await missingHelper(bases, root, "2.0.0")).toBeNull();
+    writeFileSync(join(root, "share/helper-missing"), "");
+    expect((await missingHelper(bases, root, "2.0.0"))?.version).toBe("2.0.0");
+    expect(await missingHelper(bases, root, "2.0.1")).toBeNull();
+    server.stop(true);
+    rmSync(root, { recursive: true });
+  });
+
+  test("after brew upgrade the old engine sees it was replaced", () => {
+    const brew = realpathSync(mkdtempSync(join(tmpdir(), "figxit-brew-")));
+    const keg = (version: string) => join(brew, "Cellar/figxit", version, "libexec");
+    mkdirSync(keg("2.0.0"), { recursive: true });
+    mkdirSync(join(brew, "opt"));
+    symlinkSync(join(brew, "Cellar/figxit/2.0.0"), join(brew, "opt/figxit"));
+    expect(linkedRoot(keg("2.0.0"))).toBe(join(brew, "opt/figxit/libexec"));
+    expect(replaced(keg("2.0.0"))).toBe(false);
+    mkdirSync(keg("2.0.1"), { recursive: true });
+    rmSync(join(brew, "opt/figxit"));
+    expect(replaced(keg("2.0.0"))).toBe(false);
+    symlinkSync(join(brew, "Cellar/figxit/2.0.1"), join(brew, "opt/figxit"));
+    expect(replaced(keg("2.0.0"))).toBe(true);
+    expect(replaced("/home/me/.local/lib/figxit")).toBe(false);
+    rmSync(brew, { recursive: true });
+  });
+
   test("Homebrew and distro packages are told apart from an install of its own", () => {
     expect(install("/opt/homebrew/Cellar/figxit/1.4.0/bin/figxit-engine", true)).toBe("brew");
     expect(install("/usr/local/Cellar/figxit/1.4.0/bin/figxit-engine", true)).toBe("brew");

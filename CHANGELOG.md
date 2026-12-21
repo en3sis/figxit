@@ -5,12 +5,13 @@
 - Figxit runs on Linux. On macOS and Linux it installs the same way, with `curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh`, into `~/.local/lib/figxit`, and `figxit update` installs new versions.
 - Two list styles, on macOS and Linux. Pick one in `figxit setup`, or switch any time with `figxit config set ui inline` or `ide`.
 - Inline, new: the list opens under the prompt, drawn by the shell. It needs no app, no permission and no display, so it works over SSH, in tmux, in any terminal and on the Linux console. zsh and bash for now; fish keeps IDE-style.
-- IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them.
+- IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them, and `figxit update` then adds IDE-style.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.
 - Figxit.app in Applications goes away: its last update installs Figxit into `~/.local/lib/figxit`, points your shell lines at it, and moves Figxit.app to the Trash.
 - IDE-style shows Makefile and script sections as headers, like the inline list.
 - `figxit setup` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history.
+- Homebrew has one `figxit` package for macOS and Linux: `brew install en3sis/tap/figxit`, then `figxit setup`. It replaces the cask, and `brew upgrade figxit` updates it.
 - `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. See `figxit history`; `history-ignore` keeps lines out.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.

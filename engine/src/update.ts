@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import * as say from "./say";
 import { settings } from "./config";
-import { CHANGELOG_SEEN, ENGINE_SOCK, selfPath } from "./paths";
+import { CHANGELOG_SEEN, ENGINE_SOCK, ownRoot, selfPath } from "./paths";
 
 const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 const PREVIEWS = "https://github.com/en3sis/figxit/releases/download/preview";
@@ -80,6 +80,12 @@ async function latestRelease(bases: string[]): Promise<Release> {
 export async function availableUpdate(bases: string[], current = version): Promise<Release | null> {
   const latest = await latestRelease(bases);
   return offered(latest.version, current) ? latest : null;
+}
+
+export async function missingHelper(bases: string[], root = ownRoot(), current = version): Promise<Release | null> {
+  if (!root || !existsSync(join(root, "share/helper-missing"))) return null;
+  const latest = await latestRelease(bases);
+  return latest.version.replace(/^v/, "") === current ? latest : null;
 }
 
 export function releaseBases(current = version): string[] {
@@ -201,17 +207,19 @@ export async function update(args: string[]): Promise<number> {
       if (found && !(args.includes("--scheduled") && settings().updates.value === "off")) console.log(found.version);
       return 0;
     }
-    if (!found) {
+    const repair = found || kind !== "own" ? null : await missingHelper(releaseBases());
+    const release = found ?? repair;
+    if (!release) {
       console.log(`Figxit v${version} is up to date`);
       return 0;
     }
-    const { version: latest, base } = found;
+    const { version: latest, base } = release;
     if (kind !== "own") {
       console.log(`Figxit v${latest} is out. Run ${say.command(upgradeCommand(kind))}`);
       return 0;
     }
     keepSeen();
-    console.log(`Updating Figxit v${version} to v${latest}`);
+    console.log(repair ? `Installing Figxit v${version} again, to add IDE-style` : `Updating Figxit v${version} to v${latest}`);
     const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
     if (!listed(sums, script, "get.sh")) throw new Error("get.sh does not match SHA256SUMS");
     const dir = mkdtempSync(join(tmpdir(), "figxit-update-"));
@@ -221,7 +229,7 @@ export async function update(args: string[]): Promise<number> {
       const run = Bun.spawn(["sh", join(dir, "get.sh")], { stdio: [quiet ? "ignore" : "inherit", "inherit", "inherit"], env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_UPDATING: "1" } });
       const code = await run.exited;
       if (code === 0 && quiet) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
-      if (code === 0 && !quiet) console.log(whatChanged());
+      if (code === 0 && !quiet && !repair) console.log(whatChanged());
       return code;
     } finally {
       rmSync(dir, { recursive: true, force: true });
