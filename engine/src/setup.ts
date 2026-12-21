@@ -327,7 +327,7 @@ function summary(chosen: Shell[], ui: string, nerd: boolean): [string, string, s
     ["Shells", chosen.map((shell) => shell.name).join(", ") || "none", chosen.length ? `Adds one line to ${chosen.map((shell) => tilde(shell.file)).join(" and ")}` : "No supported shell found"],
     ["List", ui === "popup" ? "IDE-style" : "Inline", ui === "popup" ? popupNote(process.platform) || "Floats at the cursor" : "Opens under the prompt"],
     ["Icons", icons === "nerd" ? "Nerd Font" : "Symbols", icons === "nerd" ? "Nerd Font found" : "No Nerd Font found"],
-    ["Theme", settings().theme.value === "auto" ? "Auto" : settings().theme.value, themeNote(settings().theme.value)],
+    ["Theme", settings().theme.value === "auto" ? "System" : settings().theme.value, themeNote(settings().theme.value)],
     ["History", settings().history.value === "on" ? "On" : "Off", "Imports shell and atuin history"],
   ];
 }

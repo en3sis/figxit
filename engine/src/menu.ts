@@ -91,7 +91,7 @@ function current(key: Key): string {
 
 export function themeNote(value: string): string {
   const omarchy = omarchyColors() !== null;
-  if (value === "auto") return omarchy ? "Follows the Omarchy theme" : "en3sis, no Omarchy theme found";
+  if (value === "auto") return omarchy ? "Follows the system theme" : "No system theme found, uses en3sis";
   if (value === "omarchy") return omarchy ? "Follows the Omarchy theme" : "No Omarchy theme found";
   if (value === "terminal") return "Uses the terminal's 16 colors";
   return "Blue on a gray panel";
@@ -103,7 +103,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
   const value = (key: Key, label: string, names: Record<string, string>, note: (value: string) => string = () => "", values = Object.keys(names)): Item => ({ kind: "value", key, label, values, names, note });
   const shown = (key: Key, names: Record<string, string>) => names[current(key)] ?? current(key);
   const UI = { inline: "Inline", popup: "IDE-style" };
-  const THEMES = { auto: "Auto", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
+  const THEMES = { auto: "System", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
   const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Symbols", ascii: "ASCII" };
   const ENTER = { run: "Runs the line", insert: "Inserts the row" };
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
