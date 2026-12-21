@@ -47,6 +47,7 @@ static QList<Item> itemsFrom(const QJsonArray &array)
             object.value(QLatin1String("detail")).toString(),
             object.value(QLatin1String("icon")).toString(),
             object.value(QLatin1String("tint")).toString(),
+            object.value(QLatin1String("group")).toString(),
         });
     }
     return items;

@@ -1,6 +1,6 @@
 # Matching
 
-Which rows the list shows for what you typed, and in what order. The inline list and IDE-style use the same rows.
+Which rows the list shows for what you typed, and in what order. The inline list and IDE-style use the same rows, in the same groups: rows without a group first, then each group under its header, in the order of its first row. IDE-style draws a header as a muted label and a hairline.
 
 ## Match classes
 

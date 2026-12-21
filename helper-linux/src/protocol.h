@@ -27,6 +27,7 @@ struct Item {
     QString detail;
     QString icon;
     QString tint;
+    QString group;
 };
 
 struct Request {

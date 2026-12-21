@@ -50,6 +50,8 @@ protected:
 private:
     QRectF rowRect(int index, qreal width) const;
     qreal footerHeight() const;
+    qreal headerHeight() const;
+    void paintHeader(QPainter &painter, const QString &group, const QRectF &row, const QColor &color) const;
     void paintNote(QPainter &painter, const QSizeF &size, const QColor &color) const;
 
     Metrics m_metrics;

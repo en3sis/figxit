@@ -288,6 +288,18 @@ describe("daemon", () => {
     shell?.write("U\n");
   });
 
+  test("the popup lists Makefile targets by section, and each row carries its section apart from its description", async () => {
+    const dir = join(work, "sections");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Makefile"), "##@ Release\nship: ## Publish\n##@ Develop\nrun: ## Start it\n##@ Release\ntag: ## Tag it\n");
+    const message = await show(type("make ", 5, dir));
+    expect(message?.items.map((item: any) => [item.label, item.group, item.detail])).toEqual([
+      ["run", "Develop", "Start it"],
+      ["ship", "Release", "Publish"],
+      ["tag", "Release", "Tag it"],
+    ]);
+  }, 20000);
+
   test("an emoji before the word: the popup completes the word and Tab replaces only the word", async () => {
     const message = await show(type("echo 🎉 && make dep"));
     expect(message?.items.map((item: any) => item.label)).toEqual(["deploy"]);

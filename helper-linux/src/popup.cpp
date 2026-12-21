@@ -12,6 +12,16 @@
 #include <algorithm>
 #include <cmath>
 
+static QList<bool> headed(const QList<Item> &items)
+{
+    QList<bool> marks;
+    for (int index = 0; index < items.size(); ++index) {
+        const QString &group = items.at(index).group;
+        marks.append(!group.isEmpty() && (index == 0 || items.at(index - 1).group != group));
+    }
+    return marks;
+}
+
 static QColor tintColor(const QString &hex)
 {
     bool ok = false;
@@ -63,7 +73,36 @@ QSize ListWindow::sizeFor(const QList<Item> &items, const QString &note) const
     if (!note.isEmpty()) widest = std::max(widest, detail.horizontalAdvance(note));
     const qreal width = std::min(std::max(widest + 2 * m_metrics.inset + m_metrics.labelOffset + 14, m_metrics.minWidth), qreal(maxWidth));
     const qreal footer = note.isEmpty() ? 0 : footerHeight();
-    return QSize(std::ceil(width), std::ceil(items.size() * m_metrics.rowHeight + 2 * m_metrics.inset + footer));
+    const qreal headers = headed(items).count(true) * headerHeight();
+    return QSize(std::ceil(width), std::ceil(items.size() * m_metrics.rowHeight + headers + 2 * m_metrics.inset + footer));
+}
+
+qreal ListWindow::headerHeight() const
+{
+    return std::round(m_metrics.rowHeight * 0.8);
+}
+
+void ListWindow::paintHeader(QPainter &painter, const QString &group, const QRectF &row, const QColor &color) const
+{
+    QFont font = m_detailFont;
+    font.setPixelSize(m_metrics.detailSize - 1);
+    font.setWeight(QFont::Medium);
+    const QFontMetricsF metrics(font);
+    const qreal height = headerHeight();
+    const qreal x = row.left() + m_metrics.tileX;
+    const qreal room = row.right() - 8 - x;
+    const QString text = metrics.elidedText(group, Qt::ElideRight, room);
+    const QRectF area(x, row.top() - height + 2, metrics.horizontalAdvance(text) + 1, height);
+    painter.setFont(font);
+    painter.setPen(color);
+    painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, text);
+    const qreal end = x + metrics.horizontalAdvance(text) + 8;
+    if (end >= row.right() - 8) return;
+    QColor line = color;
+    line.setAlphaF(color.alphaF() * 0.45);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(line);
+    painter.drawRect(QRectF(end, std::round(area.center().y()) + 0.5, row.right() - 8 - end, 0.5));
 }
 
 qreal ListWindow::footerHeight() const
@@ -74,7 +113,7 @@ qreal ListWindow::footerHeight() const
 void ListWindow::paintNote(QPainter &painter, const QSizeF &size, const QColor &color) const
 {
     const Metrics &m = m_metrics;
-    const qreal top = m.inset + m_items.size() * m.rowHeight + m.inset / 2;
+    const qreal top = (m_items.isEmpty() ? m.inset : rowRect(m_items.size() - 1, size.width()).bottom()) + m.inset / 2;
     QColor line = color;
     line.setAlphaF(0.25);
     painter.setPen(Qt::NoPen);
@@ -125,7 +164,8 @@ void ListWindow::select(int index)
 
 QRectF ListWindow::rowRect(int index, qreal width) const
 {
-    return QRectF(m_metrics.inset, m_metrics.inset + index * m_metrics.rowHeight, width - 2 * m_metrics.inset, m_metrics.rowHeight);
+    const qreal headers = headed(m_items).mid(0, index + 1).count(true) * headerHeight();
+    return QRectF(m_metrics.inset, m_metrics.inset + index * m_metrics.rowHeight + headers, width - 2 * m_metrics.inset, m_metrics.rowHeight);
 }
 
 QImage ListWindow::render(const QSize &size, qreal ratio) const
@@ -162,9 +202,13 @@ void ListWindow::paint(QPainter &painter, const QSizeF &size, const QPalette &pa
 
     const QFontMetricsF labelMetrics(m_labelFont);
     const QFontMetricsF detailMetrics(m_detailFont);
+    const QList<bool> headers = headed(m_items);
+    QColor headerColor = palette.color(QPalette::WindowText);
+    headerColor.setAlphaF(0.55);
     for (int index = 0; index < m_items.size(); ++index) {
         const Item &item = m_items.at(index);
         const QRectF row = rowRect(index, size.width());
+        if (headers.at(index)) paintHeader(painter, item.group, row, headerColor);
         const bool active = index == m_selected;
         if (active) {
             painter.setPen(Qt::NoPen);

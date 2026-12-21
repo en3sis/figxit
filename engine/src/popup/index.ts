@@ -105,6 +105,6 @@ function pidOf(text: string): number | undefined {
 const short = (text: string) => (text.length > DETAIL ? `${text.slice(0, DETAIL - 1)}…` : text);
 
 export function show(s: Shown, rows: Candidate[], selected: number): Promise<boolean> {
-  const items = rows.map(({ label, detail, icon, tint, group }) => ({ label, detail: short([group, detail].filter(Boolean).join(" · ")), icon, tint }));
+  const items = rows.map(({ label, detail, icon, tint, group }) => ({ label, detail: detail ? short(detail) : detail, icon, tint, group }));
   return helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected });
 }

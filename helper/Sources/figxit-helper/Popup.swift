@@ -154,7 +154,39 @@ final class ListView: NSView {
         let footer = note.map { ($0 as NSString).size(withAttributes: [.font: m.detailFont]).width } ?? 0
         let widest = (rows + [footer]).max() ?? 0
         let width = min(max(widest + 2 * m.inset + m.labelOffset + 14, m.minWidth), maxWidth)
-        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + 2 * m.inset + (note == nil ? 0 : footerHeight(m)))
+        let headers = CGFloat(headed(items).filter { $0 }.count) * headerHeight(m)
+        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + headers + 2 * m.inset + (note == nil ? 0 : footerHeight(m)))
+    }
+
+    static func headed(_ items: [Item]) -> [Bool] {
+        items.indices.map { index in
+            guard let group = items[index].group, !group.isEmpty else { return false }
+            return index == 0 || items[index - 1].group != group
+        }
+    }
+
+    static func headerHeight(_ m: ListMetrics) -> CGFloat {
+        (m.rowHeight * 0.8).rounded()
+    }
+
+    private func top(_ index: Int) -> CGFloat {
+        let headers = Self.headed(items).prefix(index + 1).filter { $0 }.count
+        return metrics.inset + CGFloat(index) * metrics.rowHeight + CGFloat(headers) * Self.headerHeight(metrics)
+    }
+
+    private func drawHeader(_ group: String, above row: NSRect) {
+        let font = NSFont.systemFont(ofSize: metrics.detailFont.pointSize - 1, weight: .medium)
+        let label = NSAttributedString(string: group, attributes: [.font: font, .foregroundColor: Self.detailColor])
+        let size = label.size()
+        let height = Self.headerHeight(metrics)
+        let x = row.minX + metrics.tileX
+        let y = row.minY - height + (height - size.height) / 2 + 2
+        let room = row.maxX - 8 - x
+        label.draw(with: NSRect(x: x, y: y, width: room, height: size.height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let end = x + min(size.width, room) + 8
+        guard end < row.maxX - 8 else { return }
+        NSColor.separatorColor.setFill()
+        NSRect(x: end, y: (y + size.height / 2).rounded() + 0.5, width: row.maxX - 8 - end, height: 0.5).fill()
     }
 
     static func footerHeight(_ m: ListMetrics) -> CGFloat {
@@ -162,7 +194,7 @@ final class ListView: NSView {
     }
 
     private func drawNote(_ text: String) {
-        let top = metrics.inset + CGFloat(items.count) * metrics.rowHeight + metrics.inset / 2
+        let top = (items.isEmpty ? metrics.inset : rowRect(items.count - 1).maxY) + metrics.inset / 2
         let height = Self.footerHeight(metrics)
         NSColor.separatorColor.setFill()
         NSRect(x: metrics.inset + 6, y: top, width: bounds.width - 2 * metrics.inset - 12, height: 0.5).fill()
@@ -202,7 +234,7 @@ final class ListView: NSView {
     }
 
     func rowRect(_ index: Int) -> NSRect {
-        NSRect(x: metrics.inset, y: metrics.inset + CGFloat(index) * metrics.rowHeight, width: bounds.width - 2 * metrics.inset, height: metrics.rowHeight)
+        NSRect(x: metrics.inset, y: top(index), width: bounds.width - 2 * metrics.inset, height: metrics.rowHeight)
     }
 
     func select(_ index: Int) {
@@ -216,8 +248,10 @@ final class ListView: NSView {
             background.setFill()
             bounds.fill()
         }
+        let headed = Self.headed(items)
         for (index, item) in items.enumerated() {
             let row = rowRect(index)
+            if headed[index], let group = item.group { drawHeader(group, above: row) }
             guard row.intersects(dirtyRect) else { continue }
             let active = index == selected
             if active {

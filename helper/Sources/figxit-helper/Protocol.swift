@@ -47,6 +47,7 @@ struct Item: Decodable {
     let detail: String?
     let icon: String?
     let tint: String?
+    let group: String?
 }
 
 struct Request: Decodable {
