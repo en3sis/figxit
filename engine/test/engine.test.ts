@@ -2635,8 +2635,8 @@ describe("subcommand rows", () => {
     expect(Object.fromEntries(items.map((item) => [item.label, item.icon]))).toEqual({
       add: "sf:plus.circle.fill",
       pull: "sf:arrow.down.circle.fill",
-      log: "sf:magnifyingglass",
-      commit: "sf:smallcircle.filled.circle",
+      log: "sf:info.circle.fill",
+      commit: "sf:bookmark.fill",
       frob: "sf:terminal.fill",
     });
     expect(items.map((item) => item.detail)).toEqual(["", "", "", "", ""]);

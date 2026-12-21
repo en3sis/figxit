@@ -305,7 +305,7 @@ describe("the inline list", () => {
 
   test("with Symbols icons the list uses only characters every default macOS and Linux monospace font has", () => {
     const everyFont = new Set([..."‹›«»•×·…◊─│"]);
-    const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:magnifyingglass", "sf:smallcircle.filled.circle", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
+    const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:info.circle.fill", "sf:bookmark.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
     const rows: Row[] = [...kinds.map((icon, at) => ({ label: `row${at}`, detail: "kind", icon })), { label: "~/a/very/long/path/that/does/not/fit/in/the/row/at/all/anymore/really", detail: "folder", icon: "sf:folder.fill" }];
     const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"] } as Look["keys"];
     const drawn = [false, true].flatMap((moved) =>
@@ -322,7 +322,7 @@ describe("the inline list", () => {
     const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
     expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»››>+××#~v^*/•◊·*");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
-    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0a9 203a 203a f04b f058 f04d f1f8 f1b2 f0e7 f019 f135 f013 f07b f15b f005 f0954 f02a2");
+    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0a9 f138 f138 f04b f058 f04d f1f8 f1b2 f0e7 f0ab f135 f013 f07b f15b f005 f0954 f02a2");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
   });
 });

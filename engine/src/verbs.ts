@@ -21,8 +21,8 @@ const VERBS: Record<string, { icon: string; words: string }> = {
   docs: { icon: "sf:book.fill", words: "docs doc" },
   data: { icon: "sf:cylinder.fill", words: "db migrate migration seed prisma drizzle" },
   create: { icon: "sf:plus.circle.fill", words: "add new create" },
-  inspect: { icon: "sf:magnifyingglass", words: "log logs show status list ls info diff inspect describe get view blame search find grep history" },
-  commit: { icon: "sf:smallcircle.filled.circle", words: "commit" },
+  inspect: { icon: "sf:info.circle.fill", words: "log logs show status list ls info diff inspect describe get view blame search find grep history" },
+  commit: { icon: "sf:bookmark.fill", words: "commit" },
   branch: { icon: "sf:arrow.triangle.branch", words: "branch checkout switch merge rebase worktree cherry" },
   help: { icon: "sf:questionmark.circle.fill", words: "help all default" },
 };

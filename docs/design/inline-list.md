@@ -60,12 +60,12 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` offers Auto, Nerd Font and Symbols, with the detected one preselected; ASCII is not offered, since only basic terminals need it. Picking Nerd Font with none found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. Nerd glyphs are solid shapes (play, cube, folder, file) wherever one exists. A line cut out of a solid circle shrinks to a dot at one cell, so commands and new things use the plain mark instead (`›`, a plus).
+`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` offers Auto, Nerd Font and Symbols, with the detected one preselected; ASCII is not offered, since only basic terminals need it. Picking Nerd Font with none found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. Nerd glyphs are all filled: a solid shape (play, cube, folder, file), or, where the meaning only exists as a line (a chevron, a check, a question mark, an arrow), that line cut out of a solid circle. No outline or line icons, so every row has the same weight.
 
 | Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |
 | typed line | `U+F0A9` arrow in a circle | `»` | `<` |
-| command, or a subcommand with no verb below | `›` | `›` | `$` |
+| command, or a subcommand with no verb below | `U+F138` chevron in a circle | `›` | `$` |
 | help, docs | `U+F059` question in a circle, `U+F02D` book | `?` | `?` |
 | run | `U+F04B` play | `>` | `>` |
 | test | `U+F058` check in a circle | `+` | `+` |
@@ -74,11 +74,11 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 | build | `U+F1B2` cube | `#` | `#` |
 | check | `U+F0E7` bolt | `~` | `~` |
 | data | `U+F1C0` database | `=` | `=` |
-| install, pull, clone | `U+F019` arrow into a tray | `v` | `v` |
+| install, pull, clone | `U+F0AB` arrow down in a circle | `v` | `v` |
 | release | `U+F135` rocket | `^` | `^` |
-| add, new | `U+F067` plus | `+` | `+` |
-| list, log, show, search | `U+F002` magnifier | `?` | `?` |
-| commit | `U+F417` commit | `o` | `o` |
+| add, new | `U+F055` plus in a circle | `+` | `+` |
+| list, log, show, search | `U+F05A` info in a circle | `?` | `?` |
+| commit | `U+F02E` bookmark | `o` | `o` |
 | generate, config | `U+F013` gear | `*` | `*` |
 | folder, `z` folder | well-known folders get their own, else `U+F07B` folder | `/` | `/` |
 | file | its type, else `U+F15B` file | `•` | `-` |
@@ -104,6 +104,18 @@ Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote
 | terminal | `di` from `LS_COLORS`, else ANSI blue (34) | the `LS_COLORS` entry whose `*` suffix matches the name, else muted |
 
 `LS_COLORS` comes from the shell in the hello line. Only foreground codes and bold are used, so a background in `LS_COLORS` never reaches the list.
+
+## IDE-style
+
+The floating list shows the same rows, icons and groups, drawn by the helper (`helper/`, `helper-linux/`).
+
+- Names start in one column and descriptions in a second one, 16 pt after the longest name. The columns only grow while the list is open, so nothing jumps while you type.
+- Names come first: a name is cut in the middle only when it is wider than the list, and a description always ends in `…` when cut. With fewer than 80 pt left, no row shows a description.
+- Typed letters are bold, in the accent color, or in the text color when the accent is too light to read. On the selected row they are only bold.
+- 8 rows show at once. With more, a footer shows the position, `2/40`, or the count when nothing is selected. A note shares that footer.
+- The selected row uses the system accent. Its text is white, or black on a light accent.
+- Colors come from the desktop: macOS materials and accent, the KDE color scheme, the Omarchy theme, or GNOME's own colors with its accent.
+- The list fades in over 80 ms. Moving the selection and closing are immediate.
 
 ## Every mode
 

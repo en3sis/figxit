@@ -17,6 +17,8 @@
 - `files-first` and `folders-first` set the order of files and folders per command.
 - Subcommands show an icon for what they do, such as add, pull, log or commit, instead of the same icon on every row.
 - Descriptions that only said `folder`, `file` or `subcommand` are gone.
+- IDE-style lines descriptions up in a column, marks the letters you typed, shows your position when there are more rows, and shortens long names instead of cutting them off.
+- On Linux, IDE-style has a soft shadow and fades in, and on GNOME it uses GNOME's colors and accent.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
 - One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.

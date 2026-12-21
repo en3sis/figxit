@@ -46,7 +46,7 @@ const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
-  "arrow.down.circle.fill": ["v", "\uf019", "v"],
+  "arrow.down.circle.fill": ["v", "\uf0ab", "v"],
   "arrow.triangle.branch": ["*", "\u{f02a2}", "*"],
   "arrowshape.turn.up.right.fill": ["/", "\uf07b", "/"],
   "book.fill": ["?", "\uf02d", "?"],
@@ -60,17 +60,17 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "folder.fill": ["/", "\uf07b", "/"],
   "gearshape.2.fill": ["*", "\uf013", "*"],
   "hammer.fill": ["#", "\uf1b2", "#"],
-  magnifyingglass: ["?", "\uf002", "?"],
+  "info.circle.fill": ["?", "\uf05a", "?"],
   "paperplane.fill": ["^", "\uf135", "^"],
   "play.fill": [">", "\uf04b", ">"],
-  "plus.circle.fill": ["+", "\uf067", "+"],
+  "plus.circle.fill": ["+", "\uf055", "+"],
   "questionmark.circle.fill": ["?", "\uf059", "?"],
   return: ["»", "\uf0a9", "<"],
   scope: ["◊", "\uf005", "o"],
-  "smallcircle.filled.circle": ["o", "\uf417", "o"],
+  "bookmark.fill": ["o", "\uf02e", "o"],
   "stop.fill": ["×", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
-  "terminal.fill": ["›", "›", "$"],
+  "terminal.fill": ["›", "\uf138", "$"],
   "trash.fill": ["×", "\uf1f8", "x"],
 };
 
