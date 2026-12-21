@@ -125,12 +125,12 @@ describe("the inline list", () => {
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
     expect(screen.text(1)).toBe("");
-    expect(screen.text(2)).toMatch(/^  ▌ ⌥ checkout +Switch branches$/);
+    expect(screen.text(2)).toMatch(/^  ▌ \* checkout +Switch branches$/);
     expect(screen.text(5)).toMatch(/^  ▌ × clean +Remove untracked files$/);
     expect(screen.text(6)).toBe("");
     expect(screen.text(7)).toBe("   FIGXIT   1/4   tab · enter · esc");
     expect(screen.text(8)).toBe("");
-    expect(drawn(ROWS, 0, { cols: 80 }, ["$"], [0, 1]).text(7)).toBe("   FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
+    expect(drawn(ROWS, 0, { cols: 80 }, ["$"], [0, 1]).text(7)).toBe("   FIGXIT   1/4   Up/Down move · tab insert · enter run · esc close");
   });
 
   test("at the bottom of the screen, earlier output scrolls up to make room", () => {
@@ -231,7 +231,7 @@ describe("the inline list", () => {
     const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
     const footOf = (icons: Look["icons"]) => strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, icons })).match(/FIGXIT[^\r\n]*/)![0].trimEnd();
     expect(footOf("nerd")).toBe("FIGXIT   1/4   \uf0dc move  \u{f0312} insert  \u{f0311} run  \u{f12b7} close");
-    expect(footOf("unicode")).toBe("FIGXIT   1/4   ↑↓ move · tab insert · enter run · esc close");
+    expect(footOf("unicode")).toBe("FIGXIT   1/4   Up/Down move · tab insert · enter run · esc close");
     expect(footOf("ascii")).toContain("Up/Down move . tab insert");
   });
 
@@ -245,17 +245,17 @@ describe("the inline list", () => {
   test("the footer badge shows the logo and FIGXIT by default, or the logo, FIGXIT or nothing", () => {
     const strip = (text: string) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
     const footOf = (badge: Look["badge"], icons: Look["icons"] = "unicode") => strip(frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, badge, icons })).split("\r").find((line) => line.includes("1/4"))!.trim();
-    expect(footOf(undefined)).toStartWith("❯≡ FIGXIT   1/4");
-    expect(footOf("logo")).toStartWith("❯≡   1/4");
+    expect(footOf(undefined)).toStartWith("›= FIGXIT   1/4");
+    expect(footOf("logo")).toStartWith("›=   1/4");
     expect(footOf("name")).toStartWith("FIGXIT   1/4");
-    expect(footOf("none")).toStartWith("1/4   ↑↓ move");
+    expect(footOf("none")).toStartWith("1/4   Up/Down move");
     expect(footOf("logo", "ascii")).toStartWith(">=   1/4");
   });
 
   test("the logo's bars are drawn in a lighter tone of the accent than the chevron", () => {
     const text = frame(ROWS, 0, { index: 0, total: 4 }, { ...LOOK, cols: 80, badge: "logo", palette: brand("true", "light", true) });
-    expect(text).toContain("38;2;255;255;255m❯");
-    expect(text).toContain("38;2;127;170;255m≡");
+    expect(text).toContain("38;2;255;255;255m›");
+    expect(text).toContain("38;2;127;170;255m=");
   });
 
   test("with hints off there is no footer", () => {
@@ -303,9 +303,23 @@ describe("the inline list", () => {
     }
   });
 
+  test("with Symbols icons the list uses only characters every default macOS and Linux monospace font has", () => {
+    const everyFont = new Set([..."‹›«»•×·…◊─▌"]);
+    const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
+    const rows: Row[] = [...kinds.map((icon, at) => ({ label: `row${at}`, detail: "kind", icon })), { label: "~/a/very/long/path/that/does/not/fit/in/the/row/at/all/anymore/really", detail: "folder", icon: "sf:folder.fill" }];
+    const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"] } as Look["keys"];
+    const drawn = [false, true].flatMap((moved) =>
+      [{ state: "available" as const, version: "2.1.0" }, undefined].map((update) =>
+        frame(rows, 0, { index: 0, total: rows.length, update }, { ...LOOK, lines: 60, rows: 40, cols: 48, badge: "logo-name", keys: moved ? { ...keys!, next: ["right"], previous: ["left"] } : keys }),
+      ),
+    );
+    const outside = [...new Set([...drawn.join("").replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78D]/g, "")])].filter((char) => char.charCodeAt(0) > 0x7e && !everyFont.has(char));
+    expect(outside).toEqual([]);
+  });
+
   test("each verb and kind has one glyph per icon set, one cell wide", () => {
     const icons = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:wand.and.stars", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch"];
-    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("→››▶✓■×#✓▼▲*▸•»↑⌥");
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»››>+××#~v^*/•◊·*");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<$$>+xx#~v^*/-oh*");
     expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f061 f0142 f0142 f04b f00c f04d f1f8 f1b2 f0d0 f063 f135 f013 f07b f15b f005 f1da f126");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
@@ -342,7 +356,7 @@ describe("file and folder icons", () => {
     const LIGHT = brand("true", "light", true);
     const lines = listOf(ITEMS, -1, { palette: LIGHT, cols: 60 });
     expect(LIGHT.folder).toBe("38;2;23;100;255");
-    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}m▸`);
+    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}m/`);
     expect(lines[1]).toContain(`\x1b[${LIGHT.folder}md`);
     expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m•`);
   });
@@ -358,7 +372,7 @@ describe("file and folder icons", () => {
     const ls = plainPalette("true", "light", true, "di=01;34;42:*.md=38;5;184:*Makefile=33:*.ts=0");
     expect(ls.folder).toBe("1;34");
     const lines = listOf(ITEMS, -1, { palette: ls, cols: 60 });
-    expect(lines[1]).toContain("\x1b[1;34m▸");
+    expect(lines[1]).toContain("\x1b[1;34m/");
     expect(lines[2]).toContain("\x1b[33m•");
     expect(lines[3]).toContain("\x1b[38;5;184m•");
     expect(lines[3]).toContain("\x1b[48;5;255mn");
@@ -572,22 +586,22 @@ describe("the design", () => {
     expect(text[0]!.trim()).toBe("");
     expect(text[1]).toMatch(/^  DEVELOP ─+  $/);
     expect(Bun.stringWidth(text[1]!)).toBe(80);
-    expect(text[2]).toMatch(/^  ▌ ▶ dev       Start the dev server +$/);
-    expect(text[3]).toMatch(/^  ▌ ✓ test      Run the tests +$/);
+    expect(text[2]).toMatch(/^  ▌ > dev       Start the dev server +$/);
+    expect(text[3]).toMatch(/^  ▌ \+ test      Run the tests +$/);
     expect(text[5]).toMatch(/^  DEPLOY ─+  $/);
-    expect(text[6]).toMatch(/^  ▌ ▲ release   Publish a release +$/);
-    expect(text.at(-2)).toMatch(/^   FIGXIT   2\/5   ↑↓ move · tab insert · enter run · esc close +$/);
+    expect(text[6]).toMatch(/^  ▌ \^ release   Publish a release +$/);
+    expect(text.at(-2)).toMatch(/^   FIGXIT   2\/5   Up\/Down move · tab insert · enter run · esc close +$/);
     expect(text.at(-1)!.trim()).toBe("");
   });
 
   test("names come first: the name column fits the longest name, descriptions take what is left and go below 12 columns", () => {
     const rows = [{ label: "x".repeat(30), detail: "d".repeat(100), icon: "sf:play.fill" }, { label: "y", detail: "short" }];
     const text = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
-    expect(text[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(30)}   d{18}…  $`));
+    expect(text[1]).toMatch(new RegExp(`^  ▌ > ${"x".repeat(30)}   d{18}…  $`));
     expect(Bun.stringWidth(text[1]!)).toBe(60);
     expect(text[2]).toMatch(/^  ▌ • y {29}   short +$/);
     const narrow = listOf(rows, 1, { palette: LIGHT, cols: 46 }).map(strip);
-    expect(narrow[1]).toMatch(new RegExp(`^  ▌ ▶ ${"x".repeat(30)} +$`));
+    expect(narrow[1]).toMatch(new RegExp(`^  ▌ > ${"x".repeat(30)} +$`));
     expect(narrow[2]).not.toContain("short");
   });
 
@@ -598,7 +612,7 @@ describe("the design", () => {
     expect(fit("engine/node_modules/@withfig/autocomplete/", 30, false)).toBe("engine…/@withfig/autocomplete/");
     expect(fit("a-plain-long-name", 10, false)).toBe("a-plain-l…");
     const text = listOf([{ label: "~/Documents/Projects/figxit/.claude/worktrees/v2-layouts-a02f85/engine/node_modules/@withfig/autocomplete", icon: "sf:scope" }], 0, { palette: LIGHT, cols: 80 }).map(strip);
-    expect(text[1]).toMatch(/^  ▌ » ~…\/worktrees\/v2-layouts-a02f85\/engine\/node_modules\/@withfig\/autocomplete {2}$/);
+    expect(text[1]).toMatch(/^  ▌ ◊ ~…\/worktrees\/v2-layouts-a02f85\/engine\/node_modules\/@withfig\/autocomplete {2}$/);
   });
 
   test("the selected row has an accent bar and a band from the bar to the edge, with its name bold and its description in ink", () => {
@@ -610,7 +624,7 @@ describe("the design", () => {
     expect(row).toEndWith(`\x1b[0m\x1b[${LIGHT.band}m${" ".repeat(80 - 29)}\x1b[K\x1b[0m`);
     const other = lines[2]!;
     expect(other).toContain(`\x1b[${LIGHT.faint}m▌`);
-    expect(other).toContain(`\x1b[${LIGHT.dim}m▶`);
+    expect(other).toContain(`\x1b[${LIGHT.dim}m>`);
     expect(other).toContain(`\x1b[${LIGHT.dim}mStart the dev server`);
     expect(other).not.toContain(LIGHT.band);
   });
@@ -631,7 +645,7 @@ describe("the design", () => {
   test("a production row has its bar, icon and name in red", () => {
     const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 })[6]!;
     expect(row).toContain(`\x1b[${LIGHT.danger}m▌`);
-    expect(row).toContain(`\x1b[${LIGHT.danger}m▲`);
+    expect(row).toContain(`\x1b[${LIGHT.danger}m^`);
     expect(row).toContain(`\x1b[${LIGHT.danger}mr`);
     expect(strip(listOf(GROUPED, 3, { palette: LIGHT, cols: 80 }).at(-2)!)).toContain("enter insert");
   });
@@ -862,7 +876,7 @@ describe("group headers", () => {
     expect(labels(back)).toEqual(["# Develop", "test", "lint"]);
     for (const view of [lint, release, stage, back]) expect(view.lines.length).toBeLessThanOrEqual(3);
     const screen = drawn(windowed(GROUPED, 4, 0, 3).lines, 2, { rows: 3 }, ["$ make "], [0, 7]);
-    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(49), "▌ ▲ release", "▌ ▲ stage"]);
+    expect([screen.text(2), screen.text(3), screen.text(4)].map((line) => line.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual(["DEPLOY " + "─".repeat(49), "▌ ^ release", "▌ ^ stage"]);
   });
 });
 
@@ -899,27 +913,27 @@ describe("the update in the footer", () => {
 
   test("an available update shows a box, the version and 'available' after the count, in the accent", () => {
     const line = at(110, AVAILABLE);
-    expect(text(line)).toBe("FIGXIT   1/5  ▣ v2.1.0 available   ↑↓ move · tab insert · enter run · esc close");
-    expect(line).toContain(`\x1b[${LIGHT.accent}m▣ v2.1.0 available`);
+    expect(text(line)).toBe("FIGXIT   1/5  v2.1.0 available   Up/Down move · tab insert · enter run · esc close");
+    expect(line).toContain(`\x1b[${LIGHT.accent}mv2.1.0 available`);
     expect(text(at(110, AVAILABLE, false, "nerd"))).toContain("\ued75 v2.1.0 available");
     expect(text(at(110, AVAILABLE, false, "ascii"))).toContain("1/5  v2.1.0 available");
   });
 
   test("after an automatic update the footer says 'updated to' the version, muted", () => {
     const line = at(110, UPDATED);
-    expect(text(line)).toContain("1/5  ▣ updated to v2.1.0   ↑↓ move");
-    expect(line).toContain(`\x1b[${LIGHT.dim}m▣ updated to v2.1.0`);
+    expect(text(line)).toContain("1/5  updated to v2.1.0   Up/Down move");
+    expect(line).toContain(`\x1b[${LIGHT.dim}mupdated to v2.1.0`);
   });
 
   test("on narrow terminals the hints shorten first, then the box and version stay alone", () => {
-    expect(text(at(60, AVAILABLE))).toBe("FIGXIT   1/5  ▣ v2.1.0 available   tab · enter · esc");
-    expect(text(at(40, AVAILABLE))).toBe("FIGXIT   1/5  ▣ v2.1.0");
-    expect(text(at(40, UPDATED))).toBe("FIGXIT   1/5  ▣ v2.1.0");
+    expect(text(at(60, AVAILABLE))).toBe("FIGXIT   1/5  v2.1.0 available   tab · enter · esc");
+    expect(text(at(40, AVAILABLE))).toBe("FIGXIT   1/5  v2.1.0");
+    expect(text(at(40, UPDATED))).toBe("FIGXIT   1/5  v2.1.0");
   });
 
-  test("on a selected production row 'enter insert' outranks the update, and stays alone at 40 columns", () => {
-    expect(text(at(60, AVAILABLE, true))).toBe("FIGXIT   1/5  ▣ v2.1.0   tab · enter insert · esc");
-    expect(text(at(40, AVAILABLE, true))).toBe("FIGXIT   1/5   enter insert");
+  test("on a selected production row 'enter insert' outranks the update, and stays alone at 36 columns", () => {
+    expect(text(at(60, AVAILABLE, true))).toBe("FIGXIT   1/5  v2.1.0   tab · enter insert · esc");
+    expect(text(at(36, AVAILABLE, true))).toBe("FIGXIT   1/5   enter insert");
     expect(text(at(40, null, true))).toBe("FIGXIT   1/5   enter insert");
   });
 

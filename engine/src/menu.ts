@@ -90,8 +90,8 @@ function sections(deps: MenuDeps, state: State): Section[] {
         value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor")),
         value("theme", "Theme", THEMES, themeNote, Object.keys(THEMES).filter((theme) => theme !== "omarchy" || omarchyColors() || current("theme") === "omarchy")),
         value("icons", "Icons", ICON_SETS, (icons) =>
-          icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : "Works with any font",
-        ),
+          icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : "No Nerd Font found. Install offered on exit") : icons === "ascii" ? "Plain letters" : "Works with any font",
+        Object.keys(ICON_SETS).filter((set) => set !== "ascii" || current("icons") === "ascii")),
         value("panel", "Panel", { tint: "Tint", none: "None" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
         value("hints", "Key hints", ON_OFF, (hints) => (hints === "on" ? "Shows keys under the list" : "Hides keys")),
         value("badge", "Badge", { "logo-name": "Logo + FIGXIT", logo: "Logo", name: "FIGXIT", none: "None" }, (badge) => (badge === "none" ? "Hides the badge" : "Shows before the count")),
@@ -244,7 +244,7 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
   const mark = here ? p(colors.accent, "›") : " ";
   if (item.kind === "shell") {
     const row = shellRow(item.shell);
-    const dot = row.mark ? p(colors.accent, "●") : p(colors.faint, "○");
+    const dot = row.mark ? p(colors.accent, "•") : p(colors.faint, "·");
     return `${mark} ${dot} ${pad(item.shell.name, 5)} ${pad(item.shell.version, 7)} ${p(colors.dim, pad(tilde(item.shell.file), 36))} ${p(colors.dim, row.note)}`;
   }
   if (item.kind === "value") {
@@ -305,7 +305,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       const mark = here ? p(colors.accent, "›") : " ";
       if (state.ignore.edit === index) {
         const typed = state.editing ?? "";
-        out.push({ text: `${mark} ${typed}${p(colors.accent, "▏")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? shape.explain(typed.trim()) : `Type a ${shape.noun}`)}`, band: here });
+        out.push({ text: `${mark} ${typed}${p(colors.accent, "_")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? shape.explain(typed.trim()) : `Type a ${shape.noun}`)}`, band: here });
       } else out.push({ text: `${mark} ${p("1", pad(pattern, LABEL + 2))}  ${p(colors.dim, shape.explain(pattern))}`, band: here });
     }
     if (state.ignore.edit !== list.length) {
@@ -325,7 +325,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   }
   const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
   const key = (name: "move" | "enter" | "esc") => keyName(icons, name);
-  const sides = icons === "ascii" ? "Left/Right" : "←→";
+  const sides = icons === "nerd" ? "←→" : "Left/Right";
   const groups: [string, string][] =
     state.editing !== null
       ? [[key("enter"), "keep"], [key("esc"), "undo"]]
@@ -357,7 +357,7 @@ function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] 
     { label: "docs/", detail: "folder", ...ICONS.folder },
     { label: "Makefile", detail: "file", ...ICONS.file },
   ];
-  return [`\x1b[1m❯\x1b[0m ls`, ...body(rows, 0, { index: 0, total: rows.length, typed: "ls" }, look)];
+  return [`\x1b[1m›\x1b[0m ls`, ...body(rows, 0, { index: 0, total: rows.length, typed: "ls" }, look)];
 }
 
 function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | null {
@@ -517,7 +517,7 @@ export function firstRunLines(rows: [string, string, string][], cursor: number, 
     "",
     ...choices.map((choice, at) => (at === cursor ? `${p("1;34", "›")} ${p("1", choice)}` : `  ${choice}`)),
     "",
-    p("2", "↑↓ move · enter choose · esc cancel"),
+    p("2", "Up/Down move · enter choose · esc cancel"),
   ].map((line) => `${line}\x1b[K`);
 }
 

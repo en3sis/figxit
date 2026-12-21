@@ -122,6 +122,13 @@ switch (command) {
         },
         doctor: () => doctor(false, false),
         nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
+        ask: async (question: string) => {
+          if (!process.stdin.isTTY) return false;
+          process.stdout.write(`${question} [y/N] `);
+          for await (const line of console) return /^y(es)?$/i.test(line.trim());
+          return false;
+        },
+        install: async (command: string) => (await Bun.spawn(["/bin/sh", "-c", command], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0,
         prepare,
         status: statusLine,
         accessAllowed,

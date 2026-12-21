@@ -46,29 +46,29 @@ const SYNC_OFF = `${ESC}[?2026l`;
 const sgr = (codes: string) => (codes ? `${ESC}[${codes}m` : "");
 
 const GLYPHS: Record<string, [string, string, string]> = {
-  "arrow.down.circle.fill": ["▼", "\uf063", "v"],
-  "arrow.triangle.branch": ["⌥", "\uf126", "*"],
-  "arrowshape.turn.up.right.fill": ["▸", "\uf07b", "/"],
-  "book.fill": ["●", "\uf02d", "?"],
-  "checkmark.circle.fill": ["✓", "\uf00c", "+"],
-  "clock.arrow.circlepath": ["↑", "\uf1da", "h"],
+  "arrow.down.circle.fill": ["v", "\uf063", "v"],
+  "arrow.triangle.branch": ["*", "\uf126", "*"],
+  "arrowshape.turn.up.right.fill": ["/", "\uf07b", "/"],
+  "book.fill": ["?", "\uf02d", "?"],
+  "checkmark.circle.fill": ["+", "\uf00c", "+"],
+  "clock.arrow.circlepath": ["·", "\uf1da", "h"],
   "cloud.fill": ["@", "\uf0c2", "@"],
-  "cylinder.fill": ["■", "\uf1c0", "="],
+  "cylinder.fill": ["=", "\uf1c0", "="],
   "doc.fill": ["•", "\uf15b", "-"],
   "flag.fill": ["-", "\uf024", "-"],
-  "folder.fill": ["▸", "\uf07b", "/"],
+  "folder.fill": ["/", "\uf07b", "/"],
   "gearshape.2.fill": ["*", "\uf013", "*"],
   "hammer.fill": ["#", "\uf1b2", "#"],
-  "paperplane.fill": ["▲", "\uf135", "^"],
-  "play.fill": ["▶", "\uf04b", ">"],
-  "questionmark.circle.fill": ["●", "\uf128", "?"],
-  return: ["→", "\uf061", "<"],
-  scope: ["»", "\uf005", "o"],
-  "stop.fill": ["■", "\uf04d", "x"],
+  "paperplane.fill": ["^", "\uf135", "^"],
+  "play.fill": [">", "\uf04b", ">"],
+  "questionmark.circle.fill": ["?", "\uf128", "?"],
+  return: ["»", "\uf061", "<"],
+  scope: ["◊", "\uf005", "o"],
+  "stop.fill": ["×", "\uf04d", "x"],
   "tag.fill": ["#", "\uf02b", "#"],
   "terminal.fill": ["›", "\u{f0142}", "$"],
   "trash.fill": ["×", "\uf1f8", "x"],
-  "wand.and.stars": ["✓", "\uf0d0", "~"],
+  "wand.and.stars": ["~", "\uf0d0", "~"],
 };
 
 export function plain(text: string): string {
@@ -153,7 +153,7 @@ export function badge(look: Pick<Look, "badge" | "icons" | "palette" | "graphics
   const kind = look.badge ?? "logo-name";
   if (kind === "none") return ["", 0];
   const colors = look.palette;
-  const [chevron, bars] = look.icons === "ascii" ? [">", "="] : ["❯", "≡"];
+  const [chevron, bars] = look.icons === "ascii" ? [">", "="] : look.icons === "unicode" ? ["›", "="] : ["❯", "≡"];
   const picture = look.icons === "ascii" ? "" : pictureLogo(look.graphics ?? "", colors.badge, colors.logo);
   const logo = picture ? `${RESET}${sgr(colors.badge)}${picture}` : `${seg(chevron, colors.badge, "")}${seg(bars, join(colors.badge, colors.logo), "")}`;
   const parts = kind === "name" ? [seg(" FIGXIT ", colors.badge, "")] : [seg(" ", colors.badge, ""), logo, seg(kind === "logo" ? " " : " FIGXIT ", colors.badge, "")];
@@ -169,13 +169,13 @@ function fill(back: string, room: number): string {
 
 const KEYS: Record<Look["icons"], [string, string, string, string]> = {
   nerd: ["\uf0dc", "\u{f0312}", "\u{f0311}", "\u{f12b7}"],
-  unicode: ["↑↓", "tab", "enter", "esc"],
+  unicode: ["Up/Down", "tab", "enter", "esc"],
   ascii: ["Up/Down", "tab", "enter", "esc"],
 };
 
 const NAMES: Record<Look["icons"], Record<string, string>> = {
   nerd: { tab: "\u{f0312}", enter: "\u{f0311}", escape: "\u{f12b7}", up: "↑", down: "↓", left: "←", right: "→" },
-  unicode: { tab: "tab", enter: "enter", escape: "esc", up: "↑", down: "↓", left: "←", right: "→" },
+  unicode: { tab: "tab", enter: "enter", escape: "esc", up: "Up", down: "Down", left: "Left", right: "Right" },
   ascii: { tab: "tab", enter: "enter", escape: "esc", up: "Up", down: "Down", left: "Left", right: "Right" },
 };
 
@@ -189,7 +189,7 @@ const keyGroups = (look: Look, caution: boolean): Hint[] => {
   return [...moves, ...shown("insert", "insert"), ...shown("run", look.enter === "insert" || caution ? "insert" : "run"), ...shown("close", "close")];
 };
 
-const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "▣", ascii: "" };
+const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "", ascii: "" };
 
 function updateMarks(icons: Look["icons"], update: Update): [string, string] {
   const box = BOX[icons] ? `${BOX[icons]} ` : "";

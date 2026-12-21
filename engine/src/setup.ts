@@ -22,6 +22,8 @@ export interface Deps {
   doctor(): Promise<number>;
   nerdFont(): boolean;
   history?(): string | null;
+  ask?(question: string): Promise<boolean>;
+  install?(command: string): Promise<boolean>;
 }
 
 export interface Shell {
@@ -199,12 +201,15 @@ function reloadLine(shell: string) {
   console.log(`\nOpen a new terminal or run ${say.command(SHELLS[shell]?.reload ?? `exec ${shell}`)}`);
 }
 
-function fontLine() {
+async function fontLine(deps: Deps, asking: boolean) {
   const [text, fix] = fontHint();
   say.problem(text, fix);
+  if (!fix || !asking || !deps.ask || !deps.install || !(await deps.ask("Install the Symbols Nerd Font now?"))) return;
+  if (await deps.install(fix)) say.done("Installed the Symbols Nerd Font");
+  else say.fail("figxit setup", `${fix} failed. Run it again to see why`);
 }
 
-async function finish(changes: Change[], chosen: string[], deps: Deps, command: string[]): Promise<number> {
+async function finish(changes: Change[], chosen: string[], deps: Deps, command: string[], asking = false): Promise<number> {
   for (const change of changes) {
     const error = change.shell && change.action !== "keep" ? deps.initFails(command, change.shell) : null;
     if (error) {
@@ -225,7 +230,7 @@ async function finish(changes: Change[], chosen: string[], deps: Deps, command: 
   const imported = deps.history?.();
   if (imported) say.done(imported);
   reloadLine(chosen.includes(deps.loginShell()) || chosen.length === 0 ? deps.loginShell() : chosen[0]!);
-  if (changes.some((change) => change.key === "icons" && change.value === "nerd") && !deps.nerdFont()) fontLine();
+  if (changes.some((change) => change.key === "icons" && change.value === "nerd") && !deps.nerdFont()) await fontLine(deps, asking);
   console.log("");
   await deps.doctor();
   return 0;
@@ -299,7 +304,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
       }
       if (choice === "setup") {
         own?.restore();
-        return finish(plan(chosen, ui, command, process.platform), chosen.map((shell) => shell.name), deps, command);
+        return finish(plan(chosen, ui, command, process.platform), chosen.map((shell) => shell.name), deps, command, true);
       }
     }
     result = await menu(screenIo, deps, command, color);
@@ -311,7 +316,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
     else say.done(doneText(line));
   }
   if (result.done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());
-  if (result.done.includes("icons = nerd") && !deps.nerdFont()) fontLine();
+  if (result.done.includes("icons = nerd") && !deps.nerdFont()) await fontLine(deps, true);
   if (result.done.length === 0) console.log("Nothing changed");
   return result.code;
 }

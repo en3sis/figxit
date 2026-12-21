@@ -218,7 +218,7 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   expect(typed.last()).toMatch(/Updates\s+Notify/);
   expect(typed.last()).not.toContain("IDE-style");
   expect(typed.last()).not.toContain("List style");
-  expect(typed.last()).not.toContain("❯ ls");
+  expect(typed.last()).not.toContain("› ls");
   expect(existsSync(join(work, "config"))).toBe(false);
 });
 
@@ -228,7 +228,7 @@ test("Look opens its settings with a preview of the list, and Esc goes back to t
   await setup([], deps(), typed.io);
   expect(typed.last()).toContain("figxit setup › Look");
   expect(typed.last()).toMatch(/› List style\s+‹ Inline ›/);
-  expect(typed.last()).toContain("❯ ls");
+  expect(typed.last()).toContain("› ls");
   expect(typed.last()).toContain("lsof");
   expect(typed.last()).not.toContain("1/4");
   const back = keys("down", "enter", "cancel");
@@ -243,17 +243,17 @@ test("space adds and removes a shell's line at once", async () => {
   const typed = keys("enter", "space");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");
-  expect(typed.last()).toMatch(/○ zsh .*Not set up/);
+  expect(typed.last()).toMatch(/· zsh .*Not set up/);
 });
 
-test("left and right change a value and save it as it changes, skipping Omarchy when it is not installed", async () => {
+test("left and right change a value and save it as it changes, skipping Omarchy when it is not installed and ASCII icons", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("down", "enter", "down", "right", "right", "down", "left", "cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = terminal\nicons = ascii\n");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("theme = terminal\nicons = unicode\n");
   expect(typed.screen()).toContain("‹ en3sis ›");
   expect(typed.screen()).not.toContain("‹ Omarchy ›");
-  expect(typed.last()).toMatch(/Look\s+Inline · terminal · ASCII/);
+  expect(typed.last()).toMatch(/Look\s+Inline · terminal · Symbols/);
 });
 
 test("the theme recolors the setup screen as it changes", async () => {
@@ -350,6 +350,26 @@ test("choosing Nerd icons with no Nerd Font found says how to get the font", asy
     spy.mockRestore();
   }
   expect(logs.join("\n")).toContain("No Nerd Font found");
+});
+
+test.skipIf(process.platform !== "darwin")("picking Nerd icons in settings with no Nerd Font found offers to install the Symbols Nerd Font, and installs it only on yes", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const installed: string[] = [];
+  const run = async (answer: boolean) => {
+    writeFileSync(join(work, "config"), "");
+    const none = { ...deps(), nerdFont: () => false, ask: async () => answer, install: async (command: string) => (installed.push(command), true) };
+    const spy = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await setup([], none, keys("down", "enter", "down", "down", "right", "cancel", "cancel").io)).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  await run(false);
+  expect(installed).toEqual([]);
+  await run(true);
+  expect(installed).toEqual(["brew install --cask font-symbols-only-nerd-font"]);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("icons = nerd\n");
 });
 
 test("--yes refuses a login shell that is too old and writes nothing", async () => {

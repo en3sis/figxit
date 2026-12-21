@@ -38,19 +38,19 @@ test("in Ghostty and kitty the logo is sent once per frame and shown in 2 placeh
 });
 
 
-test("with a picture the footer keeps its width, and with ASCII icons or one-tone colors it falls back to ❯≡", () => {
+test("with a picture the footer keeps its width, and with ASCII icons or one-tone colors it falls back to the text logo", () => {
   const foot = (look: Look) => frame(ROWS, 0, { index: 0, total: 2 }, look).split("\r").find((line) => visible(line).includes("1/2"))!;
   const drawn = foot({ ...LOOK, graphics: "kitty" });
   expect(visible(drawn).replace(/\u{10EEEE}[\u0305\u030D]{2}/gu, "#")).toStartWith("   ## FIGXIT   1/2");
-  expect(visible(foot({ ...LOOK, graphics: "" }))).toStartWith("   ❯≡ FIGXIT   1/2");
+  expect(visible(foot({ ...LOOK, graphics: "" }))).toStartWith("   ›= FIGXIT   1/2");
   expect(visible(foot({ ...LOOK, graphics: "kitty", icons: "ascii" }))).toStartWith("   >= FIGXIT   1/2");
-  expect(visible(foot({ ...LOOK, graphics: "kitty", palette: brand("basic") }))).toStartWith("   ❯≡ FIGXIT   1/2");
+  expect(visible(foot({ ...LOOK, graphics: "kitty", palette: brand("basic") }))).toStartWith("   ›= FIGXIT   1/2");
 });
 
-test("the Terminal theme draws the picture in the terminal's own text and background colors, and falls back to ❯≡ when the terminal doesn't say them", () => {
+test("the Terminal theme draws the picture in the terminal's own text and background colors, and falls back to the text logo when the terminal doesn't say them", () => {
   const foot = (look: Look) => visible(frame(ROWS, 0, { index: 0, total: 2 }, look).split("\r").find((line) => visible(line).includes("1/2"))!);
   const told = plainPalette("true", "light", true, "", "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
   expect(told.badge).toBe("1;48;2;32;33;36;38;2;243;244;248");
   expect(foot({ ...LOOK, graphics: "kitty", palette: told }).replace(/\u{10EEEE}[\u0305\u030D]{2}/gu, "#")).toStartWith("   ## FIGXIT   1/2");
-  expect(foot({ ...LOOK, graphics: "kitty", palette: plainPalette("true", "light", true) })).toStartWith("   ❯≡ FIGXIT   1/2");
+  expect(foot({ ...LOOK, graphics: "kitty", palette: plainPalette("true", "light", true) })).toStartWith("   ›= FIGXIT   1/2");
 });

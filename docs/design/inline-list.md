@@ -16,11 +16,11 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 ```
                                                     empty panel row
   DEVELOP ───────────────────────────────────────   group header
-  ▌ ▶ dev       Start the dev server                row
-  ▌ ✔ test      Run the tests                       selected row (band)
+  ▌ > dev       Start the dev server                row
+  ▌ + test      Run the tests                       selected row (band)
                                                     empty panel row
   m isn't installed. Options come from its spec.    note
-   ❯≡ FIGXIT   2/5   ↑↓ move · tab insert · enter run · esc close
+   ›= FIGXIT   2/5   Up/Down move · tab insert · enter run · esc close
                                                     empty panel row
 ```
 
@@ -33,13 +33,13 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 - **Icon and description:** the icon says what the row is. The description is the spec's description, or else the kind: `command`, `file`, `folder`, `subcommand`, `option`, `Branch`, `Remote branch`, `Current branch`, `Best match`. A complete command gets a `Run` row first, selected, so Enter runs the line (see `matching.md`).
 - **Group header:** 2 spaces (the `▌` column), the group name in uppercase, muted, a space, then a faint `─` rule to 2 columns before the edge, at every width. Headers are not selectable, the counter skips them, and they count against the height. A header goes away when filtering empties its group. When scrolling, the current group's header stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
-- **Footer:** 2 spaces, the badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys in bold ink, actions muted and never bold. The keys follow the icon set, so the footer has the same weight as the rows. With `nerd` they are Nerd keyboard glyphs (`U+F0DC` up and down, `U+F0312` tab, `U+F0311` return, `U+F12B7` esc), 2 spaces apart. With `unicode` and `ascii` they are words (`↑↓`, `tab`, `enter`, `esc`, and `Up/Down` in ascii) with a faint `·` between hints, because Unicode has no heavy tab or esc symbol. When the full hints don't fit, it shows `tab · enter · esc` (the three glyphs in Nerd mode) with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone; other rows show no hints. The hints name the first key of each action from the `keys-*` settings: `↑↓ move` only while Down and Up lead next and previous, otherwise `<key> next · <key> previous`. Arrows show as `↑ ↓ ← →` (`Up`, `Down`, `Left`, `Right` in ascii), other keys by their name, such as `shift-tab` or `ctrl-n`. An action with no key has no hint.
-- **Badge:** the logo, a chevron and three bars, drawn as `❯≡` (`>=` with ASCII icons), then `FIGXIT`, as ` ❯≡ FIGXIT `. As in the app icon, the logo has two tones: the chevron in the badge text color, the bars in the accent mixed 45% toward the theme background. In the Terminal theme the badge is the terminal's own text color with its background color as the chevron, when the terminal reports them; otherwise it is reverse video and both tones are the badge text color. In Ghostty and kitty the logo is a picture of the app icon in the same two tones, 2 cells wide, sent with the kitty graphics protocol and shown through Unicode placeholder cells, so it redraws and clears like text. Inside tmux this needs `allow-passthrough on` and a Ghostty or kitty client. Everywhere else it is `❯≡`, including iTerm2, which draws pictures by its own color and spacing settings and so can't line one up with the badge. With ASCII icons it is `>=`. The `badge` setting picks `logo-name` (the default), `logo` (` ❯≡ `), `name` (` FIGXIT `) or `none`, where the count starts the footer.
+- **Footer:** 2 spaces, the badge, 2 spaces, `n/N` in ink, 3 spaces, then the hints: keys in bold ink, actions muted and never bold. The keys follow the icon set, so the footer has the same weight as the rows. With `nerd` they are Nerd keyboard glyphs (`U+F0DC` up and down, `U+F0312` tab, `U+F0311` return, `U+F12B7` esc), 2 spaces apart. With `unicode` and `ascii` they are words (`Up/Down`, `tab`, `enter`, `esc`) with a faint `·` between hints, because not every default font has arrows. When the full hints don't fit, it shows `tab · enter · esc` (the three glyphs in Nerd mode) with the same key style, or `tab · enter insert · esc` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone; other rows show no hints. The hints name the first key of each action from the `keys-*` settings: `Up/Down move` (`↑↓ move` with Nerd) only while Down and Up lead next and previous, otherwise `<key> next · <key> previous`. Arrows show as `↑ ↓ ← →` with Nerd and as `Up`, `Down`, `Left`, `Right` otherwise, other keys by their name, such as `shift-tab` or `ctrl-n`. An action with no key has no hint.
+- **Badge:** the logo, a chevron and three bars, drawn as `❯≡` with Nerd icons, `›=` with Symbols and `>=` with ASCII, then `FIGXIT`, as ` ❯≡ FIGXIT `. As in the app icon, the logo has two tones: the chevron in the badge text color, the bars in the accent mixed 45% toward the theme background. In the Terminal theme the badge is the terminal's own text color with its background color as the chevron, when the terminal reports them; otherwise it is reverse video and both tones are the badge text color. In Ghostty and kitty the logo is a picture of the app icon in the same two tones, 2 cells wide, sent with the kitty graphics protocol and shown through Unicode placeholder cells, so it redraws and clears like text. Inside tmux this needs `allow-passthrough on` and a Ghostty or kitty client. Everywhere else it is the text logo, including iTerm2, which draws pictures by its own color and spacing settings and so can't line one up with the badge. The `badge` setting picks `logo-name` (the default), `logo` (` ❯≡ `), `name` (` FIGXIT `) or `none`, where the count starts the footer.
 - **Update:** updates never print at the prompt; the footer carries them, 2 spaces after the count, not bold.
   - **Available** (`updates = notify`, a Homebrew install, or `auto` before the update is applied): a box, the version and `available`, in the accent: `▣ v2.1.0 available`.
   - **Updated** (after `auto` applied it): `▣ updated to v2.1.0`, muted, on the first 3 list opens within a day of the update.
   - **Off** (`updates = off`): nothing.
-  - **Box:** Nerd `U+ED75` (solid box), Unicode `▣`, none in ascii (`v2.1.0 available`).
+  - **Box:** Nerd `U+ED75` (solid box), none with Symbols and ASCII (`v2.1.0 available`).
   - **Narrow:** the update outranks the hints. Full hints go first to the short form; then the update shortens to the box and version (`▣ v2.1.0`); then the hints go and the box and version stay. On a selected production row `enter insert` outranks the update.
   - **Source:** the engine reads `updates.json` again only when its modification time changes, and picks the update once per list open. Nothing touches the network while you type. With `hints = off` there is no footer, so no update shows.
 - **Count:** `n/N` counts selectable rows only, so headers never change it. The 5th of 5 rows reads `5/5`. With nothing selected it shows `N`.
@@ -60,31 +60,31 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals and `unicode` elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` asks which set to use, with the detected one preselected. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Unicode set uses only characters that SF Mono, JetBrains Mono and Menlo all have, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Nerd glyphs are plain shapes: no glyph inside a circle or a box (a chevron, not a circled chevron; a check, not a check in a circle), so every icon has the weight of a bold `›`.
+`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` offers Auto, Nerd Font and Symbols, with the detected one preselected; ASCII is not offered, since only basic terminals need it. Picking Nerd Font with none found shows `brew install --cask font-symbols-only-nerd-font` on macOS and asks to run it when setup ends, or links the Nerd Fonts releases on Linux. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight: the Nerd set uses filled Nerd glyphs for verbs, kinds and files alike, and the Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The one exception is the row bar `▌`, the list's main shape, which Monaco and Ubuntu Sans Mono lack. `engine/test/inline.test.ts` pins the allowed characters. Nerd glyphs are plain shapes: no glyph inside a circle or a box (a chevron, not a circled chevron; a check, not a check in a circle), so every icon has the weight of a bold `›`.
 
-| Row | `nerd` | `unicode` | `ascii` |
+| Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |
-| typed line | `U+F061` arrow right | `→` | `<` |
+| typed line | `U+F061` arrow right | `»` | `<` |
 | command | `U+F0142` chevron right | `›` | `$` |
-| help, docs | `U+F128` question, `U+F02D` book | `●` | `?` |
-| run | `U+F04B` play | `▶` | `>` |
-| test | `U+F00C` check | `✓` | `+` |
-| stop | `U+F04D` stop | `■` | `x` |
+| help, docs | `U+F128` question, `U+F02D` book | `?` | `?` |
+| run | `U+F04B` play | `>` | `>` |
+| test | `U+F00C` check | `+` | `+` |
+| stop | `U+F04D` stop | `×` | `x` |
 | clean | `U+F1F8` trash | `×` | `x` |
 | build | `U+F1B2` cube | `#` | `#` |
-| check | `U+F0D0` magic | `✓` | `~` |
-| data | `U+F1C0` database | `■` | `=` |
-| install | `U+F063` arrow down | `▼` | `v` |
-| release | `U+F135` rocket | `▲` | `^` |
+| check | `U+F0D0` magic | `~` | `~` |
+| data | `U+F1C0` database | `=` | `=` |
+| install | `U+F063` arrow down | `v` | `v` |
+| release | `U+F135` rocket | `^` | `^` |
 | generate | `U+F013` gear | `*` | `*` |
-| folder, `z` folder | well-known folders get their own, else `U+F07B` folder | `▸` | `/` |
+| folder, `z` folder | well-known folders get their own, else `U+F07B` folder | `/` | `/` |
 | file | its type, else `U+F15B` file | `•` | `-` |
 | option | `U+F024` flag | `-` | `-` |
-| `z` best match | `U+F005` star | `»` | `o` |
-| history | `U+F1DA` history | `↑` | `h` |
-| local branch | `U+F126` fork | `⌥` | `*` |
+| `z` best match | `U+F005` star | `◊` | `o` |
+| history | `U+F1DA` history | `·` | `h` |
+| local branch | `U+F126` fork | `*` | `*` |
 | remote branch, remote | `U+F0C2` cloud | `@` | `@` |
-| current branch | `U+F00C` check | `✓` | `+` |
+| current branch | `U+F00C` check | `+` | `+` |
 
 Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote branch has the same name) and put the current branch last, since checking it out does nothing.
 
