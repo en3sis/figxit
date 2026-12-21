@@ -1,10 +1,10 @@
-import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import * as say from "./say";
 import { settings } from "./config";
-import { ENGINE_SOCK, selfPath } from "./paths";
+import { CHANGELOG_SEEN, ENGINE_SOCK, selfPath } from "./paths";
 
 const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 export const DAY = 24 * 60 * 60 * 1000;
@@ -145,6 +145,18 @@ function listed(sums: string, data: string | Uint8Array, name: string): boolean 
   return sums.split("\n").includes(`${sha256(data)}  ${name}`);
 }
 
+export function keepSeen(current = version, file = CHANGELOG_SEEN) {
+  if (existsSync(file)) return;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, current);
+  } catch {}
+}
+
+export function whatChanged(): string {
+  return `See what changed. Run ${say.command("figxit changelog")}`;
+}
+
 export async function update(args: string[]): Promise<number> {
   const base = releaseBase();
   const kind = install();
@@ -162,6 +174,7 @@ export async function update(args: string[]): Promise<number> {
       console.log(`Figxit v${latest} is out. Run ${say.command(upgradeCommand(kind))}`);
       return 0;
     }
+    keepSeen();
     console.log(`Updating Figxit v${version} to v${latest}`);
     const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
     if (!listed(sums, script, "get.sh")) throw new Error("get.sh does not match SHA256SUMS");
@@ -172,6 +185,7 @@ export async function update(args: string[]): Promise<number> {
       const run = Bun.spawn(["sh", join(dir, "get.sh")], { stdio: [quiet ? "ignore" : "inherit", "inherit", "inherit"], env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_UPDATING: "1" } });
       const code = await run.exited;
       if (code === 0 && quiet) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
+      if (code === 0 && !quiet) console.log(whatChanged());
       return code;
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -12,6 +12,7 @@ export const SOCKET_PATH_MAX = 103;
 export const ENGINE_ERROR = join(dirname(ENGINE_SOCK), "engine-error");
 export const HISTORY_DB = process.env.FIGXIT_HISTORY_DB ?? join(dirname(ENGINE_SOCK), "history.db");
 export const LAST_ENGINE_ERROR = `${ENGINE_ERROR}.last`;
+export const CHANGELOG_SEEN = join(dirname(ENGINE_SOCK), "changelog-seen");
 
 export function selfPath(): string {
   try {

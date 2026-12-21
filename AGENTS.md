@@ -62,6 +62,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit doctor`;
   - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
   - `updates.json` and `update.log`;
+  - `changelog-seen` (the newest version `figxit changelog` showed);
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
   - `style-asked` and `access-asked`, when the prompt last asked an old app's user to run `figxit setup`, and an IDE-style user to allow Accessibility.
 - **Socket path limit.** Socket paths over 103 bytes are refused on both platforms (`SOCKET_PATH_MAX`).
@@ -78,6 +79,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
 | `engine/src/update.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
 | `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |
+| `CHANGELOG.md`, `engine/src/changelog.ts` | What changed per version, newest first. Built into the engine for `figxit changelog`, and rendered to the site's `changelog.html` |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
 | `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
@@ -171,6 +173,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 - Lean code: no abstraction with one caller, and no dead options.
 - Product copy is plain and concrete, with no em dashes, no filler and no slogans.
 - Any change to how the inline list looks follows `docs/design/inline-list.md`. A change to the design updates that file in the same commit.
+- Each user-visible change adds a line to `CHANGELOG.md` under the next version, in the same commit. Write it for users: what changed, plain and short.
 - Any change to which rows show, or their order, follows `docs/design/matching.md`, and updates it in the same commit.
 - Tests: keep a test only if it guards real behaviour, can fail, has a plain name, and is not a duplicate. Name tests by what the user sees, not by protocol letters or internals.
 - Commits are small, signed, and have a short one-line message. No `Co-Authored-By` or "Generated with" lines.
