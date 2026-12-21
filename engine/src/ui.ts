@@ -2,7 +2,7 @@ import { nerdAvailable } from "./fonts";
 import { keys, settings, sourceText, uiName, type Setting } from "./config";
 import { version } from "../package.json";
 import type { Look, Update } from "./inline";
-import { DAY, newer, type UpdateState } from "./update";
+import { DAY, offered, type UpdateState } from "./update";
 import { background, palette, type Depth } from "./palette";
 import { graphicsFor } from "./logo";
 
@@ -89,6 +89,6 @@ const UPDATED_OPENS = 3;
 export function updateMark(state: UpdateState, mode: string, opens: number, now: number, current = version): Update | null {
   if (mode === "off") return null;
   if (state.updated === current && state.updatedAt !== undefined && now - state.updatedAt < DAY && opens < UPDATED_OPENS) return { state: "updated", version: current };
-  if (state.latest && /^\d+\.\d+\.\d+$/.test(state.latest) && newer(state.latest, current)) return { state: "available", version: state.latest };
+  if (state.latest && offered(state.latest, current)) return { state: "available", version: state.latest };
   return null;
 }
