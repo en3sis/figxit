@@ -20,6 +20,7 @@ export const ICONS = {
   branch: { icon: "sf:arrow.triangle.branch", tint: "F05032" },
   remote: { icon: "sf:cloud.fill", tint: "F05032" },
   current: { icon: "sf:checkmark", tint: "F05032" },
+  host: { icon: "sf:display", tint: "64748B" },
   tag: { icon: "sf:tag.fill", tint: "0D9488" },
 } satisfies Record<string, Icon>;
 

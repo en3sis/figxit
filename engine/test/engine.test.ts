@@ -18,7 +18,7 @@ import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Alia
 import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, historySegments, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
-import { verbOf } from "../src/verbs";
+import { CAUTION, verbOf } from "../src/verbs";
 import { grouped } from "../src/inline";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
@@ -2085,6 +2085,16 @@ describe("specs", () => {
       ["remote ./notes.txt", "/elsewhere"],
     ]);
     expect(await labels("remote ", "/here", history)).toEqual(["near-box", "far-box"]);
+  });
+
+  test("a host from history looks like the other hosts: same icon and description, and red when its name says production", async () => {
+    registerSpec("reach", { name: "reach", args: { name: "user@hostname", generators: [{ custom: async () => [{ name: "listed", description: "SSH host" }] }, { template: "history" }] } });
+    const history = historyOf([["reach typed", "/here"], ["reach typed-prod", "/here"]]);
+    const items = (await suggest("reach ", 6, "/here", history, NOW))!.items;
+    const row = (label: string) => items.find((item) => item.label === label);
+    for (const label of ["listed", "typed", "typed-prod"]) expect(row(label)).toMatchObject({ icon: ICONS.host.icon, detail: "SSH host" });
+    expect(row("typed")!.tint).toBe(ICONS.host.tint);
+    expect(row("typed-prod")!.tint).toBe(CAUTION);
   });
 
   test("sudo, env and time complete the command after them, ranked by its history", async () => {

@@ -297,10 +297,10 @@ describe("the inline list", () => {
   });
 
   test("each verb and kind has one glyph per icon set, one cell wide, and a dot when there is nothing to say", () => {
-    const icons = ["sf:return", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:greaterthan.square.fill", "sf:bookmark.fill", "sf:checkmark", "sf:terminal.fill", "brand:git"];
-    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»>+××#~v^*/•◊«*›o+··");
-    expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<>+xx#~v^*/-oh*$o+..");
-    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0311 f0f1b f0096 f0425 f0a7a f01a7 f140c f0120 f14df f08bb f024b f0214 f04ce f02da f062c f018d f0718 f012c b7 b7");
+    const icons = ["sf:return", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:greaterthan.square.fill", "sf:bookmark.fill", "sf:checkmark", "sf:display", "sf:terminal.fill", "brand:git"];
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»>+××#~v^*/•◊«*›o+@··");
+    expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<>+xx#~v^*/-oh*$o+@..");
+    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0311 f0f1b f0096 f0425 f0a7a f01a7 f140c f0120 f14df f08bb f024b f0214 f04ce f02da f062c f018d f0718 f012c f0379 b7 b7");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
   });
 });
@@ -759,8 +759,9 @@ describe("the same at every width", () => {
   test("the short footer names enter insert on a production row", () => {
     const rows = [{ label: "release", detail: "Publish", tint: CAUTION }, { label: "stage", detail: "Stage" }];
     const foot = (selected: number) => strip(listOf(rows, selected, { palette: brand("true"), cols: 40, rows: 10 }).at(-1)!).trim().replace(/ {4,}/, " | ");
-    expect(foot(0)).toBe("enter insert   tab   esc | 1/2");
+    expect(foot(0)).toBe("enter insert   esc close | 1/2");
     expect(foot(1)).toBe("enter   tab   esc | 2/2");
+    expect(strip(listOf(rows, 0, { cols: 80 }).at(-1)!).match(/insert/g)).toHaveLength(1);
   });
 
   test("the count counts rows only: the last of five reads 5/5", () => {
@@ -908,10 +909,10 @@ describe("the update in the footer", () => {
     expect(text(at(30, UPDATED))).toBe("v2.1.0  1/5");
   });
 
-  test("on a selected production row 'enter insert' outranks the update, and stays alone at 30 columns", () => {
-    expect(text(at(48, AVAILABLE, true))).toBe("enter insert   tab   esc | v2.1.0  1/5");
-    expect(text(at(30, AVAILABLE, true))).toBe("enter insert | 1/5");
-    expect(text(at(30, null, true))).toBe("enter insert | 1/5");
+  test("on a selected production row 'enter insert' outranks the update, and stays alone at 28 columns", () => {
+    expect(text(at(36, AVAILABLE, true))).toBe("enter insert | v2.1.0  1/5");
+    expect(text(at(28, AVAILABLE, true))).toBe("enter insert | 1/5");
+    expect(text(at(28, null, true))).toBe("enter insert | 1/5");
   });
 
   test("an update shows only when it is newer, 'updated' only for 3 list opens on the day it was applied, and nothing with updates off", () => {

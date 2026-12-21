@@ -136,6 +136,8 @@ export function matchScore(label: string, prefix: string): number {
   return 0;
 }
 
+const HOST = "SSH host";
+
 function pathLike(token: string): boolean {
   return token.includes("/") || token.startsWith(".") || token.startsWith("~");
 }
@@ -348,6 +350,7 @@ async function complete(
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
   const brand = commandIcon(command) ?? ICONS.command;
+  const takesHost = position !== null && !position.optionArg && /host/i.test(String(position.arg?.name ?? ""));
   const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);
 
   const files: Candidate[] = [];
@@ -381,6 +384,7 @@ async function complete(
       const candidate = toCandidate(item as never, brand, "suggestion");
       if (!candidate) continue;
       if (candidate.icon === ICONS.remote.icon && localBranches(cwd, now).has(candidate.label)) Object.assign(candidate, ICONS.branch, { detail: "Branch" });
+      if (candidate.detail === HOST) Object.assign(candidate, ICONS.host);
       if (filtered) candidate.matched = true;
       if (candidate.icon === ICONS.folder.icon || candidate.icon === ICONS.file.icon) {
         const dotted = candidate.label.startsWith(".") && !candidate.label.startsWith("../");
@@ -419,6 +423,7 @@ async function complete(
       }
     }
 
+    const hostRow = takesHost ? { ...ICONS.host, detail: [...merged.values()].some((row) => row.detail === HOST) ? HOST : "" } : null;
     const closed = position !== null && !position.optionArg && position.allowSubcommands && nodes(position.node.subcommands).length > 0;
     for (const [token, stat] of stats) {
       if (claimed.has(token) || project.authoritative || closed) continue;
@@ -447,6 +452,7 @@ async function complete(
         pick: depth === 0,
         score: stat.score,
         ...iconFor(token, depth, command),
+        ...(hostRow && !token.startsWith("-") ? { ...hostRow, ...(cautious(token) ? { tint: CAUTION } : {}) } : {}),
       });
     }
 

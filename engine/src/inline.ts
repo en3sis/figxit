@@ -57,6 +57,7 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "clock.arrow.circlepath": ["«", "\u{f02da}", "h"],
   "cloud.fill": ["@", "\u{f0163}", "@"],
   "cylinder.fill": ["=", "\u{f1632}", "="],
+  display: ["@", "\u{f0379}", "@"],
   "doc.fill": ["•", "\u{f0214}", "-"],
   "flag.fill": ["-", "\u{f023d}", "-"],
   "folder.fill": ["/", "\u{f024b}", "/"],
@@ -188,7 +189,9 @@ const keyGroups = (look: Look, caution: boolean): Hint[] => {
   const first = (action: Action) => keys[action][0];
   const shown = (action: Action, word: string): Hint[] => (first(action) ? [[NAMES[look.icons][first(action)!] ?? first(action)!, word, action]] : []);
   const arrows = first("next") === "down" && first("previous") === "up";
-  return [...(arrows ? [] : [...shown("next", "next"), ...shown("previous", "previous")]), ...shown("run", look.enter === "insert" || caution ? "insert" : "run"), ...shown("insert", "insert"), ...shown("close", "close")];
+  const inserts = look.enter === "insert" || caution;
+  const run = shown("run", inserts ? "insert" : "run");
+  return [...(arrows ? [] : [...shown("next", "next"), ...shown("previous", "previous")]), ...run, ...(inserts && run.length ? [] : shown("insert", "insert")), ...shown("close", "close")];
 };
 
 const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "", ascii: "" };
