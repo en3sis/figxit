@@ -32,7 +32,7 @@ _figxit_bind() {
     value=${function[$key]}
     case $value in
       reverse-search-history | forward-search-history) wrap='\C-x\C-_i' ;;
-      beginning-of-history | end-of-history) wrap='\C-x\C-_m' ;;
+      beginning-of-history | end-of-history | previous-history | next-history | history-search-* | history-substring-search-*) wrap='\C-x\C-_m' ;;
       possible-*completions | quoted-insert | bracketed-paste-begin) wrap='\C-x\C-_q' ;;
       *edit-and-execute-command) wrap='\C-x\C-_d' ;;
       *kill* | *rubout | unix-line-discard | *yank* | copy-*) continue ;;
