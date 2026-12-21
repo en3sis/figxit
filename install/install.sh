@@ -109,8 +109,16 @@ remove_gnome_extension() {
   esac
 }
 
+earlier() {
+  local apps app
+  [ -e "$prefix" ] && return 0
+  IFS=: read -r -a apps <<<"$old_apps"
+  for app in "${apps[@]}"; do [ -e "$app" ] && return 0; done
+  return 1
+}
+
 finish() {
-  local stopped=$1
+  local stopped=$1 replaced=$2
   if [ -z "$stopped" ]; then
     rm -f "$state/stopped"
     "$engine" start >/dev/null 2>&1 || true
@@ -120,9 +128,13 @@ finish() {
   case ":$PATH:" in *":$bin:"*) ;; *) command=$engine ;; esac
   [ -L "$bin/figxit" ] || command=$engine
   if [ -t 0 ] && [ -t 1 ]; then
-    "$engine" setup
+    "$engine" setup || true
   else
     echo "Run $command setup to turn on Figxit in your shells."
+  fi
+  if [ -n "$replaced" ]; then
+    echo
+    echo "Open a new terminal to use the new version. Terminals that were already open still run the earlier one."
   fi
 }
 
@@ -132,14 +144,15 @@ install() {
     echo "install.sh: $from has no bin/figxit-engine" >&2
     exit 1
   }
-  local stopped=
+  local stopped= replaced=
   [ -e "$state/stopped" ] && stopped=1
+  earlier && replaced=1
   stop
   place "$from"
   link_command
   "$engine" migrate
   add_gnome_extension
-  finish "$stopped"
+  finish "$stopped" "$replaced"
 }
 
 uninstall() {

@@ -168,6 +168,18 @@ flow() {
   wait_for "Installed ~/.local/lib/figxit" 60
   check "figxit update offers and installs the newer version" on_screen "Updating Figxit v$current to v$newer"
 
+  say "Install over it"
+  run_line "clear; $install"
+  wait_for "Changes save as you make them" 60
+  type_keys Escape
+  wait_for "Open a new terminal to use the new version" 30
+  echo "✓ installing over an earlier install says to open a new terminal"
+  run_line "exec $shell"
+  sleep 2
+  run_line "clear; figxit doctor"
+  wait_for "this terminal +loaded"
+  echo "✓ a new shell runs the new install"
+
   say "Uninstall"
   local helper=$home/.local/lib/figxit/FigxitHelper.app/Contents/MacOS/figxit-helper
   if [ -e "$helper" ]; then printf '#!/bin/sh\nexit 0\n' >"$helper"; fi

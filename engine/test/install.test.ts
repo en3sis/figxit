@@ -45,6 +45,12 @@ test("install puts Figxit in its folder, links the figxit command and moves earl
   expect(result.out).toContain("setup to turn on Figxit in your shells");
 });
 
+test("installing over an earlier install says to open a new terminal, and a first install does not", () => {
+  const { from, run } = setup();
+  expect(run("--from", from).out).not.toContain("Open a new terminal");
+  expect(run("--from", from).out).toContain("Open a new terminal to use the new version. Terminals that were already open still run the earlier one.");
+});
+
 test("install leaves another program named figxit alone", () => {
   const { work, from, run } = setup();
   mkdirSync(join(work, "bin"));
