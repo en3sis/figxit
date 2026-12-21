@@ -215,7 +215,7 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   expect(typed.screen()).not.toContain("Setup will:");
   expect(typed.last()).toMatch(/› Shells\s+zsh\r?\n/);
   expect(typed.last()).toMatch(/Look\s+Inline · en3sis · Nerd Font/);
-  expect(typed.last()).toMatch(/Keys\s+Arrows · Enter runs/);
+  expect(typed.last()).toMatch(/Keys\s+Enter runs the row/);
   expect(typed.last()).toMatch(/History\s+On/);
   expect(typed.last()).toMatch(/Updates\s+Notify/);
   expect(typed.last()).not.toContain("IDE-style");
@@ -240,18 +240,6 @@ test("with Symbols icons, the first run and every settings section use only char
   }
   const outside = [...new Set([...shown.join("").replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]/g, "")])].filter((char) => char.charCodeAt(0) > 0x7e && !everyFont.has(char));
   expect(outside).toEqual([]);
-});
-
-test("Keys sets Vim-style Ctrl-J/K moves next to the arrows, and going back to Arrows removes them", async () => {
-  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  const vim = keys("down", "down", "enter", "right", "cancel", "cancel");
-  await setup([], deps(), vim.io);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("keys-next = down,ctrl-j\nkeys-previous = up,ctrl-k\n");
-  expect(vim.screen()).toContain("‹ Arrows + Ctrl-J/K ›");
-  expect(vim.screen()).toContain("New shells use new keys");
-  expect(vim.screen()).not.toContain("lsof");
-  await setup([], deps(), keys("down", "down", "enter", "left", "cancel", "cancel").io);
-  expect(readFileSync(join(work, "config"), "utf8").trim()).toBe("");
 });
 
 test("the Look preview shows the list's footer only with Key hints on, and the grayed rest of the name only with Ghost text on", async () => {

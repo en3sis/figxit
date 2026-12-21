@@ -12,7 +12,6 @@ import { fontCommand } from "./fonts";
 
 const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 import { depth, iconSet } from "./ui";
-import { DEFAULT_KEYS, type Action } from "./keys";
 import { withoutInit } from "./uninstall";
 
 export interface MenuDeps extends Deps {
@@ -25,7 +24,6 @@ type Item =
   | { kind: "shell"; shell: Shell }
   | { kind: "value"; key: Key; label: string; values: string[]; names: Record<string, string>; note(value: string): string }
   | { kind: "text"; key: ListKey; label: string }
-  | { kind: "keys"; label: string; options: KeyOption[] }
   | { kind: "check"; label: string; check: "helper" | "access" };
 
 interface Section {
@@ -46,36 +44,6 @@ interface State {
   access: "unknown" | "allowed" | "off" | "waiting";
   status: string;
   done: string[];
-}
-
-interface KeyOption {
-  name: string;
-  keys: Partial<Record<Key, string>>;
-  note: string;
-}
-
-const MOVE: KeyOption[] = [
-  { name: "Arrows", keys: { "keys-next": "down", "keys-previous": "up" }, note: "Up and Down" },
-  { name: "Arrows + Ctrl-J/K", keys: { "keys-next": "down,ctrl-j", "keys-previous": "up,ctrl-k" }, note: "Ctrl-J next, Ctrl-K previous, like Vim" },
-  { name: "Arrows + Ctrl-N/P", keys: { "keys-next": "down,ctrl-n", "keys-previous": "up,ctrl-p" }, note: "Ctrl-N next, Ctrl-P previous, like Emacs" },
-];
-const INSERT: KeyOption[] = [
-  { name: "Tab", keys: { "keys-insert": "tab" }, note: "Puts the row on the line" },
-  { name: "Tab + Right", keys: { "keys-insert": "tab,right" }, note: "Right arrow also puts the row on the line" },
-];
-const CLOSE: KeyOption[] = [
-  { name: "Esc", keys: { "keys-close": "escape" }, note: "Closes the list" },
-  { name: "Esc + Ctrl-G", keys: { "keys-close": "escape,ctrl-g" }, note: "Ctrl-G also closes the list" },
-];
-
-const sameKeys = (a: string, b: string) => a.split(",").map((name) => name.trim().toLowerCase()).join(",") === b;
-
-function chosenOption(options: KeyOption[]): number {
-  return options.findIndex((option) => Object.entries(option.keys).every(([key, value]) => sameKeys(current(key as Key), value!)));
-}
-
-function customKeys(options: KeyOption[]): string {
-  return Object.keys(options[0]!.keys).map((key) => `${key.slice(5)} ${current(key as Key)}`).join(" · ");
 }
 
 const ON_OFF = { on: "On", off: "Off" };
@@ -137,13 +105,8 @@ function sections(deps: MenuDeps, state: State): Section[] {
     },
     {
       name: "Keys",
-      items: [
-        { kind: "keys", label: "Move", options: MOVE },
-        { kind: "keys", label: "Insert", options: INSERT },
-        value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the row and runs" : "Inserts the row")),
-        { kind: "keys", label: "Close", options: CLOSE },
-      ],
-      summary: [chosenOption(MOVE) < 0 ? "Custom keys" : MOVE[chosenOption(MOVE)]!.name, current("enter") === "run" ? "Enter runs" : "Enter inserts"].join(" · "),
+      items: [value("enter", "Enter", ENTER, (enter) => (enter === "run" ? "Inserts the row and runs" : "Inserts the row"))],
+      summary: current("enter") === "run" ? "Enter runs the row" : "Enter inserts the row",
     },
     {
       name: "History",
@@ -294,13 +257,6 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     const note = all[item.key].source === "env" ? `Set by FIGXIT_${item.key.toUpperCase()}` : item.note(value);
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
-  if (item.kind === "keys") {
-    const at = chosenOption(item.options);
-    const name = at < 0 ? "Custom" : item.options[at]!.name;
-    const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
-    const note = at < 0 ? customKeys(item.options) : item.options[at]!.note;
-    return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
-  }
   if (item.kind === "text") {
     const list = entries(item.key);
     const value = counted(list.length, LISTS[item.key].noun);
@@ -341,7 +297,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const status = fitted(fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status, width - titleWidth - 2);
   const out: { text: string; band: boolean }[] = [
     { text: `${title}${" ".repeat(Math.max(2, width - titleWidth - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false },
-    { text: p(colors.dim, open?.name === "Keys" ? "Changes save as you make them. New shells use new keys" : "Changes save as you make them"), band: false },
+    { text: p(colors.dim, "Changes save as you make them"), band: false },
     { text: "", band: false },
   ];
   if (open && state.ignore.open) {
@@ -441,13 +397,6 @@ function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | 
   return `${change.action === "fix" ? "Fixed figxit in" : "Added figxit to"} ${tilde(change.file)}`;
 }
 
-function setKeys(key: Key, value: string): string | null {
-  if (sameKeys(current(key), value)) return null;
-  if (value !== DEFAULT_KEYS[key.slice(5) as Action].join(",")) return setValue(key, value);
-  const error = unsetSetting(key);
-  return error ? `! ${error}` : `${key} = ${value}`;
-}
-
 function setValue(key: Key, value: string): string | null {
   const error = key === "rows" && value === "auto" ? unsetSetting(key) : setSetting(key, value);
   return error ? `! ${error}` : `${key} = ${value}`;
@@ -534,7 +483,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
       continue;
     }
     if (key === "interrupt") return { done: state.done, code: 130 };
-    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value" && item.kind !== "keys") || (key === "enter" && (item.kind === "value" || item.kind === "keys" || item.kind === "shell"))) {
+    if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value") || (key === "enter" && (item.kind === "value" || item.kind === "shell"))) {
       state.open = null;
       state.section = Math.min(state.section, sections(deps, state).length - 1);
     } else if (key === "up" || key === "k") state.at = (state.at + selectable.length - 1) % selectable.length;
@@ -551,12 +500,6 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         state.helper = "";
         void refresh();
       }
-    } else if (item.kind === "keys" && ["left", "right", "h", "l", "space"].includes(key)) {
-      const options = item.options;
-      const step = key === "left" || key === "h" ? -1 : 1;
-      const at = chosenOption(options);
-      const next = options[at < 0 ? 0 : (at + step + options.length) % options.length]!;
-      for (const [name, keys] of Object.entries(next.keys)) note(setKeys(name as Key, keys!));
     } else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, key: item.key, at: 0, edit: null };
     else if (item.kind === "check" && key === "enter") {
       if (item.check === "helper") {
