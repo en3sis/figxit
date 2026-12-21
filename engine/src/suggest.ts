@@ -497,7 +497,7 @@ async function complete(
 
     const filesFirst = emitted !== null && emitted.templates.has("filepaths") && prefersFiles(command, emitted);
     items = rank(items, (item) => matches.get(item)!, depth === 0, filesFirst);
-    if (exact && !held) items.unshift({ label: prefix, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
+    if (exact && !held) items.unshift({ label: prefix, detail: "Run", score: 0, icon: "sf:return", tint: exact.tint === CAUTION ? CAUTION : "3A3A3C", run: true });
     return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
   };
 

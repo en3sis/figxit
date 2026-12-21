@@ -1054,6 +1054,13 @@ describe("daemon", () => {
     expect(await accept(line("R", 1))).toBe(line("A", 8, "deploy-prod "));
   }, 20000);
 
+  test("a red target typed in full keeps its red on the Run row, and Enter closes the list without running", async () => {
+    const run = (await show(type("make deploy-prod", 16, prod)))?.items[0];
+    expect(run?.icon).toBe("sf:return");
+    expect(run?.tint).toBe("D70015");
+    expect(await accept(line("R", 1))).toBe(line("A", 0, " "));
+  }, 20000);
+
   test("with the enter-inserts setting, Enter inserts the row and does not run the line", async () => {
     writeFileSync(join(work, "enter-inserts"), "");
     try {

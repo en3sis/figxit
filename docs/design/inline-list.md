@@ -40,7 +40,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
   - **Updated** (after `auto` applied it): `▣ updated to v2.1.0`, muted, on the first 3 list opens within a day of the update.
   - **Off** (`updates = off`): nothing.
   - **Box:** Nerd `U+ED75` (solid box), none with Symbols and ASCII (`v2.1.0 available`).
-  - **Narrow:** the update outranks the hints. Full hints go first to the short form; then the update shortens to the box and version (`▣ v2.1.0`); then the hints go and the box and version stay. On a selected production row `enter insert` outranks the update.
+  - **Narrow:** the update outranks the hints. Full hints go first to the short form; then the update shortens to the box (Nerd only) and version (`v2.1.0`); then the hints go and the box and version stay. On a selected production row `enter insert` outranks the update.
   - **Source:** the engine reads `updates.json` again only when its modification time changes, and picks the update once per list open. Nothing touches the network while you type. With `hints = off` there is no footer, so no update shows.
 - **Count:** `n/N` counts selectable rows only, so headers never change it. The 5th of 5 rows reads `5/5`. With nothing selected it shows `N`.
 - **Empty rows:** one above the list, one between the list and the note or footer, one below the footer. They are panel colored when there is a panel, and plain empty lines when there is none. When the terminal is too short to fit them and at least 3 list rows, they are left out.

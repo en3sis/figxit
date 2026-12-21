@@ -475,7 +475,7 @@ function navigate(s: Session, direction: string) {
 function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = false) {
   const head = id === undefined ? "A" : `A${SEP}${id}`;
   const item = s.visible && s.fresh ? s.items[s.selected] : undefined;
-  if (!item || (typedOnly && (item.run || !chosen(s, item)))) {
+  if (!item || (typedOnly && ((item.run && item.tint !== CAUTION) || !chosen(s, item)))) {
     s.socket.write(`${head}${SEP}-1${SEP}\n`);
     return;
   }
