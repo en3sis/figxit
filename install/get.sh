@@ -38,6 +38,16 @@ verify() {
   fi
 }
 
+packages() {
+  ids=
+  [ -r /etc/os-release ] && ids=$(. /etc/os-release && echo " ${ID:-} ${ID_LIKE:-} ")
+  case $ids in
+    *" arch "*) echo "sudo pacman -S --needed libglvnd libx11 dbus fontconfig freetype2 glib2 krb5 harfbuzz libpng libproxy wayland libxkbcommon" ;;
+    *" fedora "*) echo "sudo dnf install libglvnd-egl libglvnd-glx libX11 dbus-libs fontconfig freetype glib2 krb5-libs harfbuzz libpng libproxy libwayland-client libwayland-cursor libwayland-egl libxkbcommon" ;;
+    *" debian "* | *" ubuntu "*) echo "sudo apt install libegl1 libglx0 libx11-6 libdbus-1-3 libfontconfig1 libfreetype6 libglib2.0-0 libgssapi-krb5-2 libharfbuzz0b libpng16-16 libproxy1v5 libwayland-client0 libwayland-cursor0 libwayland-egl1 libxkbcommon0" ;;
+  esac
+}
+
 check_helper() {
   if [ "$(uname -s)" = Darwin ]; then
     codesign --verify --strict "$1/bin/figxit-engine" 2>/dev/null || fail "the downloaded figxit-engine is not signed"
@@ -54,8 +64,14 @@ check_helper() {
   [ -n "$missing" ] || return 0
   rm -f "$helper"
   names=$(echo "$missing" | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
-  [ -n "$names" ] || names="newer versions of its system libraries"
-  note="IDE-style needs libraries this system does not have: $names. Install them, then run figxit update."
+  install=$(packages)
+  if [ -z "$names" ]; then
+    note="IDE-style needs newer versions of this system's libraries. Update the system, then run figxit update."
+  elif [ -n "$install" ]; then
+    note="IDE-style needs packages this system does not have. Run $install, then figxit update."
+  else
+    note="IDE-style needs libraries this system does not have: $names. Install them, then run figxit update."
+  fi
   echo "$note" >"$1/share/helper-missing"
   echo "Figxit installs without IDE-style. $note"
 }
