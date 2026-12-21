@@ -6,7 +6,7 @@ BUMP ?= patch
 export SIGN_ID NOTARY_PROFILE
 
 .DEFAULT_GOAL := help
-.PHONY: help dev shell vm test e2e outside outside-linux smoke stop clean build install dmg mac linux assets
+.PHONY: help dev shell vm vm-release test e2e outside outside-linux smoke stop clean build install dmg mac linux assets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(filter-out .env,$(MAKEFILE_LIST))
@@ -21,6 +21,9 @@ shell: ## Open a zsh (or SH=bash) that loads this tree's shell scripts, with no 
 
 vm: ## Copy the tree to ~/figxit-dev on the VM (VM=omarchy) and run bun install there
 	@scripts/vm.sh
+
+vm-release: ## Build the Linux release and copy it to ~/figxit-release on the VM, to install as a user would
+	@scripts/vm.sh release
 
 test: ## Run the unit tests
 	cd engine && bun test
