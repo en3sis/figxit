@@ -295,6 +295,18 @@ test("Never record opens a list of patterns that says what each one skips, to ad
   expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = 1password\n");
 });
 
+test("Files lists the commands that put files or folders first, and takes only command names", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  const files = ["down", "down", "down", "down", "enter", "enter"];
+  const typed = keys(...files, "enter", ..."exa", "space", ";", "enter", "cancel", "down", "enter", "enter", ..."vim", "enter", "cancel", "cancel");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("files-first = exa\nfolders-first = vim\n");
+  const plain = typed.screen().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+  expect(plain).toContain("figxit setup › Files › Files first");
+  expect(plain).toContain("exa lists files first");
+  expect(typed.last()).toMatch(/Files\s+exa files first · vim folders first/);
+});
+
 test("rows back on Auto leaves the config without a rows line", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   writeFileSync(join(work, "config"), "rows = 20\n");

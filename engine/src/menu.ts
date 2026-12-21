@@ -20,7 +20,7 @@ export interface MenuDeps extends Deps {
 type Item =
   | { kind: "shell"; shell: Shell }
   | { kind: "value"; key: Key; label: string; values: string[]; names: Record<string, string>; note(value: string): string }
-  | { kind: "text"; key: "history-ignore"; label: string }
+  | { kind: "text"; key: ListKey; label: string }
   | { kind: "check"; label: string; check: "helper" | "access" };
 
 interface Section {
@@ -36,7 +36,7 @@ interface State {
   section: number;
   at: number;
   editing: string | null;
-  ignore: { open: boolean; at: number; edit: number | null };
+  ignore: { open: boolean; key: ListKey; at: number; edit: number | null };
   helper: string;
   access: "unknown" | "allowed" | "off" | "waiting";
   status: string;
@@ -74,7 +74,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
   const iconsInUse = ICON_SETS[iconSet(current("icons"), false, () => nerd)];
   const themeInUse = current("theme") === "terminal" ? "terminal" : current("theme") !== "en3sis" && omarchyColors() ? "Omarchy" : "en3sis";
-  const count = patterns().length;
+  const count = entries("history-ignore").length;
   const loaded = state.shells.filter((shell) => shell.found && !shell.stale).map((shell) => shell.name);
   const stale = state.shells.some((shell) => shell.stale);
   const all: Section[] = [
@@ -107,8 +107,13 @@ function sections(deps: MenuDeps, state: State): Section[] {
     },
     {
       name: "History",
-      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "Ranks commands you run" : "Stops recording")), { kind: "text", key: "history-ignore", label: "Never record" }],
+      items: [value("history", "Record", ON_OFF, (on) => (on === "on" ? "Ranks commands you run" : "Stops recording")), { kind: "text", key: "history-ignore", label: LISTS["history-ignore"].label }],
       summary: `${current("history") === "on" ? "On" : "Off"}${count ? ` · skips ${count} pattern${count === 1 ? "" : "s"}` : ""}`,
+    },
+    {
+      name: "Files",
+      items: (["files-first", "folders-first"] as const).map((key): Item => ({ kind: "text", key, label: LISTS[key].label })),
+      summary: entries("files-first").length + entries("folders-first").length ? [...entries("files-first").map((name) => `${name} files first`), ...entries("folders-first").map((name) => `${name} folders first`)].join(" · ") : "Each command decides",
     },
     {
       name: "Updates",
@@ -176,8 +181,38 @@ function list(names: string[]): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-function patterns(): string[] {
-  return settings()["history-ignore"].value.split(",").map((part) => part.trim()).filter(Boolean);
+type ListKey = "history-ignore" | "files-first" | "folders-first";
+
+const LISTS: Record<ListKey, { label: string; noun: string; intro: string[]; explain(entry: string): string; typable(key: string): boolean }> = {
+  "history-ignore": {
+    label: "Never record",
+    noun: "pattern",
+    intro: ["Matching lines are not stored. Secrets never are", "* matches anything. A pattern without * skips every line that contains it."],
+    explain: skips,
+    typable: (key) => key !== "#" && key !== ",",
+  },
+  "files-first": {
+    label: "Files first",
+    noun: "command",
+    intro: ["These commands list files before folders", "Commands that read only files, like cat and less, already do"],
+    explain: (name) => `${name} lists files first`,
+    typable: (key) => /^[\w.+@-]$/.test(key),
+  },
+  "folders-first": {
+    label: "Folders first",
+    noun: "command",
+    intro: ["These commands list folders before files", "Wins over Files first"],
+    explain: (name) => `${name} lists folders first`,
+    typable: (key) => /^[\w.+@-]$/.test(key),
+  },
+};
+
+function entries(key: ListKey): string[] {
+  return settings()[key].value.split(",").map((part) => part.trim()).filter(Boolean);
+}
+
+function counted(count: number, noun: string): string {
+  return count === 0 ? "None" : `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function skips(pattern: string): string {
@@ -220,9 +255,9 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     return `${mark} ${pad(item.label, LABEL)}${shown}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(here ? `‹ ${name} ›` : name)))}${p(colors.dim, note)}`;
   }
   if (item.kind === "text") {
-    const count = patterns().length;
-    const value = count === 0 ? "Nothing" : count === 1 ? "1 pattern" : `${count} patterns`;
-    const note = count === 0 ? "None" : patterns().join(", ");
+    const list = entries(item.key);
+    const value = counted(list.length, LISTS[item.key].noun);
+    const note = list.join(", ");
     return `${mark} ${pad(item.label, LABEL)}${p("1", value)}${" ".repeat(Math.max(1, VALUE - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
   }
   const [ok, value, note] =
@@ -250,7 +285,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const list = sections(deps, state);
   const open = state.open === null ? null : list[state.open] ?? null;
   const fixes = list.filter((section) => section.problem).length;
-  const trail = open ? (state.ignore.open ? [open.name, "Never record"] : [open.name]) : [];
+  const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : [open.name]) : [];
   const path = ["figxit setup", ...trail];
   const title = path.map((part) => p("1", part)).join(` ${p(colors.dim, "›")} `);
   const titleWidth = Bun.stringWidth(path.join(" › "));
@@ -260,22 +295,22 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
     { text: "", band: false },
   ];
   if (open && state.ignore.open) {
-    out.push({ text: p(colors.dim, "Matching lines are not stored. Secrets never are"), band: false });
-    out.push({ text: p(colors.dim, "* matches anything. A pattern without * skips every line that contains it."), band: false });
+    const shape = LISTS[state.ignore.key];
+    for (const line of shape.intro) out.push({ text: p(colors.dim, line), band: false });
     out.push({ text: "", band: false });
-    const list = patterns();
+    const list = entries(state.ignore.key);
     const rows = state.ignore.edit === list.length ? [...list, ""] : list;
     for (const [index, pattern] of rows.entries()) {
       const here = index === state.ignore.at;
       const mark = here ? p(colors.accent, "›") : " ";
       if (state.ignore.edit === index) {
         const typed = state.editing ?? "";
-        out.push({ text: `${mark} ${typed}${p(colors.accent, "▏")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? skips(typed.trim()) : "Type a pattern")}`, band: here });
-      } else out.push({ text: `${mark} ${p("1", pad(pattern, LABEL + 2))}  ${p(colors.dim, skips(pattern))}`, band: here });
+        out.push({ text: `${mark} ${typed}${p(colors.accent, "▏")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? shape.explain(typed.trim()) : `Type a ${shape.noun}`)}`, band: here });
+      } else out.push({ text: `${mark} ${p("1", pad(pattern, LABEL + 2))}  ${p(colors.dim, shape.explain(pattern))}`, band: here });
     }
     if (state.ignore.edit !== list.length) {
       const here = state.ignore.at === list.length;
-      out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p(colors.accent, "+")} ${here ? p("1", "Add a pattern") : "Add a pattern"}`, band: here });
+      out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p(colors.accent, "+")} ${here ? p("1", `Add a ${shape.noun}`) : `Add a ${shape.noun}`}`, band: here });
     }
   } else if (open) {
     const at = Math.min(state.at, open.items.length - 1);
@@ -295,7 +330,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
     state.editing !== null
       ? [[key("enter"), "keep"], [key("esc"), "undo"]]
       : state.ignore.open
-        ? [[key("move"), "move"], [key("enter"), state.ignore.at === patterns().length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
+        ? [[key("move"), "move"], [key("enter"), state.ignore.at === entries(state.ignore.key).length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("esc"), "back"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
@@ -350,7 +385,7 @@ function setValue(key: Key, value: string): string | null {
 }
 
 export async function menu(io: Io, deps: MenuDeps, command: string[], color: boolean): Promise<{ done: string[]; code: number }> {
-  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, at: 0, edit: null }, helper: "", access: "unknown", status: "", done: [] };
+  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, key: "history-ignore", at: 0, edit: null }, helper: "", access: "unknown", status: "", done: [] };
   const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
     if (current("ui") === "popup") {
@@ -391,8 +426,8 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     const selectable = list[state.open ?? 0]?.items ?? [];
     const item = selectable[Math.min(state.at, selectable.length - 1)]!;
     if (state.ignore.open) {
-      const list = patterns();
       const ignore = state.ignore;
+      const list = entries(ignore.key);
       if (key === "interrupt") return { done: state.done, code: 130 };
       if (state.editing !== null && ignore.edit !== null) {
         if (key === "enter") {
@@ -401,16 +436,18 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
           if (typed && !next.includes(typed)) next.splice(ignore.edit, 1, typed);
           else if (!typed) next.splice(ignore.edit, 1);
           else if (ignore.edit < list.length && list[ignore.edit] !== typed) next.splice(ignore.edit, 1);
-          note(setValue("history-ignore", next.join(", ")));
-          ignore.at = Math.min(ignore.edit + (typed && ignore.edit === list.length ? 1 : 0), patterns().length);
+          note(setValue(ignore.key, next.join(", ")));
+          ignore.at = Math.min(ignore.edit + (typed && ignore.edit === list.length ? 1 : 0), entries(ignore.key).length);
           ignore.edit = null;
           state.editing = null;
         } else if (key === "cancel") {
           ignore.edit = null;
           state.editing = null;
         } else if (key === "backspace") state.editing = [...state.editing].slice(0, -1).join("");
-        else if (key === "space") state.editing += " ";
-        else if ([...key].length === 1 && key !== "#" && key !== ",") state.editing += key;
+        else if ([...key].length === 1 || key === "space") {
+          const typed = key === "space" ? " " : key;
+          if (LISTS[ignore.key].typable(typed)) state.editing += typed;
+        }
         draw();
         continue;
       }
@@ -421,8 +458,8 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         ignore.edit = ignore.at;
         state.editing = list[ignore.at] ?? "";
       } else if ((key === "delete" || key === "backspace") && ignore.at < list.length) {
-        note(setValue("history-ignore", list.filter((_, index) => index !== ignore.at).join(", ")));
-        ignore.at = Math.min(ignore.at, patterns().length);
+        note(setValue(ignore.key, list.filter((_, index) => index !== ignore.at).join(", ")));
+        ignore.at = Math.min(ignore.at, entries(ignore.key).length);
       }
       draw();
       continue;
@@ -445,7 +482,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         state.helper = "";
         void refresh();
       }
-    } else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, at: 0, edit: null };
+    } else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, key: item.key, at: 0, edit: null };
     else if (item.kind === "check" && key === "enter") {
       if (item.check === "helper") {
         state.helper = "";
