@@ -122,7 +122,7 @@ export function matchScore(label: string, prefix: string): number {
   const typed = prefix.normalize("NFC");
   const a = fold(name);
   const b = fold(typed);
-  if (a.startsWith(b)) return name.startsWith(typed) ? 1 : 0.9;
+  if (a.startsWith(b)) return name.startsWith(typed) ? 1 : OTHER_CASE;
   const coverage = b.length / a.length;
   const at = a.indexOf(b);
   if (at > 0 && WORD_START.test(a[at - 1]!)) return 0.6 + 0.1 * coverage;
@@ -148,6 +148,8 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
 
 
 const COMMAND = /^[\w.+-]+$/;
+const SHORT_OPTION = /^-[^-]/;
+const OTHER_CASE = 0.9;
 
 export function sameCommand(a: string, b: string, path = shellPath()): boolean {
   const [first, second] = [Bun.which(a, { PATH: path ?? "" }), Bun.which(b, { PATH: path ?? "" })];
@@ -478,8 +480,9 @@ async function complete(
       if (candidate === exact && !kept) continue;
       if (depth === 0 && candidate.label !== prefix && fold(candidate.label) === folded) continue;
       if (candidate.insert === undefined && ((candidate.label === prefix && !kept) || UNSAFE.test(candidate.label))) continue;
-      let match = candidate.matched ? 1 : matchScore(candidate.label, prefix);
-      for (const name of candidate.aliases ?? []) match = Math.max(match, matchScore(name, prefix));
+      const names = [candidate.label, ...(candidate.aliases ?? [])];
+      const scores = names.map((name) => matchScore(name, prefix)).filter((score) => score !== OTHER_CASE || !SHORT_OPTION.test(prefix));
+      const match = candidate.matched ? 1 : Math.max(0, ...scores);
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
       const item = { ...candidate, score: candidate.score * match };
       if (match >= 0.9) prefixed = true;

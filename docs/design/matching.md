@@ -15,6 +15,8 @@ The list shows only the best class that has rows. A prefix match hides every wor
 
 The command name, the first word on the line, matches by prefix only.
 
+Options with one dash match by exact case: `git -c` never shows `-C`, since they do different things.
+
 ## Ranking in a class
 
 1. Rows you ran more often, and more recently, come first. Rows from history in this folder or repository count most.

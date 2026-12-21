@@ -16,5 +16,7 @@
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - `files-first` and `folders-first` set the order of files and folders per command.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
+- One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
+- In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.
 - `figxit doctor` names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
 - `figxit changelog` shows what changed since the version you last saw.

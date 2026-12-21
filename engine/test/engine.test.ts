@@ -2628,6 +2628,27 @@ describe("user specs in ~/.config/figxit/specs", () => {
   });
 });
 
+describe("one-letter options", () => {
+  test("a typed option never lists or picks the same letter in the other case", async () => {
+    registerSpec("casetool", {
+      name: "casetool",
+      options: [
+        { name: "-C", args: { name: "path" } },
+        { name: "-c", args: { name: "name=value" } },
+        { name: ["-R", "--recursive"] },
+      ],
+    });
+    for (const line of ["casetool -c", "casetool -C", "casetool -r"]) {
+      const result = await suggest(line, line.length, "/a", historyOf([]), NOW);
+      const items = result?.items ?? [];
+      expect(items.filter((item) => item.pick && !item.run).map((item) => item.label)).toEqual([]);
+      expect(items.map((item) => item.label)).not.toContain(line.endsWith("c") ? "-C" : "-c");
+    }
+    const all = await suggest("casetool -", 10, "/a", historyOf([]), NOW);
+    expect(all?.items.map((item) => item.label).sort()).toEqual(["-C", "-R", "-c"]);
+  });
+});
+
 describe("option values after =", () => {
   const labels = async (buffer: string) => (await suggest(buffer, buffer.length, "/a", historyOf([]), NOW))?.items.map((i) => i.label);
 
