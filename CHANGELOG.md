@@ -11,7 +11,7 @@
 - Figxit.app in Applications goes away: its last update installs Figxit into `~/.local/lib/figxit`, points your shell lines at it, and moves Figxit.app to the Trash.
 - IDE-style shows Makefile and script sections as headers, like the inline list.
 - `figxit setup` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history.
-- `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer.
+- `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. See `figxit history`; `history-ignore` keeps lines out.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - `files-first` and `folders-first` set the order of files and folders per command.

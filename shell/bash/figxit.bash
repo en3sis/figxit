@@ -45,10 +45,8 @@ for _figxit_module in connect cursor keys bind hooks; do
 done
 [[ -n ${_figxit_aliased-} ]] && shopt -s expand_aliases
 unset _figxit_module _figxit_aliased
-if [[ -f $_figxit_scripts/../../engine/src/main.ts ]]; then
-  _figxit_stamp=${_figxit_sock%/*}/aliases/$$.loaded
-  { echo >"$_figxit_stamp"; } 2>/dev/null || _figxit_stamp=
-fi
+_figxit_stamp=${_figxit_sock%/*}/aliases/$$.loaded
+{ echo >"$_figxit_stamp"; } 2>/dev/null || _figxit_stamp=
 
 if [[ ${PROMPT_COMMAND@a} == *a* ]]; then
   PROMPT_COMMAND=(_figxit_unwatch "${PROMPT_COMMAND[@]}" _figxit_prompt)

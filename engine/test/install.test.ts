@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
@@ -45,10 +45,22 @@ test("install puts Figxit in its folder, links the figxit command and moves earl
   expect(result.out).toContain("setup to turn on Figxit in your shells");
 });
 
-test("installing over an earlier install says to open a new terminal, and a first install does not", () => {
-  const { from, run } = setup();
-  expect(run("--from", from).out).not.toContain("Open a new terminal");
+test("installing over the old app layout says to open a new terminal, and installing over this layout does not", () => {
+  const { work, from, run } = setup();
+  mkdirSync(join(work, "lib/figxit/Figxit.app"), { recursive: true });
   expect(run("--from", from).out).toContain("Open a new terminal to use the new version. Terminals that were already open still run the earlier one.");
+  expect(run("--from", from).out).not.toContain("Open a new terminal");
+});
+
+test("install marks the shell scripts new, so open shells load them at the next prompt", () => {
+  const { work, from, run } = setup();
+  mkdirSync(join(from, "share/shell/zsh"), { recursive: true });
+  writeFileSync(join(from, "share/shell/zsh/hooks.zsh"), "");
+  const old = new Date(Date.now() - 86_400_000);
+  utimesSync(join(from, "share/shell/zsh/hooks.zsh"), old, old);
+  const before = Date.now() - 2000;
+  run("--from", from);
+  expect(statSync(join(work, "lib/figxit/share/shell/zsh/hooks.zsh")).mtimeMs).toBeGreaterThan(before);
 });
 
 test("install leaves another program named figxit alone", () => {

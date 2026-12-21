@@ -55,7 +55,7 @@ typeset -g _figxit_scripts=${${(%):-%x}:A:h}
   done
 }
 typeset -gi _figxit_loaded=0
-if [[ -f $_figxit_scripts/../../engine/src/main.ts ]] && zmodload -F zsh/stat b:zstat 2>/dev/null && _figxit_newest; then
+if zmodload -F zsh/stat b:zstat 2>/dev/null && _figxit_newest; then
   _figxit_loaded=$REPLY
 fi
 

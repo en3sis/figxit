@@ -106,7 +106,7 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 
 - `make dev` runs the engine from source with reload. It builds and opens the popup helper only when `ui = ide`. Ctrl-C stops it.
 - `make shell` opens a zsh that loads this tree's shell scripts, with no change to your dotfiles. `make shell SH=bash` opens bash.
-- A zsh or bash that loads the shell scripts from a source checkout re-sources them at the next prompt when one changes. The engine reloads itself under `make dev`.
+- A zsh or bash re-sources the shell scripts at the next prompt when one changes, from a source checkout or an install. `install.sh` marks the scripts new, so open shells pick up an install or update. The engine reloads itself under `make dev`.
 - `make vm` copies the tree to `~/figxit-dev` on the Omarchy VM (`VM=omarchy`) and runs `bun install` there. Then, on the VM, run `make dev` and `make -C ~/figxit-dev shell`.
 - `make test` runs `cd engine && bun test`, then the Swift tests (macOS). The full suite takes over 40 minutes: after a change, run only the test files it touches (`cd engine && bun test test/<file>.test.ts`). The full suite runs once, before merging into main.
 - `cd engine && bun run check` type-checks the engine with tsc.

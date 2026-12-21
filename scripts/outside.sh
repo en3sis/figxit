@@ -167,18 +167,18 @@ flow() {
   run_line "clear; figxit update"
   wait_for "Installed ~/.local/lib/figxit" 60
   check "figxit update offers and installs the newer version" on_screen "Updating Figxit v$current to v$newer"
+  wait_for "See what changed" 30
+  sleep 2
 
   say "Install over it"
   run_line "clear; $install"
   wait_for "Changes save as you make them" 60
   type_keys Escape
-  wait_for "Open a new terminal to use the new version" 30
-  echo "✓ installing over an earlier install says to open a new terminal"
-  run_line "exec $shell"
-  sleep 2
+  wait_for "Nothing changed" 30
+  check "installing over this layout needs no new terminal" bash -c "! tmux -L '$socket' capture-pane -p -S -300 -t main | grep -q 'Open a new terminal to use'"
   run_line "clear; figxit doctor"
   wait_for "this terminal +loaded"
-  echo "✓ a new shell runs the new install"
+  echo "✓ the open shell keeps working after the install"
 
   say "Uninstall"
   local helper=$home/.local/lib/figxit/FigxitHelper.app/Contents/MacOS/figxit-helper

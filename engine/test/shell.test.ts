@@ -8695,32 +8695,32 @@ describe("shell scripts from a source checkout", () => {
   }
 
   for (const source of [true, false]) {
-    test(source ? "zsh from a source checkout picks up an edited script at the next prompt" : "zsh from a built app does not reload its scripts", async () => {
+    const from = source ? "a source checkout" : "an install";
+    test(`zsh from ${from} picks up a new script at the next prompt`, async () => {
       const tree = checkout(`zsh-${source}`, source);
       writeFileSync(join(tree, ".zshrc"), `PS1='> '\nsource ${tree}/shell/zsh/figxit.zsh\n`);
       const shell = await prompt(["zsh", "-d", "-i"], tree, { ZDOTDIR: tree });
       try {
         edit(join(tree, "shell/zsh/keys.zsh"), 5000);
         await shell.run("", "> ");
-        const out = await shell.run("_figxit_probe ok 2>/dev/null || echo NO-$((1+1))", source ? "PROBE-ok" : "NO-2");
-        expect(out).not.toContain(source ? "NO-2" : "PROBE-ok");
+        await shell.run("_figxit_probe ok", "PROBE-ok");
+      } finally {
+        shell.close();
+      }
+    }, 20000);
+
+    test.skipIf(!bash)(`bash from ${from} picks up a new script at the next prompt`, async () => {
+      const tree = checkout(`bash-${source}`, source);
+      writeFileSync(join(tree, "bashrc"), `PS1='> '\nsource ${tree}/shell/bash/figxit.bash\n`);
+      const shell = await prompt([bash!, "--noprofile", "--rcfile", join(tree, "bashrc"), "-i"], tree, {});
+      try {
+        await Bun.sleep(50);
+        edit(join(tree, "shell/bash/keys.bash"), 0);
+        await shell.run("", "> ");
+        await shell.run("_figxit_probe ok", "PROBE-ok");
       } finally {
         shell.close();
       }
     }, 20000);
   }
-
-  test.skipIf(!bash)("bash from a source checkout picks up an edited script at the next prompt", async () => {
-    const tree = checkout("bash", true);
-    writeFileSync(join(tree, "bashrc"), `PS1='> '\nsource ${tree}/shell/bash/figxit.bash\n`);
-    const shell = await prompt([bash!, "--noprofile", "--rcfile", join(tree, "bashrc"), "-i"], tree, {});
-    try {
-      await Bun.sleep(50);
-      edit(join(tree, "shell/bash/keys.bash"), 0);
-      await shell.run("", "> ");
-      await shell.run("_figxit_probe ok", "PROBE-ok");
-    } finally {
-      shell.close();
-    }
-  }, 20000);
 });

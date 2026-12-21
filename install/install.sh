@@ -44,6 +44,7 @@ place() {
   if [ -e "$prefix" ]; then mv "$prefix" "$prefix.old"; fi
   mv "$prefix.new" "$prefix"
   rm -rf "$prefix.old"
+  find "$prefix/share/shell" -type f -exec touch {} + 2>/dev/null || true
   echo "• Installed $(short "$prefix")"
 }
 
@@ -111,7 +112,7 @@ remove_gnome_extension() {
 
 earlier() {
   local apps app
-  [ -e "$prefix" ] && return 0
+  [ -e "$prefix/Figxit.app" ] && return 0
   IFS=: read -r -a apps <<<"$old_apps"
   for app in "${apps[@]}"; do [ -e "$app" ] && return 0; done
   return 1
