@@ -1,12 +1,19 @@
-<img src="assets/icon.png" width="96" alt="Figxit app icon">
+<img src="assets/icon.png" width="96" alt="Figxit icon">
 
 # Figxit
 
-IDE autocomplete for your terminal on macOS, with early support for Linux on KDE Plasma and GNOME. As you type in zsh, bash, or fish, Figxit lists subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
+Autocomplete for the terminal on macOS and Linux. As you type in zsh, bash, or fish, Figxit lists commands, subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
 
 Free and open source. No account, no AI chat, no telemetry.
 
 <img src="assets/hero.png" width="880" alt="A terminal window on a Mac desktop with make typed, and the list of Makefile targets with their help text and red icons on the production ones">
+
+## Two list styles
+
+`figxit setup` asks which one you want, and `figxit config set ui inline` or `figxit config set ui ide` switches later. Both come in the same install.
+
+- **Inline** (the default): the shell draws the list under the prompt. It works over SSH, in tmux, in any terminal, and on the Linux console, and needs no permission. zsh and bash.
+- **IDE-style**: a floating list at the cursor, drawn by a small helper. On macOS it uses Accessibility for split panes and editor terminals. On Linux it runs on KDE Plasma 6.6 or later, GNOME 50, and Hyprland, on Wayland. fish always uses this style.
 
 ## Features
 
@@ -14,17 +21,17 @@ Free and open source. No account, no AI chat, no telemetry.
 - **Subcommands and options** for 700+ tools: `git ch`, `docker run --`
 - **Live values**: git branches, SSH hosts, files and folders
 - **Makefile targets and `package.json` scripts**, with their help text
-- **Ranked by your history** in the current folder, with [Atuin](https://atuin.sh)
+- **Ranked by your history** in the current folder and repository
 - **Red icons for production**: Enter inserts those rows without running them
 - **Your aliases**: `k get ` completes like `kubectl get `, and `git co ` like `git checkout `
 - **zoxide**: `z rack` lists the folders `z` would jump to
-- **zsh, bash, and fish**, in Ghostty, iTerm2, Terminal, tmux, and the terminals of VS Code, Cursor, Zed (experimental), and Herdr.app (experimental)
+- **zsh, bash, and fish**, on macOS and Linux, locally or over SSH
 
 ## Why it exists
 
 Fig put autocomplete in the terminal: type `git ` and see every subcommand with a short description. Fig joined AWS in 2023 and shut down in September 2024. Its autocomplete moved to Amazon Q Developer CLI, then to Kiro CLI, and [Kiro CLI 3.0](https://kiro.dev/changelog/cli/3-0/) removed it in November 2026 with no replacement.
 
-Figxit is a direct replacement for that autocomplete on macOS: a native app, open source, and maintained.
+Figxit is a direct replacement for that autocomplete, on macOS and Linux, open source and maintained.
 
 The open alternatives each miss a part:
 
@@ -58,7 +65,9 @@ Specs also fill in live values: git branches after `git checkout `, hosts after 
 
 ### Ranking from your history
 
-With [Atuin](https://atuin.sh) installed, Figxit reads your history (read-only). Words you used in this folder, in this repository, or recently come first. Without Atuin, the list still works.
+Figxit keeps its own history of the commands you run, in `~/.local/state/figxit/history.db`. Words you used in this folder, in this repository, or recently come first. On the first run it imports your earlier zsh, bash, fish, and [Atuin](https://atuin.sh) history once.
+
+`figxit history` lists, searches, forgets and clears what is stored. `figxit config set history-ignore '<patterns>'` keeps lines out, and `figxit config set history off` stops recording.
 
 ### zoxide
 
@@ -105,7 +114,13 @@ A verb in a target or script name picks the icon: `dev`, `start`, and `serve` ge
 
 ## Install
 
-On macOS and Linux:
+To try the 2.0 preview, on macOS and Linux:
+
+```bash
+curl -fsSL https://github.com/en3sis/figxit/releases/download/preview/get.sh | sh
+```
+
+From 2.0.0 on, the stable install is:
 
 ```bash
 curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
@@ -123,7 +138,7 @@ On macOS, IDE-style uses a small helper, `~/.local/lib/figxit/FigxitHelper.app`.
 
 If you installed the earlier Figxit.app, its last update moves you to `~/.local/lib/figxit` once: your settings move into `~/.config/figxit/config`, your shell lines point at the new `figxit`, and Figxit.app goes to the Trash.
 
-Tested on Kubuntu 26.04 in Plasma and GNOME sessions, with bash in Konsole, Ptyxis, and the VS Code terminal. zsh, fish, and other distributions are not tested yet. See [helper-linux/README.md](helper-linux/README.md) for the full list, updates, and building from source.
+The inline list is tested in zsh and bash on macOS and Ubuntu 26.04. IDE-style on Linux is tested on Kubuntu 26.04 in Plasma and GNOME sessions and on Omarchy with Hyprland. See [helper-linux/README.md](helper-linux/README.md) for the full list, updates, and building from source.
 
 ## Keys
 
@@ -134,6 +149,8 @@ Tested on Kubuntu 26.04 in Plasma and GNOME sessions, with bash in Konsole, Ptyx
 | Enter | Insert the row and run the line. `figxit config set enter insert` makes it only insert |
 | Esc | Close the list |
 
+Change them with the `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, and `keys-close` settings, or in the Keys section of `figxit setup`. `figxit init` prints the current table.
+
 When the list is closed, your keys work as before. In zsh and bash emacs mode, that includes Esc as the Meta key: Esc then `b` moves back a word, however long you wait between the two.
 
 When Esc does something on its own, like closing the list or leaving vi insert mode, the shell waits after it to tell it apart from arrow keys and Meta keys: 400 ms in zsh, 500 ms in bash. Figxit sets this wait to 50 ms, unless you set your own `KEYTIMEOUT` (zsh) or `keyseq-timeout` (bash), or you have a key binding of two or more keys that starts with a letter, like `jk`.
@@ -143,16 +160,16 @@ When Esc does something on its own, like closing the list or leaving vi insert m
 | | Supported |
 |---|---|
 | Shells | zsh, bash 5 or later, fish 4 or later |
-| Terminals | Ghostty, iTerm2, Terminal. Herdr.app, experimental, with the same setting as Zed |
-| Editors | VS Code and Cursor, with Accessibility and a setting. Zed, experimental, with a setting |
-| Multiplexers | tmux and herdr, in any terminal app |
-| Not tested yet | WezTerm, Alacritty, and kitty without tmux, other editors built on VS Code, JetBrains IDEs |
+| Inline list | Any terminal that reports its cursor position, tmux, SSH, and the Linux console. zsh and bash |
+| IDE-style on macOS | Ghostty, iTerm2, Terminal. VS Code and Cursor with Accessibility and a setting. Zed and Herdr.app, experimental, with a setting |
+| IDE-style on Linux | KDE Plasma 6.6 or later, GNOME 50, and Hyprland, on Wayland |
+| Multiplexers | tmux and herdr |
 
-Split panes need Accessibility. The terminal in VS Code or Cursor needs Accessibility and a setting, and Zed and Herdr.app need a setting. See below.
+With IDE-style on macOS, split panes need Accessibility, and editor terminals need a setting. See below. The inline list needs neither.
 
 ## Extra completions
 
-The completions for the AWS CLI (37 MB), the Azure CLI (13 MB), and the Google Cloud CLI (14 MB) are not in the app, to keep it small. Download them in the terminal:
+The completions for the AWS CLI (37 MB), the Azure CLI (13 MB), and the Google Cloud CLI (14 MB) are not in the install, to keep it small. Download them in the terminal:
 
 ```bash
 figxit extras             # list them
@@ -162,7 +179,9 @@ figxit extras remove aws  # remove it
 
 Until you download one, typing `aws ` (or `az `, `gcloud `) shows a row to download it at the top of the list. Pick it with Tab, or with the arrow keys and Enter. It stops showing after five times if you don't pick it.
 
-## Panes, editors, and Accessibility
+## IDE-style on macOS: panes, editors, and Accessibility
+
+This section is about IDE-style. The inline list is drawn by the shell and needs none of it.
 
 To place the list, Figxit needs to know where the text area of your terminal is on screen. Without Accessibility, macOS only tells it where the window is. That is enough when one shell fills the window, but not when the window has more than one text area.
 
@@ -206,23 +225,23 @@ Figxit has three parts that talk over local sockets:
 ```mermaid
 flowchart LR
     shell["Shell script<br>zsh, bash, fish"] -- "line and cursor" --> engine["Engine<br>Bun"]
-    engine -- "rows" --> app["App<br>Swift"]
-    engine -- "text to insert" --> shell
+    engine -- "inline list, text to insert" --> shell
+    engine -- "rows, IDE-style only" --> helper["Helper<br>Swift or Qt"]
 ```
 
-- **Shell script** (`shell/`): sends the line to the engine after each key, without waiting. It waits only when you press Tab or Enter with the list open.
-- **Engine** (`engine/`): keeps the specs and your history in memory, builds the list, and ranks it. Values that need a command, like git branches, arrive a moment later, so the first rows are never slow.
-- **App** (`helper/`): a faceless app that draws the IDE-style list under the cursor without taking focus, and restarts the engine if it stops. On Linux, `helper-linux/` does the same with Qt.
+- **Shell script** (`shell/`): sends the line to the engine after each key, without waiting. It waits only when you press Tab or Enter with the list open. For the inline list, it prints what the engine draws.
+- **Engine** (`engine/`): one process for all your shells. It keeps the specs and your history in memory, builds the list, ranks it, and draws the inline list. Values that need a command, like git branches, arrive a moment later, so the first rows are never slow. The same program is the `figxit` command.
+- **Helper**, for IDE-style only: on macOS `helper/`, a Swift app with no window that draws the list at the cursor without taking focus. On Linux, `helper-linux/` does the same with Qt.
 
 Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/src/figxit/`.
 
 ## Limits
 
-- macOS, and on Linux KDE Plasma 6.6 or later and GNOME 50 on Wayland (early support).
-- Without Accessibility, the list stays hidden in split panes of the terminal app, in editor terminals and in Ghostty's quick terminal.
-- kitty and WezTerm: the list stays hidden in split panes.
-- VS Code, Cursor and other Electron apps need the Terminals in Electron apps setting.
-- The terminals in Zed and Herdr.app need the experimental Zed and Herdr terminals setting.
+- fish has no inline list yet, and always uses IDE-style.
+- IDE-style on Linux needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. Elsewhere, and over SSH, it falls back to the inline list.
+- IDE-style on macOS, without Accessibility: the list stays hidden in split panes of the terminal app, in editor terminals and in Ghostty's quick terminal.
+- IDE-style in kitty and WezTerm: the list stays hidden in split panes.
+- IDE-style in VS Code, Cursor and other Electron apps needs the `editor-terminals` setting, and in Zed and Herdr.app the experimental `zed-terminals` setting.
 - fish: the list is off in vi mode.
 - bash: after a key that kills or yanks text, such as Ctrl-W, Ctrl-U, Ctrl-K or Ctrl-Y, the list keeps the rows for the line before until your next key. If the line changed, Tab, Enter, Up and Down in that moment work as they do without Figxit.
 - bash: while you type a numeric argument, such as M-3, the prompt does not change to `(arg: 3)`. The key after it still gets the argument.
@@ -233,12 +252,12 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 
 ## Privacy
 
-Figxit runs on your Mac. It reads your shell history and the files in the current folder, and sends neither anywhere.
+Figxit runs on your computer. It stores the commands you run in `~/.local/state/figxit/history.db`, readable only by you, reads the files in the current folder, and sends neither anywhere.
 
-Figxit makes two kinds of network requests of its own, both to figxit.com:
+Figxit makes two kinds of network requests of its own:
 
-- The daily update check, which reads one file. I count those checks and the app downloads by version and date, with no IP address and no identifier. You can turn the check off with `figxit config set updates off`.
-- Extra completions, only the ones you download. When an app update changes one you have, the engine downloads the new version.
+- The daily update check, which reads one file from the latest release on GitHub. Turn it off with `figxit config set updates off`.
+- Extra completions from figxit.com, only the ones you download. When an update changes one you have, the engine downloads the new version.
 
 To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings. A few specs look things up online on their own while you type:
 
@@ -262,13 +281,13 @@ Words from your history that look like secrets, such as a `--token` value or `AP
 
 ```bash
 cd engine && bun install   # once
-make dev                   # run the app from source, with reload
+make dev                   # run the engine from source, with reload
 make test                  # unit tests
 make build                 # build dist/figxit
 make install               # build, then install it into ~/.local/lib/figxit
 ```
 
-You need [Bun](https://bun.sh) and the Xcode command line tools.
+You need [Bun](https://bun.sh), and on macOS the Xcode command line tools. `make outside` installs a local build as a new user would and checks each step. See [AGENTS.md](AGENTS.md) for the rest.
 
 ## Credits
 
