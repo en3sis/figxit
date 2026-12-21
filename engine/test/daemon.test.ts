@@ -748,8 +748,8 @@ describe("daemon", () => {
     a.send(line("K", "down"));
     const moved = await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1));
     expect(plain(moved)).toContain("2/");
-    expect(moved!.split("\x1b[34m▌")).toHaveLength(2);
-    expect(plain(moved!.slice(moved!.indexOf("\x1b[34m▌"))).split("\r")[0]).toMatch(/^▌ \S+ dev /);
+    expect(moved!.split("\x1b[34m│")).toHaveLength(2);
+    expect(plain(moved!.slice(moved!.indexOf("\x1b[34m│"))).split("\r")[0]).toMatch(/^│ \S+ dev /);
     expect(await a.accept()).toBe(line("A", 1, "dev "));
     expect(shown.slice(from).length).toBe(0);
     expect(a.queries()).toBe(0);
@@ -770,7 +770,7 @@ describe("daemon", () => {
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
     await poll(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("K", "down"));
-    expect(await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;228;236;255m\x1b[38;2;23;100;255m▌");
+    expect(await poll(() => a.got.filter((reply) => reply.startsWith(line("P", 6, "make d", ""))).at(1))).toContain("\x1b[48;2;199;215;249m\x1b[38;2;23;100;255m│");
     a.end();
   });
 

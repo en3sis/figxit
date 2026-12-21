@@ -19,6 +19,7 @@ import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
 import { commandWords, historySegments, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
 import { verbOf } from "../src/verbs";
+import { grouped } from "../src/inline";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -713,6 +714,15 @@ describe("suggest", () => {
     ]);
     const result = (await suggest("make ", 5, cwd, history, NOW))!;
     expect(result.items.filter((i) => i.likely).map((i) => i.label).sort()).toEqual(["build", "dev"]);
+  });
+
+  test("a target typed in full stays in its group as the Run row, with its own description", async () => {
+    const cwd = project({ Makefile: "help:\n##@ Site\nsite: ## Serve the site\nsite-build: ## Build the site\n" });
+    const result = (await suggest("make site", 9, cwd, historyOf([]), NOW))!;
+    expect(grouped(result.items).map((i) => [i.label, i.detail, i.group, Boolean(i.run)])).toEqual([
+      ["site", "Serve the site", "Site", true],
+      ["site-build", "Build the site", "Site", false],
+    ]);
   });
 
   test("the typed letters filter the list and are replaced on accept", async () => {
