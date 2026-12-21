@@ -208,6 +208,24 @@ test("Cancel, Esc and Ctrl-C on the first run write nothing", async () => {
   expect(readdirSync(work)).toEqual([]);
 });
 
+test("Esc in Settings on the first run goes back to what setup will do", async () => {
+  const typed = keys("down", "enter", "cancel", "enter");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
+});
+
+test("leaving setup with no shell set up says how to run it again", async () => {
+  const printed: string[] = [];
+  const log = console.log;
+  console.log = (...words: unknown[]) => void printed.push(words.join(" "));
+  try {
+    await setup([], deps(), keys("cancel").io);
+  } finally {
+    console.log = log;
+  }
+  expect(printed.join("\n")).toContain("Run figxit setup to add it");
+});
+
 test("once a shell loads figxit, setup opens on a list of sections, each with a summary", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("cancel");

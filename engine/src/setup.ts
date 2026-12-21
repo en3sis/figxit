@@ -294,20 +294,25 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   const color = io !== undefined || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
   let result: { done: string[]; code: number };
   try {
-    if (shells.every((shell) => !shell.found)) {
-      const chosen = shells.filter((shell) => shell.name === login && !shell.old);
-      const choice = await firstRun(screenIo, summary(chosen, ui, deps.nerdFont()), color);
-      if (choice === "cancel" || choice === "interrupt") {
-        own?.restore();
-        console.log("Nothing changed");
-        return choice === "interrupt" ? 130 : 1;
+    for (;;) {
+      const first = detect(deps).every((shell) => !shell.found);
+      if (first) {
+        const chosen = shells.filter((shell) => shell.name === login && !shell.old);
+        const choice = await firstRun(screenIo, summary(chosen, settings().ui.value, deps.nerdFont()), color);
+        if (choice === "cancel" || choice === "interrupt") {
+          own?.restore();
+          console.log("Nothing changed");
+          comeBack(command);
+          return choice === "interrupt" ? 130 : 1;
+        }
+        if (choice === "setup") {
+          own?.restore();
+          return finish(plan(chosen, settings().ui.value, command, process.platform), chosen.map((shell) => shell.name), deps, command, true);
+        }
       }
-      if (choice === "setup") {
-        own?.restore();
-        return finish(plan(chosen, ui, command, process.platform), chosen.map((shell) => shell.name), deps, command, true);
-      }
+      result = await menu(screenIo, deps, command, color);
+      if (!first || result.done.length > 0 || result.code !== 0) break;
     }
-    result = await menu(screenIo, deps, command, color);
   } finally {
     own?.restore();
   }
@@ -318,7 +323,13 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   if (result.done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());
   if (result.done.includes("icons = nerd") && !deps.nerdFont()) await fontLine(deps, true);
   if (result.done.length === 0) console.log("Nothing changed");
+  if (detect(deps).every((shell) => !shell.found)) comeBack(command);
   return result.code;
+}
+
+function comeBack(command: string[]): void {
+  const run = command.map((word) => tilde(word)).join(" ");
+  console.log(`No shell loads Figxit yet. Run ${run} setup to add it.`);
 }
 
 function summary(chosen: Shell[], ui: string, nerd: boolean): [string, string, string][] {
