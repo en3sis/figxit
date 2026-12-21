@@ -38,6 +38,16 @@ function readSeen(): string | null {
   }
 }
 
+export function bullet(line: string, columns: number): string {
+  const words = line.replaceAll("`", "").split(" ");
+  const rows = [`- ${words.shift()}`];
+  for (const word of words) {
+    if (columns > 2 && Bun.stringWidth(`${rows.at(-1)} ${word}`) > columns) rows.push(`  ${word}`);
+    else rows[rows.length - 1] += ` ${word}`;
+  }
+  return rows.join("\n");
+}
+
 export function changelog(args: string[]): number {
   const entries = parseChangelog(bundled);
   if (!entries.length) {
@@ -46,7 +56,7 @@ export function changelog(args: string[]): number {
   }
   const shown = unseen(entries, readSeen(), args.includes("--all"));
   const bold = (text: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[1m${text}\x1b[0m` : text);
-  console.log(shown.map((entry) => [bold(`v${entry.version}`), ...entry.lines.map((line) => `- ${line.replaceAll("`", "")}`)].join("\n")).join("\n\n"));
+  console.log(shown.map((entry) => [bold(`v${entry.version}`), ...entry.lines.map((line) => bullet(line, Math.min(process.stdout.columns ?? 0, 100)))].join("\n")).join("\n\n"));
   try {
     mkdirSync(dirname(seenFile()), { recursive: true });
     writeFileSync(seenFile(), entries[0]!.version);

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseChangelog, unseen } from "../src/changelog";
+import { bullet, parseChangelog, unseen } from "../src/changelog";
 
 const cli = join(import.meta.dir, "../src/main.ts");
 const text = "# Changelog\n\n## 1.2.0\n\n- Faster list\n- New `x` key\n\n## v1.1.0\n\n- Fish support\n\n## 1.0.0\n\n- First release\n";
@@ -27,6 +27,11 @@ test("changelog shows the versions after the one last seen, else the latest", ()
   expect(unseen(entries, "1.2.0", false).map((entry) => entry.version)).toEqual(["1.2.0"]);
   expect(unseen(entries, null, false).map((entry) => entry.version)).toEqual(["1.2.0"]);
   expect(unseen(entries, "1.2.0", true)).toHaveLength(3);
+});
+
+test("a long line wraps under its own text, and code marks are dropped", () => {
+  expect(bullet("Run `figxit setup` to choose", 16)).toBe("- Run figxit\n  setup to\n  choose");
+  expect(bullet("Run `figxit setup` to choose", 0)).toBe("- Run figxit setup to choose");
 });
 
 test("figxit changelog prints the latest version, remembers it, and --all prints every version", () => {
