@@ -3,7 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, MAC_ARCHIVE, newer, readState, replaceApp, updateDetail, upgradeCommand } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, MAC_ARCHIVE, newer, readState, replaceApp, updateDetail, upgradeCommand, whatChanged } from "../src/update";
+import { figxit } from "../src/figxit/figxit";
 
 describe("update", () => {
   test("compares versions by number", () => {
@@ -17,6 +18,14 @@ describe("update", () => {
   let published = "0.9.0\n";
   const server = Bun.serve({ port: 0, fetch: (request) => (new URL(request.url).pathname === "/version" ? new Response(published) : new Response("", { status: 404 })) });
   afterAll(() => server.stop(true));
+
+  test("after an update Figxit points to figxit changelog, a command it has", () => {
+    process.env.NO_COLOR = "1";
+    const command = /Run (figxit \S+)$/.exec(whatChanged())?.[1];
+    delete process.env.NO_COLOR;
+    expect(command).toBe("figxit changelog");
+    expect(figxit.subcommands?.some((sub: { name: unknown }) => sub.name === "changelog")).toBe(true);
+  });
 
   test("reads the published version and offers it only when it is newer", async () => {
     const base = `http://localhost:${server.port}`;

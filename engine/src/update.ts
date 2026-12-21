@@ -186,6 +186,10 @@ export async function replaceApp(app: string, base: string): Promise<void> {
   }
 }
 
+export function whatChanged(): string {
+  return `See what changed. Run ${say.command("figxit changelog")}`;
+}
+
 async function updateMac(latest: string, base: string): Promise<number> {
   const app = bundlePath();
   if (!app) throw new Error("run it from the installed Figxit.app");
@@ -199,6 +203,7 @@ async function updateMac(latest: string, base: string): Promise<number> {
   }
   say.done(`Updated to v${latest}`);
   console.log("Open a new terminal");
+  console.log(whatChanged());
   return 0;
 }
 
@@ -221,7 +226,10 @@ export async function update(args: string[]): Promise<number> {
     }
     if (kind === "cask") {
       const code = await Bun.spawn(["brew", "upgrade", "--cask", "figxit"], { stdio: ["ignore", "inherit", "inherit"] }).exited;
-      if (code === 0) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
+      if (code === 0) {
+        writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
+        console.log(whatChanged());
+      }
       return code;
     }
     if (process.platform === "darwin") return await updateMac(latest, base);
@@ -235,6 +243,7 @@ export async function update(args: string[]): Promise<number> {
       const run = Bun.spawn(["sh", join(dir, "get.sh")], { stdio: [quiet ? "ignore" : "inherit", "inherit", "inherit"], env: { ...process.env, FIGXIT_BASE_URL: base } });
       const code = await run.exited;
       if (code === 0 && quiet) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
+      if (code === 0 && !quiet) console.log(whatChanged());
       return code;
     } finally {
       rmSync(dir, { recursive: true, force: true });
