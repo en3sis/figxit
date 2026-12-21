@@ -474,9 +474,10 @@ async function complete(
     const dashes = prefix === "-" || prefix === "--";
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
-      if (candidate === exact) continue;
+      const kept = candidate === exact && exact.group !== undefined;
+      if (candidate === exact && !kept) continue;
       if (depth === 0 && candidate.label !== prefix && fold(candidate.label) === folded) continue;
-      if (candidate.insert === undefined && (candidate.label === prefix || UNSAFE.test(candidate.label))) continue;
+      if (candidate.insert === undefined && ((candidate.label === prefix && !kept) || UNSAFE.test(candidate.label))) continue;
       let match = candidate.matched ? 1 : matchScore(candidate.label, prefix);
       for (const name of candidate.aliases ?? []) match = Math.max(match, matchScore(name, prefix));
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
@@ -500,12 +501,11 @@ async function complete(
     if (exact && !held)
       items.unshift({
         label: prefix,
-        detail: (exact.group && exact.detail) || "Run",
+        detail: "Run",
         score: 0,
         icon: "sf:return",
         tint: exact.tint === CAUTION ? CAUTION : "3A3A3C",
         run: true,
-        ...(exact.group ? { group: exact.group } : {}),
       });
     return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
   };

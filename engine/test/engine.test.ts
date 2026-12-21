@@ -716,11 +716,12 @@ describe("suggest", () => {
     expect(result.items.filter((i) => i.likely).map((i) => i.label).sort()).toEqual(["build", "dev"]);
   });
 
-  test("a target typed in full stays in its group as the Run row, with its own description", async () => {
+  test("a target typed in full gets the Run row on top and stays in its group", async () => {
     const cwd = project({ Makefile: "help:\n##@ Site\nsite: ## Serve the site\nsite-build: ## Build the site\n" });
     const result = (await suggest("make site", 9, cwd, historyOf([]), NOW))!;
     expect(grouped(result.items).map((i) => [i.label, i.detail, i.group, Boolean(i.run)])).toEqual([
-      ["site", "Serve the site", "Site", true],
+      ["site", "Run", undefined, true],
+      ["site", "Serve the site", "Site", false],
       ["site-build", "Build the site", "Site", false],
     ]);
   });

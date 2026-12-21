@@ -47,7 +47,7 @@ When the word under the cursor is a command that runs in this shell and Figxit k
 
 A complete file or folder name after a command also gets a `Run` row first when longer names start the same: `view docs` shows `Run`, then `docs-old/`, `docs/`.
 
-A target or script typed in full that belongs to a group (a Makefile `##@` section, a spec category) becomes the `Run` row in its own group, first in it, with its own description in place of `Run`: `make site` shows the SITE header, `» site  Build the site…`, then `site-build`. The list keeps its order and groups as you finish the word; only the icon changes.
+A target or script typed in full that belongs to a group (a Makefile `##@` section, a spec category) keeps its row in that group under the `Run` row: `make site` shows `Run`, then the SITE header with `site` and `site-build`. A word without a group has only the `Run` row.
 
 ## Which row is selected
 
