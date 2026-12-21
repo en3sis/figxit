@@ -6,7 +6,7 @@ out=dist/linux-release
 rm -rf "$out"
 mkdir -p "$out"
 
-for platform in amd64 arm64; do
+for platform in ${ARCHS:-amd64 arm64}; do
   image=figxit-linux-build:$platform
   "$docker" build -q --platform "linux/$platform" -t "$image" - <helper-linux/Dockerfile >/dev/null
   "$docker" run --rm --platform "linux/$platform" -v "$PWD:/src:ro" -v "$PWD/$out:/out" "$image" bash -c '

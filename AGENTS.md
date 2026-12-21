@@ -98,7 +98,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `helper/` | macOS popup helper (SwiftPM) |
 | `install/` | `get.sh` (download, check, install) and `install.sh` (place the files, link `figxit`, migrate, setup, uninstall), the same on macOS and Linux |
 | `helper-linux/` | Linux popup helper (CMake, Qt 6), and `install.sh`, which builds and installs from source on Linux |
-| `scripts/` | `dev.sh`, `shell.sh`, `vm.sh`, `build.sh`, `mac.sh`, `linux.sh`, and `bridge.sh` and `dmg.sh` for the last Figxit.app update |
+| `scripts/` | `dev.sh`, `shell.sh`, `vm.sh`, `build.sh`, `mac.sh`, `linux.sh`, `outside.sh`, and `bridge.sh` and `dmg.sh` for the last Figxit.app update |
 
 ## Run it
 
@@ -113,6 +113,7 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 - `make e2e` runs `engine/test/e2e.ts` for zsh, bash and fish, with and without tmux.
 - To test the inline list end to end in tmux: `cd engine && FIGXIT_E2E_SHELL=zsh bun run test/inline-e2e.ts`, or set `FIGXIT_E2E_SHELL=bash`.
 - `make smoke` builds the app, then tests the bundle and the `figxit` command.
+- `make outside` tests Figxit as a new user gets it, on macOS. It builds a release signed ad hoc, serves it on 127.0.0.1, and runs `curl … | sh` in tmux with an empty temp home. Then it checks setup's keys and screens, the inline list, `figxit update`, `figxit uninstall` and a second install. `make outside-linux` does the same in an `ubuntu:26.04` container. Run both before a preview or a release.
 - `make build` builds `dist/figxit`, and `make install` installs it into `~/.local/lib/figxit` the way `get.sh` does.
 - `make mac` builds `dist/mac-release`: `figxit-macos.tar.gz` and `get.sh`. A release publishes one SHA256SUMS with the Linux and macOS lines and `get.sh`.
 - Linux helper:

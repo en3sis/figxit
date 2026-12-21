@@ -6,7 +6,7 @@ BUMP ?= patch
 export SIGN_ID NOTARY_PROFILE
 
 .DEFAULT_GOAL := help
-.PHONY: help dev shell vm test e2e smoke stop clean build install dmg mac linux assets
+.PHONY: help dev shell vm test e2e outside outside-linux smoke stop clean build install dmg mac linux assets
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^##@/ {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  make %-14s %s\n", $$1, $$2}' $(filter-out .env,$(MAKEFILE_LIST))
@@ -33,6 +33,12 @@ e2e: ## Run the end-to-end test for zsh, bash, and fish, with and without tmux g
 	done; done; \
 	status=0; for pid in $$pids; do wait $$pid || status=1; done; \
 	cat $$logs/*.log; rm -rf $$logs; exit $$status
+
+outside: ## Install a local macOS release in an empty home with curl | sh and check setup, the list, update and uninstall
+	@scripts/outside.sh
+
+outside-linux: ## The same in an ubuntu:26.04 container
+	@scripts/outside.sh --linux
 
 smoke: ## Build the app, then test the bundle and the figxit command
 	@SIGN_ID=- scripts/build.sh
