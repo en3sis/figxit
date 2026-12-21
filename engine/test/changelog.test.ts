@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bullet, parseChangelog, unseen } from "../src/changelog";
+import { keepSeen } from "../src/update";
 
 const cli = join(import.meta.dir, "../src/main.ts");
 const text = "# Changelog\n\n## 1.2.0\n\n- Faster list\n- New `x` key\n\n## v1.1.0\n\n- Fish support\n\n## 1.0.0\n\n- First release\n";
@@ -45,11 +46,24 @@ test("figxit changelog prints the latest version, remembers it, and --all prints
     expect(first.stdout.toString()).toStartWith(`v${shipped[0]!.version}\n- `);
     expect(first.stdout.toString()).not.toContain("`");
     expect(readFileSync(join(home, "changelog-seen"), "utf8")).toBe(shipped[0]!.version);
-    writeFileSync(join(home, "changelog-seen"), "0.0.1");
-    const versions = (output: string) => output.split("\n").filter((line) => /^v\d/.test(line));
-    expect(versions(run().stdout.toString())).toEqual(shipped.map((entry) => `v${entry.version}`));
-    expect(versions(run("--all").stdout.toString())).toHaveLength(shipped.length);
+    expect(run("--all").stdout.toString().split("\n").filter((line) => /^v\d/.test(line))).toHaveLength(shipped.length);
     expect(run("--everything").exitCode).toBe(2);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("after figxit update from a version, figxit changelog shows every version since it", () => {
+  const home = mkdtempSync(join(tmpdir(), "figxit-changelog-"));
+  try {
+    const seen = join(home, "changelog-seen");
+    keepSeen("0.0.1", seen);
+    keepSeen("0.0.2", seen);
+    expect(readFileSync(seen, "utf8")).toBe("0.0.1");
+    const env = { ...process.env, HOME: home, FIGXIT_SOCK: join(home, "engine.sock"), FIGXIT_CONFIG: join(home, "config"), NO_COLOR: "1" };
+    const output = Bun.spawnSync([process.execPath, cli, "changelog"], { env, stdout: "pipe" }).stdout.toString();
+    const shipped = parseChangelog(readFileSync(join(import.meta.dir, "../../CHANGELOG.md"), "utf8"));
+    expect(output.split("\n").filter((line) => /^v\d/.test(line))).toEqual(shipped.map((entry) => `v${entry.version}`));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

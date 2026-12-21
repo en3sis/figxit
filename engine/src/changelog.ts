@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import bundled from "../../CHANGELOG.md" with { type: "text" };
-import { ENGINE_SOCK } from "./paths";
+import { CHANGELOG_SEEN } from "./paths";
 import { newer } from "./update";
 import * as say from "./say";
 
@@ -26,13 +26,9 @@ export function unseen(entries: Entry[], seen: string | null, all: boolean): Ent
   return fresh.length ? fresh : entries.slice(0, 1);
 }
 
-export function seenFile(): string {
-  return join(dirname(ENGINE_SOCK), "changelog-seen");
-}
-
 function readSeen(): string | null {
   try {
-    return readFileSync(seenFile(), "utf8").trim() || null;
+    return readFileSync(CHANGELOG_SEEN, "utf8").trim() || null;
   } catch {
     return null;
   }
@@ -58,8 +54,8 @@ export function changelog(args: string[]): number {
   const bold = (text: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[1m${text}\x1b[0m` : text);
   console.log(shown.map((entry) => [bold(`v${entry.version}`), ...entry.lines.map((line) => bullet(line, Math.min(process.stdout.columns ?? 0, 100)))].join("\n")).join("\n\n"));
   try {
-    mkdirSync(dirname(seenFile()), { recursive: true });
-    writeFileSync(seenFile(), entries[0]!.version);
+    mkdirSync(dirname(CHANGELOG_SEEN), { recursive: true });
+    writeFileSync(CHANGELOG_SEEN, entries[0]!.version);
   } catch {}
   return 0;
 }

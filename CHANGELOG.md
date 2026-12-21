@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-- The list can open under the prompt, drawn by the shell. It works over SSH, in tmux and on the Linux console. Choose it or IDE-style in `figxit setup`.
+- In zsh and bash the list can open under the prompt, drawn by the shell. It works over SSH, in tmux and on the Linux console. Choose it or IDE-style in `figxit setup`.
 - `figxit setup` is one settings screen with a live preview: shells, look, icons, keys, files and history.
 - The `figxit` command does everything: install, update, uninstall and every setting. The Mac app has no window, menu bar icon or updater of its own.
 - Updates arrive through `figxit update`. With `updates = auto` they install in the background on macOS and Linux.

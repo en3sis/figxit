@@ -5,7 +5,7 @@ import { version } from "../package.json";
 import * as say from "./say";
 import { settings } from "./config";
 import { restart } from "./lifecycle";
-import { bundlePath, ENGINE_SOCK, selfPath } from "./paths";
+import { bundlePath, CHANGELOG_SEEN, ENGINE_SOCK, selfPath } from "./paths";
 
 export const MAC_ARCHIVE = "figxit-macos.tar.gz";
 const CASKROOMS = ["/opt/homebrew/Caskroom/figxit", "/usr/local/Caskroom/figxit"];
@@ -186,6 +186,14 @@ export async function replaceApp(app: string, base: string): Promise<void> {
   }
 }
 
+export function keepSeen(current = version, file = CHANGELOG_SEEN) {
+  if (existsSync(file)) return;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, current);
+  } catch {}
+}
+
 export function whatChanged(): string {
   return `See what changed. Run ${say.command("figxit changelog")}`;
 }
@@ -224,6 +232,7 @@ export async function update(args: string[]): Promise<number> {
       console.log(`Figxit v${latest} is out. Run ${say.command(upgradeCommand(kind))}`);
       return 0;
     }
+    keepSeen();
     if (kind === "cask") {
       const code = await Bun.spawn(["brew", "upgrade", "--cask", "figxit"], { stdio: ["ignore", "inherit", "inherit"] }).exited;
       if (code === 0) {
