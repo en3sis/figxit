@@ -242,7 +242,7 @@ test("with Symbols icons, the first run and every settings section use only char
   expect(outside).toEqual([]);
 });
 
-test("the Look preview shows the list's footer only with Key hints on, and the grayed rest of the name only with Ghost text on", async () => {
+test("the Look preview shows the list's footer only with Footer on, and the grayed rest of the name only with Ghost text on", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const on = keys("down", "enter");
   await setup([], deps(), on.io);

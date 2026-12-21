@@ -7,7 +7,7 @@ const ABOUT: Record<string, string> = {
   rows: "Most rows shown",
   enter: "What Enter does",
   icons: "Icon set",
-  hints: "Key hints",
+  hints: "Footer under the list: badge, count and keys",
   badge: "Badge under the list",
   theme: "List colors",
   updates: "How updates arrive",
