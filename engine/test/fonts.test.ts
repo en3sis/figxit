@@ -38,7 +38,7 @@ test("with no such terminal and no font, or over SSH where the font is on the ot
 test("the font hint names a way to install one on each platform", () => {
   expect(fontHint("darwin", true)).toEqual(["No Nerd Font found. Install one on the computer you connect from"]);
   expect(fontHint("darwin", false)).toEqual(["No Nerd Font found", "brew install --cask font-symbols-only-nerd-font"]);
-  expect(fontHint("linux", false)[0]).toContain("github.com/ryanoasis/nerd-fonts/releases");
+  expect(fontHint("linux", false)[1]).toStartWith("curl -fsSLo ~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf --create-dirs https://");
 });
 
 test("doctor names the icon set the list uses, and the font command when Nerd icons have no font", () => {

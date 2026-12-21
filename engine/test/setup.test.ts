@@ -127,7 +127,7 @@ test("keys arrive split into moves, toggles and choices", () => {
 
 let work = "";
 let saved: Record<string, string | undefined> = {};
-const PINNED = ["FIGXIT_CONFIG", "TERM_PROGRAM", "TMUX"];
+const PINNED = ["FIGXIT_CONFIG", "TERM_PROGRAM", "TMUX", "SSH_CONNECTION", "SSH_TTY"];
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "figxit-setup-"));
@@ -135,6 +135,8 @@ beforeEach(() => {
   process.env.FIGXIT_CONFIG = join(work, "config");
   delete process.env.TERM_PROGRAM;
   delete process.env.TMUX;
+  delete process.env.SSH_CONNECTION;
+  delete process.env.SSH_TTY;
 });
 
 afterEach(() => {
@@ -220,6 +222,24 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   expect(typed.last()).not.toContain("List style");
   expect(typed.last()).not.toContain("› ls");
   expect(existsSync(join(work, "config"))).toBe(false);
+});
+
+test("with Symbols icons, the first run and every settings section use only characters every default macOS and Linux monospace font has", async () => {
+  const everyFont = new Set([..."‹›«»•×·…◊─│"]);
+  const none = { ...deps(), nerdFont: () => false };
+  const shown: string[] = [];
+  writeFileSync(join(work, "config"), "icons = unicode\n");
+  const first = keys("cancel");
+  await setup([], none, first.io);
+  shown.push(first.screen());
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  for (let section = 0; section < 8; section++) {
+    const typed = keys(...Array(section).fill("down"), "enter", "enter", "cancel", "cancel", "cancel");
+    await setup([], none, typed.io);
+    shown.push(typed.screen());
+  }
+  const outside = [...new Set([...shown.join("").replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]/g, "")])].filter((char) => char.charCodeAt(0) > 0x7e && !everyFont.has(char));
+  expect(outside).toEqual([]);
 });
 
 test("Look opens its settings with a preview of the list, and Esc goes back to the sections", async () => {
@@ -357,7 +377,7 @@ test.skipIf(process.platform !== "darwin")("picking Nerd icons in settings with 
   const installed: string[] = [];
   const run = async (answer: boolean) => {
     writeFileSync(join(work, "config"), "");
-    const none = { ...deps(), nerdFont: () => false, ask: async () => answer, install: async (command: string) => (installed.push(command), true) };
+    const none = { ...deps(), nerdFont: () => false, which: () => "/opt/homebrew/bin/brew", ask: async () => answer, install: async (command: string) => (installed.push(command), true) };
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {
       expect(await setup([], none, keys("down", "enter", "down", "down", "right", "cancel", "cancel").io)).toBe(0);

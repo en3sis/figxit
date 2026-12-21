@@ -49,8 +49,13 @@ export function nerdAvailable(terminals: string[], ssh: boolean, installed: () =
   return nerdTerminal(...terminals) || (!ssh && installed());
 }
 
+const LINUX_FONT = "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf";
+
 export function fontCommand(platform = process.platform, ssh = overSsh()): string | undefined {
-  return platform === "darwin" && !ssh ? "brew install --cask font-symbols-only-nerd-font" : undefined;
+  if (ssh) return undefined;
+  if (platform === "darwin") return "brew install --cask font-symbols-only-nerd-font";
+  if (platform === "linux") return `curl -fsSLo ~/.local/share/fonts/SymbolsNerdFontMono-Regular.ttf --create-dirs ${LINUX_FONT} && fc-cache -f ~/.local/share/fonts`;
+  return undefined;
 }
 
 export function fontHint(platform = process.platform, ssh = overSsh()): [string, string?] {

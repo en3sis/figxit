@@ -8,6 +8,9 @@ import { tilde } from "./paths";
 import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
 import { graphicsFor, TMUX_CLIENT } from "./logo";
+import { fontCommand } from "./fonts";
+
+const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 import { depth, iconSet } from "./ui";
 import { withoutInit } from "./uninstall";
 
@@ -90,7 +93,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
         value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor")),
         value("theme", "Theme", THEMES, themeNote, Object.keys(THEMES).filter((theme) => theme !== "omarchy" || omarchyColors() || current("theme") === "omarchy")),
         value("icons", "Icons", ICON_SETS, (icons) =>
-          icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : "No Nerd Font found. Install offered on exit") : icons === "ascii" ? "Plain letters" : "Works with any font",
+          icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : fontInstallable() ? "No Nerd Font found. Install offered on exit" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : "Works with any font",
         Object.keys(ICON_SETS).filter((set) => set !== "ascii" || current("icons") === "ascii")),
         value("panel", "Panel", { tint: "Tint", none: "None" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
         value("hints", "Key hints", ON_OFF, (hints) => (hints === "on" ? "Shows keys under the list" : "Hides keys")),
@@ -272,7 +275,7 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
         : state.access === "waiting"
           ? [null, "Waiting", "Turn on Figxit in Privacy & Security > Accessibility"]
           : [false, "Not allowed", "Needed in split panes · enter opens Settings"];
-  const sign = ok === true ? p(colors.accent, "✓") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
+  const sign = ok === true ? p(colors.accent, "•") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
   return `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
 }
 

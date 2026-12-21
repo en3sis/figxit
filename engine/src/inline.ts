@@ -141,7 +141,7 @@ export function fit(text: string, width: number, ascii: boolean): string {
   return `${clip(parts.slice(0, at).join("/"), width - Bun.stringWidth(tail) - 1, ascii)}/${tail}`;
 }
 
-const BAR = ["▌", "|"];
+const BAR: Record<Look["icons"], string> = { nerd: "▌", unicode: "│", ascii: "|" };
 const RULE = ["─", "-"];
 const DOT = ["·", "."];
 const LEFT = 2;
@@ -250,7 +250,7 @@ function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, wid
   const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.text : colors.dim);
   const parts = [
     seg(" ".repeat(LEFT), "", colors.panel),
-    seg(BAR[ascii ? 1 : 0]!, caution ? colors.danger : selected ? colors.accent : colors.faint, back),
+    seg(BAR[look.icons], caution ? colors.danger : selected ? colors.accent : colors.faint, back),
     seg(" ", "", back),
     seg(mark, iconTone, back),
     seg(" ", "", back),

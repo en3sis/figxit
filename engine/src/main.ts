@@ -122,12 +122,18 @@ switch (command) {
         },
         doctor: () => doctor(false, false),
         nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
-        ask: async (question: string) => {
-          if (!process.stdin.isTTY) return false;
-          process.stdout.write(`${question} [y/N] `);
-          for await (const line of console) return /^y(es)?$/i.test(line.trim());
-          return false;
-        },
+        ask: (question: string) =>
+          new Promise<boolean>((resolve) => {
+            if (!process.stdin.isTTY) return resolve(false);
+            process.stdout.write(`${question} [y/N] `);
+            const take = (chunk: Buffer) => {
+              process.stdin.off("data", take);
+              process.stdin.pause();
+              resolve(/^y(es)?$/i.test(chunk.toString().trim()));
+            };
+            process.stdin.on("data", take);
+            process.stdin.resume();
+          }),
         install: async (command: string) => (await Bun.spawn(["/bin/sh", "-c", command], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0,
         prepare,
         status: statusLine,

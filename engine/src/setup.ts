@@ -204,7 +204,7 @@ function reloadLine(shell: string) {
 async function fontLine(deps: Deps, asking: boolean) {
   const [text, fix] = fontHint();
   say.problem(text, fix);
-  if (!fix || !asking || !deps.ask || !deps.install || !(await deps.ask("Install the Symbols Nerd Font now?"))) return;
+  if (!fix || !asking || !deps.ask || !deps.install || !deps.which(fix.split(" ")[0]!) || !(await deps.ask("Install the Symbols Nerd Font now?"))) return;
   if (await deps.install(fix)) say.done("Installed the Symbols Nerd Font");
   else say.fail("figxit setup", `${fix} failed. Run it again to see why`);
 }
