@@ -77,7 +77,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     hints: all.hints.value === "on",
     badge: all.badge.value as Look["badge"],
     graphics: graphicsFor(outer[0] ?? "", term, outer[1] ?? "", depth(term, colorterm) === "true"),
-    palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls }),
+    palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls, ink: shade }),
     enter: all.enter.value as Look["enter"],
     keys: keys(all),
   };

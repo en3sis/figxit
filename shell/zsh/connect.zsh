@@ -96,11 +96,11 @@ _figxit_shade() {
   setopt extendedglob
   [[ -n $_figxit_shaded ]] && return 0
   _figxit_shaded=1
-  [[ -z $COLORFGBG && -t 0 && $TERM != (dumb|linux|vt[0-9]*|ansi|cons[0-9]*) ]] || return 0
-  local got= c
+  [[ -t 0 && $TERM != (dumb|linux|vt[0-9]*|ansi|cons[0-9]*) ]] || return 0
+  local got= c fg=
   local -a match mbegin mend
   local -F stop=$(( EPOCHREALTIME + _figxit_wait ))
-  print -n -- $'\e]11;?\a\e[5n' 2>/dev/null >/dev/tty || return 0
+  print -n -- $'\e]11;?\a\e]10;?\a\e[5n' 2>/dev/null >/dev/tty || return 0
   while (( EPOCHREALTIME < stop )); do
     read -s -k 1 -t 0.02 c || continue
     got+=$c
@@ -109,6 +109,10 @@ _figxit_shade() {
   if [[ $got == (#b)(*)$'\e]11;'([^$'\a\e']#)($'\a'|$'\e\\')(*) ]]; then
     _figxit_bg=$match[2] got=$match[1]$match[4]
   fi
+  if [[ $got == (#b)(*)$'\e]10;'([^$'\a\e']#)($'\a'|$'\e\\')(*) ]]; then
+    fg=$match[2] got=$match[1]$match[4]
+  fi
+  [[ -n $_figxit_bg && -n $fg ]] && _figxit_bg+=" $fg"
   typed=${got%$'\e[0n'}
 }
 

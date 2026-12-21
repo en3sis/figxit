@@ -6,6 +6,7 @@ export interface Io {
   width(): number;
   height(): number;
   background?: Background;
+  ink?: string;
 }
 
 const NAMED: Record<string, string> = { A: "up", B: "down", C: "right", D: "left", H: "home", F: "end" };
@@ -34,8 +35,9 @@ export function parseKeys(text: string): string[] {
   return keys;
 }
 
-export function backgroundReply(text: string): string {
-  return /\x1b\]11;([^\x07\x1b]*)/.exec(text)?.[1] ?? "";
+export function colorReplies(text: string): string {
+  const reply = (code: number) => new RegExp(`\x1b\\]${code};([^\x07\x1b]*)`).exec(text)?.[1] ?? "";
+  return [reply(11), reply(10)].filter(Boolean).join(" ");
 }
 
 export async function terminal(): Promise<{ io: Io; restore(): void }> {
@@ -55,9 +57,8 @@ export async function terminal(): Promise<{ io: Io; restore(): void }> {
   };
   process.stdin.on("data", take);
   process.stdin.resume();
-  let shade: Background = background(process.env.COLORFGBG ?? "");
-  if (!shade) {
-    process.stdout.write("\x1b]11;?\x07\x1b[5n");
+  process.stdout.write("\x1b]11;?\x07\x1b]10;?\x07\x1b[5n");
+  {
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => answered?.(), 400);
       answered = () => {
@@ -66,10 +67,11 @@ export async function terminal(): Promise<{ io: Io; restore(): void }> {
         resolve();
       };
     });
-    const rest = asking.replace(/\x1b\]11;[^\x07\x1b]*(\x07|\x1b\\)?/, "").replace("\x1b[0n", "");
+    const rest = asking.replace(/\x1b\]1[01];[^\x07\x1b]*(\x07|\x1b\\)?/g, "").replace("\x1b[0n", "");
     if (rest) queue.push(...parseKeys(rest));
-    shade = background("", backgroundReply(asking));
   }
+  const ink = colorReplies(asking);
+  const shade = background(process.env.COLORFGBG ?? "", ink);
   process.stdout.write("\x1b[?1049h\x1b[?25l");
   const restore = () => {
     process.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l");
@@ -88,7 +90,7 @@ export async function terminal(): Promise<{ io: Io; restore(): void }> {
     }
   }
   return {
-    io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80, height: () => process.stdout.rows || 24, background: shade },
+    io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80, height: () => process.stdout.rows || 24, background: shade, ink },
     restore,
   };
 }

@@ -90,14 +90,15 @@ _figxit_open() {
 _figxit_shade() {
   [[ -n $_figxit_shaded ]] && return 0
   _figxit_shaded=1
-  [[ -z ${COLORFGBG-} && -t 0 ]] || return 0
+  [[ -t 0 ]] || return 0
   case ${TERM-} in
     dumb | linux | vt[0-9]* | ansi | cons[0-9]* | '') return 0 ;;
   esac
-  local LC_ALL=C got= c
+  local LC_ALL=C got= c fg=
   local stop=$(( ${EPOCHREALTIME//[!0-9]} + 500000 ))
   local reply=$'^(.*)\e\\]11;([^\a\e]*)(\a|\e\\\\)(.*)$'
-  { printf '\e]11;?\a\e[5n' >/dev/tty; } 2>/dev/null || return 0
+  local front=$'^(.*)\e\\]10;([^\a\e]*)(\a|\e\\\\)(.*)$'
+  { printf '\e]11;?\a\e]10;?\a\e[5n' >/dev/tty; } 2>/dev/null || return 0
   while (( ${EPOCHREALTIME//[!0-9]} < stop )); do
     IFS= read -rsN1 -t 0.02 c || continue
     got+=$c
@@ -106,6 +107,10 @@ _figxit_shade() {
   if [[ $got =~ $reply ]]; then
     _figxit_bg=${BASH_REMATCH[2]} got=${BASH_REMATCH[1]}${BASH_REMATCH[4]}
   fi
+  if [[ $got =~ $front ]]; then
+    fg=${BASH_REMATCH[2]} got=${BASH_REMATCH[1]}${BASH_REMATCH[4]}
+  fi
+  [[ -n $_figxit_bg && -n $fg ]] && _figxit_bg+=" $fg"
   typed=${got%$'\e[0n'}
 }
 

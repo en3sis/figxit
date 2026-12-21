@@ -8569,6 +8569,7 @@ describe("terminal background", () => {
           const text = Buffer.from(data).toString();
           out += text;
           if (text.includes(`${ESC}]11;?\x07`)) terminal.write(`${ESC}]11;rgb:f3f3/f4f4/f8f8\x07`);
+          if (text.includes(`${ESC}]10;?\x07`)) terminal.write(`${ESC}]10;rgb:2020/2121/2424\x07`);
           if (text.includes(`${ESC}[5n`)) terminal.write(`${ESC}[0n`);
           if (text.includes(`${ESC}[6n`)) terminal.write(`${ESC}[5;3R`);
         },
@@ -8591,21 +8592,21 @@ describe("terminal background", () => {
     }
   }
 
-  test("zsh asks the terminal for its background when COLORFGBG is unset and sends the reply in the hello", async () => {
+  test("zsh asks the terminal for its background and text colors and sends them in the hello", async () => {
     const { fields, asked, line } = await hello({});
     expect(asked).toBe(true);
     expect(fields.at(-3)).toBe("");
-    expect(fields.at(-2)).toBe("rgb:f3f3/f4f4/f8f8");
+    expect(fields.at(-2)).toBe("rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
     expect(line).toBe("ls");
   });
 
-  test("zsh doesn't ask when COLORFGBG is set", async () => {
+  test("zsh also asks when COLORFGBG is set, which only names color slots", async () => {
     const { fields, asked } = await hello({ COLORFGBG: "0;15" });
-    expect(asked).toBe(false);
-    expect(fields.slice(-3, -1)).toEqual(["0;15", ""]);
+    expect(asked).toBe(true);
+    expect(fields.slice(-3, -1)).toEqual(["0;15", "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424"]);
   });
 
-  test.skipIf(!bash)("bash asks the terminal for its background and sends the reply in the hello", async () => {
+  test.skipIf(!bash)("bash asks the terminal for its background and text colors and sends them in the hello", async () => {
     const log = join(dir, "bridge.log");
     const bridge = join(dir, "bridge");
     const rc = join(dir, "rc.bash");
@@ -8623,6 +8624,7 @@ describe("terminal background", () => {
           const text = Buffer.from(data).toString();
           out += text;
           if (text.includes(`${ESC}]11;?\x07`)) terminal.write(`${ESC}]11;rgb:1616/1818/1d1d${ESC}\\`);
+          if (text.includes(`${ESC}]10;?\x07`)) terminal.write(`${ESC}]10;rgb:eeee/eeee/eeee${ESC}\\`);
           if (text.includes(`${ESC}[5n`)) terminal.write(`${ESC}[0n`);
         },
       },
@@ -8631,7 +8633,7 @@ describe("terminal background", () => {
       for (const stop = performance.now() + 10000 * SCALE; !readFileSync(log, "utf8").includes("\nL\n"); await Bun.sleep(10)) {
         if (performance.now() > stop) throw new Error(`no hello: ${JSON.stringify(out.slice(-300))}`);
       }
-      expect(readFileSync(log, "utf8").split("\n")[0]!.split(SEP).at(-2)).toBe("rgb:1616/1818/1d1d");
+      expect(readFileSync(log, "utf8").split("\n")[0]!.split(SEP).at(-2)).toBe("rgb:1616/1818/1d1d rgb:eeee/eeee/eeee");
     } finally {
       proc.kill(9);
       proc.terminal!.close();

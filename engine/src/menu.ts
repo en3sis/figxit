@@ -276,10 +276,10 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
   return `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
 }
 
-export function screenLines(deps: MenuDeps, state: State, width: number, height: number, shade: Background, color: boolean): string[] {
+export function screenLines(deps: MenuDeps, state: State, width: number, height: number, shade: Background, color: boolean, ink = ""): string[] {
   const all = settings();
   const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
-  const colors = palette({ theme: all.theme.value, depth: level, background: shade, tint: all.panel.value === "tint" });
+  const colors = palette({ theme: all.theme.value, depth: level, background: shade, tint: all.panel.value === "tint", ink });
   const tint = color && all.panel.value === "tint" ? `\x1b[${colors.panel}m` : "";
   const p = paint(color);
   const list = sections(deps, state);
@@ -386,7 +386,7 @@ function setValue(key: Key, value: string): string | null {
 
 export async function menu(io: Io, deps: MenuDeps, command: string[], color: boolean): Promise<{ done: string[]; code: number }> {
   const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, key: "history-ignore", at: 0, edit: null }, helper: "", access: "unknown", status: "", done: [] };
-  const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
+  const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color, io.ink).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
     if (current("ui") === "popup") {
       if (state.helper === "") state.helper = "starting";

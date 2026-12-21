@@ -156,9 +156,11 @@ export function fileColor(files: Record<string, string> | undefined, name: strin
   return best ? files[best]! : "";
 }
 
-export function plainPalette(depth: Depth = "true", background: Background = "", tint = true, ls = ""): Palette {
+export function plainPalette(depth: Depth = "true", background: Background = "", tint = true, ls = "", ink = ""): Palette {
   const colors = lsColors(ls);
-  const base = { ...fallback(depth, "7"), folder: colors.folder || "34", ...(Object.keys(colors.files).length ? { files: colors.files } : {}) };
+  const [back, fore] = inkColors(ink);
+  const badge = depth === "true" && back && fore ? { badge: `1;${paint(fore, 48, depth)};${paint(back, 38, depth)}`, logo: paint(mix(fore, back, 0.45), 38, depth) } : {};
+  const base = { ...fallback(depth, "7"), ...badge, folder: colors.folder || "34", ...(Object.keys(colors.files).length ? { files: colors.files } : {}) };
   if (depth === "basic" || !background) return base;
   const grays = GRAYS[background];
   return { ...base, faint: "90", panel: tint ? `48;5;${grays.panel}` : "", band: `48;5;${grays.band}` };
@@ -194,10 +196,11 @@ interface PaletteOptions {
   background?: Background;
   tint?: boolean;
   ls?: string;
+  ink?: string;
 }
 
-export function palette({ theme, depth, background = "", tint = false, ls = "" }: PaletteOptions, omarchy: () => Record<string, string> | null = omarchyColors): Palette {
-  if (theme === "terminal") return plainPalette(depth, background, tint, ls);
+export function palette({ theme, depth, background = "", tint = false, ls = "", ink = "" }: PaletteOptions, omarchy: () => Record<string, string> | null = omarchyColors): Palette {
+  if (theme === "terminal") return plainPalette(depth, background, tint, ls, ink);
   if (theme !== "en3sis" && depth !== "basic") {
     const colors = omarchy();
     if (colors) return themed(colors, depth, tint);
@@ -213,8 +216,19 @@ export function background(colorfgbg: string, reply = ""): Background {
 }
 
 function shade(reply: string): Background {
-  const rgb = /^rgba?:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})(\/|$)/i.exec(reply);
-  if (!rgb) return "";
-  const [r, g, b] = rgb.slice(1, 4).map((hex) => parseInt(hex, 16) / (16 ** hex.length - 1));
+  const hex = replyHex(reply.split(" ")[0] ?? "");
+  if (!hex) return "";
+  const [r, g, b] = rgb(hex)!.map((part) => part / 255);
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.5 ? "light" : "dark";
+}
+
+function replyHex(reply: string): string {
+  const found = /^rgba?:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})(\/|$)/i.exec(reply);
+  if (!found) return "";
+  return `#${found.slice(1, 4).map((part) => Math.round((parseInt(part, 16) / (16 ** part.length - 1)) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function inkColors(ink: string): [string, string] {
+  const [back = "", fore = ""] = ink.split(" ").map(replyHex);
+  return [back, fore];
 }
