@@ -502,6 +502,25 @@ test("doctor exits 1 when the helper and the engine are down, and --json still e
   }
 });
 
+test("right after setup, no connected shell is a note to open a new terminal, not a problem", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  const engine = Bun.listen({ unix: join(work, "e.sock"), socket: { data() {} } });
+  try {
+    writeFileSync(join(work, "shells"), "0");
+    const env = { ...pinnedEnv(work), FIGXIT_HELPER_SOCK: join(work, "h.sock"), FIGXIT_SOCK: join(work, "e.sock") };
+    const run = async (afterSetup: boolean) => {
+      const code = `import { doctor } from ${JSON.stringify(join(import.meta.dir, "../src/doctor.ts"))}; await doctor(false, false, ${afterSetup});`;
+      const child = Bun.spawn([process.execPath, "-e", code], { env, stdout: "pipe", stderr: "pipe" });
+      return await new Response(child.stdout).text();
+    };
+    expect(await run(true)).toMatch(/^· shells +none yet · open a new terminal$/m);
+    expect(await run(false)).toMatch(/^! shells +none connected /m);
+  } finally {
+    engine.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("doctor says which user spec it skips and why", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-doctor-"));
   try {

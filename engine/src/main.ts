@@ -148,7 +148,7 @@ async function setupCommand(args: string[]): Promise<number> {
       const result = Bun.spawnSync([...command, "init", shell], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
       return result.exitCode === 0 ? null : result.stderr.toString().trim() || `exit ${result.exitCode}`;
     },
-    doctor: () => doctor(false, false),
+    doctor: () => doctor(false, false, true),
     nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
     ask: (question: string) =>
       new Promise<boolean>((resolve) => {

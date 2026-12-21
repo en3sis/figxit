@@ -118,7 +118,7 @@ function engineRow(running: boolean, stopped: boolean, shells: number): Check {
   return [false, "engine", "not running", "figxit start"];
 }
 
-export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
+export async function doctor(fromApp: boolean, json: boolean, afterSetup = false): Promise<number> {
   const root = installRoot();
   const specs = specsDir();
   let specCount = 0;
@@ -140,7 +140,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const checks: Check[] = [
     engineRow(running, stopped, shells),
     ...engineErrorRows(),
-    ...(running && shells === 0 ? [[false, "shells", "none connected", login.reload] as Check] : []),
+    ...(running && shells === 0 ? [(afterSetup ? [false, "shells", "none yet · open a new terminal"] : [false, "shells", "none connected", login.reload]) as Check] : []),
     [root !== null, "install", root ? tilde(root) : "not found", root ? undefined : "figxit update"],
     helperUp ? [true, "popup helper", "running"] : ui.ui === "ide" ? [false, "popup helper", "not running", "figxit start"] : [false, "popup helper", "off"],
     ...stateRows(),
@@ -167,7 +167,7 @@ export async function doctor(fromApp: boolean, json: boolean): Promise<number> {
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));
   if (access !== null) checks.push(accessRow(access));
   if (!fromApp) checks.push(...shell);
-  const optional = new Set([...(stopped ? [] : ["engine"]), "history", "last error", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(shellsSeen ? [] : ["shells"]), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
+  const optional = new Set([...(stopped ? [] : ["engine"]), "history", "last error", "tmux", "icons", ...(ui.ui === "inline" ? ["popup helper"] : []), ...(shellsSeen && !afterSetup ? [] : ["shells"]), ...(splitSeen ? [] : ["accessibility"]), ...Object.keys(SHELLS)]);
   const level = ([ok, name]: Check): State => (ok ? "ok" : ok === false && optional.has(name) ? "off" : "bad");
   if (json) {
     console.log(JSON.stringify(checks.map((check) => ({ level: level(check), name: check[1], detail: check[2], ...(check[3] ? { fix: check[3] } : {}) }))));
