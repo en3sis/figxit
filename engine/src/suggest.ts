@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { expandCommandWords, type Aliases } from "./aliases";
+import { commandList, settings } from "./config";
 import { ICONS, type Icon } from "./brands";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, type GenContext, type Lookup } from "./generators";
 import type { History, TokenStat } from "./history";
@@ -494,7 +495,7 @@ async function complete(
     }
     if (items.length === 0 && (!exact || held || here)) return null;
 
-    const filesFirst = emitted !== null && emitted.templates.has("filepaths") && !emitted.templates.has("folders") && emitted.statics.length === 0 && emitted.generators.length === 0;
+    const filesFirst = emitted !== null && emitted.templates.has("filepaths") && prefersFiles(command, emitted);
     items = rank(items, (item) => matches.get(item)!, depth === 0, filesFirst);
     if (exact && !held) items.unshift({ label: prefix, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true });
     return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
@@ -512,6 +513,13 @@ async function complete(
         ).then((lists) => assemble(lists.flat()))
       : null,
   };
+}
+
+function prefersFiles(command: string | undefined, emitted: Emitted): boolean {
+  const all = settings();
+  if (command && commandList(all["folders-first"].value).includes(command)) return false;
+  if (command && commandList(all["files-first"].value).includes(command)) return true;
+  return !emitted.templates.has("folders") && emitted.statics.length === 0 && emitted.generators.length === 0;
 }
 
 export function rank(items: Candidate[], matchOf: (item: Candidate) => number, commandNames: boolean, filesFirst = false): Candidate[] {

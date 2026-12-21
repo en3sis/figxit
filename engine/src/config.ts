@@ -24,6 +24,8 @@ export const SETTINGS = {
   preview: { values: ["on", "off"] },
   history: { values: ["on", "off"] },
   "history-ignore": { values: [] },
+  "files-first": { values: [] },
+  "folders-first": { values: [] },
   "popup-theme": { values: ["system", "light", "dark"] },
   compact: { values: ["off", "on"] },
   "editor-terminals": { values: ["off", "on"] },
@@ -31,6 +33,12 @@ export const SETTINGS = {
 } as const;
 
 export type Key = keyof typeof SETTINGS;
+
+const COMMANDS = /^\s*([\w.+@-]+\s*(,\s*[\w.+@-]+\s*)*)?$/;
+
+export function commandList(value: string): string[] {
+  return value.split(",").map((name) => name.trim()).filter(Boolean);
+}
 type Source = "default" | "system" | "user" | "helper" | "env" | "earlier";
 
 export interface Setting {
@@ -88,6 +96,7 @@ export function valid(key: Key, value: string): boolean {
   if (key === "rows") return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 20;
   if (key === "history-ignore") return !/[\n#]/.test(value);
   if (key.startsWith("keys-")) return validKeys(key.slice(5) as Action, value);
+  if (key === "files-first" || key === "folders-first") return COMMANDS.test(value);
   return (SETTINGS[key].values as readonly string[]).includes(value);
 }
 
@@ -121,7 +130,7 @@ function read(path: string): Partial<Record<Key, string>> {
 
 function fallback(key: Key): string {
   if (key === "rows") return "6";
-  if (key === "history-ignore") return "";
+  if (key === "history-ignore" || key === "files-first" || key === "folders-first") return "";
   if (key.startsWith("keys-")) return DEFAULT_KEYS[key.slice(5) as Action].join(",");
   return SETTINGS[key].values[0]!;
 }
@@ -168,6 +177,7 @@ export function setSetting(key: Key, value: string): string | null {
     if (key === "rows") return "rows must be a number from 1 to 20";
     if (key === "history-ignore") return "history-ignore must be patterns separated by commas, without #";
     if (key.startsWith("keys-")) return keyProblem(key.slice(5) as Action);
+    if (key === "files-first" || key === "folders-first") return `${key} must be command names separated by commas`;
     const values = SETTINGS[key].values;
     return `${key} must be ${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
   }

@@ -45,6 +45,13 @@ describe("figxit config keys", () => {
     expect(init).toContain("typeset -gA _figxit_keys=($'\\t' figxit-down $'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[Z' figxit-up $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\n");
   });
 
+  test("files-first takes command names separated by commas", () => {
+    writeFileSync(join(work, "config"), "");
+    expect(run("set", "files-first", "exa, black").code).toBe(0);
+    expect(readFileSync(join(work, "config"), "utf8")).toBe("files-first = exa, black\n");
+    expect(run("set", "folders-first", "rm; ls")).toMatchObject({ code: 2, err: "figxit config: folders-first must be command names separated by commas" });
+  });
+
   test("a missing key or value is a usage error", () => {
     expect(run("get").code).toBe(2);
     expect(run("set", "ui").code).toBe(2);

@@ -135,6 +135,8 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
 | `history` | `on`, `off` | Record the commands you run. `off` keeps what is stored and still ranks from it |
 | `history-ignore` | patterns, comma separated | Lines never stored. `*` matches anything; without `*` a pattern matches any line containing it |
+| `files-first` | command names, comma separated | These commands list files before folders, whatever their spec says (`docs/design/matching.md`) |
+| `folders-first` | command names, comma separated | These commands keep folders before files. Wins over `files-first` |
 
 The macOS helper reads these from the same files:
 

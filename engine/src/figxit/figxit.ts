@@ -15,6 +15,8 @@ const ABOUT: Record<string, string> = {
   preview: "Name preview in zsh",
   history: "Record commands",
   "history-ignore": "Lines never recorded",
+  "files-first": "Commands that list files before folders",
+  "folders-first": "Commands that list folders before files",
   "popup-theme": "IDE-style look",
   compact: "Smaller IDE-style rows",
   "editor-terminals": "VS Code and Cursor terminals",

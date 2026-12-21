@@ -393,6 +393,22 @@ describe("files in a folder", () => {
     expect(await labels("copy ")).toEqual(["docs/", "src/", "a.txt", "notes.md"]);
   });
 
+  test("files-first and folders-first in the config change the order for the commands they name", async () => {
+    registerSpec("copy", { name: "copy", args: { name: "path", template: ["filepaths", "folders"] } });
+    const cwd = folder(["a.txt"], ["docs"]);
+    const config = join(work, "order-config");
+    const before = process.env.FIGXIT_CONFIG;
+    process.env.FIGXIT_CONFIG = config;
+    try {
+      writeFileSync(config, "files-first = copy\nfolders-first = view\n");
+      expect(await rows("copy ", cwd)).toEqual(["a.txt", "docs/"]);
+      expect(await rows("view ", cwd)).toEqual(["docs/", "a.txt"]);
+    } finally {
+      if (before === undefined) delete process.env.FIGXIT_CONFIG;
+      else process.env.FIGXIT_CONFIG = before;
+    }
+  });
+
   test("an existing folder typed without the slash has Run first when a longer name starts the same", async () => {
     const cwd = folder([], ["docs", "docs-old"]);
     expect(await rows("view docs", cwd)).toEqual(["run docs", "docs-old/", "docs/"]);

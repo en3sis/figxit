@@ -25,6 +25,8 @@ Folders come before files, each in name order.
 
 Where a command reads or edits a file, files come first in each match class, before folders and before other rows from history: `cat `, `less `, `vim ` show `AGENTS.md`, `LICENSE`, then `docs/`, `engine/`. The spec says which: an argument that takes only files (`filepaths`), with no subcommands or other values, puts files first. One that takes files and folders, like `cp`, `mv`, `rm` and `ls`, keeps folders first, and one that takes folders only, like `cd` and `mkdir`, lists only folders.
 
+The config changes this per command: `figxit config set files-first exa,black` puts files first for `exa` and `black`, and `figxit config set folders-first vim` keeps folders first for `vim`. A command in both lists keeps folders first. The order changes only where the command lists files.
+
 A folder shows once, as its name with a slash. A folder name from history and the same folder from the listing are one row, ranked by its history.
 
 ## History
