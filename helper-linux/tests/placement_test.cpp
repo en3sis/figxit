@@ -102,6 +102,12 @@ private Q_SLOTS:
         QCOMPARE(popupRect(right, QSize(260, 98), QRect(0, 0, 1920, 1080)).x(), 1920 - 260);
     }
 
+    void popupThatFitsOnNeitherSideKeepsItsTopOnTheScreen()
+    {
+        const Placement placement{QStringLiteral("cg"), {}, 8, 20, 300, 200, 220};
+        QCOMPARE(popupRect(placement, QSize(260, 250), QRect(0, 40, 1920, 400)).y(), 40);
+    }
+
     void popupWithoutBoundsIsNotMoved()
     {
         const Placement placement{QStringLiteral("cg"), {}, 8, 20, 80, 58, 78};
