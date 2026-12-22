@@ -5,7 +5,7 @@ import { history, now, ops, project, root, work } from "./fixture";
 const { suggest } = await import("../src/suggest");
 
 const out = join(root, "internal/docs/img");
-const helper = join(root, "dist/Figxit.app/Contents/MacOS/figxit-helper");
+const helper = join(root, "dist/figxit/FigxitHelper.app/Contents/MacOS/figxit-helper");
 mkdirSync(join(out, "scene"), { recursive: true });
 
 const shots: [string, string, number, string?][] = [
