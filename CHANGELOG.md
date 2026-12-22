@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0
+## 1.0.0
 
 - Figxit runs on Linux. On macOS and Linux it installs the same way, with `curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh`, into `~/.local/lib/figxit`, and `figxit update` installs new versions.
 - Two list styles, on macOS and Linux. Pick one in `figxit config`, or switch any time with `figxit config set ui inline` or `ide`.

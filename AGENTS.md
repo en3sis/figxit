@@ -14,9 +14,9 @@ Decide from these rules. Do not ask the user something they answer.
 - **One Unix app, run from the CLI.** The `figxit` command installs, uninstalls, updates, onboards, sets every setting and turns IDE-style on or off, the same way on macOS and Linux. Nothing has a second path: no app-owned settings, no second updater, no menu bar or Dock icon.
 - **Core first.** Core is the engine, the specs, the shell scripts, the inline list and the CLI. It always installs and always works, over SSH, in tmux and on the console, with nothing else present. It must be correct, fast on every key, and quiet.
 - **IDE-style is part of the same install.** On macOS the helper app ships in the build and the CLI starts it only when IDE-style is on. On Linux core always installs; when IDE-style needs packages, Figxit names them and the command for the distro, then checks again.
-- **Everything before v2 keeps working** for users who pick IDE-style. Only how it is installed and run changes.
+- **Everything before 1.0 keeps working** for users who pick IDE-style. Only how it is installed and run changes.
 - **A missing permission or package is an action, not an error.** Say what is missing, offer the command or the system prompt that fixes it, and check again after.
-- **Updates reach everyone through the CLI**, and an update to v2 leads the user through the new onboarding.
+- **Updates reach everyone through the CLI**, and an update to 1.0 leads the user through the new onboarding.
 - **One look.** The inline list follows `docs/design/inline-list.md`: icons in one weight from the user's font, colors from the active theme, names before descriptions, no list that adds nothing.
 - **Verify before handing over.** Run the change in a real shell with the user's setup and look at it, before telling the user it is done.
 
