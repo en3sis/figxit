@@ -2,7 +2,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, renameSync, 
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { TMUX_CLIENT } from "./logo";
-import { helper, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
+import { helper, padReady, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
 import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
@@ -30,6 +30,7 @@ function envFrom(vars: Record<string, string | undefined>): ShellEnv {
 
 const SOCK = ENGINE_SOCK;
 const VISIBLE = 8;
+const TALLEST = 50;
 const FOCUS_MS = 250;
 const FOCUS_MAX_MS = 4000;
 const LOADING_MS = 300;
@@ -369,7 +370,9 @@ function render(s: Session, scrolled = false) {
   s.showId = ++shows;
   s.showSeq = s.seq;
   if (!scrolled) s.fresh = false;
-  void show(s, s.items.slice(s.scroll, s.scroll + VISIBLE), chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1).then((sent) => {
+  const height = settings().rows.value;
+  const fixed = height !== "auto";
+  void show(s, s.items.slice(s.scroll, s.scroll + (fixed ? Number(height) : TALLEST)), chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1, fixed).then((sent) => {
     if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
   });
 }
@@ -445,11 +448,15 @@ function dismiss(id: number) {
   setVisible(s, false);
 }
 
-helper.onShown = (id) => {
+helper.onShown = (id, dropped, rows) => {
   const s = active;
   if (!s || s.showId !== id) return;
   setVisible(s, true);
   s.fresh = s.showSeq === s.seq;
+  s.scroll += dropped;
+  s.rows = rows ?? s.rows;
+  if (chosen(s, s.items[s.selected]) && (s.selected < s.scroll || s.selected >= s.scroll + s.rows)) render(s, true);
+  else if (dropped > 0) helper.send({ cmd: "select", selected: s.selected - s.scroll });
 };
 helper.onHidden = dismiss;
 helper.onClose = () => {
@@ -527,7 +534,7 @@ function onLine(s: Session, line: string, latest: boolean) {
       if (hello.path) process.env.PATH = hello.path;
       s.env = envFrom({ ...process.env });
       s.term = hello.term;
-      termPad(s.term);
+      void padReady(s.term);
       s.herdr = hello.herdr;
       s.pid = hello.pid;
       s.aliases = shellAliases(s.pid);

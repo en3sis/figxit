@@ -12,7 +12,7 @@ export class Helper {
   private launchedAt = 0;
   private pending = "";
   private decoder = new TextDecoder();
-  onShown: ((id: number) => void) | null = null;
+  onShown: ((id: number, dropped: number, rows: number | undefined) => void) | null = null;
   onHidden: ((id: number) => void) | null = null;
   onClose: (() => void) | null = null;
 
@@ -29,7 +29,7 @@ export class Helper {
         continue;
       }
       if (typeof message?.id !== "number") continue;
-      if (message.event === "shown") this.onShown?.(message.id);
+      if (message.event === "shown") this.onShown?.(message.id, message.dropped ?? 0, message.rows);
       if (message.event === "hidden") this.onHidden?.(message.id);
     }
   }

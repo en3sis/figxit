@@ -45,6 +45,7 @@ public:
     static constexpr int shadow = 18;
     static constexpr int fadeMs = 80;
     static constexpr qreal detailMinimum = 80;
+    static constexpr int fewest = 8;
     static constexpr qreal columnShare = 0.45;
 
     ListWindow();
@@ -52,6 +53,7 @@ public:
     qreal columnFor(const Rows &rows) const;
     QSize sizeFor(const Rows &rows, qreal column) const;
     void setLook(const QPalette &colors, const Metrics &metrics);
+    Rows fitting(Rows rows, const Placement &placement, int lines, const QRect &bounds) const;
     void setRows(const Rows &rows, qreal column);
     void select(int index);
     void paint(QPainter &painter, const QSizeF &size, const QPalette &palette) const;
@@ -63,6 +65,7 @@ protected:
 
 private:
     QRectF rowRect(int index, qreal width) const;
+    qreal heightFor(const QList<Item> &items, const Rows &rows) const;
     qreal footerHeight() const;
     qreal headerHeight() const;
     void paintHeader(QPainter &painter, const QString &group, const QRectF &row, const QColor &color) const;
@@ -91,11 +94,14 @@ public:
 
     void setPreferences(const Preferences *preferences);
 
+    Rows fitting(const Rows &rows, const Placement &placement, int lines, QScreen *screen);
     QRect show(const Rows &rows, const Placement &placement, QScreen *screen);
     void select(int index);
     void hide();
 
 private:
+    bool open();
+
     ListWindow *m_window;
     PopupSurface *m_surface;
     const Preferences *m_preferences = nullptr;

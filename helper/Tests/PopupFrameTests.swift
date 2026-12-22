@@ -23,6 +23,36 @@ final class PopupFrameTests: XCTestCase {
         XCTAssertEqual(frame(x: 1600, yTop: 1020, yBelow: 1037), NSRect(x: 1428, y: 99, width: 300, height: 66))
     }
 
+    private func fit(_ count: Int, selected: Int = 0, yTop: Double, lines: Int, fixed: Bool = false) -> Rows {
+        let items = (0..<count).map { Item(label: "row\($0)", detail: nil, icon: nil, tint: nil, group: nil, hits: nil) }
+        let rows = Rows(items: items, note: nil, selected: selected, first: 0, total: count, fixed: fixed)
+        let placement = Placement(source: "cg", surface: Rect(.zero), cellW: 8, cellH: 17, x: 0, yTop: yTop, yBelow: yTop + 17)
+        return PopupController.fit(rows, placement: placement, lines: lines, primary: primary, visible: visible, metrics: .regular)
+    }
+
+    func testTheListFillsUpToHalfTheTerminal() {
+        XCTAssertEqual(fit(40, yTop: 100, lines: 50).items.count, 13)
+        XCTAssertEqual(fit(40, yTop: 100, lines: 20).items.count, 8)
+        XCTAssertEqual(fit(5, yTop: 100, lines: 50).items.count, 5)
+    }
+
+    func testTheListStaysBelowTheCursorWhileEightRowsFitThere() {
+        XCTAssertEqual(fit(40, yTop: 700, lines: 80).items.count, 10)
+        XCTAssertEqual(fit(40, yTop: 1000, lines: 80).items.count, 23)
+    }
+
+    func testAFixedHeightMayPassHalfTheTerminalButNotTheScreen() {
+        XCTAssertEqual(fit(20, yTop: 100, lines: 30, fixed: true).items.count, 20)
+        XCTAssertEqual(fit(50, yTop: 100, lines: 30, fixed: true).items.count, 31)
+    }
+
+    func testTheSelectedRowStaysWhenRowsAreCut() {
+        let fitted = fit(20, selected: 19, yTop: 100, lines: 50)
+        XCTAssertEqual(fitted.items.last?.label, "row19")
+        XCTAssertEqual(fitted.first + fitted.items.count, 20)
+        XCTAssertEqual(fitted.selected, fitted.items.count - 1)
+    }
+
     func testPlacementThatIsNotAFiniteNumberGivesNoFrame() {
         XCTAssertNil(frame(x: .nan, yTop: 500, yBelow: 517))
         XCTAssertNil(frame(x: -.infinity, yTop: 500, yBelow: 517))

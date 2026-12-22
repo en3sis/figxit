@@ -75,6 +75,7 @@ std::optional<Request> Request::parse(const QByteArray &line)
     request.longest = object.value(QLatin1String("longest")).toString();
     request.note = object.value(QLatin1String("note")).toString();
     request.selected = object.value(QLatin1String("selected")).toInt(0);
+    request.fixed = object.value(QLatin1String("fixed")).toBool(false);
     request.first = object.value(QLatin1String("first")).toInt(0);
     if (object.value(QLatin1String("total")).isDouble()) request.total = object.value(QLatin1String("total")).toInt();
     request.caret = object.value(QLatin1String("caret")).toInt(0);
@@ -95,6 +96,15 @@ QList<Item> parseItems(const QByteArray &json)
 QByteArray popupEvent(const QString &event, int id)
 {
     return QJsonDocument(QJsonObject{{QStringLiteral("event"), event}, {QStringLiteral("id"), id}}).toJson(QJsonDocument::Compact);
+}
+
+QByteArray shownEvent(int id, int dropped, int rows)
+{
+    return QJsonDocument(QJsonObject{{QStringLiteral("event"), QStringLiteral("shown")},
+                                     {QStringLiteral("id"), id},
+                                     {QStringLiteral("dropped"), dropped},
+                                     {QStringLiteral("rows"), rows}})
+        .toJson(QJsonDocument::Compact);
 }
 
 QByteArray statusReply(bool ok, const QString &error)

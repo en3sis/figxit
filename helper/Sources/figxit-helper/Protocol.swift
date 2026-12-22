@@ -62,6 +62,7 @@ struct Request: Decodable {
     let note: String?
     let selected: Int?
     let first: Int?
+    let fixed: Bool?
     let total: Int?
     let caret: Int?
 }
@@ -73,6 +74,8 @@ struct RequestID: Decodable {
 struct PopupEvent: Encodable {
     let event: String
     let id: Int
+    var dropped: Int?
+    var rows: Int?
 }
 
 struct CaretReply: Decodable {

@@ -130,12 +130,13 @@ enum PopupTheme: String, CaseIterable {
 }
 
 struct Rows {
-    let items: [Item]
+    var items: [Item]
     var longest: String?
     let note: String?
     var selected: Int
-    let first: Int
+    var first: Int
     let total: Int
+    var fixed = false
 }
 
 final class ListView: NSView {
@@ -209,9 +210,13 @@ final class ListView: NSView {
         let counter = total > items.count ? measure("\(total)/\(total)", m.detailFont) + m.detailGap : 0
         let footer = (note.map { measure($0, m.detailFont) } ?? 0) + counter
         let width = min(max(max(row, footer) + 2 * m.inset + m.labelOffset + 14, m.minWidth), maxWidth)
+        return NSSize(width: width, height: height(for: items, note: note, total: total, metrics: m))
+    }
+
+    static func height(for items: [Item], note: String?, total: Int, metrics m: ListMetrics) -> CGFloat {
         let headers = CGFloat(headed(items).filter { $0 }.count) * headerHeight(m)
         let bottom = hasFooter(items: items, note: note, total: total) ? footerHeight(m) : 0
-        return NSSize(width: width, height: CGFloat(items.count) * m.rowHeight + headers + 2 * m.inset + bottom)
+        return CGFloat(items.count) * m.rowHeight + headers + 2 * m.inset + bottom
     }
 
     static func headed(_ items: [Item]) -> [Bool] {
@@ -415,6 +420,8 @@ final class PopupController {
         }
     }
 
+    static let fewest = 8
+
     func show(_ rows: Rows, placement: Placement) {
         let items = rows.items
         guard !items.isEmpty else { return hide() }
@@ -428,14 +435,7 @@ final class PopupController {
         width = min(max(opening ? 0 : width, (needed.width / Self.widthStep).rounded(.up) * Self.widthStep), ListView.maxWidth)
         let size = NSSize(width: width, height: needed.height)
         let primary = Geometry.primaryHeight()
-        let anchor = CGRect(x: placement.x, y: placement.yTop, width: 1, height: placement.yBelow - placement.yTop)
-        let screen = Geometry.screen(containing: anchor) ?? NSScreen.main
-        let surface = placement.surface
-        let visible = Geometry.popupBounds(
-            visible: screen?.visibleFrame ?? .zero,
-            screen: screen?.frame ?? .zero,
-            surface: CGRect(x: surface.x, y: Double(primary) - surface.y - surface.h, width: surface.w, height: surface.h)
-        )
+        let visible = Self.bounds(placement, primary: primary)
         guard let frame = Self.frame(size: size, placement: placement, primary: primary, visible: visible) else { return hide() }
 
         list.fill(rows, column: column)
@@ -450,6 +450,42 @@ final class PopupController {
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
         }
+    }
+
+    func fitting(_ rows: Rows, placement: Placement, lines: Int) -> Rows {
+        let primary = Geometry.primaryHeight()
+        return Self.fit(rows, placement: placement, lines: lines, primary: primary, visible: Self.bounds(placement, primary: primary),
+                        metrics: panel.isVisible ? list.metrics : .current)
+    }
+
+    private static func bounds(_ placement: Placement, primary: CGFloat) -> NSRect {
+        let anchor = CGRect(x: placement.x, y: placement.yTop, width: 1, height: placement.yBelow - placement.yTop)
+        let screen = Geometry.screen(containing: anchor) ?? NSScreen.main
+        let surface = placement.surface
+        return Geometry.popupBounds(
+            visible: screen?.visibleFrame ?? .zero,
+            screen: screen?.frame ?? .zero,
+            surface: CGRect(x: surface.x, y: Double(primary) - surface.y - surface.h, width: surface.w, height: surface.h)
+        )
+    }
+
+    static func fit(_ rows: Rows, placement: Placement, lines: Int, primary: CGFloat, visible: NSRect, metrics: ListMetrics) -> Rows {
+        func height(_ items: [Item]) -> CGFloat { ListView.height(for: items, note: rows.note, total: rows.total, metrics: metrics) }
+        let below = primary - CGFloat(placement.yBelow) - 2 - visible.minY
+        let above = visible.maxY - primary + CGFloat(placement.yTop) - 2
+        let side = height(Array(rows.items.prefix(fewest))) <= below ? below : max(below, above)
+        let limit = rows.fixed ? side : min(side, CGFloat(placement.cellH) * CGFloat(lines) / 2)
+        var fitted = rows
+        while fitted.items.count > fewest, height(fitted.items) > limit {
+            if fitted.selected < fitted.items.count - 1 {
+                fitted.items.removeLast()
+            } else {
+                fitted.items.removeFirst()
+                fitted.first += 1
+                fitted.selected -= 1
+            }
+        }
+        return fitted
     }
 
     static func frame(size: NSSize, placement: Placement, primary: CGFloat, visible: NSRect) -> NSRect? {

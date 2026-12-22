@@ -34,7 +34,7 @@ public:
     void setPreferences(const Preferences *preferences);
 
 Q_SIGNALS:
-    void shown(int id);
+    void shown(int id, int dropped, int rows);
     void hidden(int id);
     void quitRequested();
 
@@ -56,7 +56,7 @@ private:
 
     Located locate(const Grid &grid, const WindowInfo &target);
     QByteArray probe(const std::optional<Grid> &grid);
-    QString place();
+    QString place(bool fit = false);
     void windowChanged();
     void focusChanged();
     void forget(bool tellEngine);

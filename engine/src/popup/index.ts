@@ -2,11 +2,11 @@ import type { HerdrTarget, TmuxTarget } from "../protocol";
 import { SEP } from "../protocol";
 import type { Writer } from "../socket";
 import type { Candidate } from "../sources";
-import { herdrGrid, placeInPane, tmuxOrigin, tmuxPlace, type Grid, type Origin } from "./geometry";
+import { herdrGrid, padReady, placeInPane, tmuxOrigin, tmuxPlace, type Grid, type Origin } from "./geometry";
 import { Helper } from "./helper";
 import { typedAt } from "../inline";
 
-export { parseShell, termPad, tmuxQuery, type Grid, type Origin } from "./geometry";
+export { padReady, parseShell, termPad, tmuxQuery, type Grid, type Origin } from "./geometry";
 
 const SETTLE_MS = 12;
 const CURSOR_MS = 500;
@@ -27,6 +27,7 @@ interface Placed {
   seq: number;
   width: number;
   lead: number;
+  term: string;
 }
 
 interface Shown extends Placed {
@@ -92,6 +93,8 @@ async function tmuxCursor(s: Placed, seq: number): Promise<Grid | null> {
 
 export async function place(s: Placed, seq: number, key: string): Promise<boolean | null> {
   if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
+  await padReady(s.term);
+  if (seq !== s.seq) return false;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
   if (seq !== s.seq) return false;
@@ -109,7 +112,7 @@ function pidOf(text: string): number | undefined {
 
 const short = (text: string) => (text.length > DETAIL ? `${text.slice(0, DETAIL - 1)}…` : text);
 
-export function show(s: Shown, rows: Candidate[], selected: number): Promise<boolean> {
+export function show(s: Shown, rows: Candidate[], selected: number, fixed: boolean): Promise<boolean> {
   const items = rows.map(({ label, detail, icon, tint, group }) => ({ label, detail: detail ? short(detail) : detail, icon, tint, group, hits: [...typedAt(label, s.typed)] }));
-  return helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, longest: s.longest, note: s.note, selected, first: s.scroll, total: s.items.length });
+  return helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, longest: s.longest, note: s.note, selected, first: s.scroll, fixed, total: s.items.length });
 }

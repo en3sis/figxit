@@ -109,8 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stopObserving()
     }
 
-    private func report(_ event: String, _ id: Int) {
-        guard let data = try? encoder.encode(PopupEvent(event: event, id: id)) else { return }
+    private func report(_ event: String, _ id: Int, dropped: Int? = nil, rows: Int? = nil) {
+        guard let data = try? encoder.encode(PopupEvent(event: event, id: id, dropped: dropped, rows: rows)) else { return }
         server?.broadcast(data)
     }
 
@@ -203,13 +203,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func open(_ id: Int, _ placement: Placement) {
+        guard let shown = shown else { return }
+        let fitted = popup.fitting(shown.rows, placement: placement, lines: shown.grid.rows)
+        self.shown?.rows = fitted
+        popup.show(fitted, placement: placement)
+        report("shown", id, dropped: fitted.first - shown.rows.first, rows: fitted.items.count)
+    }
+
     private func placeAtCaret() {
         guard let id = shown?.id else { return }
         caret.ask { [weak self] rect in
             guard let self = self, let shown = self.shown, shown.id == id else { return }
             guard let rect = rect, Geometry.frontTerminal()?.pid == shown.terminal.pid else { return self.dismiss(id) }
-            self.popup.show(shown.rows, placement: Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
-            self.report("shown", id)
+            self.open(id, Caret.placement(grid: shown.grid, caret: shown.caret, rect: rect))
         }
     }
 
@@ -235,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return try? encoder.encode(StatusReply(ok: false, error: "show needs grid and items", placement: nil))
             }
             let id = request.id ?? 0
-            let rows = Rows(items: items, longest: request.longest, note: request.note, selected: request.selected ?? 0, first: request.first ?? 0, total: request.total ?? items.count)
+            let rows = Rows(items: items, longest: request.longest, note: request.note, selected: request.selected ?? 0, first: request.first ?? 0, total: request.total ?? items.count, fixed: request.fixed ?? false)
             let target: Target
             var placement: Placement?
             let outcome = Geometry.show(Geometry.target(pid: request.pid, client: request.client, seen: seen, host: host), grid: grid, offer: offer)
@@ -258,8 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
             }
             observe(pid: target.terminal.pid)
-            popup.show(rows, placement: placement)
-            report("shown", id)
+            open(id, placement)
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: placement))
         case "select":
             guard let selected = request.selected, shown != nil else {

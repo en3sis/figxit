@@ -82,7 +82,9 @@ describe("daemon", () => {
   let release = () => {};
   let gate = Promise.resolve();
   const event = (name: string, id: number) => `${JSON.stringify({ event: name, id })}\n`;
-  const confirm = (message: any) => (message.cmd === "show" ? event("shown", message.id) : "");
+  const fits = (most: number, dropped = 0) => (message: any) =>
+    message.cmd === "show" ? `${JSON.stringify({ event: "shown", id: message.id, dropped, rows: Math.min(most, message.items.length - dropped) })}\n` : "";
+  const confirm = fits(8);
   let answer = confirm;
   let later = Promise.resolve();
   const fromEngine = lines((reply) => {
@@ -305,11 +307,35 @@ describe("daemon", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "Makefile"), Array.from({ length: 12 }, (_, at) => `task${String(at).padStart(2, "0")}:\n`).join(""));
     const message = await show(type("make ta", 7, dir));
-    expect([message?.items.length, message?.first, message?.total, message?.items[0].hits]).toEqual([8, 0, 12, [0, 1]]);
+    expect([message?.items.length, message?.first, message?.total, message?.items[0].hits]).toEqual([12, 0, 12, [0, 1]]);
     for (let step = 0; step < 7; step++) await down();
     const from = shown.length;
     write(`${line("K", "down")}\n`);
     expect((await show(from))?.first).toBe(1);
+  }, 20000);
+
+  test("the popup scrolls by the rows that fit on screen, not by a fixed eight", async () => {
+    const dir = join(work, "tall");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Makefile"), Array.from({ length: 30 }, (_, at) => `task${String(at).padStart(2, "0")}:\n`).join(""));
+    answer = fits(14);
+    try {
+      const message = await show(type("make ta", 7, dir));
+      expect([message?.items.length, message?.fixed]).toEqual([30, false]);
+      for (let step = 0; step < 13; step++) await down();
+      const from = shown.length;
+      write(`${line("K", "down")}\n`);
+      expect(await show(from)).toMatchObject({ first: 1, selected: 13 });
+      answer = fits(12, 2);
+      const again = shown.length;
+      write(`${line("K", "down")}\n`);
+      expect(await show(again)).toMatchObject({ first: 2, selected: 13 });
+      answer = fits(12);
+      const last = await poll(() => shown.slice(again).find((message) => message.cmd === "select"));
+      expect(last?.selected).toBe(11);
+    } finally {
+      answer = confirm;
+    }
   }, 20000);
 
   test("an emoji before the word: the popup completes the word and Tab replaces only the word", async () => {
@@ -1135,7 +1161,7 @@ describe("daemon", () => {
 
   test("Downs in one write that scroll the popup each move one row, and Tab takes the row they reached", async () => {
     const from = replies.length;
-    expect(labels(await show(type("pws ")))).toHaveLength(8);
+    expect(labels(await show(type("pws ")))).toHaveLength(12);
     await told(from, 1);
     expect(await accept([...Array(10).fill(line("K", "down")), "A"].join("\n"))).toBe(line("A", 0, "s10 "));
   }, 20000);
@@ -1605,17 +1631,26 @@ describe("a daemon that reads Ghostty's padding", () => {
       },
     ), 30000);
 
-  test("a Ghostty shell's first popup uses the padding Ghostty reported after the shell connected", () =>
+  test("a Ghostty shell's first popup waits for Ghostty's padding", () =>
     withGhostty(
-      (work) => `${padding}exec 1>&-\ntouch "${join(work, "answered")}"\n`,
-      async ({ work, shown, replies, ghostty, other }) => {
-        ghostty.write(connect);
-        await poll(() => (existsSync(join(work, "answered")) ? true : undefined), 3000);
-        other.write("A\n");
-        await poll(() => replies.find((reply) => reply.startsWith(`A${SEP}`)));
-        ghostty.write(`${line("E", 5, work, "make ", "120 30")}\n`);
+      () => `sleep 0.3\n${padding}`,
+      async ({ work, shown, ghostty }) => {
+        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
         const message = await poll(() => shown.find((message) => message.cmd === "show"));
         expect([message?.grid.padX, message?.grid.padY]).toEqual([7, 9]);
+      },
+    ), 30000);
+
+  test("in tmux on Ghostty, the first popup waits for Ghostty's padding too", () =>
+    withGhostty(
+      () => `sleep 0.3\n${padding}`,
+      async ({ work, shown, ghostty }) => {
+        mkdirSync(join(work, "bin"));
+        writeFileSync(join(work, "bin", "tmux"), "#!/bin/sh\necho '0 0 6 4 120 31 8 17 on bottom xterm-ghostty 120 30 4242'\n", { mode: 0o755 });
+        const hello = line("H", process.pid, "/tmp/tmux-fake,1,0", "%0", `${join(work, "bin")}:/usr/bin:/bin`, "tmux");
+        ghostty.write(`${hello}\n${line("E", 5, work, "make ", "120 30")}\n`);
+        const message = await poll(() => shown.find((message) => message.cmd === "show"));
+        expect([message?.grid.padX, message?.grid.padY, message?.client]).toEqual([7, 9, 4242]);
       },
     ), 30000);
 });

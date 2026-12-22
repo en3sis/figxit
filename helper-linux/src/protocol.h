@@ -39,6 +39,7 @@ struct Rows {
     int first = 0;
     int total = 0;
     QString longest = {};
+    bool fixed = false;
 };
 
 struct Request {
@@ -51,6 +52,7 @@ struct Request {
     QString note;
     int selected = 0;
     int first = 0;
+    bool fixed = false;
     std::optional<int> total;
     int caret = 0;
 
@@ -60,6 +62,8 @@ struct Request {
 
 QList<Item> parseItems(const QByteArray &json);
 QByteArray popupEvent(const QString &event, int id);
+
+QByteArray shownEvent(int id, int dropped, int rows);
 QByteArray statusReply(bool ok, const QString &error = {});
 
 QJsonObject rectJson(const QRectF &rect);

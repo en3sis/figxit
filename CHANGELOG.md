@@ -6,7 +6,7 @@
 - Two list styles, on macOS and Linux. Pick one in `figxit config`, or switch any time with `figxit config set ui inline` or `ide`.
 - Inline, new: the list opens under the prompt, drawn by the shell. It needs no app, no permission and no display, so it works over SSH, in tmux, in any terminal and on the Linux console. zsh and bash for now; fish keeps IDE-style.
 - The inline list has two designs, Plain and Card (a frame around the list), and three icon sets: Nerd, Symbols and None. Pick them under Look in `figxit config`.
-- The inline list grows with the terminal, up to half its height. Set a fixed height under Look, or with `figxit config set rows 10`.
+- The list grows with the terminal, up to half its height, in both styles. Set a fixed height under Look, or with `figxit config set rows 10`.
 - IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them, and `figxit update` then adds IDE-style.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.
@@ -27,6 +27,7 @@
 - On Linux, IDE-style has a soft shadow and fades in, and on GNOME it uses GNOME's colors and accent.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
 - One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
+- In Ghostty with window padding, the first IDE-style list no longer covers the line you type.
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.
 - `figxit status` shows what is running and in use, and names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
 - `figxit changelog` shows what changed since the version you last saw.

@@ -146,6 +146,36 @@ private Q_SLOTS:
         QCOMPARE(rig.hidden->count(), 0);
     }
 
+    void listFillsHalfTheTerminalAndKeepsTheSelectedRow()
+    {
+        ListWindow list;
+        Placement placement;
+        placement.cellH = 17;
+        placement.yTop = 100;
+        placement.yBelow = 117;
+        Rows rows;
+        for (int at = 0; at < 40; ++at) rows.items.append(Item{QStringLiteral("row%1").arg(at), {}, {}, {}, {}, {}});
+        rows.total = 40;
+        const QRect screen(0, 0, 1728, 1015);
+        QCOMPARE(list.fitting(rows, placement, 50, screen).items.size(), 13);
+        QCOMPARE(list.fitting(rows, placement, 20, screen).items.size(), 8);
+
+        rows.selected = 39;
+        const Rows last = list.fitting(rows, placement, 50, screen);
+        QCOMPARE(last.items.last().label, QStringLiteral("row39"));
+        QCOMPARE(last.first, 27);
+        QCOMPARE(last.selected, 12);
+
+        rows.selected = 0;
+        rows.fixed = true;
+        QCOMPARE(list.fitting(rows, placement, 20, screen).items.size(), 30);
+
+        rows.fixed = false;
+        placement.yTop = 700;
+        placement.yBelow = 717;
+        QCOMPARE(list.fitting(rows, placement, 80, screen).items.size(), 9);
+    }
+
     void engineHearsWhichListWasShownAndWhichClosed()
     {
         Rig rig;
@@ -158,7 +188,10 @@ private Q_SLOTS:
 
         rig.locator->current = konsole;
         QVERIFY(ok(rig.send(request)));
-        QCOMPARE(shown.takeFirst().at(0).toInt(), 7);
+        const QList<QVariant> event = shown.takeFirst();
+        QCOMPARE(event.at(0).toInt(), 7);
+        QCOMPARE(event.at(1).toInt(), 0);
+        QVERIFY(event.at(2).toInt() > 0);
         rig.locator->activate(std::nullopt);
         QCOMPARE(rig.hidden->takeFirst().at(0).toInt(), 7);
     }

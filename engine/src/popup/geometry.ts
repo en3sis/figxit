@@ -49,7 +49,8 @@ const FORMAT =
   "#{pane_left} #{pane_top} #{cursor_x} #{cursor_y} #{client_width} #{client_height} #{client_cell_width} #{client_cell_height} #{status} #{status-position} #{client_termname} #{pane_width} #{pane_height} #{client_pid}";
 const GHOSTTY = process.env.FIGXIT_GHOSTTY ?? "/Applications/Ghostty.app/Contents/MacOS/ghostty";
 
-let ghosttyPadding: { x: number; y: number } | null = null;
+let ghosttyPadding = { x: 2, y: 2 };
+let ghosttyRead: Promise<void> | null = null;
 
 async function readGhosttyPad() {
   if (!existsSync(GHOSTTY)) return;
@@ -65,13 +66,6 @@ async function readGhosttyPad() {
     }
     ghosttyPadding = pad;
   } catch {}
-}
-
-function ghosttyPad(): { x: number; y: number } {
-  if (ghosttyPadding) return ghosttyPadding;
-  ghosttyPadding = { x: 2, y: 2 };
-  readGhosttyPad();
-  return ghosttyPadding;
 }
 
 export function parseTmux(line: string, padFor: (term: string) => { x: number; y: number }): Grid | null {
@@ -119,7 +113,11 @@ export function parseShell(f: string[], pad: { x: number; y: number }): Grid | n
 }
 
 export function termPad(term: string): { x: number; y: number } {
-  return /ghostty/i.test(term) ? ghosttyPad() : { x: 0, y: 0 };
+  return /ghostty/i.test(term) ? ghosttyPadding : { x: 0, y: 0 };
+}
+
+export async function padReady(term: string): Promise<void> {
+  if (/ghostty/i.test(term)) await (ghosttyRead ??= readGhosttyPad());
 }
 
 export async function tmuxQuery(target: TmuxTarget, format: string): Promise<string | null> {
@@ -141,13 +139,16 @@ export async function tmuxQuery(target: TmuxTarget, format: string): Promise<str
 
 export async function tmuxPlace(target: TmuxTarget): Promise<{ grid: Grid; origin: Origin | null } | null> {
   const out = await tmuxQuery(target, FORMAT);
+  if (out !== null) await padReady(out);
   const grid = out === null ? null : parseTmux(out, termPad);
   return grid && { grid, origin: parseOrigin(out!, termPad) };
 }
 
 export async function tmuxOrigin(target: TmuxTarget): Promise<Origin | null> {
   const out = await tmuxQuery(target, FORMAT);
-  return out === null ? null : parseOrigin(out, termPad);
+  if (out === null) return null;
+  await padReady(out);
+  return parseOrigin(out, termPad);
 }
 
 export function herdrUi(path = HERDR_CONFIG): HerdrUi {

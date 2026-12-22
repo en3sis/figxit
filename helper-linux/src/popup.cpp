@@ -118,9 +118,37 @@ QSize ListWindow::sizeFor(const Rows &rows, qreal column) const
     const qreal counter = rows.total > rows.items.size() ? detail.horizontalAdvance(counterText(rows, rows.total - rows.first - 1)) + m_metrics.detailGap : 0;
     const qreal widest = std::max(row, detail.horizontalAdvance(rows.note) + counter);
     const qreal width = std::min(std::max(widest + 2 * m_metrics.inset + m_metrics.labelOffset + 14, m_metrics.minWidth), qreal(maxWidth));
-    const qreal footer = hasFooter(rows) ? footerHeight() : 0;
-    const qreal headers = headed(rows.items).count(true) * headerHeight();
-    return QSize(std::ceil(width), std::ceil(rows.items.size() * m_metrics.rowHeight + headers + 2 * m_metrics.inset + footer));
+    return QSize(std::ceil(width), std::ceil(heightFor(rows.items, rows)));
+}
+
+qreal ListWindow::heightFor(const QList<Item> &items, const Rows &rows) const
+{
+    const qreal footer = !rows.note.isEmpty() || rows.total > items.size() ? footerHeight() : 0;
+    return items.size() * m_metrics.rowHeight + headed(items).count(true) * headerHeight() + 2 * m_metrics.inset + footer;
+}
+
+Rows ListWindow::fitting(Rows rows, const Placement &placement, int lines, const QRect &bounds) const
+{
+    const qreal half = placement.cellH * lines / 2;
+    qreal limit = half;
+    if (!bounds.isEmpty()) {
+        const qreal below = bounds.y() + bounds.height() - placement.yBelow - 2;
+        const qreal above = placement.yTop - 2 - bounds.y();
+        const qreal side = heightFor(rows.items.mid(0, fewest), rows) <= below ? below : std::max(below, above);
+        limit = rows.fixed ? side : std::min(side, half);
+    } else if (rows.fixed) {
+        return rows;
+    }
+    while (rows.items.size() > fewest && heightFor(rows.items, rows) > limit) {
+        if (rows.selected < rows.items.size() - 1) {
+            rows.items.removeLast();
+        } else {
+            rows.items.removeFirst();
+            ++rows.first;
+            --rows.selected;
+        }
+    }
+    return rows;
 }
 
 qreal ListWindow::headerHeight() const
@@ -363,17 +391,27 @@ void Popup::setPreferences(const Preferences *preferences)
     m_preferences = preferences;
 }
 
+bool Popup::open()
+{
+    if (m_surface->visible(m_window)) return false;
+    const Theme theme = m_preferences ? m_preferences->theme() : Theme::System;
+    m_window->setLook(popupPalette(theme), m_preferences && m_preferences->compact() ? Metrics::compact() : Metrics());
+    return true;
+}
+
+Rows Popup::fitting(const Rows &rows, const Placement &placement, int lines, QScreen *screen)
+{
+    open();
+    return m_window->fitting(rows, placement, lines, screen ? screen->geometry() : QRect());
+}
+
 QRect Popup::show(const Rows &rows, const Placement &placement, QScreen *screen)
 {
     if (rows.items.isEmpty()) {
         hide();
         return {};
     }
-    const bool opening = !m_surface->visible(m_window);
-    if (opening) {
-        const Theme theme = m_preferences ? m_preferences->theme() : Theme::System;
-        m_window->setLook(popupPalette(theme), m_preferences && m_preferences->compact() ? Metrics::compact() : Metrics());
-    }
+    const bool opening = open();
     const qreal column = m_window->columnFor(rows);
     const QSize needed = m_window->sizeFor(rows, column);
     const int stepped = int(std::ceil(needed.width() / double(widthStep))) * widthStep;

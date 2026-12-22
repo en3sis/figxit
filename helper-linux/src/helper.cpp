@@ -73,10 +73,10 @@ QByteArray Helper::handle(const QByteArray &line)
             Q_EMIT hidden(request->id);
             return statusReply(false, QStringLiteral("terminal not in front"));
         }
-        m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size())), request->longest}, {}, request->id};
-        const QString why = place();
+        m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size())), request->longest, request->fixed}, {}, request->id};
+        const QString why = place(true);
         if (why.isEmpty()) {
-            Q_EMIT shown(request->id);
+            Q_EMIT shown(request->id, m_shown->rows.first - request->first, int(m_shown->rows.items.size()));
             return statusReply(true);
         }
         forget(true);
@@ -136,7 +136,7 @@ QByteArray Helper::probe(const std::optional<Grid> &grid)
     return QJsonDocument(reply).toJson(QJsonDocument::Compact);
 }
 
-QString Helper::place()
+QString Helper::place(bool fit)
 {
     if (!m_surface) return QStringLiteral("no way to place the list on this desktop");
     if (!m_shown->window) {
@@ -160,6 +160,7 @@ QString Helper::place()
         if (debugging()) std::fprintf(stderr, " -> %s\n", fitted.split ? "split" : "no place");
         return fitted.split ? QStringLiteral("split pane") : QStringLiteral("no place for the list");
     }
+    if (fit) m_shown->rows = m_popup.fitting(m_shown->rows, *fitted.placement, grid.rows, located.screen);
     const QRect rect = m_popup.show(m_shown->rows, *fitted.placement, located.screen);
     if (debugging()) {
         const Placement &p = *fitted.placement;
