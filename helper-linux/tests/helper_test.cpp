@@ -20,11 +20,16 @@ namespace
 class FakeSurface : public PopupSurface
 {
 public:
-    void place(const QRect &rect, QScreen *) override { places.append(rect); }
+    void place(const QRect &rect, QScreen *) override
+    {
+        places.append(rect);
+        if (changesScreen && placed) placed->hide();
+    }
     void show(QWindow *window) override
     {
         if (drawsItself) drawn = true;
         else window->show();
+        placed = window;
     }
     void hide(QWindow *window) override
     {
@@ -37,6 +42,8 @@ public:
     QList<QRect> places;
     bool drawsItself = false;
     bool drawn = false;
+    bool changesScreen = false;
+    QWindow *placed = nullptr;
     int redraws = 0;
 };
 
@@ -239,7 +246,7 @@ private Q_SLOTS:
         QVERIFY(ok(rig.send(showRequest)));
         QVERIFY(rig.surface->drawn);
         QVERIFY(!rig.window.isVisible());
-        QVERIFY(ok(rig.send(R"({"cmd":"select","index":1})")));
+        QVERIFY(ok(rig.send(selectRequest)));
         QCOMPARE(rig.surface->redraws, 1);
         QVERIFY(ok(rig.send(R"({"cmd":"hide"})")));
         QVERIFY(!rig.surface->drawn);
@@ -283,6 +290,19 @@ private Q_SLOTS:
         rig.locator->activate(moved);
         QCOMPARE(rig.surface->places.size(), 2);
         QCOMPARE(rig.surface->places.at(1).topLeft(), QPoint(90, 146));
+        QCOMPARE(rig.hidden->count(), 0);
+    }
+
+    void listStaysOpenWhenItsWindowMovesToAnotherScreen()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        rig.surface->changesScreen = true;
+        WindowInfo moved = konsole;
+        moved.client.translate(2000, 0);
+        rig.locator->activate(moved);
+        QVERIFY(rig.window.isVisible());
         QCOMPARE(rig.hidden->count(), 0);
     }
 

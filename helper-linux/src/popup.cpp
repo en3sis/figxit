@@ -419,7 +419,7 @@ QRect Popup::show(const Rows &rows, const Placement &placement, QScreen *screen)
     m_window->setRows(rows, column);
     const QRect rect = popupRect(placement, QSize(m_width, needed.height()), screen ? screen->geometry() : QRect());
     m_surface->place(rect, screen);
-    if (opening) m_surface->show(m_window);
+    if (!m_surface->visible(m_window)) m_surface->show(m_window);
     return rect;
 }
 
