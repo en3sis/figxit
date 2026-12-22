@@ -17,7 +17,7 @@ Linux support is early. It works on KDE Plasma, GNOME and Hyprland (including Om
 | GNOME 49 and older, X11 | Not supported |
 | Sway and other wlroots compositors, niri, COSMIC | Planned |
 
-Reports from other setups help: open an issue with what you run and what `figxit doctor` says.
+Reports from other setups help: open an issue with what you run and what `figxit status` says.
 
 ## Install
 
@@ -55,9 +55,9 @@ Then build and install:
 helper-linux/install.sh
 ```
 
-It installs to `~/.local/lib/figxit` (`bin`, `lib`, `plugins` and `share`), the same layout as on macOS, links `~/.local/bin/figxit` to its engine, and runs `figxit setup`, which adds Figxit to your shells.
+It installs to `~/.local/lib/figxit` (`bin`, `lib`, `plugins` and `share`), the same layout as on macOS, links `~/.local/bin/figxit` to its engine, and opens the setup, which adds Figxit to your shells.
 
-Open a new terminal and type a command. The first prompt starts the engine. With IDE-style on, `figxit start` also starts the helper as the systemd user service `figxit-helper`, whose log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit doctor` work as on macOS.
+Open a new terminal and type a command. The first prompt starts the engine. With IDE-style on, `figxit start` also starts the helper as the systemd user service `figxit-helper`, whose log is in `journalctl --user -u figxit-helper`. `figxit stop`, `figxit start`, and `figxit status` work as on macOS.
 
 Without CMake, Qt or LayerShellQt, `install.sh` installs Figxit without IDE-style and prints the command that adds them.
 
@@ -79,13 +79,13 @@ To place the list in the terminal panel of VS Code, Figxit asks AT-SPI where the
 "force-renderer-accessibility": true
 ```
 
-Also set `"editor.accessibilitySupport": "off"` in your settings, so VS Code does not switch to its screen reader mode. `figxit doctor` shows whether AT-SPI is on.
+Also set `"editor.accessibilitySupport": "off"` in your settings, so VS Code does not switch to its screen reader mode. `figxit status` shows whether AT-SPI is on.
 
 ## How it works
 
 - **The list** on Plasma is a layer-shell surface on the overlay layer, through LayerShellQt. It is anchored to the top left of the output and moved with its margins. It takes no keyboard focus, and clicks go through to the terminal.
 - **The window**: Wayland does not tell an app where other windows are, so the helper loads a KWin script over D-Bus. The script reports the active window, its pid, its client area without decorations, and its output's scale each time one of them changes. The helper writes the script to `$XDG_RUNTIME_DIR`, never to a shared temp folder, and unloads it when it quits. When another window becomes active, the list closes.
-- **GNOME** has no layer-shell, and only the Shell knows where windows are. The extension in `gnome/` exports `org.figxit.Shell` on the session bus at `/org/figxit/Shell`. It sends `WindowChanged` with the focused window's frame each time it changes. The helper draws the list into an image and sends it with `Show`. The extension shows the image above all windows, in an actor that takes no input. `Version` tells the helper whether the running extension matches it: after an update that changes the extension, GNOME runs the old one until the next login, and `figxit doctor` says so.
+- **GNOME** has no layer-shell, and only the Shell knows where windows are. The extension in `gnome/` exports `org.figxit.Shell` on the session bus at `/org/figxit/Shell`. It sends `WindowChanged` with the focused window's frame each time it changes. The helper draws the list into an image and sends it with `Show`. The extension shows the image above all windows, in an actor that takes no input. `Version` tells the helper whether the running extension matches it: after an update that changes the extension, GNOME runs the old one until the next login, and `figxit status` says so.
 - **The text area**: as on macOS without Accessibility, the shell's text area is taken to sit at the bottom of the window. That holds in Konsole with its menu bar and tab bar. For a terminal that fills only part of a window, like the one in VS Code, the helper follows keyboard focus over AT-SPI and walks up from the focused element to the first one larger than 100 by 100, as the macOS helper does. Chromium reports the web content in device pixels and the native view around it in logical pixels, so comparing the two gives the scale.
 - **Hyprland** has layer-shell, so the list is the same surface as on Plasma. The window comes from Hyprland's sockets in `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE`: `.socket2.sock` reports focus, move, workspace and monitor events, and on each one the helper asks `.socket.sock` for `j/activewindow` and `j/monitors`. Hyprland sends no event for a resize, so the helper also asks each time the list opens. It adds a layer rule over the socket so Hyprland does not animate the `figxit` layer (`hl.layer_rule` with the Lua config, `layerrule` with hyprlang), and adds it again after a config reload. On Omarchy, the colors come from the current theme's `colors.toml` and follow theme changes.
 - **Terminals**: for foot, Alacritty, Kitty and Ghostty, the helper reads the window padding from the terminal's config file, picked by the window's app id. foot, Alacritty and Ghostty keep the spare pixels below the grid, Kitty splits them above and below.
