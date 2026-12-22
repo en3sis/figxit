@@ -114,13 +114,13 @@ A verb in a target, script or subcommand name picks the icon: `dev`, `start`, an
 
 ## Install
 
-To try the 2.0 preview, on macOS and Linux:
+To try the 1.0 preview, on macOS and Linux:
 
 ```bash
 curl -fsSL https://github.com/en3sis/figxit/releases/download/preview/get.sh | sh
 ```
 
-From 2.0.0 on, the stable install is:
+From 1.0.0 on, the stable install is:
 
 ```bash
 curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh

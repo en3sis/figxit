@@ -9,7 +9,7 @@ Every line Figxit prints follows one of five forms. Each says what is true or wh
 | Done | `• <what changed>` | `• Added figxit to ~/.zshrc` |
 | Problem | `! <what is wrong>` then the command that fixes it | `! bash not set up   figxit config` |
 | Error | `figxit <command>: <what is wrong>` on stderr, then `Run <command>` when one fixes it | `figxit config: ui must be inline or popup` |
-| Status | `<name>  <value>`, with `•`, `!` or `·` (off, optional) in front in lists | `• engine   running · 2 shells · v2.0.0` |
+| Status | `<name>  <value>`, with `•`, `!` or `·` (off, optional) in front in lists | `• engine   running · 2 shells · v1.0.0` |
 | Description | what a command or value does, verb first, 2 to 6 words | `Opens under the prompt` |
 
 A notice at the prompt is one line, prefixed `figxit:`, ending with the command that acts on it: `figxit: the engine crashed and restarted. Run figxit status`.
