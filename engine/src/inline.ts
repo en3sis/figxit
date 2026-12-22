@@ -175,7 +175,7 @@ function fill(back: string, room: number): string {
 }
 
 const KEYS: Record<Look["icons"], [string, string, string, string]> = {
-  nerd: ["\uf0dc", "\u{f0312}", "\u{f0311}", "esc"],
+  nerd: ["\u{f0e79}", "\u{f0312}", "\u{f0311}", "esc"],
   unicode: ["Up/Down", "tab", "enter", "esc"],
   ascii: ["Up/Down", "tab", "enter", "esc"],
 };

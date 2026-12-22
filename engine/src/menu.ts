@@ -339,7 +339,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
     }
   }
   const key = (name: "move" | "enter" | "esc") => keyName(icons, name);
-  const sides = icons === "nerd" ? "←→" : "Left/Right";
+  const sides = icons === "nerd" ? "\u{f0e73}" : "Left/Right";
   const groups: [string, string][] = state.picking
     ? state.picking.adding !== null
       ? [[sides, "pick"], [key("enter"), "add"], [key("esc"), "undo"]]

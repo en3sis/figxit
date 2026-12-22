@@ -307,7 +307,8 @@ export function toCandidate(
   if (aliases.length === 0 || node.hidden || node.deprecated) return null;
   const name = kind === "subcommand" ? pickName(aliases, prefix) : aliases[0]!;
   if (kindOf(node) === "remote branch" && /(^|\/)HEAD$/.test(name)) return null;
-  const own = kind === "subcommand" ? verbIcon(name) : fallback;
+  const aliased = /^Alias for '([\w-]+)/.exec(String(node.description ?? ""))?.[1];
+  const own = kind === "subcommand" || aliased ? verbIcon(aliased ?? name) : fallback;
   const label = typeof node.displayName === "string" && node.displayName ? node.displayName : name;
   if (typeof node.type === "string" && node.type !== "arg" && node.type !== "special") kind = node.type;
   const priority = kindOf(node) === "current branch" ? 1 : typeof node.priority === "number" ? node.priority : 50;

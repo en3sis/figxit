@@ -485,5 +485,5 @@ test("settings open with the Figxit badge, end with the keys, and a long status 
   await Bun.sleep(5);
   const lines = typed.last().split("\n").map((line) => line.trimEnd());
   expect(lines[0]).toMatch(/^ ❯≡ FIGXIT   Settings +• engine running$/);
-  expect(lines.at(-1)!.trim()).toBe("\uf0dc move   \u{f0311} open   esc done");
+  expect(lines.at(-1)!.trim()).toBe("\u{f0e79} move   \u{f0311} open   esc done");
 });

@@ -15,7 +15,7 @@ import { matchScore, secretLike, suggest as suggestAsync, sameCommand } from "..
 import { execute, expandAlias, fileCandidates, lookup, shellEnv, type GenContext } from "../src/generators";
 import { parseEnv } from "../src/protocol";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
-import { loadSpec, registerSpec, specCacheSize } from "../src/specs";
+import { loadSpec, registerSpec, specCacheSize, toCandidate } from "../src/specs";
 import { commandWords, historySegments, scan } from "../src/tokenize";
 import { loadVersioned } from "../src/versioned";
 import { CAUTION, verbOf } from "../src/verbs";
@@ -2969,4 +2969,10 @@ describe("Omarchy", () => {
   test("nothing shows where Omarchy isn't installed", async () => {
     expect(await shellEnv.run({ vars: { PATH: "/usr/bin:/bin" }, id: "none" }, () => suggest("omarchy ", 8, "/", new History(), NOW))).toBeNull();
   });
+});
+
+test("a git alias shows the icon of the command it stands for", () => {
+  const icon = (description: string) => toCandidate({ name: "co", description }, ICONS.file, "alias")?.icon;
+  expect(icon("Alias for 'checkout -b'")).toBe("sf:arrow.triangle.branch");
+  expect(icon("Alias for '!deploy.sh'")).toBe(ICONS.file.icon);
 });
