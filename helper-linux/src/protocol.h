@@ -54,7 +54,6 @@ struct Request {
     int first = 0;
     bool fixed = false;
     std::optional<int> total;
-    int caret = 0;
 
     static std::optional<Request> parse(const QByteArray &line);
     static std::optional<int> idOf(const QByteArray &line);

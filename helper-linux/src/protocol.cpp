@@ -78,7 +78,6 @@ std::optional<Request> Request::parse(const QByteArray &line)
     request.fixed = object.value(QLatin1String("fixed")).toBool(false);
     request.first = object.value(QLatin1String("first")).toInt(0);
     if (object.value(QLatin1String("total")).isDouble()) request.total = object.value(QLatin1String("total")).toInt();
-    request.caret = object.value(QLatin1String("caret")).toInt(0);
     return request;
 }
 
