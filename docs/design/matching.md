@@ -35,7 +35,9 @@ A folder shows once, as its name with a slash. A folder name from history and th
 
 History only orders rows: what you ran more often, and more recently, comes first. It never changes a row's icon or description, and it never adds a row where a command lists its subcommands: `figxit ` lists only figxit's subcommands, and a typo such as `figxit etup` from history never shows. The same holds for an argument with a fixed set of values: `figxit config set ui ` lists only `inline` and `ide`. Where a command's spec takes values from history, like `ssh ` hosts, values you used before show among the others, with the command's icon, or for a host the host icon, its `SSH host` description and the production check, whichever folder you used them in. One used in this folder or repository ranks first. A path from history still shows only in the folder it was typed in.
 
-## Commands from history
+## Command names
+
+The first word lists every command that runs in this shell and has a spec, whether or not you ran it before: on a new machine, `mak` shows `make`. Commands you ran come first.
 
 A first word from history is a command suggestion only when it runs in this shell: a program on the shell's PATH, an alias, a builtin or a function. A typo such as `cago` never shows. Until the shell has reported its commands, history words are not checked.
 
@@ -49,6 +51,7 @@ When the word under the cursor is a command that runs in this shell and Figxit k
 
 - A command with subcommands lists them after the `Run` row: `cargo` shows `Run`, then `add`, `build`, `new`. Options, files and folders show only after the space.
 - A command without subcommands lists the other commands that start with the word: `ls` shows `Run`, then `lsof`.
+- A command Figxit has no spec for, an alias or a shell keyword gets a `Run` row when longer names follow: `ss` shows `Run`, then `ssh`. Enter runs what you typed.
 - A word that only has a spec and does not run in this shell gets no `Run` row and no subcommands. `cl` (Commerce Layer, not installed) lists only `claude`, `cloudflared`, `clear`.
 
 A complete file or folder name after a command also gets a `Run` row first when longer names start the same: `view docs` shows `Run`, then `docs-old/`, `docs/`.

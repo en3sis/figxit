@@ -11,7 +11,7 @@ import { secretCheck } from "./secret-args";
 import { repoRoot } from "./repo";
 import type { Candidate } from "./row";
 import { projectCandidates } from "./sources";
-import { argumentIcon, commandIcon, emit, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
+import { argumentIcon, commandIcon, emit, loadSpec, locate, nodes, specNames, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";
 
@@ -199,6 +199,10 @@ function specOf(command: string | undefined): Promise<Spec | null> {
   return !command || command.includes("/") ? Promise.resolve(null) : loadSpec(command);
 }
 
+async function knownCommands(prefix: string, installed: (command: string) => boolean): Promise<string[]> {
+  return (await specNames()).filter((name) => !RESERVED.has(name) && matchScore(name, prefix) >= OTHER_CASE && installed(name));
+}
+
 async function complete({ buffer, cursor, cwd, history, now, aliases, stale, installed }: Request): Promise<Result> {
   const after = buffer[cursor];
   if (after !== undefined && after !== " " && after !== "\n") return EMPTY;
@@ -229,6 +233,8 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (!installed || installed(prefix)) && (await loadSpec(prefix)) !== null;
   const programs = depth === 0 ? await installedPrograms(prefix) : [];
+  const commands = depth === 0 && installed && !keyword(prefix) ? await knownCommands(prefix, installed) : [];
+  const runs = depth === 0 && (keyword(prefix) || aliases?.get(prefix) !== undefined || installed?.(prefix) === true);
   if (stale()) return EMPTY;
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
@@ -340,6 +346,10 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
       });
     }
 
+    for (const name of commands) {
+      if (!twinOf(merged, name)) add({ label: name, detail: "", pick: true, score: 0, ...iconFor(name, depth, command) });
+    }
+
     let exact: Candidate | undefined;
     const word = prefix.normalize("NFC");
     const folded = fold(prefix);
@@ -391,6 +401,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
       items = items.filter((item) => matches.get(item)! >= best);
     }
     if (items.length === 0 && (!exact || held || here)) return null;
+    if (runs) exact ??= { label: prefix, detail: "", score: 0 };
 
     const filesFirst = emitted !== null && emitted.templates.has("filepaths") && prefersFiles(command, emitted);
     items = rank(items, (item) => matches.get(item)!, depth === 0, filesFirst);

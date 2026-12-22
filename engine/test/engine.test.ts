@@ -835,6 +835,33 @@ describe("matching", () => {
     expect((await labelsOf("pick wt")).sort()).toEqual(["build-watch", "rewatch", "w-a-t"]);
   });
 
+  test("a command that was never run shows from its first letters when it is installed", async () => {
+    registerSpec("vqmake", { name: "vqmake" });
+    registerSpec("vqmissing", { name: "vqmissing" });
+    const labels = async (line: string) => {
+      const found = await suggestAsync(line, line.length, cwd, historyOf([]), NOW, undefined, undefined, (name) => name === "vqmake");
+      return (found.now?.items ?? []).map((i) => i.label);
+    };
+    expect(await labels("vq")).toEqual(["vqmake"]);
+    expect(await labels("sudo vqm")).toEqual(["vqmake"]);
+    expect(await labels("vqmis")).toEqual([]);
+  });
+
+  test("Enter runs a short command, alias or shell keyword typed in full, not the longer name that starts with it", async () => {
+    registerSpec("vsh", { name: "vsh" });
+    registerSpec("fifi", { name: "fifi" });
+    const history = historyOf([["fifi", cwd], ["fifi", cwd]]);
+    const first = async (line: string, installed: string[], aliases?: Aliases) => {
+      const found = await suggestAsync(line, line.length, cwd, history, NOW, aliases, undefined, (name) => installed.includes(name));
+      return (found.now?.items ?? []).map((i) => [i.label, i.run === true]);
+    };
+    expect(await first("vs", ["vs", "vsh"])).toEqual([["vs", true], ["vsh", false]]);
+    expect(await first("vs", ["vsh"], new Map([["vs", "ls -la"]]))).toEqual([["vs", true], ["vsh", false]]);
+    expect(await first("fi", ["fifi"])).toEqual([["fi", true], ["fifi", false]]);
+    expect(await first("vs", ["vsh"])).toEqual([["vsh", false]]);
+    expect(await first("vs", ["vs"])).toEqual([]);
+  });
+
   test("commands used as often: the shorter name comes first", async () => {
     expect(await labelsOf("qcar")).toEqual(["qcargo", "qcargo-watch"]);
   });

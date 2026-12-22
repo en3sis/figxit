@@ -50,6 +50,12 @@ async function specCatalog(dir: string): Promise<{ names: Set<string>; versioned
   return catalog;
 }
 
+export async function specNames(): Promise<string[]> {
+  if (directory === undefined) directory = specsDir();
+  const bundled = directory ? (await specCatalog(directory)).names : [];
+  return [...new Set([...modules.keys(), ...bundled])].filter((name) => !name.includes("/"));
+}
+
 function fixSpec(name: string, spec: Spec | null): Spec | null {
   return spec && Object.hasOwn(PATCHES, name) ? PATCHES[name]!(spec) : spec;
 }
