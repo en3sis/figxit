@@ -6,16 +6,11 @@ enum Install {
         (AppDelegate.socketPath as NSString).deletingLastPathComponent
     }
 
-    static var stoppedFlag: String { stateDir + "/stopped" }
     static var splitFlag: String { stateDir + "/split-pane" }
     static var editorFlag: String { stateDir + "/editor-tree" }
 
     static func mark(_ path: String) {
         FileManager.default.createFile(atPath: path, contents: nil)
-    }
-
-    static func markStopped(_ stopped: Bool) {
-        if stopped { mark(stoppedFlag) } else { try? FileManager.default.removeItem(atPath: stoppedFlag) }
     }
 }
 

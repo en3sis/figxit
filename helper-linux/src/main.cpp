@@ -104,12 +104,6 @@ static int locate()
     return qApp->exec();
 }
 
-static void markStopped(const QString &socket)
-{
-    QFile flag(QFileInfo(socket).absolutePath() + QStringLiteral("/stopped"));
-    if (flag.open(QIODevice::WriteOnly)) flag.close();
-}
-
 static QString locatorName(const QString &socket)
 {
     if (!qEnvironmentVariableIsSet("FIGXIT_HELPER_SOCK")) return QStringLiteral("figxit-locator");
@@ -156,10 +150,7 @@ int main(int argc, char **argv)
     Server server(socket, [&helper](const QByteArray &line) { return helper.handle(line); });
     QObject::connect(&helper, &Helper::shown, &server, [&server](int id, int dropped, int rows) { server.broadcast(shownEvent(id, dropped, rows)); });
     QObject::connect(&helper, &Helper::hidden, &server, [&server](int id) { server.broadcast(popupEvent(QStringLiteral("hidden"), id)); });
-    QObject::connect(&helper, &Helper::quitRequested, &app, [&socket] {
-        markStopped(socket);
-        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
-    });
+    QObject::connect(&helper, &Helper::quitRequested, &app, [] { QTimer::singleShot(0, qApp, &QCoreApplication::quit); });
     Preferences preferences;
     helper.setPreferences(&preferences);
     if (!server.start()) {

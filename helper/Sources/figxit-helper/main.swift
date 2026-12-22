@@ -295,7 +295,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let reply = try? decoder.decode(CaretReply.self, from: line) { caret.received(reply, from: client) }
             return nil
         case "quit":
-            Install.markStopped(true)
             popup.hide()
             DispatchQueue.main.async { NSApp.terminate(nil) }
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))

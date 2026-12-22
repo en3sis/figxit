@@ -27,6 +27,7 @@
 - Descriptions line up in a column that stays still while you scroll, in both styles. A name too long for its column is cut, and shows in full on the selected row.
 - IDE-style marks the letters you typed, shows your position when there are more rows, and shortens long names instead of cutting them off.
 - On Linux, IDE-style follows `popup-theme` and `compact` from `figxit config`.
+- After `brew upgrade figxit` with IDE-style on, Figxit starts again on its own.
 - On Linux, IDE-style has a soft shadow and fades in, and on GNOME it uses GNOME's colors and accent.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
 - One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
