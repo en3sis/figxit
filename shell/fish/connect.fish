@@ -41,8 +41,8 @@ end
 function _figxit_aliases
     test -n "$_figxit_pid" -a $_figxit_lost -eq 0; or return 0
     set -l list (abbr --show 2>/dev/null | string collect)
-    test "$list" = "$_figxit_alias_state"; and return 0
     set -l dir (path dirname -- $_figxit_sock)/aliases
+    test "$list" = "$_figxit_alias_state" -a -e "$dir/$fish_pid"; and return 0
     test -d $dir; or return 0
     printf '%s\n' $list >$dir/$fish_pid 2>/dev/null; or return 0
     _figxit_send U; and set -g _figxit_alias_state $list
@@ -51,8 +51,8 @@ end
 function _figxit_commands
     test -n "$_figxit_pid" -a $_figxit_lost -eq 0; or return 0
     set -l list (begin; string join : -- $PATH; functions -n; builtin -n; end | string collect)
-    test "$list" = "$_figxit_command_state"; and return 0
     set -l dir (path dirname -- $_figxit_sock)/aliases
+    test "$list" = "$_figxit_command_state" -a -e "$dir/$fish_pid.commands"; and return 0
     test -d $dir; or return 0
     printf '%s\n' $list >$dir/$fish_pid.commands 2>/dev/null; or return 0
     _figxit_send U; and set -g _figxit_command_state $list

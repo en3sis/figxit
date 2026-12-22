@@ -8717,3 +8717,50 @@ describe("shell scripts from a source checkout", () => {
     }, 20000);
   }
 });
+
+describe("the state folder is emptied while a shell is open", () => {
+  const shells: [string, string | null | undefined, (home: string) => string[]][] = [
+    ["zsh", "zsh", () => ["zsh", "-d", "-i"]],
+    ["bash", bash, (home) => [bash!, "--noprofile", "--rcfile", join(home, "bashrc"), "-i"]],
+    ["fish", fish, (home) => [fish!, "--no-config", "-i", "-C", `source ${root}/shell/fish/figxit.fish; cd ${home}`]],
+  ];
+  for (const [name, found, command] of shells) {
+    test.skipIf(!found)(
+      `${name}: the shell reports its commands again to the next engine`,
+      async () => {
+        const home = mkdtempSync(join(work, "w-"));
+        const sock = join(home, "e.sock");
+        writeFileSync(join(home, "stopped"), "");
+        writeFileSync(join(home, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
+        writeFileSync(join(home, "bashrc"), `PS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);
+        const env = { ...pinnedEnv(home), ZDOTDIR: home, INPUTRC: "/dev/null", TERM: "xterm", FIGXIT_UI: "inline", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(home, "h.sock"), FIGXIT_BRIDGE: `${process.execPath} run ${root}/engine/src/main.ts bridge` };
+        const engine = () => Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
+        let daemon = engine();
+        expect(await until(() => existsSync(sock))).toBe(true);
+        const proc = Bun.spawn(command(home), { cwd: home, env, terminal: { cols: 100, rows: 30, data: (terminal, data) => void (/\x1b\[0?c/.test(Buffer.from(data).toString("latin1")) && terminal.write("\x1b[?62c")) } });
+        const report = join(home, "aliases", `${proc.pid}.commands`);
+        const reported = async () => {
+          for (const stop = performance.now() + 20_000; !existsSync(report); await Bun.sleep(500)) {
+            if (performance.now() > stop) return false;
+            proc.terminal!.write("\r");
+          }
+          return true;
+        };
+        try {
+          expect(await reported()).toBe(true);
+          daemon.kill();
+          await daemon.exited;
+          rmSync(join(home, "aliases"), { recursive: true });
+          rmSync(sock, { force: true });
+          daemon = engine();
+          expect(await until(() => existsSync(join(home, "aliases")))).toBe(true);
+          expect(await reported()).toBe(true);
+        } finally {
+          proc.kill("SIGKILL");
+          daemon.kill();
+        }
+      },
+      60000,
+    );
+  }
+});
