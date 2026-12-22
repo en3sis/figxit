@@ -23,7 +23,7 @@ export interface MenuDeps extends Deps {
 
 type Item =
   | { kind: "shell"; shell: Shell }
-  | { kind: "value"; key: Key; label: string; values: string[]; names: Record<string, string>; note(value: string): string }
+  | { kind: "value"; key: Key; label: string; values: string[]; names: Record<string, string>; note(value: string): string; chosen: string }
   | { kind: "text"; key: ListKey; label: string }
   | { kind: "keys"; action: Action }
   | { kind: "check"; label: string; check: "helper" | "access" };
@@ -107,15 +107,15 @@ export function themeNote(value: string): string {
 function sections(deps: MenuDeps, state: State): Section[] {
   const nerd = deps.nerdFont();
   const popup = current("ui") === "ide";
-  const value = (key: Key, label: string, names: Record<string, string>, note: (value: string) => string = () => "", values = Object.keys(names)): Item => ({ kind: "value", key, label, values, names, note });
+  const value = (key: Key, label: string, names: Record<string, string>, note: (value: string) => string = () => "", values = Object.keys(names), chosen = current(key)): Item => ({ kind: "value", key, label, values, names, note, chosen });
   const shown = (key: Key, names: Record<string, string>) => names[current(key)] ?? current(key);
   const UI = { inline: "Inline", ide: "IDE-style" };
   const THEMES = { auto: "System", en3sis: "en3sis", omarchy: "Omarchy", terminal: "Terminal" };
-  const ICON_SETS = { auto: "Auto", nerd: "Nerd Font", unicode: "Symbols", ascii: "ASCII" };
-  const LOOKS = { icons: "Icons", plain: "Plain", card: "Card" };
+  const ICON_SETS = { nerd: "Nerd", unicode: "Symbols", none: "None", ascii: "ASCII" };
+  const LOOKS = { plain: "Plain", card: "Card" };
   const ENTER = { run: "Runs the line", insert: "Only inserts" };
   const UPDATES = { notify: "Notify", auto: "Install", off: "Off" };
-  const iconsInUse = ICON_SETS[iconSet(current("icons"), false, () => nerd)];
+  const icons = current("icons") === "none" ? "none" : iconSet(current("icons"), false, () => nerd);
   const themeInUse = current("theme") === "terminal" ? "terminal" : current("theme") !== "en3sis" && omarchyColors() ? "Omarchy" : "en3sis";
   const count = entries("history-ignore").length;
   const loaded = state.shells.filter((shell) => shell.found && !shell.stale).map((shell) => shell.name);
@@ -132,16 +132,16 @@ function sections(deps: MenuDeps, state: State): Section[] {
       items: [
         value("ui", "List style", UI, (ui) => (ui === "inline" ? "Opens under the prompt" : (process.platform === "linux" && popupNote(process.platform)) || "Floats at the cursor")),
         value("theme", "Theme", THEMES, themeNote, Object.keys(THEMES).filter((theme) => theme !== "omarchy" || omarchyColors() || current("theme") === "omarchy")),
-        value("look", "Design", LOOKS, (look) => (look === "icons" ? "Icons before the names" : look === "plain" ? "Text only" : "A frame around the list")),
+        value("look", "Design", LOOKS, (look) => (look === "plain" ? "No frame" : "A frame around the list")),
         value("icons", "Icon set", ICON_SETS, (icons) =>
-          icons === "auto" ? (nerd ? "Nerd Font found" : "Symbols, no Nerd Font found") : icons === "nerd" ? (nerd ? "Uses your Nerd Font" : fontInstallable() ? "No Nerd Font found. Install offered on exit" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : "Works with any font",
-        Object.keys(ICON_SETS).filter((set) => set !== "ascii" || current("icons") === "ascii")),
+          icons === "nerd" ? (nerd ? "Uses your Nerd Font" : fontInstallable() ? "No Nerd Font found. Install offered on exit" : "No Nerd Font found") : icons === "ascii" ? "Plain letters" : icons === "none" ? "Names only" : "Works with any font",
+        Object.keys(ICON_SETS).filter((set) => set !== "ascii" || icons === "ascii"), icons),
         value("panel", "Panel", { none: "None", tint: "Tint" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
         value("hints", "Footer", ON_OFF, (hints) => (hints === "on" ? "Keys and count under the list" : "Nothing under the list")),
         value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the height, at least 8" : `At most ${rows}`)),
         value("preview", "Ghost text", ON_OFF, (preview) => (preview === "on" ? "Grays the rest of the name after the cursor, zsh only" : "Off")),
       ],
-      summary: `${shown("ui", UI)} · ${shown("look", LOOKS)} · ${themeInUse} · ${iconsInUse}`,
+      summary: `${shown("ui", UI)} · ${shown("look", LOOKS)} · ${themeInUse} · ${icons === "none" ? "No icons" : ICON_SETS[icons]}`,
     },
     {
       name: "Keys",
@@ -291,7 +291,7 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
     return `${mark} ${dot} ${pad(item.shell.name, 5)} ${pad(item.shell.version, 7)} ${p(colors.dim, pad(tilde(item.shell.file), 36))} ${p(colors.dim, row.note)}`;
   }
   if (item.kind === "value") {
-    const value = current(item.key);
+    const value = item.chosen;
     const name = item.names[value] ?? value;
     const shown = here ? p(`1;${colors.accent}`, `‹ ${name} ›`) : p("1", name);
     const note = all[item.key].source === "env" ? `Set by FIGXIT_${item.key.toUpperCase()}` : item.note(value);
@@ -406,7 +406,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("enter"), "done"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
-  const look: ListLook = { cols: width, lines: height, rows: 4, style: "icons", icons, hints: true, palette: colors, enter: "run" };
+  const look: ListLook = { cols: width, lines: height, rows: 4, style: "plain", icons, hints: true, palette: colors, enter: "run" };
   const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
   const preview = open?.name === "Look" ? [{ text: "", band: false }, ...previewCard(deps, colors, width, p).map((text) => ({ text, band: false }))] : [];
   const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
@@ -434,7 +434,7 @@ function previewCard(deps: MenuDeps, colors: Palette, width: number, p: (code: s
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: width, lines: 40, rows: 4, style: all.look.value as ListLook["style"], icons, hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
+  const look: ListLook = { cols: width, lines: 40, rows: 4, style: all.look.value as ListLook["style"], icons, bare: all.icons.value === "none", hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
   const rows: Row[] = [
     { label: "ls", detail: "Run", icon: "sf:return" },
     { label: "lsof", detail: "", ...ICONS.command },
@@ -589,7 +589,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     } else if (item.kind === "value" && ["left", "right", "h", "l", "space"].includes(key)) {
       const values = item.values;
       const step = key === "left" || key === "h" ? -1 : 1;
-      const next = values[(values.indexOf(current(item.key)) + step + values.length) % values.length]!;
+      const next = values[(values.indexOf(item.chosen) + step + values.length) % values.length]!;
       note(setValue(item.key, next));
       if (item.key === "ui") {
         state.helper = "";

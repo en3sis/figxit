@@ -6,14 +6,14 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 
 ## Principles
 
-- Three looks, one set of rows, colors and keys: `look = icons` (the default), `plain` or `card`.
+- Two designs, `look = plain` (the default) or `card`, each with Nerd, Symbols or no icons. Rows, colors and keys are the same in all.
 - One accent, for the selected icon or caret and the typed letters. Everything else is ink, muted ink and faint lines, plus the theme's folder color. Folders are colored as in `eza --icons`: the color marks a kind, not the selection. Folder and file colors always come from the active theme, never from Figxit.
 - An icon only where it says something. A command with no known verb gets a small faint dot.
 - The prompt line never gets a background, and the list has none by default.
 
 ## Anatomy
 
-Icons:
+Plain:
 
 ```
                                                     empty row
@@ -24,16 +24,16 @@ Icons:
    ↵ run   ⇥ insert   esc close              2/5    footer
 ```
 
-Plain:
+Plain with `icons = none`:
 
 ```
                                                     empty row
-    DEVELOP ─────────────────────────────────
-    dev       Start the dev server
-  ❯ test      Run the tests
-    release   Publish a release  prod
+   DEVELOP ──────────────────────────────────
+   dev       Start the dev server
+ ( test      Run the tests                   )       selected row (band)
+   release   Publish a release  prod
 
-    ↵ run   ⇥ insert   esc close             2/5
+   ↵ run   ⇥ insert   esc close              2/5
 ```
 
 Card:
@@ -47,15 +47,15 @@ Card:
 ```
 
 - **Width:** the terminal's width, up to 120 columns.
-- **Icons row:** 3 spaces, icon, 2 spaces, name padded to the name column, 3 spaces, description. The band runs from the 2nd column to 2 columns before the edge. With Nerd icons its ends are round (`U+E0B6`, `U+E0B4`), otherwise square.
-- **Plain row:** 4 spaces, name, 3 spaces, description. The selected row has an accent caret in the 3rd column (`❯` Nerd, `›` Symbols, `>` ASCII) and no band. A production row says `prod` in red after its description.
-- **Card row:** as Icons, with the frame in the first and last column and a band that fills the space between. The top edge has the command in bold and the count, the bottom edge the update and the keys. The frame is round with Nerd icons, square with Symbols, and `+`, `-` and `|` with ASCII. `hints = off` leaves a plain bottom edge.
+- **Plain row:** 3 spaces, icon, 2 spaces, name padded to the name column, 3 spaces, description. The band runs from the 2nd column to 2 columns before the edge. With Nerd icons its ends are round (`U+E0B6`, `U+E0B4`), otherwise square.
+- **No icons:** in both designs the icon and its 2 spaces go, so names start in the 4th column. A production row says `prod` in red after its description. The frame and the footer keys stay as `auto` picks them.
+- **Card row:** as Plain, with the frame in the first and last column and a band that fills the space between. The top edge has the command in bold and the count, the bottom edge the update and the keys. The frame is round with Nerd icons, square with Symbols, and `+`, `-` and `|` with ASCII. `hints = off` leaves a plain bottom edge.
 - **Names first:** the name column is the longest name in the whole list, scrolled out rows included, up to 40% of the list's width. It stays put while you scroll, and never shrinks while you type a word. A longer name is cut at the column, unless its row has no description. The selected row shows the whole name, with its description after it, muted.
 - **Description:** starts 3 columns after the name column and ends 3 columns before the edge. A cut description always ends in `…`, at every width. A row with fewer than 12 columns left shows its description only when it fits whole.
 - **Long names:** how a name is cut, at the column or at the row's edge. A path keeps its last folder whole and as many folders before it as fit, and loses its start: `~/Doc…/Projects/figxit`. A last folder that alone does not fit is cut in the middle. Other names end in `…`.
 - **When it opens:** only when at least one row adds something to the line. A fully typed command such as `exec zsh` or `git status`, whose only row would be the typed line, opens no list and no preview. Which rows show, and their order, follow `matching.md`.
 - **Icon and description:** the icon says what the row is. The description is the spec's description. A row without one shows none, since the icon already says `command`, `file`, `folder`, `subcommand` or `option`. Branches say `Branch`, `Remote branch` or `Current branch`, and the first `z` row says `Best match`. A complete command gets a `Run` row first, selected, so Enter runs the line (see `matching.md`).
-- **Group title:** the group name in uppercase, muted, a space, then a faint `─` rule to 3 columns before the edge, at every width. It starts over the icons (over the names in Plain). Titles are not selectable, the counter skips them, and they count against the height. A title goes away when filtering empties its group. When scrolling, the current group's title stays on top.
+- **Group title:** the group name in uppercase, muted, a space, then a faint `─` rule to 3 columns before the edge, at every width. It starts over the icons, or over the names with no icons. Titles are not selectable, the counter skips them, and they count against the height. A title goes away when filtering empties its group. When scrolling, the current group's title stays on top.
 - **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
 - **Footer:** the keys on the left, 3 spaces apart, keys in ink and actions muted, and the count on the right, muted. With `nerd` the keys are glyphs (`U+F0311` return, `U+F0312` tab) and the word `esc`, whose glyph is unreadable at one cell. With `unicode` and `ascii` they are words, because not every default font has arrows. When the full hints don't fit, only the keys show, and `enter insert` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone and other rows show only the count. The hints name the first key of each action from the `keys-*` settings. Down and Up need no hint; other keys for next and previous show as `<key> next   <key> previous`. An action with no key has no hint. When Enter inserts, only Enter shows, since Tab does the same.
 - **Badge:** the list has none. The settings screen shows the logo and `FIGXIT` in its title: the logo is a chevron and three bars, drawn as `❯≡` with Nerd icons, `›=` with Symbols and `>=` with ASCII, the chevron in the badge text color and the bars in the accent mixed 45% toward the theme background. In Ghostty and kitty it is a picture, 2 cells wide, sent with the kitty graphics protocol and shown through Unicode placeholder cells. Inside tmux this needs `allow-passthrough on` and a Ghostty or kitty client.
@@ -67,7 +67,7 @@ Card:
   - **Narrow:** the update outranks the hints. Full hints go first to the short form; then the update shortens to the box (Nerd only) and version (`v2.1.0`); then the hints go and the box and version stay. On a selected production row `enter insert` outranks the update.
   - **Source:** the engine reads `updates.json` again only when its modification time changes, and picks the update once per list open. Nothing touches the network while you type. With `hints = off` no update shows.
 - **Count:** `n/N` counts selectable rows only, so headers never change it. The 5th of 5 rows reads `5/5`. With nothing selected it shows `N`.
-- **Empty rows:** in Icons and Plain, one above the list, one between the list and the note or footer, and one below the footer only when there is a panel. When the terminal is too short to fit them and at least 3 list rows, they are left out. Card has none.
+- **Empty rows:** in Plain, one above the list, one between the list and the note or footer, and one below the footer only when there is a panel. When the terminal is too short to fit them and at least 3 list rows, they are left out. Card has none.
 - **Height:** up to max(8, 40% of the terminal rows), never more than rows - 4. A `rows` value in the config is a fixed cap that wins.
 
 ## States
@@ -77,15 +77,15 @@ Card:
 | Icon | muted, the dot faint | accent | red |
 | Name | ink | ink, always bold | red, bold when selected |
 | Description | muted | ink | muted, ink when selected |
-| Background | none, or the panel | band (none in Plain) | as its state |
+| Background | none, or the panel | band | as its state |
 
-With no band (an unknown background or 8 colors), Icons and Card mark the selected row with the caret in the 2nd column.
+With no band (an unknown background or 8 colors), a caret in the 2nd column marks the selected row: `❯` Nerd, `›` Symbols, `>` ASCII.
 
 Typed letters in a name are accent and bold, red and bold on production rows. On a folder name they keep the folder color and are bold and underlined, because the name is already colored and may already be bold. On a selected production row the footer says `enter insert`, and Enter inserts without running. The `[prod]`, `[production]`, `[danger]` or `[caution]` tag is hidden.
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `figxit setup` offers Auto, Nerd Font and Symbols, with the detected one preselected; ASCII is not offered, since only basic terminals need it. Picking Nerd Font with none found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight. The Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. The square corners `┌ ┐ └ ┘` and `│` of the Card frame come from the same fonts. Nerd glyphs for commands are all line icons from Material Design, one shape per meaning and none inside a circle: branch, commit, plus and search exist only as lines, so a solid shape next to them looks heavier. Files, folders and the `z` star are all solid, like the file type glyphs they are listed with.
+`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `icons = none` draws no row icons. `figxit setup` offers Nerd, Symbols and None, and shows the detected one until you pick; ASCII is not offered, since only basic terminals need it. Picking Nerd with no font found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight. The Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. The square corners `┌ ┐ └ ┘` and `│` of the Card frame come from the same fonts. Nerd glyphs for commands are all line icons from Material Design, one shape per meaning and none inside a circle: branch, commit, plus and search exist only as lines, so a solid shape next to them looks heavier. Files, folders and the `z` star are all solid, like the file type glyphs they are listed with.
 
 | Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |

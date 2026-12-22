@@ -107,6 +107,7 @@ function integrationRow(): Check {
 }
 
 export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), setting = settings().icons, basic = basicTerminal(process.env.TERM ?? "")): Check {
+  if (setting.value === "none") return [true, "icons", "none"];
   const set = iconSet(setting.value, basic, () => found);
   if (set === "nerd" && !found) return [false, "icons", "nerd · no Nerd Font found", fontCommand()];
   return [true, "icons", found ? set : `${set} · no Nerd Font found`];

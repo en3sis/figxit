@@ -104,7 +104,7 @@ class Screen {
   }
 }
 
-const LOOK: Look = { cols: 60, lines: 12, rows: 6, style: "icons", icons: "unicode", hints: true, palette: brand("true"), enter: "run" };
+const LOOK: Look = { cols: 60, lines: 12, rows: 6, style: "plain", icons: "unicode", hints: true, palette: brand("true"), enter: "run" };
 const ROWS: Row[] = [
   { label: "checkout", detail: "Switch branches", icon: "sf:arrow.triangle.branch" },
   { label: "commit", detail: "Record changes", icon: "sf:checkmark.circle.fill" },
@@ -274,6 +274,8 @@ describe("the inline list", () => {
       expect(look(80, 24, "xterm-256color", "", "", "", ["Apple_Terminal"], false, () => true).icons).toBe("nerd");
       expect(look(80, 24, "xterm-256color", "", "", "", [], true, () => true).icons).toBe("unicode");
       expect(look(80, 24, "linux", "", "", "", [], false, () => true).icons).toBe("ascii");
+      setSetting("icons", "none");
+      expect(look(80, 24, "xterm-ghostty")).toMatchObject({ icons: "nerd", bare: true });
       setSetting("icons", "unicode");
       expect(look(80, 24, "xterm-ghostty").icons).toBe("unicode");
     } finally {
@@ -287,7 +289,7 @@ describe("the inline list", () => {
     const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:info.circle.fill", "sf:bookmark.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
     const rows: Row[] = [...kinds.map((icon, at) => ({ label: `row${at}`, detail: "kind", icon })), { label: "~/a/very/long/path/that/does/not/fit/in/the/row/at/all/anymore/really", detail: "folder", icon: "sf:folder.fill" }];
     const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"] } as Look["keys"];
-    const drawn = (["icons", "plain", "card"] as const).flatMap((style) => [false, true].flatMap((moved) =>
+    const drawn = (["plain", "card"] as const).flatMap((style) => [false, true].flatMap((moved) =>
       [{ state: "available" as const, version: "2.1.0" }, undefined].map((update) =>
         frame(rows, 0, { index: 0, total: rows.length, update }, { ...LOOK, lines: 60, rows: 40, cols: 48, style, keys: moved ? { ...keys!, next: ["right"], previous: ["left"] } : keys }),
       ),
@@ -560,7 +562,7 @@ describe("the design", () => {
     });
   }
 
-  test("Icons: the icon, 2 spaces, the name column, 3 spaces, the description, with group titles and a rule to the edge", () => {
+  test("Plain: the icon, 2 spaces, the name column, 3 spaces, the description, with group titles and a rule to the edge", () => {
     const text = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }).map(strip);
     expect(text[0]!.trim()).toBe("");
     expect(text[1]).toMatch(/^   DEVELOP ─+   $/);
@@ -573,12 +575,16 @@ describe("the design", () => {
     expect(text.at(-1)!.trim()).toBe("");
   });
 
-  test("Plain: no icons and no band, a caret on the selected row, and prod after a production row", () => {
-    const lines = listOf(GROUPED, 1, { palette: LIGHT, cols: 80, style: "plain" });
+  test("with no icons, names start where the icons were, in both designs, and a production row says prod", () => {
+    const lines = listOf(GROUPED, 1, { palette: LIGHT, cols: 80, bare: true });
     const text = lines.map((line) => strip(line).trimEnd());
-    expect(text.slice(1, 7)).toEqual(["    DEVELOP " + "─".repeat(65), "    dev       Start the dev server", "  › test      Run the tests", "    lint      Check the code", "    DEPLOY " + "─".repeat(66), "    release   Publish a release  prod"]);
-    expect(lines.join("")).not.toContain(LIGHT.band);
+    expect(text.slice(1, 7)).toEqual(["   DEVELOP " + "─".repeat(66), "   dev       Start the dev server", "   test      Run the tests", "   lint      Check the code", "   DEPLOY " + "─".repeat(67), "   release   Publish a release  prod"]);
+    expect(lines[3]).toContain(`\x1b[${LIGHT.band}m`);
     expect(lines[6]).toContain(`\x1b[${LIGHT.danger}m  prod`);
+    const card = listOf(GROUPED, 1, { palette: LIGHT, cols: 80, bare: true, style: "card" }).map(strip);
+    expect(card[3]).toMatch(/^│  test      Run the tests +│$/);
+    expect(card[6]).toMatch(/^│  release   Publish a release  prod +│$/);
+    for (const line of card) expect(Bun.stringWidth(line)).toBe(80);
   });
 
   test("Card: a frame with the command and the count on top and the keys at the bottom, and a band inside the frame", () => {
@@ -600,7 +606,7 @@ describe("the design", () => {
   });
 
   test("on a wide terminal the list stops at 120 columns", () => {
-    for (const style of ["icons", "plain", "card"] as const) for (const line of listOf(GROUPED, 1, { palette: LIGHT, cols: 200, style }).map(strip)) if (line.trim()) expect(Bun.stringWidth(line)).toBe(120);
+    for (const style of ["plain", "card"] as const) for (const line of listOf(GROUPED, 1, { palette: LIGHT, cols: 200, style }).map(strip)) if (line.trim()) expect(Bun.stringWidth(line)).toBe(120);
   });
 
   test("a name past the column is cut, and the selected row shows it whole with its description after it", () => {

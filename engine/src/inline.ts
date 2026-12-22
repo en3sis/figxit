@@ -17,8 +17,9 @@ export interface Look {
   cols: number;
   lines: number;
   rows: number;
-  style: "icons" | "plain" | "card";
+  style: "plain" | "card";
   icons: "unicode" | "nerd" | "ascii";
+  bare?: boolean;
   hints: boolean;
   palette: Palette;
   enter: "run" | "insert";
@@ -154,8 +155,8 @@ const EDGE = 3;
 const GAP = 3;
 const DETAIL_MIN = 12;
 const COLUMN_SHARE = 0.4;
-const indentOf = (look: Look) => (look.style === "plain" ? 4 : 3);
-const leadOf = (look: Look) => (look.style === "plain" ? 4 : 6);
+const INDENT = 3;
+const leadOf = (look: Look) => (look.bare ? INDENT : INDENT + 3);
 
 export function badge(look: Pick<Look, "icons" | "palette"> & { graphics: Graphics }): [string, number] {
   const colors = look.palette;
@@ -261,13 +262,12 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const ascii = look.icons === "ascii";
   const caution = row.tint === CAUTION;
   const colors = look.palette;
-  const bare = look.style === "plain";
-  const band = selected && !bare ? colors.band : "";
+  const band = selected ? colors.band : "";
   const back = band || colors.panel;
-  const round = band.startsWith("48;") && look.style === "icons" && look.icons === "nerd";
+  const round = band.startsWith("48;") && look.style === "plain" && look.icons === "nerd";
   const caret = selected && !band ? seg(CARET[look.icons], join("1", colors.accent), colors.panel) : "";
   const lead = leadOf(look);
-  const note = bare && caution ? "  prod" : "";
+  const note = look.bare && caution ? "  prod" : "";
   const full = plain(row.detail ?? "");
   const describe = (nameWidth: number) => {
     const room = width - EDGE - lead - nameWidth - GAP - note.length;
@@ -284,29 +284,25 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const label = [...name].map((char, at) => seg(char, hits.has(at) ? hit : tone, back)).join("");
   const mark = glyph(row.icon, look.icons, row.label);
   const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : mark === OTHER[look.icons] ? colors.faint : colors.dim);
-  const start = bare
-    ? `${opened(look, 2)}${caret || seg(" ", "", back)}${seg(" ", "", back)}`
-    : `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${seg(mark, iconTone, back)}${seg("  ", "", back)}`;
+  const start = `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${look.bare ? "" : seg(mark, iconTone, back) + seg("  ", "", back)}`;
   const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected && !wide ? colors.text : colors.dim, back) : ""}`;
   const tail = detail ? seg(note, colors.danger, back) : "";
   const used = lead + nameWidth + (detail ? GAP + Bun.stringWidth(detail) + note.length : 0);
-  if (look.style === "card") return closed(text, used, look, width, back);
+  if (look.style === "card") return closed(text + tail, used, look, width, back);
   return closed(text + tail, used + (round ? 1 : 0), look, width, back, `${round ? seg("\ue0b4", asForeground(band), colors.panel) : ""}${seg(" ", "", colors.panel)}`);
 }
 
 function textLine(text: string, look: Look, width: number): string {
-  const indent = indentOf(look);
-  const shown = clip(plain(text), width - indent - EDGE, look.icons === "ascii");
-  return closed(`${opened(look, indent)}${seg(shown, look.palette.dim, look.palette.panel)}`, indent + Bun.stringWidth(shown), look, width, look.palette.panel);
+  const shown = clip(plain(text), width - INDENT - EDGE, look.icons === "ascii");
+  return closed(`${opened(look, INDENT)}${seg(shown, look.palette.dim, look.palette.panel)}`, INDENT + Bun.stringWidth(shown), look, width, look.palette.panel);
 }
 
 function headingText(row: Row, look: Look, width: number): string {
   const { dim, faint, panel } = look.palette;
-  const indent = indentOf(look);
-  const room = width - indent - EDGE;
+  const room = width - INDENT - EDGE;
   const title = clip(plain(row.label).toUpperCase(), room, look.icons === "ascii");
   const rule = FRAME[look.icons][4]!.repeat(Math.max(0, room - Bun.stringWidth(title) - 1));
-  return closed(`${opened(look, indent)}${seg(title, dim, panel)}${rule ? seg(` ${rule}`, faint, panel) : ""}`, indent + Bun.stringWidth(title) + (rule ? 1 + rule.length : 0), look, width, panel);
+  return closed(`${opened(look, INDENT)}${seg(title, dim, panel)}${rule ? seg(` ${rule}`, faint, panel) : ""}`, INDENT + Bun.stringWidth(title) + (rule ? 1 + rule.length : 0), look, width, panel);
 }
 
 type Part = [string, number];
@@ -359,12 +355,11 @@ function footerParts(look: Look, place: Place, caution: boolean, fits: (hints: n
 
 export function footer(look: Look, place: Place, caution: boolean, width: number): string {
   const colors = look.palette;
-  const indent = indentOf(look);
   const count = counter(place);
   const right = (mark: number) => (mark ? mark + 2 : 0) + count.length;
-  const { hints, mark } = footerParts(look, place, caution, (hints, mark) => indent + (hints ? hints + GAP : 0) + right(mark) <= width - EDGE);
-  const space = width - EDGE - indent - hints[1] - right(mark[1]);
-  const text = `${opened(look, indent)}${hints[0]}${seg(" ".repeat(Math.max(0, space)), "", colors.panel)}${mark[1] ? mark[0] + seg("  ", "", colors.panel) : ""}${seg(count, colors.dim, colors.panel)}`;
+  const { hints, mark } = footerParts(look, place, caution, (hints, mark) => INDENT + (hints ? hints + GAP : 0) + right(mark) <= width - EDGE);
+  const space = width - EDGE - INDENT - hints[1] - right(mark[1]);
+  const text = `${opened(look, INDENT)}${hints[0]}${seg(" ".repeat(Math.max(0, space)), "", colors.panel)}${mark[1] ? mark[0] + seg("  ", "", colors.panel) : ""}${seg(count, colors.dim, colors.panel)}`;
   return closed(text, width - EDGE, look, width, colors.panel);
 }
 
