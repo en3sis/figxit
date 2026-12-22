@@ -80,7 +80,8 @@ function saveKeys(action: Action, names: string[]): string | null {
   const value = names.join(",");
   if (value === DEFAULT_KEYS[action].join(",") || (action === "close" && value === "")) {
     const error = unsetSetting(key);
-    return error ? `! ${error}` : `${key} = ${value}`;
+    if (error) return `! ${error}`;
+    return settings()[key].source === "system" ? setValue(key, DEFAULT_KEYS[action].join(",")) : `${key} = ${value}`;
   }
   return setValue(key, value);
 }

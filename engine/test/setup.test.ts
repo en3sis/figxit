@@ -127,12 +127,13 @@ test("keys arrive split into moves, toggles and choices", () => {
 
 let work = "";
 let saved: Record<string, string | undefined> = {};
-const PINNED = ["FIGXIT_CONFIG", "TERM_PROGRAM", "TMUX", "SSH_CONNECTION", "SSH_TTY"];
+const PINNED = ["FIGXIT_CONFIG", "FIGXIT_SYSTEM_CONFIG", "TERM_PROGRAM", "TMUX", "SSH_CONNECTION", "SSH_TTY"];
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "figxit-setup-"));
   saved = Object.fromEntries(PINNED.map((name) => [name, process.env[name]]));
   process.env.FIGXIT_CONFIG = join(work, "config");
+  process.env.FIGXIT_SYSTEM_CONFIG = join(work, "system");
   delete process.env.TERM_PROGRAM;
   delete process.env.TMUX;
   delete process.env.SSH_CONNECTION;
@@ -345,6 +346,14 @@ test("Keys lists the keys of each list action, adds a key no other action uses, 
   expect(listed.last()).toMatch(/Close\s+Esc\s+Closes the list/);
 });
 
+test("putting a list key back to its default wins over the system config", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  writeFileSync(join(work, "system"), "keys-next = tab\n");
+  writeFileSync(join(work, "config"), "keys-next = down,ctrl-j\n");
+  await setup([], deps(), keys("down", "down", "enter", "enter", "down", "delete", "cancel", "cancel").io);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("keys-next = down\n");
+});
+
 test("Never record opens a list of patterns that says what each one skips, to add, edit and remove", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const history = ["down", "down", "down", "enter", "down", "enter"];
@@ -400,6 +409,19 @@ test("with IDE-style, a helper that does not start shows as a thing to fix on it
   expect(typed.screen()).toContain("1 thing to fix");
   expect(typed.last()).toContain("Settings › IDE-style");
   expect(typed.last()).toContain("Editor terminals");
+});
+
+test("turning on Zed terminals in the settings tells the helper once the screen closes", async () => {
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  writeFileSync(join(work, "config"), "ui = ide\n");
+  let applied = 0;
+  const found = { ...deps(), accessAllowed: async () => true, applyInput: async () => (applied++, 0) };
+  const typed = keys("up", "enter", "up", "right", "cancel", "cancel");
+  expect(await setup([], found, typed.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = ide\nzed-terminals = on\n");
+  expect(applied).toBe(1);
+  await setup([], found, keys("up", "enter", "cancel", "cancel").io);
+  expect(applied).toBe(1);
 });
 
 test("--icons applies at once without the settings screen", async () => {
