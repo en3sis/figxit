@@ -112,12 +112,8 @@ enum PopupTheme: String, CaseIterable {
         Config.value("popup-theme").flatMap(PopupTheme.init(rawValue:)) ?? .system
     }
 
-    var tint: NSColor? {
-        switch self {
-        case .system: return nil
-        case .light: return NSColor(white: 1, alpha: 0.6)
-        case .dark: return NSColor(white: 0.08, alpha: 0.6)
-        }
+    static let tint = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0.08, alpha: 0.25) : NSColor(white: 1, alpha: 0.12)
     }
 
     var appearance: NSAppearance? {
@@ -400,6 +396,7 @@ final class PopupController {
         list.autoresizingMask = [.width, .height]
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
+            glass.style = .clear
             glass.cornerRadius = 12
             glass.contentView = list
             panel.contentView = glass
@@ -513,7 +510,7 @@ final class PopupController {
     private func applyTheme(_ theme: PopupTheme) {
         panel.appearance = theme.appearance
         if #available(macOS 26.0, *), let glass = glass as? NSGlassEffectView {
-            glass.tintColor = theme.tint
+            glass.tintColor = PopupTheme.tint
         }
         guard let fallback = fallback else { return }
         fallback.effectiveAppearance.performAsCurrentDrawingAppearance {

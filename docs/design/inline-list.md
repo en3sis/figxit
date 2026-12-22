@@ -140,6 +140,7 @@ Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote
 The floating list shows the same rows, icons and groups, drawn by the helper (`helper/`, `helper-linux/`).
 
 - Names start in one column and descriptions in a second one, 16 pt after the longest name in the whole list, up to 45% of the row. The engine sends that name with every list, so the column stays put while you scroll and type a word.
+- **Background:** on macOS 26 and later, the system's clear glass with a light tint, 12% white in light mode and 25% near black in dark mode, so text stays readable over the terminal. Earlier macOS uses the system menu background.
 - **Gap:** 6 pt between the line you type and the list, above or below.
 - **Height:** the same `rows` setting. `auto` is up to half the terminal and at least 8 rows, section titles included. The list opens under the cursor while 8 rows fit there, else on the side with more room, and never passes that side. A number is a fixed height, which may pass half the terminal but not the screen.
 - Names come first: a cut name loses its middle, never its start or end. A name wider than its column is cut there, unless its row has no description. The selected row shows it whole, with its description after it, fainter. A description always ends in `…` when cut, and a row with fewer than 80 pt left shows it only when it fits whole.
