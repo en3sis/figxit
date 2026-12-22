@@ -14,10 +14,11 @@ import { ENGINE_ERROR, ENGINE_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHE
 import { announce, noteCrash } from "./notices";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP, type HerdrTarget, type TmuxTarget } from "./protocol";
-import { chooseUi, hintsFrom, look, updateMark, type Hints } from "./ui";
+import { chooseUi, hintsFrom, look, type Hints } from "./ui";
+import { updateMark } from "./update-mark";
 import { check, install, readState, startAutoUpdate, stateFile, type UpdateState } from "./update";
 import { reachable, writer, type Writer } from "./socket";
-import type { Candidate } from "./sources";
+import type { Candidate } from "./row";
 import { suggest, type Suggestion } from "./suggest";
 import { commandWords, scan } from "./tokenize";
 import { CAUTION } from "./verbs";

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { addExtra, downloadable } from "./extras";
 import { ENGINE_SOCK } from "./paths";
-import type { Candidate } from "./sources";
+import type { Candidate } from "./row";
 
 const PROMPTS = join(dirname(ENGINE_SOCK), "extra-prompts");
 const PROMPT_LIMIT = 5;

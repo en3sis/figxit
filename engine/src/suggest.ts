@@ -8,7 +8,9 @@ import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, t
 import type { History, TokenStat } from "./history";
 import { fold, matchScore, OTHER_CASE, SUBSTRING } from "./match";
 import { secretCheck } from "./secret-args";
-import { projectCandidates, repoRoot, type Candidate } from "./sources";
+import { repoRoot } from "./repo";
+import type { Candidate } from "./row";
+import { projectCandidates } from "./sources";
 import { argumentIcon, commandIcon, emit, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";

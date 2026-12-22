@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as say from "./say";
 import { version } from "../package.json";
-import { configCommand } from "./config";
+import { configCommand } from "./config-command";
 import { doctor } from "./doctor";
 import { importOnce } from "./history/command";
 import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
@@ -102,7 +102,7 @@ switch (command) {
   case "extras":
     process.exit(await extrasCommand(process.argv.slice(3)));
   case "update":
-    process.exit(await (await import("./update")).update(process.argv.slice(3)));
+    process.exit(await (await import("./update-command")).update(process.argv.slice(3)));
   case "changelog":
     process.exit((await import("./changelog")).changelog(process.argv.slice(3)));
   case "uninstall":

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { ICONS } from "./brands";
 import { resolveCommand } from "./paths";
-import type { Candidate } from "./sources";
+import type { Candidate } from "./row";
 import type { Spec } from "./specs";
 import { scan } from "./tokenize";
 

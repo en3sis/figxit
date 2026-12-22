@@ -1315,10 +1315,10 @@ describe("the repository around a folder", () => {
     const home = join(dir, "home");
     mkdirSync(join(home, "a/b"), { recursive: true });
     mkdirSync(join(home, "c"));
-    const sources = join(import.meta.dir, "../src/sources");
+    const repo = join(import.meta.dir, "../src/repo");
     const code = `
 import { mkdirSync } from "node:fs";
-import { repoRoot } from ${JSON.stringify(sources)};
+import { repoRoot } from ${JSON.stringify(repo)};
 const cwd = ${JSON.stringify(join(home, "a/b"))};
 const seen = [repoRoot(cwd, 1000)];
 mkdirSync(${JSON.stringify(join(home, "a/.git"))});

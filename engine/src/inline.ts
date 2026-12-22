@@ -2,6 +2,7 @@ import { type Action, DEFAULT_KEYS, type KeyTable } from "./keys";
 import { pictureLogo, type Graphics } from "./logo";
 import { asForeground, fileColor, type Palette } from "./palette";
 import FILETYPES from "./filetypes.json";
+import { typedAt } from "./row";
 import { CAUTION } from "./verbs";
 
 export interface Row {
@@ -220,28 +221,6 @@ function airy(look: Look): boolean {
 export function capacity(look: Look): number {
   if (look.lines < 4 || look.cols < 20) return 0;
   return Math.max(0, Math.min(look.rows, look.lines - 4, look.lines - 2 - chromeOf(look, airy(look))));
-}
-
-export function typedAt(label: string, typed: string | undefined): Set<number> {
-  const found = new Set<number>();
-  if (!typed) return found;
-  const chars = [...label.toLowerCase()];
-  const want = [...typed.toLowerCase()];
-  const text = chars.join("");
-  const start = text.indexOf(want.join(""));
-  if (start >= 0) {
-    const from = [...text.slice(0, start)].length;
-    for (let at = 0; at < want.length; at++) found.add(from + at);
-    return found;
-  }
-  let next = 0;
-  for (let at = 0; at < chars.length && next < want.length; at++) {
-    if (chars[at] === want[next]) {
-      found.add(at);
-      next++;
-    }
-  }
-  return next === want.length ? found : new Set();
 }
 
 function closed(text: string, used: number, look: Look, width: number, back: string, cap = ""): string {

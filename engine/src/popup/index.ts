@@ -1,10 +1,10 @@
 import type { HerdrTarget, TmuxTarget } from "../protocol";
 import { SEP } from "../protocol";
 import type { Writer } from "../socket";
-import type { Candidate } from "../sources";
+import type { Candidate } from "../row";
 import { herdrGrid, padReady, placeInPane, tmuxOrigin, tmuxPlace, type Grid, type Origin } from "./geometry";
 import { Helper } from "./helper";
-import { typedAt } from "../inline";
+import { typedAt } from "../row";
 
 export { padReady, parseShell, termPad, tmuxQuery, type Grid, type Origin } from "./geometry";
 

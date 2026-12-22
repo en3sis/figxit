@@ -6,7 +6,7 @@ import { FIGXIT_ICONS, FIGXIT_SPECS, installedSpec, PATCHES } from "./figxit";
 import { extraSource } from "./extras";
 import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
-import type { Candidate } from "./sources";
+import type { Candidate } from "./row";
 import { verbIcon } from "./verbs";
 
 export type Spec = Record<string, any>;

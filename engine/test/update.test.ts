@@ -2,9 +2,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, missingHelper, newer, readState, releaseBases, updateDetail, upgradeCommand, whatChanged } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, missingHelper, newer, readState, releaseBases, updateDetail, upgradeCommand } from "../src/update";
+import { whatChanged } from "../src/update-command";
 import { linkedRoot, replaced } from "../src/paths";
-import { updateMark } from "../src/ui";
+import { updateMark } from "../src/update-mark";
 import { figxit } from "../src/figxit/figxit";
 
 describe("update", () => {

@@ -3,10 +3,12 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, capacity, fit, footer, frame, glyph, grouped, longestName, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, capacity, fit, footer, frame, glyph, grouped, longestName, preview, previewStyle, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
-import { chooseUi, hintsFrom, look, updateMark } from "../src/ui";
+import { chooseUi, hintsFrom, look } from "../src/ui";
+import { updateMark } from "../src/update-mark";
 import { parseConfig, setSetting } from "../src/config";
+import { typedAt } from "../src/row";
 import { parseMakefile } from "../src/sources";
 import { CAUTION } from "../src/verbs";
 

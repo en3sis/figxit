@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Candidate } from "../src/sources";
+import type { Candidate } from "../src/row";
 import { history, now, project, root, work } from "./fixture";
 
 const { suggest } = await import("../src/suggest");

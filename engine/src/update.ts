@@ -1,8 +1,6 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
-import * as say from "./say";
 import { settings } from "./config";
 import { CHANGELOG_SEEN, ENGINE_SOCK, ownRoot, selfPath } from "./paths";
 
@@ -53,7 +51,7 @@ export function offered(latest: string, current = version): boolean {
   return newer(latest, current) && (prerelease(current) || !prerelease(latest));
 }
 
-async function download(url: string): Promise<string> {
+export async function download(url: string): Promise<string> {
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`could not download ${url} (${response.status})`);
   return response.text();
@@ -124,7 +122,7 @@ export function readState(file = stateFile()): UpdateState {
   }
 }
 
-function writeState(state: UpdateState, file = stateFile()) {
+export function writeState(state: UpdateState, file = stateFile()) {
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(state));
@@ -183,7 +181,7 @@ function sha256(data: string | Uint8Array): string {
   return new Bun.CryptoHasher("sha256").update(data).digest("hex");
 }
 
-function listed(sums: string, data: string | Uint8Array, name: string): boolean {
+export function listed(sums: string, data: string | Uint8Array, name: string): boolean {
   return sums.split("\n").includes(`${sha256(data)}  ${name}`);
 }
 
@@ -193,49 +191,4 @@ export function keepSeen(current = version, file = CHANGELOG_SEEN) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, current);
   } catch {}
-}
-
-export function whatChanged(): string {
-  return `See what changed. Run ${say.command("figxit changelog")}`;
-}
-
-export async function update(args: string[]): Promise<number> {
-  const kind = install();
-  try {
-    const found = await availableUpdate(releaseBases());
-    if (args.includes("--check")) {
-      if (found && !(args.includes("--scheduled") && settings().updates.value === "off")) console.log(found.version);
-      return 0;
-    }
-    const repair = found || kind !== "own" ? null : await missingHelper(releaseBases());
-    const release = found ?? repair;
-    if (!release) {
-      console.log(`Figxit v${version} is up to date`);
-      return 0;
-    }
-    const { version: latest, base } = release;
-    if (kind !== "own") {
-      console.log(`Figxit v${latest} is out. Run ${say.command(upgradeCommand(kind))}`);
-      return 0;
-    }
-    keepSeen();
-    console.log(repair ? `Installing Figxit v${version} again, to add IDE-style` : `Updating Figxit v${version} to v${latest}`);
-    const [script, sums] = await Promise.all([download(`${base}/get.sh`), download(`${base}/SHA256SUMS`)]);
-    if (!listed(sums, script, "get.sh")) throw new Error("get.sh does not match SHA256SUMS");
-    const dir = mkdtempSync(join(tmpdir(), "figxit-update-"));
-    try {
-      writeFileSync(join(dir, "get.sh"), script);
-      const quiet = args.includes("--background");
-      const run = Bun.spawn(["sh", join(dir, "get.sh")], { stdio: [quiet ? "ignore" : "inherit", "inherit", "inherit"], env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_UPDATING: "1" } });
-      const code = await run.exited;
-      if (code === 0 && quiet) writeState({ ...readState(), updated: latest, updatedAt: Date.now() });
-      if (code === 0 && !quiet && !repair) console.log(whatChanged());
-      return code;
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  } catch (error) {
-    say.fail("figxit update", error instanceof Error ? error.message : String(error));
-    return 1;
-  }
 }

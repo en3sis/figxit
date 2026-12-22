@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { configCommand } from "../src/config";
+import { configCommand } from "../src/config-command";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 

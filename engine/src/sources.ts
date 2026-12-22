@@ -1,25 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { ICONS } from "./brands";
+import type { Candidate } from "./row";
 import { CAUTION, cautious, verbIcon } from "./verbs";
-
-export interface Candidate {
-  label: string;
-  detail: string;
-  score: number;
-  icon?: string;
-  tint?: string;
-  insert?: string;
-  aliases?: string[];
-  pick?: boolean;
-  hold?: boolean;
-  run?: boolean;
-  likely?: boolean;
-  matched?: boolean;
-  download?: string;
-  group?: string;
-}
 
 interface SourceResult {
   candidates: Candidate[];
@@ -36,12 +19,10 @@ const MAX_DETAIL = 240;
 const MAKE_ELSEWHERE = /^(-C|-f|--directory|--file|--makefile)/;
 const MAKE_VALUE = /^-[jlokIW]$/;
 const CAUTION_TAG = /^\[(prod|production|danger|caution)\]\s*/i;
-const ROOT_MISS_MS = 5000;
 const SCRIPT_RUNNERS: Record<string, number[]> = { npm: [2], pnpm: [1, 2], yarn: [1, 2], bun: [1, 2] };
 
 const fileCache = new Map<string, { mtime: number; value: Candidate[] }>();
 const makeCache = new Map<string, { files: Map<string, number>; value: Candidate[] }>();
-const rootCache = new Map<string, { root: string | null; at: number }>();
 
 function cached(path: string, build: (text: string) => Candidate[]): Candidate[] {
   try {
@@ -154,25 +135,6 @@ export function parseScripts(text: string): Candidate[] {
   } catch {
     return [];
   }
-}
-
-export function repoRoot(cwd: string, now = Date.now()): string | null {
-  const hit = rootCache.get(cwd);
-  if (hit && (hit.root !== null || now - hit.at < ROOT_MISS_MS)) return hit.root;
-  const top = dirname(homedir());
-  let dir = cwd;
-  let root: string | null = null;
-  while (dir !== top) {
-    if (existsSync(join(dir, ".git"))) {
-      root = dir;
-      break;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  rootCache.set(cwd, { root, at: now });
-  return root;
 }
 
 export function projectCandidates(words: string[], prefix: string, cwd: string): SourceResult {

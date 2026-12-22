@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { repoRoot } from "../sources";
+import { repoRoot } from "../repo";
 import { historySegments } from "../tokenize";
 import { importAll, type Imported } from "./import";
 import { ignoreList, storable } from "./secrets";

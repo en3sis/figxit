@@ -1,8 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import * as say from "./say";
-import { fontHint, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { ACTIONS, type Action, clash, DEFAULT_KEYS, keyProblem, type KeyTable, keyTable, validKeys } from "./keys";
 import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
@@ -34,15 +32,6 @@ export const SETTINGS = {
 
 export type Key = keyof typeof SETTINGS;
 
-const GROUPS: Record<string, Key[]> = {
-  Look: ["ui", "look", "icons", "theme", "panel", "hints", "preview", "rows"],
-  Keys: ["enter", "keys-next", "keys-previous", "keys-insert", "keys-run", "keys-close"],
-  History: ["history", "history-ignore"],
-  Files: ["files-first", "folders-first"],
-  Updates: ["updates"],
-  "IDE-style": ["popup-theme", "compact", "editor-terminals", "zed-terminals"],
-};
-
 const COMMANDS = /^\s*([\w.+@-]+\s*(,\s*[\w.+@-]+\s*)*)?$/;
 
 export function commandList(value: string): string[] {
@@ -59,7 +48,7 @@ export function userConfig(): string {
   return process.env.FIGXIT_CONFIG ?? join(configDir(), "config");
 }
 
-function systemConfig(): string {
+export function systemConfig(): string {
   return process.env.FIGXIT_SYSTEM_CONFIG ?? "/etc/figxit/config";
 }
 
@@ -101,7 +90,7 @@ export function uiName(value: string): string {
   return value === "popup" ? "ide" : value;
 }
 
-function isKey(key: string): key is Key {
+export function isKey(key: string): key is Key {
   return Object.hasOwn(SETTINGS, key);
 }
 
@@ -126,7 +115,7 @@ export function parseConfig(text: string): Partial<Record<Key, string>> {
   return found;
 }
 
-function invalidLines(text: string): string[] {
+export function invalidLines(text: string): string[] {
   return text.split("\n").flatMap((raw, at) => {
     const match = /^([a-z-]+)\s*=\s*(.*)$/.exec(raw.replace(/#.*/, "").trim());
     if (!match || !isKey(match[1]!) || valid(match[1], match[2]!.trim())) return [];
@@ -181,10 +170,6 @@ export function sourceText(setting: Setting): string {
   return "default";
 }
 
-function shownValue(key: Key, value: string): string {
-  return key === "ui" && value === "ide" ? "ide (IDE-style)" : value;
-}
-
 export function setSetting(key: Key, given: string): string | null {
   const value = key === "ui" ? uiName(given) : given;
   if (!valid(key, value)) {
@@ -228,45 +213,4 @@ export function unsetSetting(key: Key): string | null {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : `can't write ${path}: ${(error as Error).message}`;
   }
-}
-
-export function configCommand(args: string[], nerdFont = () => nerdAvailable(shellTerminals(), overSsh())): number {
-  const [action, key, value] = args;
-  const all = settings();
-  if (action === undefined || action === "list") {
-    const lines = (Object.keys(SETTINGS) as Key[]).map((name): [string, string, string] => [name, shownValue(name, all[name].value) || "none", sourceText(all[name])]);
-    if (process.stdout.isTTY) say.groupedTable(lines, GROUPS);
-    else say.table(lines);
-    for (const path of [systemConfig(), userConfig()]) {
-      let text = "";
-      try {
-        text = readFileSync(path, "utf8");
-      } catch {}
-      for (const problem of invalidLines(text)) say.fail("figxit config", `${tilde(path)}: ${problem}`);
-    }
-    return 0;
-  }
-  if ((action === "get" || action === "set") && (key === undefined || !isKey(key))) {
-    const keys = Object.keys(SETTINGS).join(", ");
-    say.fail("figxit config", key === undefined ? `missing key. Keys: ${keys}` : `unknown key ${key}. Keys: ${keys}`);
-    return 2;
-  }
-  if (action === "get") {
-    console.log(all[key as Key].value);
-    return 0;
-  }
-  if (action === "set" && value !== undefined) {
-    const error = setSetting(key as Key, value);
-    if (error) say.fail("figxit config", error);
-    else if (key === "icons" && value === "nerd" && !nerdFont()) say.problem(...fontHint());
-    else if (key!.startsWith("keys-")) say.done("New shells use these keys");
-    return error ? (valid(key as Key, value) && !key!.startsWith("keys-") ? 1 : 2) : 0;
-  }
-  const usage = "Usage:  figxit config [list | get <key> | set <key> <value>]";
-  if (action === "--help" || action === "-h") {
-    console.log(usage);
-    return 0;
-  }
-  console.error(usage);
-  return 2;
 }
