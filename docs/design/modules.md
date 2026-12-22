@@ -1,8 +1,8 @@
 # Engine modules
 
-Status: proposed. The code does not follow this yet.
+Status: every import follows the table below, and `engine/test/modules.test.ts` checks it. The files are not in module folders yet (step 3).
 
-`engine/src` becomes one folder per module. A module has one job, and a table says which modules it may import. A test fails when an import breaks the table.
+`engine/src` is split into modules, and each will get its own folder. A module has one job, and a table says which modules it may import. A test fails when an import breaks the table.
 
 This changes where code lives, not what it does: the CLI, config keys, socket protocol, look and ranking stay as they are.
 
@@ -42,49 +42,49 @@ Type imports count like any other import. Files inside one module import each ot
 
 | Module | Files |
 |---|---|
-| `core` | `paths`, `libc`, `socket`, `protocol`, `keys`, `config`, `tokenize`, new `repo` |
-| `rows` | `brands`, `verbs`, new `row` |
+| `core` | `paths`, `libc`, `socket`, `protocol`, `keys`, `config`, `tokenize`, `repo` |
+| `rows` | `brands`, `verbs`, `row` |
 | `specs` | `specs`, `versioned`, `generators`, `extras`, `figxit/` |
 | `history` | `history/index`, `store`, `import`, `secrets` |
 | `completion` | `suggest`, `match`, `secret-args`, `sources`, `aliases` |
 | `render` | `inline`, `palette`, `logo`, `fonts`, `ui`, `themes/` |
 | `popup` | `popup/` as it is |
-| `updates` | `update`, without the command |
-| `daemon` | `daemon`, `notices`, `downloads` |
+| `updates` | `update` |
+| `daemon` | `daemon`, `notices`, `downloads`, `update-mark` |
 | `bridge` | `bridge` |
-| `cli` | `say`, `screen`, `prompt`, `menu`, `setup`, `shells`, `lifecycle`, `doctor`, `uninstall`, `migrate`, `changelog`, `history/command`, `history/browse`, and the config and update commands |
+| `cli` | `say`, `screen`, `prompt`, `menu`, `setup`, `shells`, `lifecycle`, `doctor`, `uninstall`, `migrate`, `changelog`, `config-command`, `update-command`, `history/command`, `history/browse` |
 
 JSON and theme files go with the file that reads them.
 
 There are no `index.ts` files that only re-export. Other modules import the file they need, so a search for a name finds its one home. `history` and `popup` keep the `index.ts` they have.
 
-## Code to move first
+## Code that moved first
 
-These imports break the table today. Each is a small move, and with them done every import between the files above fits it.
+These moves made every import fit the table (step 1).
 
-| Move | From | To | Breaks |
+| Moved | From | To | What it broke |
 |---|---|---|---|
-| `configCommand` | `config.ts` | `cli` | settings importing message printing and fonts |
-| `update` and `whatChanged` | `update.ts` | `cli` | the updater importing message printing |
-| `updateMark` | `ui.ts` | `daemon` | drawing importing the updater |
-| `repoRoot` | `sources.ts` | `core` | history importing completion |
-| `Candidate` | `sources.ts` | `rows` | specs importing completion |
-| `typedAt` | `inline.ts` | `rows` | the popup importing the inline list |
+| `configCommand` | `config.ts` | `config-command.ts` | settings importing message printing and fonts |
+| `update` and `whatChanged` | `update.ts` | `update-command.ts` | the updater importing message printing |
+| `updateMark` | `ui.ts` | `update-mark.ts` | drawing importing the updater |
+| `repoRoot` | `sources.ts` | `repo.ts` | history importing completion |
+| `Candidate` | `sources.ts` | `row.ts` | specs importing completion |
+| `typedAt` | `inline.ts` | `row.ts` | the popup importing the inline list |
 
-The first three also end the import loop between `config`, `say`, `ui` and `update`.
+The first three also ended the import loop between `config`, `say`, `ui` and `update`.
 
 `menu` and `setup` import each other. Both are in `cli`, so the table allows it.
 
 ## The test
 
-`engine/test/modules.test.ts` reads the imports of every file in `engine/src`, `await import(…)` included, and fails with the file, the import and the rule it breaks. The table of allowed imports lives in that test. A new folder under `engine/src` fails until it has a row there.
+`engine/test/modules.test.ts` reads the imports of every file in `engine/src`, `await import(…)` included, and fails with the file and the import that break the table. The test holds its own copy of the table, so change both together. A new file under `engine/src` fails until it belongs to a module there.
 
 ## Order of work
 
 Each step is its own commit, passes the type-check and the tests it touches, and can be the last one.
 
-1. Make the six moves, with the files where they are.
-2. Add the test. Until step 4 it maps each file to its module by name.
+1. Done: the six moves, with the files where they are.
+2. Done: the test. Until step 4 it maps each file to its module by name.
 3. Move files, one module per commit: `core` and `rows`, then `specs`, `history`, `completion`, `render`, `updates`, `daemon`, `bridge`, `cli`. Use `git mv`, so history follows the file, and update the file table in `AGENTS.md` in the same commit.
 4. Make the test read the module from the folder.
 5. Run the full test suite, `make smoke`, `make outside` and `make outside-linux`.

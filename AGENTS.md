@@ -77,8 +77,8 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/doctor.ts` | `figxit status`: what is running and in use. `figxit doctor` still works |
 | `engine/src/screen.ts` | What the settings and history screens share: title, footer, scrolling, colors |
 | `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit config` in a terminal, and `figxit setup`, the installer's name for it: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
-| `engine/src/config.ts` | Config keys, files, `figxit config` |
-| `engine/src/update.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
+| `engine/src/config.ts`, `config-command.ts` | Config keys and files, and `figxit config` |
+| `engine/src/update.ts`, `update-command.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
 | `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |
 | `CHANGELOG.md`, `engine/src/changelog.ts` | What changed per version, newest first. Built into the engine for `figxit changelog`, and rendered to the site's `changelog.html` |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
@@ -88,12 +88,13 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/downloads.ts` | The row that offers and downloads an extra spec |
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
+| `engine/src/row.ts`, `repo.ts` | What a row holds, and finding the repository of a folder |
 | `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `aliases.ts`, `match.ts`, `secret-args.ts` | Completion: parsing, specs, generators, ranking, matching, and leaving secrets out |
 | `engine/src/history/` | The history store, import, secret filter, ranking index, and `figxit history` with its screen (`browse.ts`) |
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
 | `docs/design/matching.md` | Which rows match what you typed, their order, and the list on a complete command |
-| `docs/design/modules.md` | Proposed split of `engine/src` into modules, and what each may import |
+| `docs/design/modules.md` | The modules of `engine/src` and what each may import. `engine/test/modules.test.ts` checks it |
 | `engine/src/popup/` | IDE-style only: `index.ts` (the one entry the daemon imports: placing and showing the popup), `geometry.ts` (tmux, herdr, terminal reports), `helper.ts` (the helper client), `launch.ts` (launching the helper). The helper never starts an engine: `figxit start` and the shell do |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
 | `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
