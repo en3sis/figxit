@@ -143,7 +143,7 @@ The floating list shows the same rows, icons and groups, drawn by the helper (`h
 - Names come first: a cut name loses its middle, never its start or end. A name wider than its column is cut there, unless its row has no description. The selected row shows it whole, with its description after it, fainter. A description always ends in `…` when cut, and a row with fewer than 80 pt left shows it only when it fits whole.
 - Typed letters are bold, in the accent color, or in the text color when the accent is too light to read. On the selected row they are only bold.
 - 8 rows show at once. With more, a footer shows the position, `2/40`, or the count when nothing is selected. A note shares that footer.
-- An icon sits on a gray tile, or on its tool's own color, as with docker. Git, branches and remotes are gray, since git's orange reads as the red of a production row.
+- A tool's own row has its logo on its own color, as `git`, `npm` and `docker`. Commands, branches and values under it are on gray tiles, so a red one there means production.
 - The selected row uses the system accent. Its text is white, or black on a light accent.
 - Colors come from the desktop: macOS materials and accent, the KDE color scheme, the Omarchy theme, or GNOME's own colors with its accent.
 - The list fades in over 80 ms. Moving the selection and closing are immediate.

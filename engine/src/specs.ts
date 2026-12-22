@@ -59,6 +59,10 @@ export function commandIcon(command: string | undefined): Icon | null {
   return brandIcon(command);
 }
 
+export function argumentIcon(command: string | undefined): Icon {
+  return { icon: (commandIcon(command) ?? ICONS.command).icon, tint: ICONS.command.tint };
+}
+
 export function registerSpec(name: string, spec: Spec | null) {
   modules.set(name, Promise.resolve(fixSpec(name, spec)));
 }
@@ -355,7 +359,7 @@ function optionCandidate(option: Spec, prefix: string): Candidate | null {
 
 export function emit(position: Position, prefix: string): Emitted {
   const out: Emitted = { statics: [], generators: [], templates: new Set() };
-  const brand = commandIcon(position.command) ?? ICONS.command;
+  const brand = argumentIcon(position.command);
   const push = (candidate: Candidate | null) => {
     if (candidate) out.statics.push(candidate);
   };

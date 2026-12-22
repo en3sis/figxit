@@ -2971,9 +2971,19 @@ describe("Omarchy", () => {
   });
 });
 
-test("git, branches and remotes have gray tiles, since red marks production", () => {
+test("a tool keeps its own color, and the rows under it are gray, since red marks production", async () => {
   const gray = ICONS.command.tint;
-  expect([brandIcon("git"), ICONS.branch, ICONS.remote, ICONS.current].map((icon) => icon?.tint)).toEqual([gray, gray, gray, gray]);
+  expect(brandIcon("git")!.tint).toBe("F03C2E");
+  expect([ICONS.branch, ICONS.remote, ICONS.current].map((icon) => icon.tint)).toEqual([gray, gray, gray]);
+  const used = historyOf([["rails frobnicate", "/p"]]);
+  expect((await suggest("rails frob", 10, "/p", used, NOW))?.items[0]).toMatchObject({ label: "frobnicate", icon: "brand:rubyonrails", tint: gray });
+});
+
+test("figxit config set ui offers only its two values, not one from history that no longer exists", async () => {
+  const used = historyOf([["figxit config set ui popup", "/p"], ["figxit config set rows 9", "/p"]]);
+  const labels = async (line: string) => ((await suggest(line, line.length, "/p", used, NOW))?.items ?? []).map((item) => item.label);
+  expect((await labels("figxit config set ui ")).sort()).toEqual(["ide", "inline"]);
+  expect(await labels("figxit config set rows ")).toEqual(["9"]);
 });
 
 test("a git alias shows the icon of the command it stands for", () => {

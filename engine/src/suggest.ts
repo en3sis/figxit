@@ -7,7 +7,7 @@ import { installedPrograms } from "./figxit";
 import { escapePath, fileCandidates, lookup, pathExists, queryHead, shellPath, type GenContext, type Lookup } from "./generators";
 import type { History, TokenStat } from "./history";
 import { projectCandidates, repoRoot, type Candidate } from "./sources";
-import { commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
+import { argumentIcon, commandIcon, emit, findOption, loadSpec, locate, nodes, toCandidate, type Emitted, type Spec } from "./specs";
 import { commandWords, keyword, RESERVED, scan } from "./tokenize";
 import { CAUTION, cautious } from "./verbs";
 
@@ -146,7 +146,7 @@ function iconFor(label: string, depth: number, command: string | undefined): Ico
   if (depth === 0) return commandIcon(label) ?? (label === "make" ? ICONS.target : ICONS.command);
   if (label.startsWith("-")) return ICONS.flag;
   if (pathLike(label)) return label.endsWith("/") ? ICONS.folder : ICONS.file;
-  return commandIcon(command) ?? ICONS.command;
+  return argumentIcon(command);
 }
 
 
@@ -349,7 +349,7 @@ async function complete(
   if (stale()) return EMPTY;
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
-  const brand = commandIcon(command) ?? ICONS.command;
+  const brand = argumentIcon(command);
   const takesHost = position !== null && !position.optionArg && /host/i.test(String(position.arg?.name ?? ""));
   const secret = secretCheck(words[depth - 1], position?.path ?? (spec ? [spec] : []), command);
 
@@ -368,7 +368,7 @@ async function complete(
     }
   }
 
-  const assemble = (dynamic: { item: unknown; head: string; filtered: boolean }[]): Suggestion | null => {
+  const assemble = (dynamic: { item: unknown; head: string; filtered: boolean }[], complete: boolean): Suggestion | null => {
     const merged = new Map<string, Candidate>();
     const add = (candidate: Candidate | null) => {
       if (!candidate) return;
@@ -425,8 +425,9 @@ async function complete(
 
     const hostRow = takesHost ? { ...ICONS.host, detail: [...merged.values()].some((row) => row.detail === HOST) ? HOST : "" } : null;
     const closed = position !== null && !position.optionArg && position.allowSubcommands && nodes(position.node.subcommands).length > 0;
+    const strict = (position?.optionArg ?? position?.arg)?.strict === true && (merged.size > 0 || !complete);
     for (const [token, stat] of stats) {
-      if (claimed.has(token) || project.authoritative || closed) continue;
+      if (claimed.has(token) || project.authoritative || closed || strict) continue;
       if (covered && stat.local === 0 && !emitted?.templates.has("history")) continue;
       if (token.length > MAX_TOKEN || SHELL.test(token) || BARE.test(token)) continue;
       if (secret(token)) continue;
@@ -527,11 +528,11 @@ async function complete(
   const cached = slots.flatMap((slot) => tagged(slot.found.value ?? [], slot));
   const pending = slots.some((slot) => slot.found.refresh);
   return {
-    now: assemble(cached),
+    now: assemble(cached, !pending),
     more: pending
       ? Promise.all(
           slots.map(async (slot) => tagged(await (slot.found.refresh ?? slot.found.value ?? []), slot)),
-        ).then((lists) => assemble(lists.flat()))
+        ).then((lists) => assemble(lists.flat(), true))
       : null,
   };
 }

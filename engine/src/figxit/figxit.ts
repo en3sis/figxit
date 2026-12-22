@@ -23,20 +23,25 @@ const ABOUT: Record<string, string> = {
   "zed-terminals": "Zed and Herdr terminals",
 };
 
-const keyArg: Spec = { name: "key", suggestions: Object.keys(SETTINGS).map((name) => ({ name, description: ABOUT[name] ?? "" })) };
+const VALUES: Record<string, Record<string, string>> = {
+  ui: { inline: "Under the prompt", ide: "Floating at the cursor" },
+};
+
+const keyArg: Spec = { name: "key", strict: true, suggestions: Object.keys(SETTINGS).map((name) => ({ name, description: ABOUT[name] ?? "" })) };
 
 const valueArg: Spec = {
   name: "value",
+  strict: true,
   generators: {
     custom: async (tokens: string[]) => {
       const key = tokens[tokens.length - 2] ?? "";
       const values: readonly string[] = Object.hasOwn(SETTINGS, key) ? SETTINGS[key as keyof typeof SETTINGS].values : [];
-      return values.map((name, index) => ({ name, description: index === 0 ? "default" : "value" }));
+      return values.map((name, index) => ({ name, description: [VALUES[key]?.[name], index === 0 ? "default" : ""].filter(Boolean).join(" · ") }));
     },
   },
 };
 
-const extraArg: Spec = { name: "extra", suggestions: Object.entries(EXTRAS).map(([name, description]) => ({ name, description })) };
+const extraArg: Spec = { name: "extra", strict: true, suggestions: Object.entries(EXTRAS).map(([name, description]) => ({ name, description })) };
 
 export const figxit: Spec = {
   name: "figxit",
@@ -47,8 +52,8 @@ export const figxit: Spec = {
       description: "Set up shells, or open the settings",
       options: [
         { name: ["--shell", "--shells"], description: "Shells to set up, like zsh,bash", args: { name: "shells", suggestions: ["zsh", "bash", "fish", "zsh,bash", "zsh,bash,fish"] } },
-        { name: "--ui", description: "List style", args: { name: "ui", suggestions: ["inline", "ide"] } },
-        { name: "--icons", description: "Icon set", args: { name: "icons", suggestions: ["nerd", "unicode", "none", "ascii"] } },
+        { name: "--ui", description: "List style", args: { name: "ui", strict: true, suggestions: ["inline", "ide"] } },
+        { name: "--icons", description: "Icon set", args: { name: "icons", strict: true, suggestions: ["nerd", "unicode", "none", "ascii"] } },
         { name: ["--yes", "-y"], description: "Apply without asking" },
       ],
     },
@@ -97,7 +102,7 @@ export const figxit: Spec = {
     {
       name: "init",
       description: "Print the shell init lines",
-      args: { name: "shell", isOptional: true, suggestions: ["zsh", "bash", "fish"] },
+      args: { name: "shell", isOptional: true, strict: true, suggestions: ["zsh", "bash", "fish"] },
     },
     { name: "start", description: "Start the engine" },
     { name: "stop", description: "Stop the engine" },

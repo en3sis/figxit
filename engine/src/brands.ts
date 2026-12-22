@@ -26,5 +26,5 @@ export const ICONS = {
 
 export function brandIcon(command: string | undefined): Icon | null {
   const brand = command && Object.hasOwn(table, command) ? table[command] : undefined;
-  return brand ? { icon: `brand:${brand.slug}`, tint: brand.slug === "git" ? ICONS.command.tint : brand.hex } : null;
+  return brand ? { icon: `brand:${brand.slug}`, tint: brand.hex } : null;
 }
