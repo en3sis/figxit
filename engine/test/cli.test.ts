@@ -607,12 +607,21 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
   }
 }, 30000);
 
+test("init with no shell name points to setup", async () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
+  try {
+    expect(await runCli(pinnedEnv(work), "init")).toEqual({ args: ["init"], code: 2, stderr: "figxit init: only your shell file runs this, with a shell name. Run figxit setup\n" });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 30000);
+
 test("init refuses a shell name that only Object.prototype has", async () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
   try {
     const env = { ...pinnedEnv(work), FIGXIT_ROOT: work };
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
-      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 2, stderr: "figxit init: missing shell, use zsh, bash or fish. Run figxit init zsh\n" });
+      expect(await runCli(env, "init", name)).toEqual({ args: ["init", name], code: 2, stderr: "figxit init: unknown shell, use zsh, bash or fish. Run figxit init zsh\n" });
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

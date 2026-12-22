@@ -28,3 +28,4 @@
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.
 - `figxit doctor` names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
 - `figxit changelog` shows what changed since the version you last saw.
+- `figxit init` typed on its own points to `figxit setup`.
