@@ -10,7 +10,7 @@ Free and open source. No account, no AI chat, no telemetry.
 
 ## Two list styles
 
-`figxit setup` asks which one you want, and `figxit config set ui inline` or `figxit config set ui ide` switches later. Both come in the same install.
+The installer asks which one you want. Change it later in `figxit config`, or with `figxit config set ui inline` or `figxit config set ui ide`. Both come in the same install.
 
 - **Inline** (the default): the shell draws the list under the prompt. It works over SSH, in tmux, in any terminal, and on the Linux console, and needs no permission. zsh and bash.
 - **IDE-style**: a floating list at the cursor, drawn by a small helper. On macOS it uses Accessibility for split panes and editor terminals. On Linux it runs on KDE Plasma 6.6 or later, GNOME 50, and Hyprland, on Wayland. fish always uses this style.
@@ -67,7 +67,7 @@ Specs also fill in live values: git branches after `git checkout `, hosts after 
 
 Figxit keeps its own history of the commands you run, in `~/.local/state/figxit/history.db`. Words you used in this folder, in this repository, or recently come first. On the first run it imports your earlier zsh, bash, fish, and [Atuin](https://atuin.sh) history once.
 
-`figxit history` lists, searches, forgets and clears what is stored. `figxit config set history-ignore '<patterns>'` keeps lines out, and `figxit config set history off` stops recording.
+`figxit history` opens a screen with one row per command: search it, delete a command, or never record it again. `figxit history ignore '<pattern>'` keeps matching lines out and deletes the stored ones, and `figxit config set history off` stops recording.
 
 ### zoxide
 
@@ -126,13 +126,13 @@ From 2.0.0 on, the stable install is:
 curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
 ```
 
-Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit setup`.
+Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit config`.
 
-The script checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and runs `figxit setup`, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
+The script checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and opens the setup, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
 
 You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2 and too old.
 
-Everything else runs from the `figxit` command: `figxit update` installs new versions (with `updates = auto` they install in the background), `figxit config` changes settings, `figxit doctor` checks the install, and `figxit uninstall` removes Figxit.
+Everything else runs from the `figxit` command: `figxit update` installs new versions (with `updates = auto` they install in the background), `figxit config` changes settings, `figxit status` shows what is running and what needs fixing, and `figxit uninstall` removes Figxit.
 
 On macOS, IDE-style uses a small helper, `~/.local/lib/figxit/FigxitHelper.app`. It has no window, Dock icon or menu bar icon. It draws the list, holds the Accessibility permission, and carries the input method for Zed and Herdr.app. On Linux, a Qt helper draws the list on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
 
@@ -149,7 +149,7 @@ The inline list is tested in zsh and bash on macOS and Ubuntu 26.04. IDE-style o
 | Enter | Insert the row and run the line. `figxit config set enter insert` makes it only insert |
 | Esc | Close the list |
 
-Change them with the `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, and `keys-close` settings, or in the Keys section of `figxit setup`. `figxit init` prints the current table.
+Change them with the `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, and `keys-close` settings, or in the Keys section of `figxit config`. `figxit init zsh` prints the current table.
 
 When the list is closed, your keys work as before. In zsh and bash emacs mode, that includes Esc as the Meta key: Esc then `b` moves back a word, however long you wait between the two.
 
@@ -198,7 +198,7 @@ These need Accessibility, and the list stays hidden without it:
 - the terminal in VS Code or Cursor, with or without tmux
 - Ghostty's quick terminal, because Ghostty does not become the front app while it is open
 
-To allow it, run `figxit access`. It opens System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27) at Figxit and waits until you turn it on. `figxit setup` does the same when you pick IDE-style. The first time Figxit finds one of these terminals without the permission, the next prompt says to run `figxit access`, and `figxit doctor` shows the state.
+To allow it, run `figxit access`. It opens System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27) at Figxit and waits until you turn it on. `figxit config` does the same when you pick IDE-style. The first time Figxit finds one of these terminals without the permission, the next prompt says to run `figxit access`, and `figxit status` shows the state.
 
 Figxit uses Accessibility to read which app has focus and the position and size of the focused text area, and to notice when another one gets focus, nothing else. It does not read the text, and it does not click or type.
 
