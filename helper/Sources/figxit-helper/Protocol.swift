@@ -58,6 +58,7 @@ struct Request: Decodable {
     let client: Int?
     let grid: Grid?
     let items: [Item]?
+    let longest: String?
     let note: String?
     let selected: Int?
     let first: Int?

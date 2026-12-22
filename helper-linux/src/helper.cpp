@@ -73,7 +73,7 @@ QByteArray Helper::handle(const QByteArray &line)
             Q_EMIT hidden(request->id);
             return statusReply(false, QStringLiteral("terminal not in front"));
         }
-        m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size()))}, {}, request->id};
+        m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size())), request->longest}, {}, request->id};
         const QString why = place();
         if (why.isEmpty()) {
             Q_EMIT shown(request->id);

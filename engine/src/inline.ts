@@ -34,6 +34,7 @@ interface Place {
   index: number;
   total: number;
   title?: string;
+  longest?: string;
   note?: string;
   typed?: string;
   update?: Update | null;
@@ -152,6 +153,7 @@ const WIDEST = 120;
 const EDGE = 3;
 const GAP = 3;
 const DETAIL_MIN = 12;
+const COLUMN_SHARE = 0.4;
 const indentOf = (look: Look) => (look.style === "plain" ? 4 : 3);
 const leadOf = (look: Look) => (look.style === "plain" ? 4 : 6);
 
@@ -255,7 +257,7 @@ function opened(look: Look, size: number): string {
   return look.style === "card" ? seg(FRAME[look.icons][5]!, colors.faint, colors.panel) + seg(" ".repeat(size - 1), "", colors.panel) : seg(" ".repeat(size), "", colors.panel);
 }
 
-function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, width: number, typed?: string): string {
+function rowText(row: Row, selected: boolean, look: Look, column: number, width: number, typed?: string): string {
   const ascii = look.icons === "ascii";
   const caution = row.tint === CAUTION;
   const colors = look.palette;
@@ -264,11 +266,17 @@ function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, wid
   const back = band || colors.panel;
   const round = band.startsWith("48;") && look.style === "icons" && look.icons === "nerd";
   const caret = selected && !band ? seg(CARET[look.icons], join("1", colors.accent), colors.panel) : "";
-  const name = fit(plain(row.label), nameWidth, ascii);
   const lead = leadOf(look);
   const note = bare && caution ? "  prod" : "";
-  const room = width - EDGE - lead - nameWidth - GAP - note.length;
-  const detail = room >= DETAIL_MIN ? clip(plain(row.detail ?? ""), room, ascii) : "";
+  const full = plain(row.detail ?? "");
+  const describe = (nameWidth: number) => {
+    const room = width - EDGE - lead - nameWidth - GAP - note.length;
+    return room >= Math.min(DETAIL_MIN, Bun.stringWidth(full)) ? clip(full, room, ascii) : "";
+  };
+  const wide = Bun.stringWidth(plain(row.label)) > column;
+  const name = fit(plain(row.label), wide && !selected && describe(column) ? column : width - EDGE - lead, ascii);
+  const nameWidth = Math.max(column, Bun.stringWidth(name));
+  const detail = describe(nameWidth);
   const folder = isFolder(row.icon) && !caution;
   const tone = join(selected ? "1" : "", caution ? colors.danger : folder ? colors.folder : colors.text);
   const hit = folder ? join("1;4", colors.folder) : join("1", caution ? colors.danger : colors.accent);
@@ -279,7 +287,7 @@ function rowText(row: Row, selected: boolean, look: Look, nameWidth: number, wid
   const start = bare
     ? `${opened(look, 2)}${caret || seg(" ", "", back)}${seg(" ", "", back)}`
     : `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${seg(mark, iconTone, back)}${seg("  ", "", back)}`;
-  const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected ? colors.text : colors.dim, back) : ""}`;
+  const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected && !wide ? colors.text : colors.dim, back) : ""}`;
   const tail = detail ? seg(note, colors.danger, back) : "";
   const used = lead + nameWidth + (detail ? GAP + Bun.stringWidth(detail) + note.length : 0);
   if (look.style === "card") return closed(text, used, look, width, back);
@@ -390,6 +398,10 @@ interface View {
   selected: number;
 }
 
+export function longestName(rows: Row[], held = ""): string {
+  return rows.reduce((longest, row) => (!row.heading && Bun.stringWidth(plain(row.label)) > Bun.stringWidth(longest) ? plain(row.label) : longest), held);
+}
+
 export function windowed(items: Row[], selected: number, top: number, rows: number): View {
   const all: Row[] = [];
   const at: number[] = [];
@@ -418,9 +430,8 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const width = Math.min(look.cols, WIDEST);
   const visible = lines.slice(0, count);
   const caution = visible[selected]?.tint === CAUTION;
-  const longest = Math.max(1, ...visible.filter((row) => !row.heading).map((row) => Bun.stringWidth(plain(row.label))));
-  const nameWidth = Math.max(1, Math.min(width - leadOf(look) - EDGE, longest));
-  const rows = visible.map((row, at) => (row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, nameWidth, width, place.typed)));
+  const column = Math.min(Math.floor(width * COLUMN_SHARE), Bun.stringWidth(place.longest ?? longestName(visible)));
+  const rows = visible.map((row, at) => (row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, column, width, place.typed)));
   if (place.note) rows.push(textLine(place.note, look, width));
   if (look.style === "card") return [cardTop(look, place, width), ...rows, cardBottom(look, place, caution, width)];
   const blank = fill(sgr(look.palette.panel), look.cols);

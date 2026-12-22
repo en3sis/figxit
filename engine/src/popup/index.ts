@@ -34,6 +34,7 @@ interface Shown extends Placed {
   pid: string;
   note: string | undefined;
   typed: string;
+  longest: string;
   scroll: number;
   items: Candidate[];
 }
@@ -110,5 +111,5 @@ const short = (text: string) => (text.length > DETAIL ? `${text.slice(0, DETAIL 
 
 export function show(s: Shown, rows: Candidate[], selected: number): Promise<boolean> {
   const items = rows.map(({ label, detail, icon, tint, group }) => ({ label, detail: detail ? short(detail) : detail, icon, tint, group, hits: [...typedAt(label, s.typed)] }));
-  return helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, note: s.note, selected, first: s.scroll, total: s.items.length });
+  return helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, longest: s.longest, note: s.note, selected, first: s.scroll, total: s.items.length });
 }

@@ -789,6 +789,23 @@ describe("daemon", () => {
     a.end();
   });
 
+  test("descriptions stay in their column while you type a word", async () => {
+    const targets = join(work, "targets");
+    mkdirSync(targets);
+    writeFileSync(join(targets, "Makefile"), "a-much-longer-target:\nab:\nabc:\n");
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    const column = async (edit: number, text: string) => {
+      a.send(line("E", edit, targets, text, "120 30"));
+      const painted = plain(await poll(() => a.got.find((reply) => reply.startsWith(line("P", edit, text, "")))));
+      return painted.split("\r").find((row) => row.includes(" abc "))?.indexOf("make target");
+    };
+    a.send("L");
+    const all = await column(6, "make ");
+    expect(all).toBeGreaterThan(20);
+    expect(await column(7, "make ab")).toBe(all);
+    a.end();
+  });
+
   test("an inline session in a truecolor terminal on a light background gets the selected row in 24-bit color", async () => {
     const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color", "truecolor", "0;15"));
     a.send("L", line("E", 6, cwd, "make d", "120 30"));

@@ -48,7 +48,7 @@ static int snapshot(const QStringList &args)
     const qsizetype totalAt = args.indexOf(QStringLiteral("--total"));
     const int total = totalAt >= 0 && totalAt + 1 < args.size() ? args.at(totalAt + 1).toInt() : int(items.size());
     const Rows rows{items, note, 0, 0, total};
-    const qreal column = list.columnFor(items);
+    const qreal column = list.columnFor(rows);
     list.setRows(rows, column);
     return list.render(list.sizeFor(rows, column), scale).save(args.at(at + 2)) ? 0 : 3;
 }

@@ -235,7 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return try? encoder.encode(StatusReply(ok: false, error: "show needs grid and items", placement: nil))
             }
             let id = request.id ?? 0
-            let rows = Rows(items: items, note: request.note, selected: request.selected ?? 0, first: request.first ?? 0, total: request.total ?? items.count)
+            let rows = Rows(items: items, longest: request.longest, note: request.note, selected: request.selected ?? 0, first: request.first ?? 0, total: request.total ?? items.count)
             let target: Target
             var placement: Placement?
             let outcome = Geometry.show(Geometry.target(pid: request.pid, client: request.client, seen: seen, host: host), grid: grid, offer: offer)

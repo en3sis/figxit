@@ -72,6 +72,7 @@ std::optional<Request> Request::parse(const QByteArray &line)
     if (object.value(QLatin1String("grid")).isObject()) request.grid = gridFrom(object.value(QLatin1String("grid")).toObject());
     if (request.grid && !valid(*request.grid)) return std::nullopt;
     if (object.value(QLatin1String("items")).isArray()) request.items = itemsFrom(object.value(QLatin1String("items")).toArray());
+    request.longest = object.value(QLatin1String("longest")).toString();
     request.note = object.value(QLatin1String("note")).toString();
     request.selected = object.value(QLatin1String("selected")).toInt(0);
     request.first = object.value(QLatin1String("first")).toInt(0);

@@ -7,7 +7,7 @@ import { History } from "./history";
 import { addExtra, downloadable, updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, settings, uiName } from "./config";
-import { capacity, frame, grouped, preview, previewStyle, windowed, type Update } from "./inline";
+import { capacity, frame, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
 import { accent, palette } from "./palette";
@@ -76,6 +76,8 @@ interface Session {
   note: string | undefined;
   typed: string;
   title: string;
+  longest: string;
+  word: string | null;
   hints: Hints | null;
   client: string;
   update: Update | null;
@@ -346,7 +348,7 @@ function drawInline(s: Session) {
   s.scroll = view.top;
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
   if (!s.visible) s.update = markForOpen();
-  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, title: s.title, note: s.note, typed: s.typed, update: s.update }, shape);
+  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, title: s.title, longest: s.longest, note: s.note, typed: s.typed, update: s.update }, shape);
   if (!text) return hide(s);
   const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
   s.socket.write(`P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`);
@@ -378,6 +380,9 @@ function present(s: Session, result: Suggestion, keep: boolean, buffer: string, 
   const word = buffer.slice(cursor - result.remove, cursor);
   s.items = grouped(result.items);
   s.title = commandWords(scan(buffer.slice(0, cursor - result.remove)).segments.at(-1)!)[0]?.split("/").pop() ?? (s.items[0]?.run ? word : "");
+  const before = buffer.slice(0, cursor - result.remove);
+  s.longest = longestName(s.items, s.visible && s.word === before ? s.longest : "");
+  s.word = before;
   s.typed = word;
   s.remove = [...word].length;
   s.width = Bun.stringWidth(word);
@@ -696,6 +701,8 @@ function newSession(socket: Writer): Session {
     note: undefined,
     typed: "",
     title: "",
+    longest: "",
+    word: null,
     hints: null,
     client: "",
     update: null,

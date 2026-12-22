@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
-import { body, capacity, fit, footer, frame, glyph, grouped, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
+import { body, capacity, fit, footer, frame, glyph, grouped, longestName, preview, previewStyle, typedAt, windowed, type Look, type Row } from "../src/inline";
 import { background, brand, contrast, nearest256, palette, parseColors, plainPalette, themed } from "../src/palette";
 import { chooseUi, hintsFrom, look, updateMark } from "../src/ui";
 import { parseConfig, setSetting } from "../src/config";
@@ -603,14 +603,27 @@ describe("the design", () => {
     for (const style of ["icons", "plain", "card"] as const) for (const line of listOf(GROUPED, 1, { palette: LIGHT, cols: 200, style }).map(strip)) if (line.trim()) expect(Bun.stringWidth(line)).toBe(120);
   });
 
-  test("names come first: the name column fits the longest name, descriptions take what is left and go below 12 columns", () => {
+  test("a name past the column is cut, and the selected row shows it whole with its description after it", () => {
     const rows = [{ label: "x".repeat(30), detail: "d".repeat(100), icon: "sf:play.fill" }, { label: "y", detail: "short" }];
-    const text = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
+    const text = listOf(rows, 0, { palette: LIGHT, cols: 60 }).map(strip);
     expect(text[1]).toMatch(new RegExp(`^   >  ${"x".repeat(30)}   d{17}…   $`));
-    expect(text[2]).toMatch(/^   ·  y {29}   short +$/);
-    const narrow = listOf(rows, 1, { palette: LIGHT, cols: 46 }).map(strip);
+    expect(text[2]).toMatch(/^   ·  y {23}   short +$/);
+    const other = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
+    expect(other[1]).toMatch(/^   >  x{23}…   d{23,}…   $/);
+    expect(other[1]!.indexOf("d")).toBe(other[2]!.indexOf("short"));
+    const narrow = listOf(rows, 0, { palette: LIGHT, cols: 46 }).map(strip);
     expect(narrow[1]).toMatch(new RegExp(`^   >  ${"x".repeat(30)} +$`));
-    expect(narrow[2]).not.toContain("short");
+    expect(narrow[1]).not.toContain("d");
+  });
+
+  test("descriptions start in the same column while the list scrolls", () => {
+    const rows = ["add", "am", "cherry-pick", "mv", "rm", "gc"].map((label) => ({ label, detail: "about it" }));
+    const starts = rows.map((_, at) => {
+      const view = windowed(rows, at, Math.min(at, 4), 2);
+      const lines = body(view.lines, view.selected, { index: at, total: rows.length, longest: longestName(rows) }, { ...LOOK, cols: 80, rows: 2 });
+      return lines.map(strip).filter((line) => line.includes("about it")).map((line) => line.indexOf("about it"));
+    });
+    expect(new Set(starts.flat()).size).toBe(1);
   });
 
   test("a path wider than the row keeps its last folders whole and loses its start", () => {

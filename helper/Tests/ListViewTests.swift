@@ -11,9 +11,17 @@ final class ListViewTests: XCTestCase {
     func testALongNameStaysInsideTheList() {
         let rows = items([String(repeating: "long-branch-", count: 20), "main"], detail: "Remote branch")
         let column = ListView.column(for: rows, metrics: metrics)
-        XCTAssertLessThanOrEqual(metrics.inset * 2 + metrics.labelOffset + column + 10, ListView.maxWidth)
-        XCTAssertFalse(ListView.showsDetails(column: column, metrics: metrics))
+        let room = ListView.nameRoom(metrics)
+        XCTAssertEqual(ListView.detailSpan(rows[0], column: column, room: room, metrics: metrics)?.start, column + metrics.detailGap)
+        XCTAssertNil(ListView.detailSpan(rows[0], column: column, whole: true, room: room, metrics: metrics))
+        XCTAssertNotNil(ListView.detailSpan(rows[1], column: column, room: room, metrics: metrics))
         XCTAssertLessThanOrEqual(ListView.size(for: rows, metrics: metrics).width, ListView.maxWidth)
+    }
+
+    func testDescriptionsStartInTheSamePlaceWhicheverRowsShow() {
+        let columns = [["add", "apply"], ["cherry-pick", "clean"]].map { ListView.column(for: items($0), longest: "cherry-pick", metrics: metrics) }
+        XCTAssertEqual(columns[0], columns[1])
+        XCTAssertGreaterThan(columns[0], ListView.column(for: items(["add", "apply"]), metrics: metrics))
     }
 
     func testThePositionShowsOnlyWhenThereAreMoreRows() {

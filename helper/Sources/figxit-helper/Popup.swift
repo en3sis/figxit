@@ -131,6 +131,7 @@ enum PopupTheme: String, CaseIterable {
 
 struct Rows {
     let items: [Item]
+    var longest: String?
     let note: String?
     var selected: Int
     let first: Int
@@ -154,6 +155,7 @@ final class ListView: NSView {
     var total = 0
     var column: CGFloat = 0
     static let detailMinimum: CGFloat = 80
+    static let columnShare: CGFloat = 0.45
     static let highlight = NSColor(name: nil) { appearance in
         let accent = NSColor.controlAccentColor
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -183,12 +185,16 @@ final class ListView: NSView {
         maxWidth - 2 * m.inset - m.labelOffset - 10
     }
 
-    static func column(for items: [Item], metrics m: ListMetrics) -> CGFloat {
-        min(items.map { measure($0.label, m.labelFont) }.max() ?? 0, nameRoom(m))
+    static func column(for items: [Item], longest: String? = nil, metrics m: ListMetrics) -> CGFloat {
+        let names = longest.map { [$0] } ?? items.map(\.label)
+        return min(names.map { measure($0, m.labelFont) }.max() ?? 0, nameRoom(m) * columnShare)
     }
 
-    static func showsDetails(column: CGFloat, metrics m: ListMetrics) -> Bool {
-        nameRoom(m) - column - m.detailGap >= detailMinimum
+    static func detailSpan(_ item: Item, column: CGFloat, whole: Bool = false, room: CGFloat, metrics m: ListMetrics) -> (start: CGFloat, width: CGFloat)? {
+        guard let text = item.detail, !text.isEmpty else { return nil }
+        let start = (whole ? max(column, measure(item.label, m.labelFont)) : column) + m.detailGap
+        let full = measure(text, m.detailFont)
+        return room - start >= min(full, detailMinimum) ? (start, min(full, room - start)) : nil
     }
 
     static func hasFooter(items: [Item], note: String?, total: Int) -> Bool {
@@ -197,8 +203,9 @@ final class ListView: NSView {
 
     static func size(for items: [Item], note: String? = nil, total: Int = 0, column: CGFloat? = nil, metrics m: ListMetrics = .current) -> NSSize {
         let column = column ?? Self.column(for: items, metrics: m)
-        let details = items.compactMap(\.detail).filter { !$0.isEmpty }.map { measure($0, m.detailFont) }.max() ?? 0
-        let row = column + (details > 0 && showsDetails(column: column, metrics: m) ? m.detailGap + details : 0)
+        let row = items.map { item in
+            max(detailSpan(item, column: column, room: nameRoom(m), metrics: m).map { $0.start + $0.width } ?? 0, min(measure(item.label, m.labelFont), nameRoom(m)))
+        }.max() ?? 0
         let counter = total > items.count ? measure("\(total)/\(total)", m.detailFont) + m.detailGap : 0
         let footer = (note.map { measure($0, m.detailFont) } ?? 0) + counter
         let width = min(max(max(row, footer) + 2 * m.inset + m.labelOffset + 14, m.minWidth), maxWidth)
@@ -347,10 +354,12 @@ final class ListView: NSView {
             let ink: NSColor = active ? onAccent : .labelColor
             let x = row.minX + metrics.labelOffset
             let right = row.maxX - 10
-            Self.draw(name(item, ink: ink, active: active), in: NSRect(x: x, y: row.minY, width: min(column, right - x), height: row.height), cut: .byTruncatingMiddle)
-            guard let text = item.detail, !text.isEmpty, Self.showsDetails(column: column, metrics: metrics) else { continue }
-            let start = x + column + metrics.detailGap
-            let detail = NSAttributedString(string: text, attributes: [.font: metrics.detailFont, .foregroundColor: active ? onAccent.withAlphaComponent(0.8) : Self.detailColor])
+            let span = Self.detailSpan(item, column: column, whole: active, room: right - x, metrics: metrics)
+            Self.draw(name(item, ink: ink, active: active), in: NSRect(x: x, y: row.minY, width: span.map { $0.start - metrics.detailGap } ?? right - x, height: row.height), cut: .byTruncatingMiddle)
+            guard let span, let text = item.detail else { continue }
+            let start = x + span.start
+            let pushed = span.start > column + metrics.detailGap
+            let detail = NSAttributedString(string: text, attributes: [.font: metrics.detailFont, .foregroundColor: active ? onAccent.withAlphaComponent(pushed ? 0.5 : 0.8) : Self.detailColor])
             Self.draw(detail, in: NSRect(x: start, y: row.minY, width: right - start, height: row.height), cut: .byTruncatingTail)
         }
         if Self.hasFooter(items: items, note: note, total: total) { drawFooter() }
@@ -414,7 +423,7 @@ final class PopupController {
             applyMetrics(.current)
             applyTheme(.current)
         }
-        let column = max(opening ? 0 : list.column, ListView.column(for: items, metrics: list.metrics))
+        let column = ListView.column(for: items, longest: rows.longest, metrics: list.metrics)
         let needed = ListView.size(for: items, note: rows.note, total: rows.total, column: column, metrics: list.metrics)
         width = min(max(opening ? 0 : width, (needed.width / Self.widthStep).rounded(.up) * Self.widthStep), ListView.maxWidth)
         let size = NSSize(width: width, height: needed.height)

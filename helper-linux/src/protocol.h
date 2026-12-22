@@ -38,6 +38,7 @@ struct Rows {
     int selected = 0;
     int first = 0;
     int total = 0;
+    QString longest = {};
 };
 
 struct Request {
@@ -46,6 +47,7 @@ struct Request {
     qint64 pid = 0;
     std::optional<Grid> grid;
     std::optional<QList<Item>> items;
+    QString longest;
     QString note;
     int selected = 0;
     int first = 0;

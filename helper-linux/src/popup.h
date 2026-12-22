@@ -9,6 +9,8 @@
 #include <QRasterWindow>
 #include <QVariantAnimation>
 
+#include <optional>
+
 class PopupSurface;
 class QScreen;
 
@@ -29,6 +31,11 @@ struct Metrics {
     static Metrics compact();
 };
 
+struct DetailSpan {
+    qreal start = 0;
+    qreal width = 0;
+};
+
 class ListWindow : public QRasterWindow
 {
     Q_OBJECT
@@ -38,10 +45,11 @@ public:
     static constexpr int shadow = 18;
     static constexpr int fadeMs = 80;
     static constexpr qreal detailMinimum = 80;
+    static constexpr qreal columnShare = 0.45;
 
     ListWindow();
 
-    qreal columnFor(const QList<Item> &items) const;
+    qreal columnFor(const Rows &rows) const;
     QSize sizeFor(const Rows &rows, qreal column) const;
     void setLook(const QPalette &colors, const Metrics &metrics);
     void setRows(const Rows &rows, qreal column);
@@ -61,7 +69,8 @@ private:
     void paintFooter(QPainter &painter, const QSizeF &size, const QColor &color) const;
     void paintName(QPainter &painter, const Item &item, const QRectF &area, const QColor &ink, const QColor &highlight) const;
     qreal nameRoom() const;
-    bool showsDetails(qreal column) const;
+    qreal nameWidth(const QString &label) const;
+    std::optional<DetailSpan> detailSpan(const Item &item, qreal column, qreal room, bool whole = false) const;
 
     Metrics m_metrics;
     QString m_icons;
@@ -91,5 +100,4 @@ private:
     PopupSurface *m_surface;
     const Preferences *m_preferences = nullptr;
     int m_width = 0;
-    qreal m_column = 0;
 };
