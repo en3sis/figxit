@@ -421,6 +421,7 @@ final class PopupController {
     }
 
     static let fewest = 8
+    static let gap: CGFloat = 6
 
     func show(_ rows: Rows, placement: Placement) {
         let items = rows.items
@@ -471,8 +472,8 @@ final class PopupController {
 
     static func fit(_ rows: Rows, placement: Placement, lines: Int, primary: CGFloat, visible: NSRect, metrics: ListMetrics) -> Rows {
         func height(_ items: [Item]) -> CGFloat { ListView.height(for: items, note: rows.note, total: rows.total, metrics: metrics) }
-        let below = primary - CGFloat(placement.yBelow) - 2 - visible.minY
-        let above = visible.maxY - primary + CGFloat(placement.yTop) - 2
+        let below = primary - CGFloat(placement.yBelow) - gap - visible.minY
+        let above = visible.maxY - primary + CGFloat(placement.yTop) - gap
         let side = height(Array(rows.items.prefix(fewest))) <= below ? below : max(below, above)
         let limit = rows.fixed ? side : min(side, CGFloat(placement.cellH) * CGFloat(lines) / 2)
         var fitted = rows
@@ -490,9 +491,9 @@ final class PopupController {
 
     static func frame(size: NSSize, placement: Placement, primary: CGFloat, visible: NSRect) -> NSRect? {
         guard placement.x.isFinite, placement.yTop.isFinite, placement.yBelow.isFinite else { return nil }
-        var top = primary - CGFloat(placement.yBelow) - 2
+        var top = primary - CGFloat(placement.yBelow) - gap
         if top - size.height < visible.minY {
-            top = primary - CGFloat(placement.yTop) + size.height + 2
+            top = primary - CGFloat(placement.yTop) + size.height + gap
         }
         top = min(max(top, visible.minY + size.height), visible.maxY)
         var x = CGFloat(placement.x)

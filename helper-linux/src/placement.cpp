@@ -92,10 +92,10 @@ QRectF toGlobal(const QRectF &extents, const std::optional<QRectF> &document, co
 
 QRect popupRect(const Placement &placement, QSize size, const QRect &bounds)
 {
-    qreal top = placement.yBelow + 2;
+    qreal top = placement.yBelow + popupGap;
     qreal left = placement.x;
     if (!bounds.isEmpty()) {
-        if (top + size.height() > bounds.y() + bounds.height()) top = placement.yTop - 2 - size.height();
+        if (top + size.height() > bounds.y() + bounds.height()) top = placement.yTop - popupGap - size.height();
         left = std::min<qreal>(left, bounds.x() + bounds.width() - size.width());
         left = std::max<qreal>(left, bounds.x());
     }

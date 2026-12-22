@@ -86,13 +86,13 @@ private Q_SLOTS:
     void popupOpensUnderTheLine()
     {
         const Placement placement{QStringLiteral("cg"), {}, 8, 20, 300, 400, 420};
-        QCOMPARE(popupRect(placement, QSize(260, 98), QRect(0, 0, 1920, 1080)), QRect(300, 422, 260, 98));
+        QCOMPARE(popupRect(placement, QSize(260, 98), QRect(0, 0, 1920, 1080)), QRect(300, 426, 260, 98));
     }
 
     void popupOpensAboveTheLineNearTheBottom()
     {
         const Placement placement{QStringLiteral("cg"), {}, 8, 20, 300, 1000, 1020};
-        QCOMPARE(popupRect(placement, QSize(260, 98), QRect(0, 0, 1920, 1080)), QRect(300, 1000 - 2 - 98, 260, 98));
+        QCOMPARE(popupRect(placement, QSize(260, 98), QRect(0, 0, 1920, 1080)), QRect(300, 1000 - 6 - 98, 260, 98));
     }
 
     void popupStaysOnItsScreen()
@@ -105,7 +105,7 @@ private Q_SLOTS:
     void popupWithoutBoundsIsNotMoved()
     {
         const Placement placement{QStringLiteral("cg"), {}, 8, 20, 80, 58, 78};
-        QCOMPARE(popupRect(placement, QSize(260, 98), QRect()), QRect(80, 80, 260, 98));
+        QCOMPARE(popupRect(placement, QSize(260, 98), QRect()), QRect(80, 84, 260, 98));
     }
 
     void textAreaIsClippedToItsScrollPane()

@@ -132,8 +132,8 @@ Rows ListWindow::fitting(Rows rows, const Placement &placement, int lines, const
     const qreal half = placement.cellH * lines / 2;
     qreal limit = half;
     if (!bounds.isEmpty()) {
-        const qreal below = bounds.y() + bounds.height() - placement.yBelow - 2;
-        const qreal above = placement.yTop - 2 - bounds.y();
+        const qreal below = bounds.y() + bounds.height() - placement.yBelow - popupGap;
+        const qreal above = placement.yTop - popupGap - bounds.y();
         const qreal side = heightFor(rows.items.mid(0, fewest), rows) <= below ? below : std::max(below, above);
         limit = rows.fixed ? side : std::min(side, half);
     } else if (rows.fixed) {

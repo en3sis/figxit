@@ -21,7 +21,7 @@ static Placement fixedPlacement()
     Placement placement;
     placement.source = QStringLiteral("fixed");
     placement.x = at.x();
-    placement.yTop = placement.yBelow = at.y() - 2;
+    placement.yTop = placement.yBelow = at.y() - popupGap;
     return placement;
 }
 

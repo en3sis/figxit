@@ -18,6 +18,8 @@ struct Placement {
     qreal yBelow = 0;
 };
 
+constexpr qreal popupGap = 6;
+
 struct Fit {
     std::optional<Placement> placement;
     bool split = false;

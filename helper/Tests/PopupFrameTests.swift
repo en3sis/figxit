@@ -16,11 +16,11 @@ final class PopupFrameTests: XCTestCase {
     }
 
     func testPopupSitsBelowTheCursorLine() {
-        XCTAssertEqual(frame(x: 400, yTop: 500, yBelow: 517), NSRect(x: 400, y: 532, width: 300, height: 66))
+        XCTAssertEqual(frame(x: 400, yTop: 500, yBelow: 517), NSRect(x: 400, y: 528, width: 300, height: 66))
     }
 
     func testPopupFlipsAboveTheLineWhenThereIsNoRoomBelow() {
-        XCTAssertEqual(frame(x: 1600, yTop: 1020, yBelow: 1037), NSRect(x: 1428, y: 99, width: 300, height: 66))
+        XCTAssertEqual(frame(x: 1600, yTop: 1020, yBelow: 1037), NSRect(x: 1428, y: 103, width: 300, height: 66))
     }
 
     private func fit(_ count: Int, selected: Int = 0, yTop: Double, lines: Int, fixed: Bool = false) -> Rows {

@@ -141,7 +141,7 @@ private Q_SLOTS:
         rig.locator->current = konsole;
         QVERIFY(ok(rig.send(showRequest)));
         QCOMPARE(rig.surface->places.size(), 1);
-        QCOMPARE(rig.surface->places.at(0).topLeft(), QPoint(80, 122));
+        QCOMPARE(rig.surface->places.at(0).topLeft(), QPoint(80, 126));
         QVERIFY(rig.window.isVisible());
         QCOMPARE(rig.hidden->count(), 0);
     }
@@ -282,7 +282,7 @@ private Q_SLOTS:
         moved.client.translate(10, 20);
         rig.locator->activate(moved);
         QCOMPARE(rig.surface->places.size(), 2);
-        QCOMPARE(rig.surface->places.at(1).topLeft(), QPoint(90, 142));
+        QCOMPARE(rig.surface->places.at(1).topLeft(), QPoint(90, 146));
         QCOMPARE(rig.hidden->count(), 0);
     }
 
