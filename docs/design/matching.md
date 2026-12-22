@@ -1,77 +1,81 @@
 # Matching
 
-Which rows the list shows for what you typed, and in what order. The inline list and IDE-style use the same rows, in the same groups: rows without a group first, then each group under its header, in the order of its first row. IDE-style draws a header as a muted label and a hairline.
+Which rows the list shows, and in what order. The inline list and IDE-style show the same rows.
 
-## Match classes
+Rows without a group come first. Then each group follows under its title, in the order of its first row. IDE-style draws the title as a muted label with a thin line.
 
-A row matches the typed word in one of four classes, best first:
+## What counts as a match
 
-1. **Prefix, same case.** `ca` matches `cargo`.
-2. **Prefix, other case.** `ca` matches `Cargo.toml`.
-3. **Word or substring.** `watch` matches `cargo-watch` at a word start (after `-`, `_`, `.`, `/` or a space), then `arg` matches `cargo` anywhere.
-4. **Fuzzy.** The letters appear in order: `cg` matches `cargo`.
+From best to worst:
 
-The list shows only the best class that has rows. A prefix match hides every word, substring and fuzzy match, and fuzzy matches show only when nothing else does. Classes never mix in one list.
+1. Starts with what you typed, same case: `ca` finds `cargo`.
+2. Starts with it, other case: `ca` finds `Cargo.toml`.
+3. Contains it. The start of a word (after `-`, `_`, `.`, `/` or a space) beats the middle of one: `watch` finds `cargo-watch`, `arg` finds `cargo`.
+4. Has the letters in order: `cg` finds `cargo`.
 
-The command name, the first word on the line, matches by prefix only.
+The list shows only the best kind it finds and never mixes them.
 
-Options with one dash match by exact case: `git -c` never shows `-C`, since they do different things.
+The first word on the line, the command name, must start with what you typed. Options with one dash must match the case: `git -c` never shows `-C`, which does something else.
 
-## Ranking in a class
+## Order
 
-1. Rows you ran more often, and more recently, come first. Rows from history in this folder or repository count most.
-2. For command names, the shorter name. Subcommands, options and values keep the order of their spec.
-3. Then alphabetical order.
+1. What you run often and recently, most of all in this folder or repository.
+2. For command names, the shorter one. Subcommands, options and values keep the order of their spec.
+3. Alphabetical.
 
-Folders come before files, each in name order.
+Folders come before files, both by name. A folder that is also in your history shows once, with a slash, and ranks by that history.
 
-Where a command reads or edits a file, files come first in each match class, before folders and before other rows from history: `cat `, `less `, `vim ` show `AGENTS.md`, `LICENSE`, then `docs/`, `engine/`. The spec says which: an argument that takes only files (`filepaths`), with no subcommands or other values, puts files first. One that takes files and folders, like `cp`, `mv`, `rm` and `ls`, keeps folders first, and one that takes folders only, like `cd` and `mkdir`, lists only folders.
+Commands that open a file show files first, before folders and before other rows from history. `cat `, `less ` and `vim ` list `AGENTS.md` and `LICENSE`, then `docs/` and `engine/`. This applies when the spec takes only files (`filepaths`) and has no subcommands or other values. Commands that take both, like `cp`, `mv`, `rm` and `ls`, keep folders first. `cd` and `mkdir` list only folders.
 
-The config changes this per command: `figxit config set files-first exa,black` puts files first for `exa` and `black`, and `figxit config set folders-first vim` keeps folders first for `vim`. A command in both lists keeps folders first. The order changes only where the command lists files.
-
-A folder shows once, as its name with a slash. A folder name from history and the same folder from the listing are one row, ranked by its history.
+You can change this per command where it lists files: `figxit config set files-first exa,black` or `figxit config set folders-first vim`. If a command is in both, folders come first.
 
 ## History
 
-History only orders rows: what you ran more often, and more recently, comes first. It never changes a row's icon or description, and it never adds a row where a command lists its subcommands: `figxit ` lists only figxit's subcommands, and a typo such as `figxit etup` from history never shows. The same holds for an argument with a fixed set of values: `figxit config set ui ` lists only `inline` and `ide`. Where a command's spec takes values from history, like `ssh ` hosts, values you used before show among the others, with the command's icon, or for a host the host icon, its `SSH host` description and the production check, whichever folder you used them in. One used in this folder or repository ranks first. A path from history still shows only in the folder it was typed in.
+History changes the order of rows, never their icon or description.
+
+It adds no rows where a command has subcommands or a fixed set of values. `figxit ` lists only its subcommands, so an old typo like `figxit etup` never shows, and `figxit config set ui ` lists only `inline` and `ide`.
+
+Where the spec allows values from history, such as `ssh ` hosts, the ones you used in any folder show with the rest. Those from this folder or repository come first. They have the command's icon. Hosts have the host icon, the description `SSH host` and the production check.
+
+A path from history shows only in the folder where you typed it.
 
 ## Command names
 
-The first word lists every command that runs in this shell and has a spec, whether or not you ran it before: on a new machine, `mak` shows `make`. Commands you ran come first.
+The first word lists every command that runs in this shell and has a spec, even if you never ran it: `mak` shows `make` on a new machine. Commands you ran come first.
 
-A first word from history is a command suggestion only when it runs in this shell: a program on the shell's PATH, an alias, a builtin or a function. A typo such as `cago` never shows. Until the shell has reported its commands, history words are not checked.
+A name from history shows only if it runs in this shell, as a program on its PATH, an alias, a builtin or a function. A typo like `cago` never shows. Until the shell has sent its list of commands, we can't check this and show names from history as they are.
 
-## Omarchy's programs
+After `omarchy-`, the list has the installed `omarchy-*` programs and those from history. Programs that Omarchy hides from `omarchy commands` don't show, but their options and values do once you type the name.
 
-A first word that starts with `omarchy-` lists the installed `omarchy-*` programs, besides those from history. The ones Omarchy hides from `omarchy commands` don't show, but complete their options and values once typed.
+## When the command is complete
 
-## A complete command
+If the word is a command that runs in this shell and Figxit knows it, the first row is `Run`, already selected. Enter runs the line as typed.
 
-When the word under the cursor is a command that runs in this shell and Figxit knows it, the list opens with a `Run` row for the typed line, selected. Enter runs the line.
+- With subcommands, they follow: `cargo` shows `Run`, `add`, `build`, `new`. Options, files and folders wait for the space.
+- Without subcommands, other commands with the same start follow: `ls` shows `Run`, `lsof`.
+- Aliases, shell keywords and commands without a spec get `Run` only when there are longer names: `ss` shows `Run`, `ssh`.
+- A command that has a spec but doesn't run in this shell gets no `Run` and no subcommands. If Commerce Layer isn't installed, `cl` lists `claude`, `cloudflared` and `clear`.
 
-- A command with subcommands lists them after the `Run` row: `cargo` shows `Run`, then `add`, `build`, `new`. Options, files and folders show only after the space.
-- A command without subcommands lists the other commands that start with the word: `ls` shows `Run`, then `lsof`.
-- A command Figxit has no spec for, an alias or a shell keyword gets a `Run` row when longer names follow: `ss` shows `Run`, then `ssh`. Enter runs what you typed.
-- A word that only has a spec and does not run in this shell gets no `Run` row and no subcommands. `cl` (Commerce Layer, not installed) lists only `claude`, `cloudflared`, `clear`.
+A complete file or folder name also gets `Run` when longer names start the same way: `view docs` shows `Run`, `docs-old/`, `docs/`.
 
-A complete file or folder name after a command also gets a `Run` row first when longer names start the same: `view docs` shows `Run`, then `docs-old/`, `docs/`.
-
-A target or script typed in full that belongs to a group (a Makefile `##@` section, a spec category) keeps its row in that group under the `Run` row: `make site` shows `Run`, then the SITE header with `site` and `site-build`. A word without a group has only the `Run` row.
+A complete target or script in a group (a Makefile `##@` section or a spec category) also keeps its own row there: `make site` shows `Run`, then SITE with `site` and `site-build`. Without a group, only `Run` shows.
 
 ## Which row is selected
 
-- The `Run` row, when there is one.
-- After a space, the row history marks as likely.
-- Once a letter of the word is typed, the best match.
-- Down and Up move the selection. Tab inserts the selected row, Enter inserts it and runs the line. The `keys-*` settings change which keys do this.
-- A selected production row inserts on Enter and never runs. When the typed word is a production target in full, its `Run` row is red too, and Enter closes the list without running the line.
+- `Run`, if it's there.
+- After a space, the row your history suggests.
+- Once you type a letter, the best match.
 
-## A command that is not installed
+Up and Down move, Tab inserts the row, Enter inserts it and runs the line. The `keys-*` settings change the keys.
 
-After the space, a command with a spec that does not run in this shell still lists its subcommands and options, with the note `<command> isn't installed. Options come from its spec.` On the command word there is no note.
+Enter on a production row inserts it and never runs it. If you typed a production target in full, its `Run` row is red and Enter only closes the list.
 
-## When no list shows
+## Commands that aren't installed
 
-- Nothing is typed.
-- No row matches.
-- The only row is the typed word itself.
+After the space, a command with a spec still lists its subcommands and options, with a note: `<command> isn't installed. Options come from its spec.` The note doesn't show while you type the command name.
+
+## When there is no list
+
+- You typed nothing.
+- Nothing matches.
+- The only match is what you already typed.

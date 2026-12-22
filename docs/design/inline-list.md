@@ -1,17 +1,15 @@
 # Inline list
 
-The list Figxit draws under the prompt. Code: `engine/src/inline.ts` (layout) and `engine/src/palette.ts` (colors).
-
-Visual reference: [Figxit inline list design system](https://claude.ai/artifact/8yhNG6MrYHN2DmQs3UgMEA).
+The list Figxit draws under the prompt. The layout is in `engine/src/inline.ts` and the colors in `engine/src/palette.ts`. To see it, open the [design system](https://claude.ai/artifact/8yhNG6MrYHN2DmQs3UgMEA).
 
 ## Principles
 
-- Two designs, `look = plain` (the default) or `card`, each with Nerd, Symbols or no icons. Rows, colors and keys are the same in all.
-- One accent, for the selected icon or caret and the typed letters. Everything else is ink, muted ink and faint lines, plus the theme's folder color. Folders are colored as in `eza --icons`: the color marks a kind, not the selection. Folder and file colors always come from the active theme, never from Figxit.
-- An icon on every row. A command with no known verb gets a prompt sign, a script or make target with none gets a scroll. Icons are muted: red is the only color with a meaning, and it means production.
-- The prompt line never gets a background, and the list has none by default.
+- There are two designs, `look = plain` (the default) and `card`. Each works with Nerd icons, Symbols or no icons. Rows, colors and keys are the same in both.
+- One accent color, for the selected icon or caret and the letters you typed. The rest is ink, muted ink and faint lines. Folders and files are the exception: they take the theme's colors, as in `eza --icons`, and never one of ours.
+- Every row has an icon. Icons are muted, and red always means production.
+- The prompt line never gets a background. The list has none unless you turn it on.
 
-## Anatomy
+## Layout
 
 Plain:
 
@@ -46,29 +44,65 @@ Card:
 ╰──────────────── ↵ run   ⇥ insert   esc close ─╯
 ```
 
-- **Width:** the terminal's width, up to 160 columns.
-- **Plain row:** 3 spaces, icon, 2 spaces, name padded to the name column, 3 spaces, description. The band runs from the 2nd column to 2 columns before the edge. With Nerd icons its ends are round (`U+E0B6`, `U+E0B4`), otherwise square.
-- **No icons:** in both designs the icon and its 2 spaces go, so names start in the 4th column. A production row says `prod` in red after its description. The frame and the footer keys stay as `auto` picks them.
-- **Card row:** as Plain, with the frame in the first and last column and a band that fills the space between. The top edge has the command in bold and the count, the bottom edge the update and the keys. The frame is round with Nerd icons, square with Symbols, and `+`, `-` and `|` with ASCII. `hints = off` leaves a plain bottom edge.
-- **Names first:** the name column is the longest name in the whole list, scrolled out rows included, up to 40% of the list's width. It stays put while you scroll, and never shrinks while you type a word. A longer name is cut at the column, unless its row has no description. The selected row shows the whole name, with its description after it, muted.
-- **Description:** starts 3 columns after the name column and ends 3 columns before the edge. A cut description always ends in `…`, at every width. A row with fewer than 12 columns left shows its description only when it fits whole.
-- **Long names:** how a name is cut, at the column or at the row's edge. A path keeps its last folder whole and as many folders before it as fit, and loses its start: `~/Doc…/Projects/figxit`. A last folder that alone does not fit is cut in the middle. Other names end in `…`.
-- **When it opens:** only when at least one row adds something to the line. A fully typed command such as `exec zsh` or `git status`, whose only row would be the typed line, opens no list and no preview. Which rows show, and their order, follow `matching.md`.
-- **Icon and description:** the icon says what the row is. The description is the spec's description. A row without one shows none, since the icon already says `command`, `file`, `folder`, `subcommand` or `option`. Branches say `Branch`, `Remote branch` or `Current branch`, and the first `z` row says `Best match`. A complete command gets a `Run` row first, selected, so Enter runs the line (see `matching.md`).
-- **Group title:** the group name in uppercase, muted, a space, then a faint `─` rule to 3 columns before the edge, at every width. It starts over the icons, or over the names with no icons. Titles are not selectable, the counter skips them, and they count against the height. A title goes away when filtering empties its group. When scrolling, the current group's title stays on top.
-- **Note:** a muted row of its own above the footer, for example `m isn't installed. Options come from its spec.`
-- **Footer:** the keys on the left, 3 spaces apart, keys in ink and actions muted, and the count on the right, muted. With `nerd` the keys are glyphs (`U+F0E79` up and down, `U+F0E73` left and right, `U+F0311` return, `U+F0312` tab, all line arrows of one weight) and the word `esc`, whose glyph is unreadable at one cell. With `unicode` and `ascii` they are words, because not every default font has arrows. When the full hints don't fit, only the keys show, and `enter insert` on a selected production row, so the changed Enter is always named. Narrower still, a selected production row keeps `enter insert` alone and other rows show only the count. The hints name the first key of each action from the `keys-*` settings. Down and Up need no hint; other keys for next and previous show as `<key> next   <key> previous`. An action with no key has no hint. When Enter inserts, only Enter shows, since Tab does the same.
-- **Badge:** the list has none. The settings screen shows the logo and `FIGXIT` in its title: the logo is a chevron and three bars, drawn as `❯≡` with Nerd icons, `›=` with Symbols and `>=` with ASCII, the chevron in the badge text color and the bars in the accent mixed 45% toward the theme background. In Ghostty and kitty it is a picture, 2 cells wide, sent with the kitty graphics protocol and shown through Unicode placeholder cells. Inside tmux this needs `allow-passthrough on` and a Ghostty or kitty client.
-- **Update:** updates never print at the prompt; the footer carries them, 2 spaces before the count, not bold. In Card they start the bottom edge.
-  - **Available** (`updates = notify`, a Homebrew install, or `auto` before the update is applied): a box, the version and `available`, in the accent: `▣ v1.1.0 available`.
-  - **Updated** (after `auto` applied it): `▣ updated to v1.1.0`, muted, on the first 3 list opens within a day of the update.
-  - **Off** (`updates = off`): nothing.
-  - **Box:** Nerd `U+ED75` (solid box), none with Symbols and ASCII (`v1.1.0 available`).
-  - **Narrow:** the update outranks the hints. Full hints go first to the short form; then the update shortens to the box (Nerd only) and version (`v1.1.0`); then the hints go and the box and version stay. On a selected production row `enter insert` outranks the update.
-  - **Source:** the engine reads `updates.json` again only when its modification time changes, and picks the update once per list open. Nothing touches the network while you type. With `hints = off` no update shows.
-- **Count:** `n/N` counts selectable rows only, so headers never change it. The 5th of 5 rows reads `5/5`. With nothing selected it shows `N`.
-- **Empty rows:** in Plain, one above the list, one between the list and the note or footer, and one below the footer only when there is a panel. When the terminal is too short to fit them and at least 3 list rows, they are left out. Card has none.
-- **Height:** `rows = auto` (the default) shows as many rows as there are, up to half the terminal and at least 8. A number is a fixed height, up to 50. Neither goes past the terminal rows - 4. The list does not ask where the cursor is, so half is the limit that keeps the output above it in view.
+### Rows
+
+- The list is as wide as the terminal, up to 160 columns.
+- A plain row is 3 spaces, the icon, 2 spaces, the name, 3 spaces, the description. The band behind the selected row goes from the 2nd column to 2 columns before the edge. Its ends are round with Nerd icons (`U+E0B6`, `U+E0B4`) and square without.
+- A card row is the same, with the frame in the first and last column and the band filling the space between. The top edge has the command in bold and the count, the bottom edge the update and the keys. The frame is round with Nerd icons, square with Symbols, and `+`, `-` and `|` with ASCII. With `hints = off` the bottom edge is a plain line.
+- Without icons, the icon and its 2 spaces go and names start in the 4th column, in both designs. Production rows say `prod` in red after the description. The frame and the footer keys stay as `auto` picks them.
+- A command without a known verb has a prompt sign as its icon, a script or make target has a scroll.
+
+### Names and descriptions
+
+- All names share one column, as wide as the longest name in the list, including rows you have to scroll to, up to 40% of the list. It doesn't move while you scroll or shrink while you type a word.
+- A name that is too long is cut at the column, or at the edge if its row has no description. The selected row shows the whole name, then its description, muted.
+- A cut path keeps its last folder and as many folders before it as fit: `~/Doc…/Projects/figxit`. If the last folder alone is too long, its middle is cut. Other names end in `…`.
+- Descriptions start 3 columns after the name column and end 3 columns before the edge. A cut one ends in `…`. With fewer than 12 columns left, a description shows only if it fits whole.
+- The description is the spec's. If there is none, the row has none, because the icon already says command, file, folder, subcommand or option. Branches say `Branch`, `Remote branch` or `Current branch`. The first `z` row says `Best match`.
+
+### Groups and notes
+
+- A group title is in uppercase and muted, followed by a faint `─` line to 3 columns before the edge. It starts above the icons, or above the names without icons.
+- You can't select a title. It takes up height but isn't counted. It goes when its group has no rows left, and the current one stays on top while you scroll.
+- A note has its own muted row above the footer: `m isn't installed. Options come from its spec.`
+
+### Footer
+
+Keys are on the left, 3 spaces apart, in ink with muted actions. The count is on the right, muted.
+
+- With `nerd`, keys are line icons of one weight: `U+F0E79` up and down, `U+F0E73` left and right, `U+F0311` return, `U+F0312` tab. Esc is a word, because its icon is unreadable at this size. With `unicode` and `ascii` all keys are words, because not every default font has arrows.
+- It shows the first key of each action in the `keys-*` settings, and nothing for an action without a key. Up and Down aren't shown. Other keys for them are: `<key> next   <key> previous`. When Enter inserts, only Enter shows, since Tab does the same.
+- If the hints don't fit, only the keys stay. If those don't fit either, only the count does. A selected production row always keeps `enter insert`, even without the count, because Enter works differently there.
+- The count is `n/N`, or `N` when nothing is selected. It counts only rows you can select.
+
+### Updates in the footer
+
+Updates show here and never at the prompt, 2 spaces before the count, not bold. In Card they start the bottom edge.
+
+- Available: `▣ v1.1.0 available`, in the accent. It shows with `updates = notify`, for a Homebrew install, and with `auto` until the update is installed.
+- Updated: `▣ updated to v1.1.0`, muted, after `auto` installed it. It shows the first 3 times the list opens within a day.
+- With `updates = off` or `hints = off`, nothing.
+
+The box is `U+ED75` and only Nerd has it. Symbols and ASCII show `v1.1.0 available`.
+
+When space runs out, the hints get shorter first, then the update becomes the box and version, then the hints go. On a selected production row, `enter insert` stays before the update.
+
+The engine picks the update once each time the list opens, and reads `updates.json` again only when the file has changed. It never uses the network while you type.
+
+### Height
+
+- `rows = auto` (the default) shows all rows, up to half the terminal and at least 8. A number is a fixed height, up to 50. Both stay 4 rows short of the terminal's height. The list doesn't know where the cursor is, so half keeps the output above it in view.
+- Plain has an empty row above the list and one before the note or footer. With a panel it also has one below the footer. They go when the terminal can't fit them and 3 rows of the list. Card has none.
+
+### When it opens
+
+Only when a row adds something to the line. If you typed `exec zsh` or `git status` in full and that is the only row, there is no list and no preview. When a command is complete but there are other rows, `Run` comes first, selected. `matching.md` has the rules for rows and their order.
+
+### Logo
+
+The list has no logo. The settings screen shows it in the title with `FIGXIT`: a chevron and three bars, `❯≡` with Nerd icons, `›=` with Symbols, `>=` with ASCII. The chevron has the badge's text color. The bars are the accent mixed 45% toward the theme's background.
+
+In Ghostty and kitty it is a picture, 2 cells wide, sent with the kitty graphics protocol and placed with Unicode placeholders. In tmux that needs `allow-passthrough on` and a Ghostty or kitty client.
 
 ## States
 
@@ -79,13 +113,35 @@ Card:
 | Description | muted | ink | muted, ink when selected |
 | Background | none, or the panel | band | as its state |
 
-With no band (an unknown background or 8 colors), a caret in the 2nd column marks the selected row: `❯` Nerd, `›` Symbols, `>` ASCII.
+Without a band (an unknown background or 8 colors), a caret in the 2nd column marks the selected row: `❯` Nerd, `›` Symbols, `>` ASCII.
 
-Typed letters in a name are accent and bold, red and bold on production rows. On a folder name they keep the folder color and are bold and underlined, because the name is already colored and may already be bold. On a selected production row the footer says `enter insert`, and Enter inserts without running. The `[prod]`, `[production]`, `[danger]` or `[caution]` tag is hidden.
+The letters you typed are bold and in the accent, or red on production rows. On a folder they keep the folder's color and are bold and underlined, because the name already has a color and may be bold.
+
+On a selected production row, Enter inserts without running, and the footer says `enter insert`. The tags `[prod]`, `[production]`, `[danger]` and `[caution]` are hidden.
 
 ## Icons
 
-`icons = auto` (the default) uses `nerd` when a Nerd Font is available, `ascii` on basic terminals such as the Linux console, and `unicode` (Symbols) elsewhere. A Nerd Font is available in Ghostty, kitty and WezTerm, which bundle the symbols (under tmux the terminal is the tmux client's), or when one is installed: font files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, or a Nerd family in `fc-list`. Over SSH the font is on the other machine, so only the terminal counts. `icons = none` draws no row icons. `figxit config` offers Nerd, Symbols and None, and shows the detected one until you pick; ASCII is not offered, since only basic terminals need it. Picking Nerd with no font found shows the command that installs the Symbols Nerd Font and asks to run it when setup ends: `brew install --cask font-symbols-only-nerd-font` on macOS, and on Linux a `curl` download of `SymbolsNerdFontMono-Regular.ttf` into `~/.local/share/fonts` followed by `fc-cache`. Setup asks only when `brew` or `curl` is installed; over SSH it says to install a Nerd Font on the computer you connect from. A set `icons` value wins. Every glyph is one cell wide, and each set has one weight. The Symbols set looks the same on every system: it uses only ASCII and the characters that every default monospace font on macOS and Linux has, so the terminal never borrows one from a fallback font, where it comes out slanted or at another size. Those fonts are SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. The characters all of them share, beyond ASCII, are `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, which is why the Symbols set is plain. The list and the settings screens are checked against this list in `engine/test/inline.test.ts` and `engine/test/setup.test.ts`. The square corners `┌ ┐ └ ┘` and `│` of the Card frame come from the same fonts. Nerd glyphs for commands are all line icons from Material Design, one shape per meaning and none inside a circle: branch, commit, plus and search exist only as lines, so a solid shape next to them looks heavier. Files, folders and the `z` star are all solid, like the file type glyphs they are listed with.
+`icons = auto` (the default) picks:
+
+- `nerd` when there is a Nerd Font;
+- `ascii` on basic terminals, such as the Linux console;
+- `unicode`, called Symbols, everywhere else.
+
+`none` draws no row icons. Any value you set wins over `auto`.
+
+Ghostty, kitty and WezTerm come with a Nerd Font. In tmux we look at the client's terminal. Elsewhere we look for an installed one: files named Nerd Font or NF in `~/Library/Fonts` and `/Library/Fonts` on macOS, a Nerd family in `fc-list` on Linux. Over SSH the fonts are on the other computer, so only the terminal counts.
+
+`figxit config` offers Nerd, Symbols and None, and shows the detected one until you pick. It leaves out ASCII, which only basic terminals need. If you pick Nerd and we find no font, it shows how to install one and asks to do it when setup ends:
+
+- macOS: `brew install --cask font-symbols-only-nerd-font`.
+- Linux: download `SymbolsNerdFontMono-Regular.ttf` with `curl` into `~/.local/share/fonts`, then run `fc-cache`.
+
+It asks only when `brew` or `curl` is installed. Over SSH it tells you to install the font on the computer you connect from.
+
+Every icon is one cell wide, and each set has one weight.
+
+- **Symbols** uses only ASCII and characters in every default monospace font: SF Mono, Menlo and Monaco on macOS, and DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Ubuntu Sans Mono and Hack on Linux. Any other character may come from a different font and look slanted or the wrong size. Beyond ASCII, they share `‹ › « » • × · … ◊ ─ ± ≈ ≠ ≤ ≥ ∞ ¶ § ° █ ▒`, and `┌ ┐ └ ┘ │` for the Card frame. `engine/test/inline.test.ts` and `engine/test/setup.test.ts` check this.
+- **Nerd** uses line icons from Material Design for commands, one shape per meaning and none in a circle. Branch, commit, plus and search exist only as lines, and a solid icon next to them looks heavier. Files, folders and the `z` star are solid, like the file type icons beside them.
 
 | Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |
@@ -119,13 +175,15 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 | remote branch, remote | `U+F0163` cloud | `@` | `@` |
 | current branch | `U+F012C` check | `+` | `+` |
 
-The verb comes from the name of a target, script or subcommand (`engine/src/verbs.ts`), so `git pull` and `make install` show the same icon. A git alias shows the icon of the command it stands for.
+The verb comes from the name of the target, script or subcommand (`engine/src/verbs.ts`), so `git pull` and `make install` have the same icon. A git alias has the icon of its command.
 
-Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote branch has the same name) and put the current branch last, since checking it out does nothing.
+Branch lists leave out `origin/HEAD` and show each name once, the local one if there are two. The current branch comes last, since checking it out does nothing.
 
-- **File types (Nerd):** `engine/src/filetypes.json` maps file names, then extensions (`main.ts`, `notes.final.md` tries `final.md`, then `md`) to a glyph. The map comes from nvim-web-devicons (MIT), limited to glyphs in Nerd Fonts 3.2.1 so older patched fonts draw them too.
-- **Well-known folders (Nerd):** Documents, Downloads, Music, Pictures, Movies, Videos, Projects, Desktop, Applications, Library, Public, `.git`, `.github`, `.config`, `.Trash` and `node_modules`, matched by the last path segment, in `ls` and `z` lists alike.
-- **Color:** folder icons and folder names take the theme's folder color in every state but production rows. File icons follow the row (muted, accent when selected), except in the terminal theme with `LS_COLORS` set, where they take the color `ls` gives that file type. File names stay ink.
+### Files and folders
+
+- With Nerd, `engine/src/filetypes.json` gives the icon for a file name or extension. It tries the longest first: `notes.final.md` tries `final.md`, then `md`. The map is from nvim-web-devicons (MIT), with only the icons in Nerd Fonts 3.2.1, so older fonts have them too.
+- With Nerd, these folders have their own icon, in `ls` and `z` lists: Documents, Downloads, Music, Pictures, Movies, Videos, Projects, Desktop, Applications, Library, Public, `.git`, `.github`, `.config`, `.Trash` and `node_modules`. The last part of the path decides.
+- Folder icons and names have the theme's folder color, except on production rows. File icons are muted, or the accent when selected. In the terminal theme with `LS_COLORS` set, they have the color `ls` uses. File names stay ink.
 
 | Theme | Folder color | File icon color |
 |---|---|---|
@@ -133,29 +191,28 @@ Branch lists drop `origin/HEAD`, show one row per name (local wins when a remote
 | Omarchy | `color4`, else `blue`, else `accent` from `colors.toml` | muted |
 | terminal | `di` from `LS_COLORS`, else ANSI blue (34) | the `LS_COLORS` entry whose `*` suffix matches the name, else muted |
 
-`LS_COLORS` comes from the shell in the hello line. Only foreground codes and bold are used, so a background in `LS_COLORS` never reaches the list.
+`LS_COLORS` comes from the shell when it connects. We use only its text colors and bold, never its backgrounds.
 
 ## IDE-style
 
-The floating list shows the same rows, icons and groups, drawn by the helper (`helper/`, `helper-linux/`).
+The floating list has the same rows, icons and groups. The helper draws it (`helper/`, `helper-linux/`).
 
-- Names start in one column and descriptions in a second one, 16 pt after the longest name in the whole list, up to 45% of the row. The engine sends that name with every list, so the column stays put while you scroll and type a word.
-- **Background:** on macOS 26 and later, the system's standard glass with no tint of our own, so it follows the Liquid Glass slider in System Settings. A tint, or the clear style, stops it from following the whole slider or changes its color. Earlier macOS uses the system menu background.
-- **Gap:** 6 pt between the line you type and the list, above or below.
-- **Height:** the same `rows` setting. `auto` is up to half the terminal and at least 8 rows, section titles included. The list opens under the cursor while 8 rows fit there, else on the side with more room, and never passes that side. A number is a fixed height, which may pass half the terminal but not the screen.
-- Names come first: a cut name loses its middle, never its start or end. A name wider than its column is cut there, unless its row has no description. The selected row shows it whole, with its description after it, fainter. A description always ends in `…` when cut, and a row with fewer than 80 pt left shows it only when it fits whole.
-- Typed letters are bold, in the accent color, or in the text color when the accent is too light to read. On the selected row they are only bold.
-- 8 rows show at once. With more, a footer shows the position, `2/40`, or the count when nothing is selected. A note shares that footer.
-- A tool's own row has its logo on its own color, as `git`, `npm` and `docker`. Commands, branches and values under it are on gray tiles, so a red one there means production.
-- The selected row uses the system accent. Its text is white, or black on a light accent.
-- Colors come from the desktop: macOS materials and accent, the KDE color scheme, the Omarchy theme, or GNOME's own colors with its accent.
-- The list fades in over 80 ms. Moving the selection and closing are immediate.
+- **Columns:** descriptions start 16 pt after the longest name in the whole list, up to 45% of the row. The engine sends that name with every list, so the column doesn't move while you scroll or type a word.
+- **Names:** a long name loses its middle, never its start or end. It is cut at the column, or at the edge if the row has no description. The selected row shows it whole, then the description, fainter.
+- **Descriptions:** a cut one ends in `…`. With less than 80 pt left, it shows only if it fits whole.
+- **Typed letters:** bold and in the accent, or in the text color if the accent is too light to read. Only bold on the selected row.
+- **Position:** 6 pt above or below the line you type. It opens below the cursor if 8 rows fit there, else on the side with more room, and stays within that side.
+- **Height:** the same `rows` setting. `auto` is up to half the terminal and at least 8 rows, titles included. A number is a fixed height, which can pass half the terminal but not the screen.
+- **Footer:** when there are more rows than fit, it shows the position, `2/40`, or the count when nothing is selected. A note goes there too.
+- **Icons:** a tool's own row has its logo on its own color, like `git`, `npm` and `docker`. Its commands, branches and values are on gray tiles, so a red one means production.
+- **Selected row:** the system accent, with white text, or black if the accent is light.
+- **Colors:** from the desktop: macOS materials and accent, the KDE color scheme, the Omarchy theme, or GNOME's colors and accent.
+- **Background:** on macOS 26 and later, the standard system glass, so it follows the Liquid Glass slider in System Settings. With a tint or the clear style it wouldn't follow the whole slider, or would change color. Earlier versions use the system menu background.
+- **Motion:** it fades in over 80 ms. Moving and closing are immediate.
 
-## Every mode
+## Colors in every mode
 
-Group titles and production rows never depend on the theme, the panel setting or the color depth. They always show.
-
-The panel shows only with `panel = tint`. It is off by default.
+Group titles and production rows always show, whatever the theme, panel or number of colors. The panel shows only with `panel = tint`.
 
 | Mode | Panel | Band | Accent | Muted / faint | Red |
 | --- | --- | --- | --- | --- | --- |
@@ -165,27 +222,27 @@ The panel shows only with `panel = tint`. It is off by default.
 | `theme = terminal`, background known | 256-color gray 255 light / 235 dark | gray 253 / 237 | ANSI blue (34) | dim (2) / bright black (90) | ANSI red (31) |
 | Unknown background or 8 colors | none | none: caret plus bold | ANSI blue (34) | dim (2) | ANSI red (31) |
 
-- en3sis is an Omarchy-format theme, `engine/src/themes/en3sis-light.toml` and `en3sis-dark.toml`, with values from the en3sis design tokens. It goes through the same rules as an Omarchy theme, so the en3sis rows above are those rules applied to its files.
-- Ink is the terminal foreground, or `foreground` on Omarchy. The en3sis files set no `foreground`, so en3sis keeps the terminal's ink.
-- Badge: accent fill with bold text in the theme's `background` (white for en3sis light). With an unknown background, on 8 colors and in the terminal theme it is reverse video (7) and bold, so it uses the terminal's own ink and background and always has contrast.
-- en3sis light or dark comes from `COLORFGBG`, else from the terminal's reply to an OSC 11 query (zsh and bash ask once per shell). Omarchy colors come from `~/.local/state/omarchy/current/theme/colors.toml`. Without truecolor, each color maps to the nearest 256-color index.
+- en3sis is written as an Omarchy theme, in `engine/src/themes/en3sis-light.toml` and `en3sis-dark.toml`, with values from the en3sis design tokens. The same rules apply to both, and the en3sis rows above are the result.
+- Ink is the terminal's text color, or `foreground` on Omarchy. en3sis sets none, so it keeps the terminal's.
+- The badge is bold text in the theme's `background` (white in en3sis light) on the accent. With an unknown background, 8 colors or the terminal theme, it is reverse video (7) and bold, which always has contrast.
+- For light or dark, en3sis reads `COLORFGBG`, else asks the terminal (OSC 11, once per shell in zsh and bash). Omarchy colors come from `~/.local/state/omarchy/current/theme/colors.toml`. Without truecolor, each color becomes the nearest of the 256.
 - The Linux console uses ASCII: `>` for the caret, `+`, `-` and `|` for the frame, `~` for a cut.
 
 ## Preview after the cursor
 
-While the list is open in zsh, the rest of the selected name shows after the cursor in the muted color, like an autosuggestion. Typing `make re` with `release` selected shows `make re▊lease`, with `lease` muted. The cursor stays right after the typed text and never moves to the end of the preview.
+In zsh, the rest of the selected name shows muted after the cursor while the list is open. If you type `make re` and `release` is selected, you see `make re▊lease`. The cursor stays where you type.
 
-- Only when the name starts with the typed word. Fuzzy matches and download rows show none.
-- Color: the theme's muted color (`fg=#67696c` for en3sis light, the nearest index on 256 colors), and `fg=8` where the muted color is dim (2), since zsh highlighting has no dim.
-- It replaces a zsh-autosuggestions suggestion while the list is open and puts it back when the list closes with the line unchanged.
-- Typing the next letter of the preview keeps the rest of it at once, before the engine answers. Any other edit clears it.
-- It never wraps: it is cut to the space left on the line.
-- `preview = on | off` in the config, on by default. Not part of setup.
-- zsh only: fish keeps its own autosuggestion, and bash has none.
+- It shows only when the name starts with what you typed, and never for download rows.
+- It uses the theme's muted color (`fg=#67696c` in en3sis light, the nearest with 256 colors). Where muted is dim (2), it uses `fg=8`, because zsh can't dim.
+- It replaces a zsh-autosuggestions suggestion while the list is open. If the line is the same when the list closes, the suggestion comes back.
+- If you type its next letter, the rest stays without waiting for the engine. Any other edit clears it.
+- It is cut at the end of the line and never wraps.
+- `preview = off` turns it off. Setup doesn't ask about it.
+- fish has its own suggestion, and bash has none.
 
 ## Drawing
 
-- Each frame is one synchronized update (`ESC[?2026h` to `ESC[?2026l`), so terminals that support it (Ghostty, iTerm2, kitty, WezTerm) show the whole list at once. Others ignore the mode.
-- Rows are drawn over the old ones: every row fills its width and clears the rest of the line. Only the last row starts with `ESC[J`, which clears what a longer list left below.
-- In zsh, the line with its preview and the list are redrawn in the same update.
-- A frame for an older line is never drawn, and a frame that arrives while typed keys are waiting is held until they are read.
+- Each frame is one synchronized update (`ESC[?2026h` to `ESC[?2026l`). Ghostty, iTerm2, kitty and WezTerm then show the whole list at once. Other terminals ignore it.
+- New rows are drawn over the old ones. Each fills its width and clears the rest of its line. Only the last starts with `ESC[J`, which clears what a longer list left below.
+- In zsh, the line, its preview and the list are redrawn in the same update.
+- A frame for an older line is never drawn. If you have typed keys the shell hasn't read yet, the frame waits until it has.

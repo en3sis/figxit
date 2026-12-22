@@ -1,44 +1,46 @@
 # Messages
 
-Every line Figxit prints follows one of five forms. Each says what is true or what to do, never why, in as few words as reads clearly. The model is the Docker and gh CLIs: `List containers`, `Logged in`, `Token expired`. Marks use only the characters every default macOS and Linux monospace font has (`docs/design/inline-list.md`, Icons), so `•` stands for done and ok, not a check mark, and a line break inside a command shows as `¶`.
+How Figxit words what it prints. Say what is true or what to do, in as few words as stay clear, and leave out why. Docker and gh do this well: `List containers`, `Logged in`, `Token expired`.
 
-## The five forms
+## Five kinds of message
 
-| Form | Shape | Example |
+| Kind | Shape | Example |
 | --- | --- | --- |
 | Done | `• <what changed>` | `• Added figxit to ~/.zshrc` |
-| Problem | `! <what is wrong>` then the command that fixes it | `! bash not set up   figxit config` |
-| Error | `figxit <command>: <what is wrong>` on stderr, then `Run <command>` when one fixes it | `figxit config: ui must be inline or popup` |
-| Status | `<name>  <value>`, with `•`, `!` or `·` (off, optional) in front in lists | `• engine   running · 2 shells · v1.0.0` |
+| Problem | `! <what is wrong>`, then the command that fixes it | `! bash not set up   figxit config` |
+| Error | `figxit <command>: <what is wrong>` on stderr, then `Run <command>` if one fixes it | `figxit config: ui must be inline or ide` |
+| Status | `<name>  <value>`. Lists put `•`, `!` or `·` (off, optional) in front | `• engine   running · 2 shells · v1.0.0` |
 | Description | what a command or value does, verb first, 2 to 6 words | `Opens under the prompt` |
 
-A notice at the prompt is one line, prefixed `figxit:`, ending with the command that acts on it: `figxit: the engine crashed and restarted. Run figxit status`.
+A notice at the prompt is one line. It starts with `figxit:` and ends with the command to run: `figxit: the engine crashed and restarted. Run figxit status`.
+
+Use only symbols that every default macOS and Linux monospace font has (see Icons in `inline-list.md`). That is why done is `•` and not a check mark. A line break inside a command shows as `¶`.
 
 ## Colors
 
-Messages take the colors of the active theme, the same palette as the inline list, so en3sis, Omarchy themes and `theme = terminal` all apply.
+Messages use the active theme, like the inline list.
 
 | Part | Color |
 | --- | --- |
 | `•` | accent |
 | `!` and the error's `figxit <command>:` | red |
-| `·` (off) and the `·` between facts | faint |
+| `·`, for off or between facts | faint |
 | Names (`engine`, `Look`, a setting's label) | bold ink |
 | Values (`running`, `inline`) | ink |
-| A fix command (`figxit config`) | accent |
+| A command that fixes something (`figxit config`) | accent |
 | Descriptions and paths | muted |
 
-Nothing else is colored: no colored words inside a sentence, no green for "on". Without color (`NO_COLOR`, a pipe, a basic terminal) the symbols carry the meaning alone.
+Color nothing else: no words inside a sentence, no green for "on". The message must also make sense without color (`NO_COLOR`, a pipe, a basic terminal).
 
 ## Rules
 
-- One fact per line. If a line needs "since", "because", "so", "only", "which" or "yet", cut the clause or split the line.
-- Never repeat the label: the Icons row does not say "icons".
-- A fix is a command, written bare: `figxit config`, not "run figxit config to set it up".
-- Values are lowercase words or numbers. Descriptions and Done lines start with a capital. No period at the end of a single phrase.
-- `·` joins facts on one line. Lines that do not fit drop facts from the end, never wrap.
-- No "please", "successfully", "now", "just", "simply", "note that".
-- Names are the ones the user types: `figxit status`, `ui`, `ide`. Prose and UI text say IDE-style for `ide`.
+- One fact per line. If you need "since", "because", "so", "only", "which" or "yet", cut that part or start a new line.
+- Don't repeat the label. The Icons row doesn't say "icons".
+- Write the fix as a bare command: `figxit config`, not "run figxit config to set it up".
+- Values are lowercase words or numbers. Descriptions and Done lines start with a capital. A single phrase has no period.
+- Put `·` between facts on one line. If the line is too long, drop facts from the end. Never wrap.
+- No "please", "successfully", "now", "just", "simply" or "note that".
+- Use the names people type: `figxit status`, `ui`, `ide`. In sentences and UI text, `ide` is "IDE-style".
 
 ## Before and after
 
