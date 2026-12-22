@@ -221,7 +221,7 @@ try {
   let names: string[] = lastShow()?.items.map((i: any) => i.label) ?? [];
   check("bun lists spec subcommands", names.includes("add") && names.includes("build"), names);
   check("bun shows no scripts from other projects", !names.some((n) => n === "ios" || n.includes(":")), names);
-  check("spec rows carry an icon", lastShow()?.items.every((i: any) => i.icon === "brand:bun"), lastShow()?.items);
+  check("subcommands carry the icon of their verb", ["add", "remove", "run"].every((name) => lastShow()?.items.find((i: any) => i.label === name)?.icon === { add: "sf:plus.circle.fill", remove: "sf:trash.fill", run: "sf:play.fill" }[name]), lastShow()?.items);
   await keys("C-u");
 
   await keys("git checkout ");
