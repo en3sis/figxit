@@ -2971,6 +2971,11 @@ describe("Omarchy", () => {
   });
 });
 
+test("git, branches and remotes have gray tiles, since red marks production", () => {
+  const gray = ICONS.command.tint;
+  expect([brandIcon("git"), ICONS.branch, ICONS.remote, ICONS.current].map((icon) => icon?.tint)).toEqual([gray, gray, gray, gray]);
+});
+
 test("a git alias shows the icon of the command it stands for", () => {
   const icon = (description: string) => toCandidate({ name: "co", description }, ICONS.file, "alias")?.icon;
   expect(icon("Alias for 'checkout -b'")).toBe("sf:arrow.triangle.branch");
