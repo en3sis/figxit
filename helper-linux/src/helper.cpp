@@ -53,7 +53,7 @@ void Helper::setPreferences(const Preferences *preferences)
     m_popup.setPreferences(preferences);
 }
 
-QByteArray Helper::handle(const QByteArray &line)
+QByteArray Helper::handle(const QByteArray &line, qintptr client)
 {
     const std::optional<Request> request = Request::parse(line);
     if (!request) {
@@ -73,7 +73,7 @@ QByteArray Helper::handle(const QByteArray &line)
             Q_EMIT hidden(request->id);
             return statusReply(false, QStringLiteral("terminal not in front"));
         }
-        m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size())), request->longest, request->fixed}, {}, request->id};
+        m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size())), request->longest, request->fixed}, {}, request->id, client};
         const QString why = place(true);
         if (why.isEmpty()) {
             Q_EMIT shown(request->id, m_shown->rows.first - request->first, int(m_shown->rows.items.size()));
@@ -99,6 +99,11 @@ QByteArray Helper::handle(const QByteArray &line)
     }
     if (cmd == QLatin1String("probe")) return probe(request->grid);
     return statusReply(false, QStringLiteral("unknown cmd"));
+}
+
+void Helper::closed(qintptr client)
+{
+    if (m_shown && m_shown->client == client) forget(true);
 }
 
 Helper::Located Helper::locate(const Grid &grid, const WindowInfo &target)

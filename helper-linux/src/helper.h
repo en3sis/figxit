@@ -30,7 +30,8 @@ public:
 
     Helper(ListWindow *window, Backends backends);
 
-    QByteArray handle(const QByteArray &line);
+    QByteArray handle(const QByteArray &line, qintptr client = 0);
+    void closed(qintptr client);
     void setPreferences(const Preferences *preferences);
 
 Q_SIGNALS:
@@ -45,6 +46,7 @@ private:
         Rows rows;
         QString focus;
         int id = 0;
+        qintptr client = 0;
     };
 
     struct Located {

@@ -5,10 +5,11 @@
 #include <QFileInfo>
 #include <QLocalSocket>
 
-Server::Server(QString path, Handler handler, QObject *parent)
+Server::Server(QString path, Handler handler, Closed closed, QObject *parent)
     : QObject(parent)
     , m_path(std::move(path))
     , m_handler(std::move(handler))
+    , m_closed(std::move(closed))
 {
     connect(&m_server, &QLocalServer::newConnection, this, &Server::accept);
 }
@@ -46,6 +47,7 @@ void Server::accept()
         connect(socket, &QLocalSocket::readyRead, this, [this, socket] { read(socket); });
         connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
             m_pending.remove(socket);
+            m_closed(qintptr(socket));
             socket->deleteLater();
         });
     }
@@ -59,7 +61,7 @@ void Server::read(QLocalSocket *socket)
         const QByteArray line = buffer.left(newline);
         buffer.remove(0, newline + 1);
         if (line.trimmed().isEmpty()) continue;
-        const QByteArray reply = m_handler(line);
+        const QByteArray reply = m_handler(line, qintptr(socket));
         if (reply.isEmpty()) continue;
         socket->write(reply + '\n');
         socket->flush();

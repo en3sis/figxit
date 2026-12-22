@@ -306,6 +306,17 @@ private Q_SLOTS:
         QCOMPARE(rig.hidden->count(), 0);
     }
 
+    void listClosesWhenTheEngineThatOpenedItGoesAway()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(QJsonDocument::fromJson(rig.helper->handle(showRequest, 1)).object()));
+        rig.helper->closed(2);
+        QVERIFY(rig.window.isVisible());
+        rig.helper->closed(1);
+        QVERIFY(!rig.window.isVisible());
+    }
+
     void noteAddsAFooterThatStaysWhenTheWindowMoves()
     {
         Rig rig;

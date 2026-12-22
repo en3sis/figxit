@@ -147,7 +147,7 @@ int main(int argc, char **argv)
     Helper::Backends backends{makeSurface(&window), startLocator(locatorName(socket)), startFocus()};
     if (backends.surface && !backends.locator) std::fprintf(stderr, "figxit-helper: no window backend for this desktop, the list opens at a fixed place\n");
     Helper helper(&window, std::move(backends));
-    Server server(socket, [&helper](const QByteArray &line) { return helper.handle(line); });
+    Server server(socket, [&helper](const QByteArray &line, qintptr client) { return helper.handle(line, client); }, [&helper](qintptr client) { helper.closed(client); });
     QObject::connect(&helper, &Helper::shown, &server, [&server](int id, int dropped, int rows) { server.broadcast(shownEvent(id, dropped, rows)); });
     QObject::connect(&helper, &Helper::hidden, &server, [&server](int id) { server.broadcast(popupEvent(QStringLiteral("hidden"), id)); });
     QObject::connect(&helper, &Helper::quitRequested, &app, [] { QTimer::singleShot(0, qApp, &QCoreApplication::quit); });

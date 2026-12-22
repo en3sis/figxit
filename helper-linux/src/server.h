@@ -13,9 +13,10 @@ class Server : public QObject
     Q_OBJECT
 
 public:
-    using Handler = std::function<QByteArray(const QByteArray &line)>;
+    using Handler = std::function<QByteArray(const QByteArray &line, qintptr client)>;
+    using Closed = std::function<void(qintptr client)>;
 
-    Server(QString path, Handler handler, QObject *parent = nullptr);
+    Server(QString path, Handler handler, Closed closed, QObject *parent = nullptr);
     ~Server() override;
 
     static QString defaultPath();
@@ -29,6 +30,7 @@ private:
 
     QString m_path;
     Handler m_handler;
+    Closed m_closed;
     QLocalServer m_server;
     QHash<QLocalSocket *, QByteArray> m_pending;
 };
