@@ -862,6 +862,12 @@ describe("matching", () => {
     expect(await first("vs", ["vs"])).toEqual([]);
   });
 
+  test("make lists no targets in a folder without a Makefile", async () => {
+    registerSpec("make", { name: "make", args: { name: "target", generators: { custom: async () => [{ name: "GNUmakefile" }] } } });
+    const found = await suggestAsync("make ", 5, project({ "a.txt": "" }), historyOf([]), NOW);
+    expect((found.more ? await found.more : found.now)?.items ?? []).toEqual([]);
+  });
+
   test("commands used as often: the shorter name comes first", async () => {
     expect(await labelsOf("qcar")).toEqual(["qcargo", "qcargo-watch"]);
   });

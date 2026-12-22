@@ -151,7 +151,7 @@ export function projectCandidates(words: string[], prefix: string, cwd: string):
       const path = join(cwd, name);
       if (existsSync(path)) return { candidates: given ? [] : makeTargets(path), authoritative: true };
     }
-    return none;
+    return { candidates: [], authoritative: true };
   }
 
   const runner = Object.hasOwn(SCRIPT_RUNNERS, command) ? SCRIPT_RUNNERS[command] : undefined;
