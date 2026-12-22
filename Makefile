@@ -43,7 +43,7 @@ outside: ## Install a local macOS release in an empty home with curl | sh and ch
 outside-linux: ## The same in an ubuntu:26.04 container
 	@scripts/outside.sh --linux
 
-smoke: ## Build the app, then test the bundle and the figxit command
+smoke: ## Build Figxit, then test the built figxit command
 	@SIGN_ID=- scripts/build.sh
 	cd engine && bun run test/bundle.ts
 
