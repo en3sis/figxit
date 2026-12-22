@@ -294,21 +294,37 @@ static void paintShadow(QPainter &painter, const QSizeF &size, qreal corner)
     }
 }
 
+QSet<int> shownHits(const QString &label, const QString &shown, const QSet<int> &hits)
+{
+    const QList<uint> whole = label.toUcs4();
+    const QList<uint> cut = shown.toUcs4();
+    if (whole == cut) return hits;
+    const auto head = std::mismatch(whole.begin(), whole.end(), cut.begin(), cut.end()).first - whole.begin();
+    const auto removed = whole.size() - cut.size();
+    QSet<int> kept;
+    for (const int hit : hits) {
+        if (hit < head) kept.insert(hit);
+        else if (hit > head + removed) kept.insert(hit - removed);
+    }
+    return kept;
+}
+
 void ListWindow::paintName(QPainter &painter, const Item &item, const QRectF &area, const QColor &ink, const QColor &highlight) const
 {
-    painter.setPen(ink);
-    painter.setFont(m_labelFont);
-    const QString fitted = QFontMetricsF(m_labelFont).elidedText(item.label, Qt::ElideMiddle, area.width());
-    if (item.hits.isEmpty() || fitted != item.label) {
+    QFont bold = m_labelFont;
+    bold.setWeight(QFont::Bold);
+    const QString fitted = QFontMetricsF(item.hits.isEmpty() ? m_labelFont : bold).elidedText(item.label, Qt::ElideMiddle, area.width());
+    const QSet<int> hits = shownHits(item.label, fitted, item.hits);
+    if (hits.isEmpty()) {
+        painter.setPen(ink);
+        painter.setFont(m_labelFont);
         painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft, fitted);
         return;
     }
-    QFont bold = m_labelFont;
-    bold.setWeight(QFont::Bold);
     qreal x = area.left();
     int at = 0;
-    for (const char32_t letter : item.label.toUcs4()) {
-        const bool hit = item.hits.contains(at++);
+    for (const char32_t letter : fitted.toUcs4()) {
+        const bool hit = hits.contains(at++);
         const QString text = QString::fromUcs4(&letter, 1);
         painter.setFont(hit ? bold : m_labelFont);
         painter.setPen(hit ? highlight : ink);

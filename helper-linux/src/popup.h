@@ -36,6 +36,8 @@ struct DetailSpan {
     qreal width = 0;
 };
 
+QSet<int> shownHits(const QString &label, const QString &shown, const QSet<int> &hits);
+
 class ListWindow : public QRasterWindow
 {
     Q_OBJECT

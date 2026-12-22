@@ -317,6 +317,13 @@ private Q_SLOTS:
         QVERIFY(!rig.window.isVisible());
     }
 
+    void typedLettersStayMarkedInACutName()
+    {
+        const QString cut = QStringLiteral("feat") + QChar(0x2026) + QStringLiteral("end");
+        QCOMPARE(shownHits(QStringLiteral("feature-weekend"), cut, {0, 1, 5, 14}), QSet<int>({0, 1, 7}));
+        QCOMPARE(shownHits(QStringLiteral("build"), QStringLiteral("build"), {0, 4}), QSet<int>({0, 4}));
+    }
+
     void noteAddsAFooterThatStaysWhenTheWindowMoves()
     {
         Rig rig;
