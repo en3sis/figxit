@@ -9,6 +9,7 @@ const SOCK = HELPER_SOCK;
 export class Helper {
   private socket: Writer | null = null;
   private connecting: Promise<boolean> | null = null;
+  private opening: Promise<boolean> | null = null;
   private launchedAt = 0;
   private pending = "";
   private decoder = new TextDecoder();
@@ -35,6 +36,14 @@ export class Helper {
   }
 
   private async open(): Promise<boolean> {
+    if (this.socket) return true;
+    this.opening ??= this.dial().finally(() => {
+      this.opening = null;
+    });
+    return this.opening;
+  }
+
+  private async dial(): Promise<boolean> {
     try {
       const socket = await Bun.connect({
         unix: SOCK,
@@ -61,7 +70,6 @@ export class Helper {
   }
 
   private async connect(): Promise<boolean> {
-    if (this.socket) return true;
     if (await this.open()) return true;
     const root = installRoot();
     if (!root || existsSync(join(dirname(SOCK), "stopped")) || Date.now() - this.launchedAt < 5000) return false;
@@ -75,7 +83,7 @@ export class Helper {
   }
 
   async sendIfConnected(message: object): Promise<void> {
-    if (this.socket || (await this.open())) this.socket?.write(JSON.stringify(message) + "\n");
+    if (await this.open()) this.socket?.write(JSON.stringify(message) + "\n");
   }
 
   async send(message: object): Promise<boolean> {
