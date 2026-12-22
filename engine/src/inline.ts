@@ -73,11 +73,12 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "questionmark.circle.fill": ["?", "\u{f02d6}", "?"],
   return: ["»", "\u{f0311}", "<"],
   scope: ["◊", "\u{f04ce}", "o"],
+  "scroll.fill": ["¶", "\u{f0bc3}", "%"],
   "stop.fill": ["×", "\u{f0425}", "x"],
   "tag.fill": ["#", "\u{f04fc}", "#"],
   "trash.fill": ["×", "\u{f0a7a}", "x"],
 };
-const OTHER = { unicode: "·", nerd: "·", ascii: "." };
+const OTHER = { unicode: "›", nerd: "\u{f07b7}", ascii: "$" };
 
 export function plain(text: string): string {
   return text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
@@ -283,7 +284,7 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const hits = typedAt(name, typed);
   const label = [...name].map((char, at) => seg(char, hits.has(at) ? hit : tone, back)).join("");
   const mark = glyph(row.icon, look.icons, row.label);
-  const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : mark === OTHER[look.icons] ? colors.faint : colors.dim);
+  const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : colors.dim);
   const start = `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${look.bare ? "" : seg(mark, iconTone, back) + seg("  ", "", back)}`;
   const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected && !wide ? colors.text : colors.dim, back) : ""}`;
   const tail = detail ? seg(note, colors.danger, back) : "";

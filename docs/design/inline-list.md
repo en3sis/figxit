@@ -8,7 +8,7 @@ Visual reference: [Figxit inline list design system](https://claude.ai/artifact/
 
 - Two designs, `look = plain` (the default) or `card`, each with Nerd, Symbols or no icons. Rows, colors and keys are the same in all.
 - One accent, for the selected icon or caret and the typed letters. Everything else is ink, muted ink and faint lines, plus the theme's folder color. Folders are colored as in `eza --icons`: the color marks a kind, not the selection. Folder and file colors always come from the active theme, never from Figxit.
-- An icon only where it says something. A command with no known verb gets a small faint dot.
+- An icon on every row. A command with no known verb gets a prompt sign, a script or make target with none gets a scroll. Icons are muted: red is the only color with a meaning, and it means production.
 - The prompt line never gets a background, and the list has none by default.
 
 ## Anatomy
@@ -74,7 +74,7 @@ Card:
 
 | Element | Other rows | Selected row | Production row |
 | --- | --- | --- | --- |
-| Icon | muted, the dot faint | accent | red |
+| Icon | muted | accent | red |
 | Name | ink | ink, always bold | red, bold when selected |
 | Description | muted | ink | muted, ink when selected |
 | Background | none, or the panel | band | as its state |
@@ -90,7 +90,8 @@ Typed letters in a name are accent and bold, red and bold on production rows. On
 | Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |
 | typed line | `U+F0311` return | `»` | `<` |
-| command or subcommand with no verb below | a faint `·` | `·` | `.` |
+| command or subcommand with no verb below | `U+F07B7` prompt sign | `›` | `$` |
+| script or make target with no verb below | `U+F0BC3` scroll | `¶` | `%` |
 | help | `U+F02D6` question mark | `?` | `?` |
 | docs | `U+F0B64` book | `?` | `?` |
 | run | `U+F0F1B` play | `>` | `>` |

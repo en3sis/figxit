@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { ICONS } from "./brands";
 import { CAUTION, cautious, verbIcon } from "./verbs";
 
 export interface Candidate {
@@ -93,7 +94,7 @@ export function parseMakefile(text: string, read: (name: string) => string | nul
         if (flagged) existing.tint = CAUTION;
         continue;
       }
-      const candidate: Candidate = { label: match[1]!, detail: describe(help, section), score: 1, ...verbIcon(match[1]!) };
+      const candidate: Candidate = { label: match[1]!, detail: describe(help, section), score: 1, ...verbIcon(match[1]!, ICONS.script) };
       if (section) candidate.group = section;
       if (flagged) candidate.tint = CAUTION;
       seen.set(match[1]!, candidate);
@@ -146,7 +147,7 @@ export function parseScripts(text: string): Candidate[] {
           label: name,
           detail: command.length > 48 ? command.slice(0, 47) + "…" : command,
           score: 1,
-          ...verbIcon(name),
+          ...verbIcon(name, ICONS.script),
           ...(cautious(name) ? { tint: CAUTION } : {}),
         };
       });

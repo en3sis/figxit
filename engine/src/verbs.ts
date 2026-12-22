@@ -1,4 +1,4 @@
-import type { Icon } from "./brands";
+import { ICONS, type Icon } from "./brands";
 
 const TINT = "3A3A3C";
 
@@ -44,9 +44,9 @@ export function verbOf(name: string): string | null {
   return first;
 }
 
-export function verbIcon(name: string): Icon {
+export function verbIcon(name: string, other: Icon = ICONS.command): Icon {
   const verb = verbOf(name);
-  return { icon: verb ? VERBS[verb]!.icon : "sf:terminal.fill", tint: TINT };
+  return verb ? { icon: VERBS[verb]!.icon, tint: TINT } : other;
 }
 
 const CAPITALS = /^(?=(?:[^A-Z]*[A-Z]){2})[A-Z0-9_.:-]+$/;

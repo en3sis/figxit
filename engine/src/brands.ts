@@ -16,7 +16,7 @@ export const ICONS = {
   jump: { icon: "sf:arrowshape.turn.up.right.fill", tint: "5E5CE6" },
   best: { icon: "sf:scope", tint: "5E5CE6" },
   target: { icon: "sf:hammer.fill", tint: "D97706" },
-  script: { icon: "sf:play.fill", tint: "16A34A" },
+  script: { icon: "sf:scroll.fill", tint: "3A3A3C" },
   branch: { icon: "sf:arrow.triangle.branch", tint: "F05032" },
   remote: { icon: "sf:cloud.fill", tint: "F05032" },
   current: { icon: "sf:checkmark", tint: "F05032" },

@@ -18,7 +18,7 @@
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - On Omarchy, `omarchy` and every `omarchy-*` command complete their subcommands, options and values, read from the Omarchy you have installed. Themes, fonts, packages and the like list what is there.
 - `files-first` and `folders-first` set the order of files and folders per command.
-- Subcommands show an icon for what they do, such as add, pull, log or commit, instead of the same icon on every row.
+- Subcommands show an icon for what they do, such as add, pull, log or commit, instead of the same icon on every row. Other commands get a prompt sign, other scripts and make targets a scroll.
 - Descriptions that only said `folder`, `file` or `subcommand` are gone.
 - Descriptions line up in a column that stays still while you scroll, in both styles. A name too long for its column is cut, and shows in full on the selected row.
 - IDE-style marks the letters you typed, shows your position when there are more rows, and shortens long names instead of cutting them off.
