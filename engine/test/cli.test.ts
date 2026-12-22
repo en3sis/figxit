@@ -610,7 +610,7 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
 test("init with no shell name points to setup", async () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
   try {
-    expect(await runCli(pinnedEnv(work), "init")).toEqual({ args: ["init"], code: 2, stderr: "figxit init: only your shell file runs this, with a shell name. Run figxit setup\n" });
+    expect(await runCli(pinnedEnv(work), "init")).toEqual({ args: ["init"], code: 2, stderr: "figxit init: for shell files only. Run figxit setup\n" });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
