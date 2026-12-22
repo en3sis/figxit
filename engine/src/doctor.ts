@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { settings, sourceText } from "./config";
+import { settings } from "./config";
 import { fontCommand, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";

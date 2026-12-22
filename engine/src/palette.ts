@@ -108,13 +108,13 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
   };
 }
 
-function fallback(depth: Depth, select: string): Palette {
+function fallback(select: string): Palette {
   return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7", logo: "", folder: "34" };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {
-  if (depth === "basic") return fallback(depth, "44;37");
-  if (!background) return fallback(depth, `${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`);
+  if (depth === "basic") return fallback("44;37");
+  if (!background) return fallback(`${paint(BLUE, 48, depth)};${paint(WHITE, 38, depth)}`);
   return themed(EN3SIS[background], depth, tint);
 }
 
@@ -164,7 +164,7 @@ export function plainPalette(depth: Depth = "true", background: Background = "",
   const colors = lsColors(ls);
   const [back, fore] = inkColors(ink);
   const badge = depth === "true" && back && fore ? { badge: `1;${paint(fore, 48, depth)};${paint(back, 38, depth)}`, logo: paint(mix(fore, back, 0.45), 38, depth) } : {};
-  const base = { ...fallback(depth, "7"), ...badge, folder: colors.folder || "34", ...(Object.keys(colors.files).length ? { files: colors.files } : {}) };
+  const base = { ...fallback("7"), ...badge, folder: colors.folder || "34", ...(Object.keys(colors.files).length ? { files: colors.files } : {}) };
   if (depth === "basic" || !background) return base;
   const grays = GRAYS[background];
   return { ...base, faint: "90", panel: tint ? `48;5;${grays.panel}` : "", band: `48;5;${grays.band}` };

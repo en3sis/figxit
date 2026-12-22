@@ -10,7 +10,7 @@ import { adoptEarlier, settings, uiName } from "./config";
 import { capacity, frame, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
-import { accent, palette } from "./palette";
+import { accent } from "./palette";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP, type HerdrTarget, type TmuxTarget } from "./protocol";
 import { chooseUi, depth, hintsFrom, look, updateMark, type Hints } from "./ui";

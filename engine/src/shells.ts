@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as say from "./say";
 import { keys } from "./config";
 import { shellKeys } from "./keys";
-import { installRoot, linkedRoot, ownRoot, tilde } from "./paths";
+import { installRoot, linkedRoot, ownRoot } from "./paths";
 
 export const SHELLS: Record<string, { file: string; lines: string[]; setup: string; reload: string }> = {
   zsh: {

@@ -4,7 +4,6 @@ import { version } from "../package.json";
 import type { Look, Update } from "./inline";
 import { DAY, offered, type UpdateState } from "./update";
 import { background, palette, type Depth } from "./palette";
-import { graphicsFor } from "./logo";
 
 type Ui = "inline" | "ide";
 

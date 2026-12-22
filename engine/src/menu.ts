@@ -71,7 +71,7 @@ function actionKeys(action: Action): string[] {
   return keys()[action];
 }
 
-function freeKeys(action: Action): string[] {
+function freeKeys(): string[] {
   const table = keys();
   return KEY_NAMES.filter((name) => !ACTIONS.some((other) => table[other].includes(name)));
 }
@@ -301,7 +301,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       const fixed = name === "escape" || (pick.action !== "close" && names.length === 1);
       out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p("1", pad(keyLabel(name), LABEL + 2))}  ${p(colors.dim, name === "escape" ? "Always closes the list" : fixed ? "The only key, add another to remove it" : "")}`, band: here });
     }
-    const free = freeKeys(pick.action);
+    const free = freeKeys();
     if (pick.adding !== null && free.length) {
       const name = keyLabel(free[pick.adding % free.length]!);
       out.push({ text: `${p(colors.accent, "›")} ${p(`1;${colors.accent}`, `‹ ${name} ›`)}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(`‹ ${name} ›`)))}${p(colors.dim, "Keys not used by another action")}`, band: true });
@@ -451,7 +451,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     if (state.picking) {
       const pick = state.picking;
       const names = actionKeys(pick.action);
-      const free = freeKeys(pick.action);
+      const free = freeKeys();
       if (key === "interrupt") return { done: state.done, code: 130 };
       if (pick.adding !== null) {
         if (key === "left" || key === "h") pick.adding = (pick.adding + free.length - 1) % free.length;
