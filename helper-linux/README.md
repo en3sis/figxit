@@ -63,7 +63,7 @@ Without CMake, Qt or LayerShellQt, `install.sh` installs Figxit without IDE-styl
 
 ## Settings
 
-Every setting is a `figxit config` key. The helper also reads `theme` (`system`, `light`, `dark`) and `compact` (`true`, `false`) from `~/.config/figxit/helper.conf`, the next time the list opens.
+Every setting is a `figxit config` key. The helper reads `popup-theme` and `compact` the next time the list opens.
 
 `helper-linux/install.sh --build` only builds into `dist/linux`. `figxit uninstall` removes the figxit lines from your shell files and runs the installed `share/install.sh --uninstall`, which stops Figxit and removes it and the `~/.local/bin/figxit` link.
 

@@ -1,27 +1,39 @@
 #include "preferences.h"
 
 #include <QDir>
-#include <QSettings>
+#include <QFile>
 
-QString Preferences::standardConfig()
+QStringList Preferences::standardFiles()
 {
+    const QString system = qEnvironmentVariable("FIGXIT_SYSTEM_CONFIG", QStringLiteral("/etc/figxit/config"));
+    if (qEnvironmentVariableIsSet("FIGXIT_CONFIG")) return {system, qEnvironmentVariable("FIGXIT_CONFIG")};
     const QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
-    return (config.startsWith(QLatin1Char('/')) ? config : QDir::homePath() + QStringLiteral("/.config")) + QStringLiteral("/figxit");
+    return {system, (config.startsWith(QLatin1Char('/')) ? config : QDir::homePath() + QStringLiteral("/.config")) + QStringLiteral("/figxit/config")};
 }
 
-Preferences::Preferences(QString config)
-    : m_config(std::move(config))
+Preferences::Preferences(QStringList files)
+    : m_files(std::move(files))
 {
 }
 
-QString Preferences::value(const QString &key, const QString &fallback) const
+QString Preferences::value(const QString &key, const QStringList &allowed) const
 {
-    return QSettings(m_config + QStringLiteral("/helper.conf"), QSettings::IniFormat).value(key, fallback).toString();
+    QString found = allowed.first();
+    for (const QString &path : m_files) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) continue;
+        for (const QString &raw : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'))) {
+            const QString line = raw.section(QLatin1Char('#'), 0, 0);
+            const QString given = line.section(QLatin1Char('='), 1).trimmed();
+            if (line.section(QLatin1Char('='), 0, 0).trimmed() == key && allowed.contains(given)) found = given;
+        }
+    }
+    return found;
 }
 
 Theme Preferences::theme() const
 {
-    const QString theme = value(QStringLiteral("theme"), QStringLiteral("system"));
+    const QString theme = value(QStringLiteral("popup-theme"), {QStringLiteral("system"), QStringLiteral("light"), QStringLiteral("dark")});
     if (theme == QLatin1String("light")) return Theme::Light;
     if (theme == QLatin1String("dark")) return Theme::Dark;
     return Theme::System;
@@ -29,5 +41,5 @@ Theme Preferences::theme() const
 
 bool Preferences::compact() const
 {
-    return value(QStringLiteral("compact"), QStringLiteral("false")) == QLatin1String("true");
+    return value(QStringLiteral("compact"), {QStringLiteral("off"), QStringLiteral("on")}) == QLatin1String("on");
 }

@@ -326,16 +326,16 @@ private Q_SLOTS:
     void compactListIsSmallerWhenItOpens()
     {
         QTemporaryDir dir;
-        Preferences preferences(dir.path());
+        Preferences preferences({dir.filePath(QStringLiteral("config"))});
         Rig rig;
         rig.helper->setPreferences(&preferences);
         rig.locator->current = konsole;
         QVERIFY(ok(rig.send(showRequest)));
         const QSize regular = rig.surface->places.at(0).size();
         rig.send(R"({"cmd":"hide"})");
-        QFile conf(dir.filePath(QStringLiteral("helper.conf")));
+        QFile conf(dir.filePath(QStringLiteral("config")));
         QVERIFY(conf.open(QIODevice::WriteOnly));
-        conf.write("[General]\ncompact=true\n");
+        conf.write("compact = on\n");
         conf.close();
         QVERIFY(ok(rig.send(showRequest)));
         const QSize compact = rig.surface->places.at(1).size();

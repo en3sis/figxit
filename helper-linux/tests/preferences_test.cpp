@@ -8,25 +8,37 @@ class PreferencesTest : public QObject
 {
     Q_OBJECT
 
+    static QString write(const QTemporaryDir &dir, const QString &name, const QByteArray &text)
+    {
+        QFile file(dir.filePath(name));
+        if (file.open(QIODevice::WriteOnly)) file.write(text);
+        return file.fileName();
+    }
+
 private Q_SLOTS:
     void defaultsWithNoFile()
     {
         QTemporaryDir dir;
-        Preferences fresh(dir.path());
+        Preferences fresh({dir.filePath(QStringLiteral("config"))});
         QCOMPARE(fresh.theme(), Theme::System);
         QVERIFY(!fresh.compact());
     }
 
-    void readsThemeAndCompactFromHelperConf()
+    void readsTheConfigThatFigxitConfigWrites()
     {
         QTemporaryDir dir;
-        QFile file(dir.filePath(QStringLiteral("helper.conf")));
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write("[General]\ntheme=dark\ncompact=true\n");
-        file.close();
-        Preferences preferences(dir.path());
+        const QString system = write(dir, QStringLiteral("system"), "popup-theme = light\ncompact = on\n");
+        const QString user = write(dir, QStringLiteral("config"), "ui = ide\npopup-theme = dark # mine\n");
+        Preferences preferences({system, user});
         QCOMPARE(preferences.theme(), Theme::Dark);
         QVERIFY(preferences.compact());
+    }
+
+    void aValueThatIsNotValidIsIgnored()
+    {
+        QTemporaryDir dir;
+        Preferences preferences({write(dir, QStringLiteral("config"), "popup-theme = dark\npopup-theme = blue\n")});
+        QCOMPARE(preferences.theme(), Theme::Dark);
     }
 };
 

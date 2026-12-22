@@ -1,20 +1,21 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 enum class Theme { System, Light, Dark };
 
 class Preferences
 {
 public:
-    explicit Preferences(QString config = standardConfig());
+    explicit Preferences(QStringList files = standardFiles());
 
-    static QString standardConfig();
+    static QStringList standardFiles();
     Theme theme() const;
     bool compact() const;
 
 private:
-    QString value(const QString &key, const QString &fallback) const;
+    QString value(const QString &key, const QStringList &allowed) const;
 
-    QString m_config;
+    QStringList m_files;
 };
