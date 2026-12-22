@@ -168,6 +168,7 @@ async function setupCommand(args: string[]): Promise<number> {
     status: statusLine,
     accessAllowed,
     askAccess,
+    applyInput,
     history: () => {
       try {
         return importOnce();

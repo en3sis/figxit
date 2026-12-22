@@ -323,6 +323,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   }
   if (result.done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());
   if (result.done.includes("icons = nerd") && !deps.nerdFont()) await fontLine(deps, true);
+  if (result.done.some((line) => line.startsWith("zed-terminals = "))) await deps.applyInput?.();
   if (result.done.length === 0) console.log("Nothing changed");
   if (detect(deps).every((shell) => !shell.found)) comeBack(command);
   return result.code;

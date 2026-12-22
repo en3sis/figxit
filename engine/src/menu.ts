@@ -19,6 +19,7 @@ export interface MenuDeps extends Deps {
   status?(): Promise<string>;
   accessAllowed?(): Promise<boolean>;
   askAccess?(): Promise<void>;
+  applyInput?(): Promise<number>;
 }
 
 type Item =
