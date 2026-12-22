@@ -26,7 +26,7 @@ describe("update", () => {
   });
 
   let published = "0.9.0\n";
-  const server = Bun.serve({ port: 0, fetch: (request) => (new URL(request.url).pathname === "/version" ? new Response(published) : new Response("", { status: 404 })) });
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => (new URL(request.url).pathname === "/version" ? new Response(published) : new Response("", { status: 404 })) });
   afterAll(() => server.stop(true));
 
   test("after an update Figxit points to figxit changelog, a command it has", () => {
@@ -49,7 +49,7 @@ describe("update", () => {
 
 describe("previews", () => {
   const releases: Record<string, string> = {};
-  const server = Bun.serve({ port: 0, fetch: (request) => (request.url in releases ? new Response(releases[request.url]) : new Response("", { status: 404 })) });
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => (request.url in releases ? new Response(releases[request.url]) : new Response("", { status: 404 })) });
   afterAll(() => server.stop(true));
   const stable = `http://localhost:${server.port}/latest`;
   const preview = `http://localhost:${server.port}/preview`;
@@ -86,7 +86,7 @@ describe("previews", () => {
 describe("update checks", () => {
   let asked = 0;
   let published = "99.0.0\n";
-  const server = Bun.serve({ port: 0, fetch: () => (asked++, new Response(published)) });
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => (asked++, new Response(published)) });
   const base = `http://localhost:${server.port}`;
   let work = "";
   let state = "";
@@ -156,7 +156,7 @@ describe("update checks", () => {
 describe("how Figxit was installed", () => {
   test("figxit update installs the same version again only when IDE-style was left out", async () => {
     const root = mkdtempSync(join(tmpdir(), "figxit-root-"));
-    const server = Bun.serve({ port: 0, fetch: () => new Response("2.0.0\n") });
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2.0.0\n") });
     const bases = [`http://127.0.0.1:${server.port}`];
     mkdirSync(join(root, "share"));
     expect(await missingHelper(bases, root, "2.0.0")).toBeNull();

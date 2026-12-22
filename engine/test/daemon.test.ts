@@ -156,6 +156,7 @@ describe("daemon", () => {
     writeFileSync(join(work, "extras.json"), JSON.stringify(manifest));
     extras = Bun.serve({
       port: 0,
+      hostname: "127.0.0.1",
       async fetch(request) {
         await gate;
         return status === 200 ? new Response(Bun.file(join(work, new URL(request.url).pathname.slice(1)))) : new Response("", { status });
@@ -502,6 +503,7 @@ describe("daemon", () => {
     try {
       a.send("L", E(`${name} `));
       expect((await poll(() => a.shows()[0]))?.items[0]?.label).toBe(`Download ${name} completions`);
+      expect(await poll(() => a.state() === line("S", 1) || undefined)).toBe(true);
       a.send("A");
       expect(await poll(() => a.shows().find((message) => message.items[0]?.label === `Downloading ${name} completions…`))).toBeDefined();
       expect(await dismiss(a, b)).toBeDefined();
@@ -517,7 +519,7 @@ describe("daemon", () => {
       expect(a.shows().slice(shows)).toEqual([]);
       expect(a.got.slice(states)).not.toContain(line("S", 1));
       expect(a.queries()).toBe(queries);
-      expect(b.state()).toBe(line("S", 1));
+      expect(await poll(() => b.state() === line("S", 1) || undefined)).toBe(true);
     } finally {
       release();
       a.end();
@@ -551,6 +553,7 @@ describe("daemon", () => {
     try {
       a.send("L", E("az "));
       expect((await poll(() => a.shows()[0]))?.items[0]?.label).toBe("Download az completions");
+      expect(await poll(() => a.state() === line("S", 1) || undefined)).toBe(true);
       a.send("A");
       expect(await poll(() => a.shows().find((message) => message.items[0]?.label === "Downloading az completions…"))).toBeDefined();
       release();
@@ -809,7 +812,6 @@ describe("daemon", () => {
   test("an inline session that types on before its frame arrives still gets the frame of its latest line", async () => {
     const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
     a.send("L", line("E", 6, cwd, "make d", "120 30"));
-    await poll(() => a.got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
     a.send(line("E", 7, cwd, "make de", "120 30"));
     expect(plain(await poll(() => a.got.find((reply) => reply.startsWith(line("P", 7, "make de", "")))))).toContain("deploy");
     a.end();
@@ -1787,7 +1789,7 @@ describe.skipIf(process.platform !== "darwin")("a daemon whose IDE-style helper 
 describe("a daemon that knows of a newer version", () => {
   test("the list footer says the new version is available, and nothing is printed at the prompt", async () => {
     const work = mkdtempSync("/tmp/fx");
-    const server = Bun.serve({ port: 0, fetch: () => new Response("99.0.0\n") });
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("99.0.0\n") });
     const got: string[] = [];
     const started = await start(work, lines((reply) => got.push(reply)), { FIGXIT_BASE_URL: `http://localhost:${server.port}` });
     const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");

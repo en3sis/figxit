@@ -339,17 +339,11 @@ describe("focus reports", () => {
     daemon?.kill();
     rmSync(engineSock, { force: true });
     const env: Record<string, string | undefined> = {
-      ...process.env,
-      HOME: dir,
-      FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: engineSock,
+      ...pinnedEnv(dir),
+      FIGXIT_SOCK: engineSock,
       FIGXIT_HELPER_SOCK: helperSock,
-      FIGXIT_ATUIN_DB: join(dir, "none.db"),
-      FIGXIT_EXTRAS_DIR: join(dir, "extras"),
-      FIGXIT_USER_ALIASES: join(dir, "user-aliases"),
       FIGXIT_USER_SPECS: join(dir, "specs"),
     };
-    delete env.FIGXIT_SPECS;
-    delete env.FIGXIT_ROOT;
     daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
     for (const stop = performance.now() + 15000; !existsSync(engineSock) && performance.now() < stop; ) await Bun.sleep(10);
   }

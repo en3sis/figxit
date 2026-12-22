@@ -590,6 +590,7 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
   const requests: string[] = [];
   const server = Bun.serve({
     port: 0,
+    hostname: "127.0.0.1",
     fetch(request) {
       requests.push(new URL(request.url).pathname);
       return new Response("", { status: 404 });

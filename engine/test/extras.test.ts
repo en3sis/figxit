@@ -37,7 +37,7 @@ beforeAll(async () => {
     }),
   );
 
-  const server = Bun.serve({ port: 0, fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
   writeFileSync(
     join(work, "run.ts"),
     `
@@ -115,7 +115,7 @@ describe("extra completions", () => {
   });
 
   test("four installs of one extra running at once all succeed", async () => {
-    const server = Bun.serve({ port: 0, fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
     writeFileSync(
       join(work, "race.ts"),
       `
@@ -140,7 +140,7 @@ console.log(JSON.stringify(failures.filter(Boolean)));
   }, 60000);
 
   test("an install that cannot move the installed extra aside succeeds only when it already has the same checksum", async () => {
-    const server = Bun.serve({ port: 0, fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => new Response(Bun.file(join(work, basename(new URL(request.url).pathname)))) });
     const dir = join(work, "stuck");
     writeFileSync(
       join(work, "stuck.ts"),

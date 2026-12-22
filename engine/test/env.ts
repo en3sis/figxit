@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-const dropped = (name: string) => /^(FIGXIT|GIT)_/.test(name) || ["BASH_ENV", "ENV", "XDG_DATA_DIRS", "MAKEFILES"].includes(name);
+const dropped = (name: string) => /^(FIGXIT|GIT)_/.test(name) || ["HISTFILE", "BASH_ENV", "ENV", "XDG_DATA_DIRS", "MAKEFILES"].includes(name);
 
 export const SOME_DISPLAY: Record<string, string> = process.env.WAYLAND_DISPLAY || process.env.DISPLAY ? {} : { WAYLAND_DISPLAY: "figxit-test" };
 
