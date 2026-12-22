@@ -205,7 +205,7 @@ export function setSetting(key: Key, given: string): string | null {
     lines = readFileSync(path, "utf8").split("\n");
     if (lines.at(-1) === "") lines.pop();
   } catch {}
-  const at = lines.findIndex((line) => new RegExp(`^\\s*${key}\\s*=`).test(line));
+  const at = lines.findLastIndex((line) => new RegExp(`^\\s*${key}\\s*=`).test(line));
   if (at >= 0) lines[at] = `${key} = ${value}`;
   else lines.push(`${key} = ${value}`);
   try {

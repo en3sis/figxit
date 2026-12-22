@@ -26,6 +26,13 @@ describe("figxit config keys", () => {
     expect(run("set", "glass", "on")).toMatchObject({ code: 2, err: expect.stringContaining("figxit config: unknown key glass. Keys: ui, rows") });
   });
 
+  test("a key written twice in the file takes the value you set", () => {
+    writeFileSync(join(work, "config"), "rows = 4\nrows = 8\n");
+    expect(run("get", "rows").out).toBe("8");
+    expect(run("set", "rows", "12").code).toBe(0);
+    expect(run("get", "rows").out).toBe("12");
+  });
+
   test("list names a line whose value is not valid, and keeps the default", () => {
     writeFileSync(join(work, "config"), "# mine\nui = popop\n");
     const list = run("list");

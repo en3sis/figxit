@@ -20,6 +20,7 @@
 - `figxit history` opens a screen with one row per command: runs, failures, time, last run and folder. Search it, delete a command, or never record it again.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - On Omarchy, `omarchy` and every `omarchy-*` command complete their subcommands, options and values, read from the Omarchy you have installed. Themes, fonts, packages and the like list what is there.
+- `figxit config set` works when the config file has the same key twice.
 - `files-first` and `folders-first` set the order of files and folders per command.
 - Subcommands show an icon for what they do, such as add, pull, log or commit, instead of the same icon on every row. Other commands get a prompt sign, other scripts and make targets a scroll.
 - Descriptions that only said `folder`, `file` or `subcommand` are gone.
