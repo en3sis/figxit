@@ -83,10 +83,12 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `CHANGELOG.md`, `engine/src/changelog.ts` | What changed per version, newest first. Built into the engine for `figxit changelog`, and rendered to the site's `changelog.html` |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
 | `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
-| `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing, notices |
+| `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing |
+| `engine/src/notices.ts` | The notices printed at the next prompt |
+| `engine/src/downloads.ts` | The row that offers and downloads an extra spec |
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
-| `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking |
+| `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `aliases.ts`, `match.ts`, `secret-args.ts` | Completion: parsing, specs, generators, ranking, matching, and leaving secrets out |
 | `engine/src/history/` | The history store, import, secret filter, ranking index, and `figxit history` with its screen (`browse.ts`) |
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |

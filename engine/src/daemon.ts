@@ -1,21 +1,22 @@
-import { chmodSync, closeSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { TMUX_CLIENT } from "./logo";
 import { helper, padReady, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
 import { History } from "./history";
-import { addExtra, downloadable, updateExtras } from "./extras";
+import { download, downloadRow } from "./downloads";
+import { updateExtras } from "./extras";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, settings, uiName } from "./config";
 import { capacity, frame, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
-import { ENGINE_ERROR, ENGINE_SOCK, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
-import { accent } from "./palette";
+import { ENGINE_ERROR, ENGINE_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
+import { announce, noteCrash } from "./notices";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP, type HerdrTarget, type TmuxTarget } from "./protocol";
-import { chooseUi, depth, hintsFrom, look, updateMark, type Hints } from "./ui";
-import { check, DAY, install, readState, startAutoUpdate, stateFile, type Notice, type UpdateState } from "./update";
-import { reachable, request, writer, type Writer } from "./socket";
+import { chooseUi, hintsFrom, look, updateMark, type Hints } from "./ui";
+import { check, install, readState, startAutoUpdate, stateFile, type UpdateState } from "./update";
+import { reachable, writer, type Writer } from "./socket";
 import type { Candidate } from "./sources";
 import { suggest, type Suggestion } from "./suggest";
 import { commandWords, scan } from "./tokenize";
@@ -28,16 +29,12 @@ function envFrom(vars: Record<string, string | undefined>): ShellEnv {
   return { vars, id: String(Bun.hash(JSON.stringify(shared))) };
 }
 
-const SOCK = ENGINE_SOCK;
 const VISIBLE = 8;
 const TALLEST = 50;
 const FOCUS_MS = 250;
 const FOCUS_MAX_MS = 4000;
 const LOADING_MS = 300;
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
-const PROMPTS = join(dirname(SOCK), "extra-prompts");
-const PROMPT_LIMIT = 5;
-const DOWNLOAD = { icon: "sf:arrow.down.circle.fill", tint: "0A84FF" };
 const INPUT = new Set(["E", "K", "A", "R", "N", "X"]);
 
 interface Session {
@@ -96,41 +93,8 @@ let typist: Session | null = null;
 let shells = 0;
 let shows = 0;
 
-const downloads = new Map<string, Promise<string | null>>();
-const failures = new Map<string, string>();
-
 export function utf16Index(text: string, chars: number): number {
   return [...text].slice(0, Math.max(0, chars)).join("").length;
-}
-
-function prompts(): Record<string, number> {
-  try {
-    const counts = JSON.parse(readFileSync(PROMPTS, "utf8"));
-    return counts && typeof counts === "object" && !Array.isArray(counts) ? counts : {};
-  } catch {
-    return {};
-  }
-}
-
-function downloadRow(s: Session, buffer: string, cursor: number): Candidate | null {
-  const extra = downloadable(buffer, cursor);
-  if (!extra) return null;
-  const row = { score: 0, ...DOWNLOAD, download: extra.name };
-  if (downloads.has(extra.name)) return { ...row, label: `Downloading ${extra.name} completions…`, detail: "" };
-  const failure = failures.get(extra.name);
-  if (!failure) {
-    const counts = prompts();
-    if ((counts[extra.name] ?? 0) >= PROMPT_LIMIT) return null;
-    if (s.prompted !== extra.name) {
-      s.prompted = extra.name;
-      counts[extra.name] = (counts[extra.name] ?? 0) + 1;
-      try {
-        writeFileSync(PROMPTS, JSON.stringify(counts) + "\n");
-      } catch {}
-    }
-  }
-  const detail = failure ? failure.charAt(0).toUpperCase() + failure.slice(1) : `${(extra.bytes / 1e6).toFixed(1)} MB`;
-  return { ...row, label: `Download ${extra.name} completions`, detail };
 }
 
 function withRow(result: Suggestion | null, row: Candidate | null, cursor: number): Suggestion | null {
@@ -151,32 +115,25 @@ function refresh(s: Session) {
 }
 
 function startDownload(s: Session, name: string) {
-  let running = downloads.get(name);
-  if (!running) {
-    failures.delete(name);
-    running = addExtra(name)
-      .catch((error) => String(error))
-      .then((error) => {
-        downloads.delete(name);
-        if (error) failures.set(name, error);
-        return error;
-      });
-    downloads.set(name, running);
-  }
+  const finished = download(name);
   const line = s.line;
   refresh(s);
-  running.then(() => {
+  finished.then(() => {
     if (active === s && s.line === line) refresh(s);
   });
+}
+
+function configureHistory() {
+  const config = settings();
+  history.recording = config.history.value === "on";
+  history.ignore(config["history-ignore"].value);
 }
 
 function record(s: Session, exit: number) {
   const ran = s.ran;
   s.ran = null;
   if (!ran) return;
-  const config = settings();
-  history.recording = config.history.value === "on";
-  history.ignore(config["history-ignore"].value);
+  configureHistory();
   history.record({ ...ran, exit, duration: exit === -1 ? -1 : Date.now() - ran.ts, session: s.pid });
 }
 
@@ -195,7 +152,7 @@ async function quitIfReplaced() {
 function count(change: number) {
   shells += change;
   try {
-    writeFileSync(join(dirname(SOCK), "shells"), `${shells}\n`);
+    writeFileSync(join(dirname(ENGINE_SOCK), "shells"), `${shells}\n`);
   } catch {}
 }
 
@@ -265,75 +222,14 @@ function markForOpen(): Update | null {
   if (found?.state === "updated") updatedOpens++;
   return found;
 }
+
 const installed = install();
 const HOUR = 60 * 60 * 1000;
 const REPLACED_MS = 10_000;
-const STYLE_ASKED = join(dirname(ENGINE_SOCK), "style-asked");
-const ACCESS_ASKED = join(dirname(ENGINE_SOCK), "access-asked");
-const SPLIT_SEEN = join(dirname(HELPER_SOCK), "split-pane");
-const EDITOR_SEEN = join(dirname(HELPER_SOCK), "editor-tree");
-const EDITORS_ASKED = join(dirname(ENGINE_SOCK), "editors-asked");
 
 async function checkUpdates() {
   updates = await check(Date.now());
   startAutoUpdate(updates, installed);
-}
-
-function daily(marker: string, now: number): boolean {
-  const shown = statSync(marker, { throwIfNoEntry: false })?.mtimeMs;
-  if (shown !== undefined && now - shown < DAY && now >= shown) return false;
-  try {
-    writeFileSync(marker, "");
-  } catch {}
-  return true;
-}
-
-function chooseStyle(now: number): Notice | null {
-  if (settings().ui.source !== "earlier" || !daily(STYLE_ASKED, now)) return null;
-  return { key: "choose style", text: "the list can now open under the prompt", command: "figxit config" };
-}
-
-function askEditors(s: Session, now: number): Notice | null {
-  if (process.platform !== "darwin" || s.inline || !existsSync(EDITOR_SEEN) || settings()["editor-terminals"].value === "on" || !daily(EDITORS_ASKED, now)) return null;
-  return { key: "editors", text: "IDE-style can't find VS Code and Cursor terminals", command: "figxit config set editor-terminals on" };
-}
-
-let access = { at: -Infinity, trusted: true };
-
-async function askAccess(s: Session, now: number): Promise<Notice | null> {
-  if (process.platform !== "darwin" || s.inline || !existsSync(SPLIT_SEEN)) return null;
-  if (now - access.at > HOUR) {
-    const probe = (await request(HELPER_SOCK, { cmd: "probe" }, 300)).reply;
-    access = { at: now, trusted: probe ? Boolean(probe.axTrusted) : true };
-  }
-  if (access.trusted || !daily(ACCESS_ASKED, now)) return null;
-  return { key: "access", text: "IDE-style needs Accessibility for split panes", command: "figxit access" };
-}
-
-function say(s: Session, found: Notice) {
-  if (!s.hints || s.noticeShown === found.key) return;
-  s.noticeShown = found.key;
-  const all = settings();
-  const level = depth(s.hints.term, s.hints.colorterm);
-  const bright = accent(all.theme.value, level);
-  const sgr = (codes: string, text: string) => (codes ? `\x1b[${codes}m${text}\x1b[0m` : text);
-  s.socket.write(`M${SEP}${sgr("1", "figxit:")} ${found.text}. Run ${sgr(bright, found.command)}\n`);
-}
-
-let crashed = false;
-
-function crash(): Notice | null {
-  if (!crashed) return null;
-  crashed = false;
-  return { key: "crash", text: "the engine crashed and restarted", command: "figxit status" };
-}
-
-function announce(s: Session) {
-  if (!s.hints?.inline) return;
-  const now = Date.now();
-  const found = crash() ?? chooseStyle(now) ?? askEditors(s, now);
-  if (found) return say(s, found);
-  void askAccess(s, now).then((asked) => asked && say(s, asked));
 }
 
 function askClient(s: Session) {
@@ -619,17 +515,17 @@ function fail(error: unknown) {
 export async function daemon() {
   process.on("unhandledRejection", fail);
   process.on("uncaughtException", fail);
-  mkdirSync(dirname(SOCK), { recursive: true, mode: 0o700 });
-  chmodSync(dirname(SOCK), 0o700);
-  const starting = lockFile(`${SOCK}.lock`);
-  if (await reachable(SOCK)) process.exit(3);
+  mkdirSync(dirname(ENGINE_SOCK), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(ENGINE_SOCK), 0o700);
+  const starting = lockFile(`${ENGINE_SOCK}.lock`);
+  if (await reachable(ENGINE_SOCK)) process.exit(3);
   adoptEarlier();
   try {
-    unlinkSync(SOCK);
+    unlinkSync(ENGINE_SOCK);
   } catch {}
   try {
     renameSync(ENGINE_ERROR, LAST_ENGINE_ERROR);
-    crashed = true;
+    noteCrash();
   } catch {}
 
   mkdirSync(SHELL_ALIASES, { recursive: true, mode: 0o700 });
@@ -641,10 +537,10 @@ export async function daemon() {
   helper.sendIfConnected({ cmd: "hide" });
   try {
     serve();
-    chmodSync(SOCK, 0o600);
+    chmodSync(ENGINE_SOCK, 0o600);
     if (starting !== null) closeSync(starting);
   } catch (error) {
-    if (await reachable(SOCK)) process.exit(3);
+    if (await reachable(ENGINE_SOCK)) process.exit(3);
     throw error;
   }
   openHistory();
@@ -657,9 +553,7 @@ export async function daemon() {
 }
 
 function openHistory() {
-  const config = settings();
-  history.recording = config.history.value === "on";
-  history.ignore(config["history-ignore"].value);
+  configureHistory();
   try {
     history.open();
   } catch (error) {
@@ -723,7 +617,7 @@ function newSession(socket: Writer): Session {
 
 function serve() {
   Bun.listen<Session>({
-    unix: SOCK,
+    unix: ENGINE_SOCK,
     socket: {
       open(socket) {
         socket.data = newSession(writer(socket));
