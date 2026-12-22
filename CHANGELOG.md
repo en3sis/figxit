@@ -33,6 +33,7 @@
 - After `brew upgrade figxit` with IDE-style on, Figxit starts again on its own.
 - On Linux, an IDE-style list that fits neither above nor below the line keeps its top on the screen.
 - On Linux, the IDE-style list stays open when its window moves to another screen, and closes when the engine stops.
+- On Linux, the IDE-style list opens at the cursor in terminals opened under another window name, as Omarchy does.
 - On Linux, the letters you typed stay marked in a shortened name.
 - On Linux, IDE-style has a soft shadow and fades in, and on GNOME it uses GNOME's colors and accent.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.

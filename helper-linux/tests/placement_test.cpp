@@ -159,9 +159,9 @@ private Q_SLOTS:
 
     void ghosttyCellsAreInDevicePixels()
     {
-        QVERIFY(terminalProfile(QStringLiteral("com.mitchellh.ghostty")).devicePixels);
-        QVERIFY(!terminalProfile(QStringLiteral("org.kde.konsole")).devicePixels);
-        QVERIFY(!terminalProfile(QString()).devicePixels);
+        QVERIFY(terminalProfile(QStringLiteral("com.mitchellh.ghostty"), QString()).devicePixels);
+        QVERIFY(!terminalProfile(QStringLiteral("org.kde.konsole"), QString()).devicePixels);
+        QVERIFY(!terminalProfile(QString(), QString()).devicePixels);
     }
 
     void placementIsSentAsInProtocolSwift()

@@ -2,6 +2,8 @@
 #include "../src/terminals.h"
 #include "../src/theme.h"
 
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QTest>
 
 class HyprlandTest : public QObject
@@ -61,6 +63,14 @@ private Q_SLOTS:
         QCOMPARE(palette->color(QPalette::Highlight), QColor(0x7aa2f7));
         QCOMPARE(palette->color(QPalette::HighlightedText), QColor(0x1a1b26));
         QVERIFY(!paletteFromOmarchyColors(QStringLiteral("accent = \"#7aa2f7\"\n")));
+    }
+
+    void aTerminalUnderAnotherWindowNameIsKnownByItsProgram()
+    {
+        QCOMPARE(terminalProfile(QStringLiteral("org.omarchy.terminal"), QStringLiteral("foot")).spareAbove, 0);
+        QCOMPARE(terminalProfile(QStringLiteral("kitty"), QStringLiteral("python3")).spareAbove, 0.5);
+        QCOMPARE(terminalProfile(QStringLiteral("org.omarchy.terminal"), QStringLiteral("other")).spareAbove, 1);
+        QCOMPARE(programOf(QCoreApplication::applicationPid()), QFileInfo(QCoreApplication::applicationFilePath()).fileName());
     }
 
     void terminalPaddingComesFromEachTerminalsConfig()

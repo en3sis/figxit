@@ -9,7 +9,8 @@ struct TerminalProfile {
     qreal spareAbove = 1;
 };
 
-TerminalProfile terminalProfile(const QString &appId);
+TerminalProfile terminalProfile(const QString &appId, const QString &program);
+QString programOf(qint64 pid);
 
 QPointF footPadding(const QString &ini);
 QPointF alacrittyPadding(const QString &toml);

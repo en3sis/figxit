@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 
 namespace
@@ -9,6 +10,7 @@ namespace
 
 struct Known {
     const char *appId;
+    const char *program;
     bool devicePixels;
     qreal spareAbove;
     const char *config;
@@ -16,11 +18,11 @@ struct Known {
 };
 
 const Known known[] = {
-    {"com.mitchellh.ghostty", true, 0, "ghostty/config", &ghosttyPadding},
-    {"foot", true, 0, "foot/foot.ini", &footPadding},
-    {"footclient", true, 0, "foot/foot.ini", &footPadding},
-    {"Alacritty", true, 0, "alacritty/alacritty.toml", &alacrittyPadding},
-    {"kitty", true, 0.5, "kitty/kitty.conf", &kittyPadding},
+    {"com.mitchellh.ghostty", "ghostty", true, 0, "ghostty/config", &ghosttyPadding},
+    {"foot", "foot", true, 0, "foot/foot.ini", &footPadding},
+    {"footclient", "footclient", true, 0, "foot/foot.ini", &footPadding},
+    {"Alacritty", "alacritty", true, 0, "alacritty/alacritty.toml", &alacrittyPadding},
+    {"kitty", "kitty", true, 0.5, "kitty/kitty.conf", &kittyPadding},
 };
 
 QString readConfig(const char *path)
@@ -41,11 +43,19 @@ QString lastMatch(const QString &text, const QString &pattern)
 
 }
 
-TerminalProfile terminalProfile(const QString &appId)
+TerminalProfile terminalProfile(const QString &appId, const QString &program)
 {
+    const auto profile = [](const Known &terminal) { return TerminalProfile{terminal.devicePixels, terminal.padding(readConfig(terminal.config)), terminal.spareAbove}; };
     for (const Known &terminal : known)
-        if (appId == QLatin1String(terminal.appId)) return {terminal.devicePixels, terminal.padding(readConfig(terminal.config)), terminal.spareAbove};
+        if (appId == QLatin1String(terminal.appId)) return profile(terminal);
+    for (const Known &terminal : known)
+        if (program == QLatin1String(terminal.program)) return profile(terminal);
     return {};
+}
+
+QString programOf(qint64 pid)
+{
+    return QFileInfo(QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid))).fileName();
 }
 
 QPointF footPadding(const QString &ini)
