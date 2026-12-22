@@ -73,7 +73,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
   return {
     cols,
     lines,
-    rows: all.rows.source === "default" ? Math.max(8, Math.floor(lines * 0.4)) : Number(all.rows.value),
+    rows: all.rows.value === "auto" ? Math.max(8, Math.floor(lines / 2)) : Number(all.rows.value),
     style: all.look.value as Look["style"],
     icons: iconSet(all.icons.value, basic, () => nerdAvailable([term, ...outer], ssh, installed)),
     bare: all.icons.value === "none",

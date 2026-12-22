@@ -2980,10 +2980,10 @@ test("a tool keeps its own color, and the rows under it are gray, since red mark
 });
 
 test("figxit config set ui offers only its two values, not one from history that no longer exists", async () => {
-  const used = historyOf([["figxit config set ui popup", "/p"], ["figxit config set rows 9", "/p"]]);
+  const used = historyOf([["figxit config set ui popup", "/p"], ["figxit config set history-ignore vault", "/p"]]);
   const labels = async (line: string) => ((await suggest(line, line.length, "/p", used, NOW))?.items ?? []).map((item) => item.label);
   expect((await labels("figxit config set ui ")).sort()).toEqual(["ide", "inline"]);
-  expect(await labels("figxit config set rows ")).toEqual(["9"]);
+  expect(await labels("figxit config set history-ignore ")).toEqual(["vault"]);
 });
 
 test("a git alias shows the icon of the command it stands for", () => {

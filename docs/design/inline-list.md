@@ -46,7 +46,7 @@ Card:
 ╰──────────────── ↵ run   ⇥ insert   esc close ─╯
 ```
 
-- **Width:** the terminal's width, up to 120 columns.
+- **Width:** the terminal's width, up to 160 columns.
 - **Plain row:** 3 spaces, icon, 2 spaces, name padded to the name column, 3 spaces, description. The band runs from the 2nd column to 2 columns before the edge. With Nerd icons its ends are round (`U+E0B6`, `U+E0B4`), otherwise square.
 - **No icons:** in both designs the icon and its 2 spaces go, so names start in the 4th column. A production row says `prod` in red after its description. The frame and the footer keys stay as `auto` picks them.
 - **Card row:** as Plain, with the frame in the first and last column and a band that fills the space between. The top edge has the command in bold and the count, the bottom edge the update and the keys. The frame is round with Nerd icons, square with Symbols, and `+`, `-` and `|` with ASCII. `hints = off` leaves a plain bottom edge.
@@ -68,7 +68,7 @@ Card:
   - **Source:** the engine reads `updates.json` again only when its modification time changes, and picks the update once per list open. Nothing touches the network while you type. With `hints = off` no update shows.
 - **Count:** `n/N` counts selectable rows only, so headers never change it. The 5th of 5 rows reads `5/5`. With nothing selected it shows `N`.
 - **Empty rows:** in Plain, one above the list, one between the list and the note or footer, and one below the footer only when there is a panel. When the terminal is too short to fit them and at least 3 list rows, they are left out. Card has none.
-- **Height:** up to max(8, 40% of the terminal rows), never more than rows - 4. A `rows` value in the config is a fixed cap that wins.
+- **Height:** `rows = auto` (the default) shows as many rows as there are, up to half the terminal and at least 8. A number is a fixed height, up to 50. Neither goes past the terminal rows - 4. The list does not ask where the cursor is, so half is the limit that keeps the output above it in view.
 
 ## States
 

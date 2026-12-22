@@ -244,18 +244,20 @@ describe("the inline list", () => {
     expect(screen.text(7)).toBe("");
   });
 
-  test("the list takes up to 40% of the terminal, at least 8 rows, never more than rows - 4, and a set rows value wins", () => {
+  test("the list takes up to half the terminal, at least 8 rows, never more than rows - 4, and a set rows value wins", () => {
     const work = temp(mkdtempSync("/tmp/fx"));
     const before = process.env.FIGXIT_CONFIG;
     process.env.FIGXIT_CONFIG = join(work, "config");
     try {
-      expect(look(80, 24, "xterm-256color").rows).toBe(9);
-      expect(look(80, 50, "xterm-256color").rows).toBe(20);
+      expect(look(80, 24, "xterm-256color").rows).toBe(12);
+      expect(look(80, 50, "xterm-256color").rows).toBe(25);
       expect(look(80, 10, "xterm-256color").rows).toBe(8);
       expect(capacity(look(80, 10, "xterm-256color"))).toBe(5);
       expect(capacity(look(80, 7, "xterm-256color"))).toBe(3);
       setSetting("rows", "5");
       expect(look(80, 50, "xterm-256color").rows).toBe(5);
+      setSetting("rows", "auto");
+      expect(look(80, 50, "xterm-256color").rows).toBe(25);
     } finally {
       if (before === undefined) delete process.env.FIGXIT_CONFIG;
       else process.env.FIGXIT_CONFIG = before;
@@ -452,7 +454,7 @@ describe("figxit config", () => {
 
   test("a bad value is refused and changes nothing", () => {
     const before = readFileSync(join(work, "config"), "utf8");
-    expect(run("set", "rows", "0")).toMatchObject({ code: 2, err: "figxit config: rows must be a number from 1 to 20" });
+    expect(run("set", "rows", "0")).toMatchObject({ code: 2, err: "figxit config: rows must be auto or a number from 1 to 50" });
     expect(run("set", "theme", "pink").code).toBe(2);
     expect(readFileSync(join(work, "config"), "utf8")).toBe(before);
   });
@@ -605,8 +607,8 @@ describe("the design", () => {
     expect(draw({})[3]).toContain(`\x1b[${LIGHT.band}m`);
   });
 
-  test("on a wide terminal the list stops at 120 columns", () => {
-    for (const style of ["plain", "card"] as const) for (const line of listOf(GROUPED, 1, { palette: LIGHT, cols: 200, style }).map(strip)) if (line.trim()) expect(Bun.stringWidth(line)).toBe(120);
+  test("on a wide terminal the list stops at 160 columns", () => {
+    for (const style of ["plain", "card"] as const) for (const line of listOf(GROUPED, 1, { palette: LIGHT, cols: 200, style }).map(strip)) if (line.trim()) expect(Bun.stringWidth(line)).toBe(160);
   });
 
   test("a name past the column is cut, and the selected row shows it whole with its description after it", () => {

@@ -86,14 +86,12 @@ function saveKeys(action: Action, names: string[]): string | null {
 }
 
 const ON_OFF = { on: "On", off: "Off" };
-const ROWS = ["auto", "4", "6", "8", "10", "12", "16", "20"];
+const ROWS = ["auto", "4", "6", "8", "10", "12", "16", "20", "30"];
 const LABEL = 16;
 const VALUE = 20;
 
 function current(key: Key): string {
-  const setting = settings()[key];
-  if (key === "rows" && setting.source === "default") return "auto";
-  return setting.value;
+  return settings()[key].value;
 }
 
 export function themeNote(value: string): string {
@@ -138,7 +136,7 @@ function sections(deps: MenuDeps, state: State): Section[] {
         Object.keys(ICON_SETS).filter((set) => set !== "ascii" || icons === "ascii"), icons),
         value("panel", "Panel", { none: "None", tint: "Tint" }, (panel) => (panel === "tint" ? "Shades the list" : "No background")),
         value("hints", "Footer", ON_OFF, (hints) => (hints === "on" ? "Keys and count under the list" : "Nothing under the list")),
-        value("rows", "Rows", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : rows])), (rows) => (rows === "auto" ? "40% of the height, at least 8" : `At most ${rows}`)),
+        value("rows", "Height", Object.fromEntries(ROWS.map((rows) => [rows, rows === "auto" ? "Auto" : `${rows} rows`])), (rows) => (rows === "auto" ? "Up to half the terminal" : "Fixed")),
         value("preview", "Ghost text", ON_OFF, (preview) => (preview === "on" ? "Grays the rest of the name after the cursor, zsh only" : "Off")),
       ],
       summary: `${shown("ui", UI)} · ${shown("look", LOOKS)} · ${themeInUse} · ${icons === "none" ? "No icons" : ICON_SETS[icons]}`,
@@ -403,7 +401,7 @@ function toggleShell(deps: MenuDeps, shell: Shell, command: string[]): string | 
 }
 
 function setValue(key: Key, value: string): string | null {
-  const error = key === "rows" && value === "auto" ? unsetSetting(key) : setSetting(key, value);
+  const error = setSetting(key, value);
   return error ? `! ${error}` : `${key} = ${value}`;
 }
 

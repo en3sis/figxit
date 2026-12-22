@@ -236,13 +236,12 @@ function sizeOf(s: Session): [number, number] {
 function choose(s: Session) {
   if (!s.hints || s.forcedInline) return;
   s.inline = chooseUi(s.hints, settings().ui).ui === "inline";
-  s.rows = s.inline ? Number(settings().rows.value) : VISIBLE;
+  s.rows = VISIBLE;
 }
 
 function fallBack(s: Session): boolean {
   if (s.inline || process.platform === "darwin" || !s.hints?.inline || uiName(s.hints.ui) === "ide") return false;
   s.inline = s.forcedInline = true;
-  s.rows = Number(settings().rows.value);
   if (active === s && s.visible) helper.send({ cmd: "hide" });
   return true;
 }

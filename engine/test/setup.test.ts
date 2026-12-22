@@ -383,11 +383,11 @@ test("arrows change a value and Enter keeps it and goes back to the sections", a
   expect(typed.last()).toMatch(/› Look\s+Inline · Plain · en3sis/);
 });
 
-test("rows back on Auto leaves the config without a rows line", async () => {
+test("Height goes from a fixed number back to Auto", async () => {
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
-  writeFileSync(join(work, "config"), "rows = 20\n");
+  writeFileSync(join(work, "config"), "rows = 30\n");
   expect(await setup([], deps(), keys("down", "enter", "down", "down", "down", "down", "down", "down", "right").io)).toBe(0);
-  expect(readFileSync(join(work, "config"), "utf8")).toBe("");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("rows = auto\n");
 });
 
 test("with IDE-style, a helper that does not start shows as a thing to fix on its section", async () => {

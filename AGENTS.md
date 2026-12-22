@@ -132,7 +132,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | Key | Values (default first) | Meaning |
 |---|---|---|
 | `ui` | `inline`, `ide` | Style of the list. `popup`, the earlier name, still reads as `ide`. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `ide` until `figxit config` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
-| `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
+| `rows` | `auto`, 1 to 50 | Height of the inline list. `auto` is up to half the terminal, a number is fixed. Settings calls it Height |
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
 | `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close` | `down`, `up`, `tab`, `enter`, `escape` | Keys for the open list, separated by commas: `tab`, `shift-tab`, `enter`, `up`, `down`, `left`, `right`, `escape`, or `ctrl-` and a letter (not c, i, m, q, s, x or z). A key you set leaves the action that has it by default. Esc always closes. In bash and fish, Ctrl-J acts as Enter unless an action has it. New shells pick up a change |
 | `look` | `plain`, `card` | Design of the inline list: no frame, or a frame around it. Settings calls it Design |

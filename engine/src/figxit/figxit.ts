@@ -4,7 +4,7 @@ import type { Spec } from "../specs";
 
 const ABOUT: Record<string, string> = {
   ui: "List style",
-  rows: "Most rows shown",
+  rows: "List height",
   enter: "What Enter does",
   look: "Plain or a card",
   icons: "Icon set",
@@ -24,6 +24,7 @@ const ABOUT: Record<string, string> = {
 };
 
 const VALUES: Record<string, Record<string, string>> = {
+  rows: { auto: "Up to half the terminal" },
   ui: { inline: "Under the prompt", ide: "Floating at the cursor" },
 };
 

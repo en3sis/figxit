@@ -151,7 +151,7 @@ export function fit(text: string, width: number, ascii: boolean): string {
 
 const CARET: Record<Look["icons"], string> = { nerd: "❯", unicode: "›", ascii: ">" };
 const FRAME: Record<Look["icons"], string> = { nerd: "╭╮╰╯─│", unicode: "┌┐└┘─│", ascii: "++++-|" };
-const WIDEST = 120;
+const WIDEST = 160;
 const EDGE = 3;
 const GAP = 3;
 const DETAIL_MIN = 12;

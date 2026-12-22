@@ -8,7 +8,7 @@ import { configDir, ENGINE_SOCK, tilde } from "./paths";
 
 export const SETTINGS = {
   ui: { values: ["inline", "ide"] },
-  rows: { values: [] },
+  rows: { values: ["auto"] },
   enter: { values: ["run", "insert"] },
   "keys-next": { values: [] },
   "keys-previous": { values: [] },
@@ -107,7 +107,7 @@ function isKey(key: string): key is Key {
 
 export function valid(key: Key, value: string): boolean {
   if (key === "ui") return value === "inline" || value === "ide" || value === "popup";
-  if (key === "rows") return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 20;
+  if (key === "rows") return value === "auto" || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 50);
   if (key === "history-ignore") return !/[\n#]/.test(value);
   if (key.startsWith("keys-")) return validKeys(key.slice(5) as Action, value);
   if (key === "files-first" || key === "folders-first") return COMMANDS.test(value);
@@ -143,7 +143,6 @@ function read(path: string): Partial<Record<Key, string>> {
 }
 
 function fallback(key: Key): string {
-  if (key === "rows") return "6";
   if (key === "history-ignore" || key === "files-first" || key === "folders-first") return "";
   if (key.startsWith("keys-")) return DEFAULT_KEYS[key.slice(5) as Action].join(",");
   return SETTINGS[key].values[0]!;
@@ -189,7 +188,7 @@ function shownValue(key: Key, value: string): string {
 export function setSetting(key: Key, given: string): string | null {
   const value = key === "ui" ? uiName(given) : given;
   if (!valid(key, value)) {
-    if (key === "rows") return "rows must be a number from 1 to 20";
+    if (key === "rows") return "rows must be auto or a number from 1 to 50";
     if (key === "history-ignore") return "history-ignore must be patterns separated by commas, without #";
     if (key.startsWith("keys-")) return keyProblem(key.slice(5) as Action);
     if (key === "files-first" || key === "folders-first") return `${key} must be command names separated by commas`;
