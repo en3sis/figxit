@@ -158,8 +158,7 @@ export function findShell(name: string): { path: string; version: string; old: b
 export function init(shell: string | undefined): number {
   const entry = shell && Object.hasOwn(SHELLS, shell) ? SHELLS[shell] : undefined;
   if (!entry) {
-    if (shell) say.fail("figxit init", "unknown shell, use zsh, bash or fish", "figxit init zsh");
-    else say.fail("figxit init", "for shell files only", "figxit setup");
+    say.fail("figxit init", `${shell ? "unknown" : "missing"} shell, use zsh, bash or fish`, "figxit init zsh");
     return 2;
   }
   const tree = join(import.meta.dir, "../..", entry.file);

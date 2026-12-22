@@ -1,3 +1,4 @@
+import { poll } from "./wait";
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -607,10 +608,18 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
   }
 }, 30000);
 
-test("init with no shell name points to setup", async () => {
+test("init with no shell name opens setup in a terminal, and prints nothing for a shell file to run", async () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
   try {
-    expect(await runCli(pinnedEnv(work), "init")).toEqual({ args: ["init"], code: 2, stderr: "figxit init: for shell files only. Run figxit setup\n" });
+    expect(await runCli(pinnedEnv(work), "init")).toEqual({ args: ["init"], code: 2, stderr: "figxit init: missing shell, use zsh, bash or fish. Run figxit init zsh\n" });
+    let screen = "";
+    const main = join(import.meta.dir, "../src/main.ts");
+    const opened = Bun.spawn([process.execPath, main, "init"], { env: { ...pinnedEnv(work), TERM: "xterm-256color" }, terminal: { cols: 100, rows: 40, data: (_terminal, chunk) => void (screen += new TextDecoder().decode(chunk)) } });
+    await poll(() => (screen.length > 200 ? true : undefined));
+    opened.kill();
+    await opened.exited;
+    expect(screen).not.toContain("missing shell");
+    expect(screen).toContain("zsh");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

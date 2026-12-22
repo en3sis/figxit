@@ -90,6 +90,7 @@ switch (command) {
   case "retype":
     process.exit((await import("./bridge")).retype(readFileSync(0)) ? 0 : 1);
   case "init":
+    if (!argument && process.stdin.isTTY && process.stdout.isTTY) process.exit(await setupCommand([]));
     process.exit(init(argument));
   case "migrate":
     process.exit((await import("./migrate")).migrate());

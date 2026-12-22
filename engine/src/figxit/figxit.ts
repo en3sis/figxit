@@ -96,7 +96,7 @@ export const figxit: Spec = {
     {
       name: "init",
       description: "Print the shell init lines",
-      args: { name: "shell", suggestions: ["zsh", "bash", "fish"] },
+      args: { name: "shell", isOptional: true, suggestions: ["zsh", "bash", "fish"] },
     },
     { name: "start", description: "Start the engine" },
     { name: "stop", description: "Stop the engine" },
