@@ -37,5 +37,6 @@
 - In Ghostty with window padding, the first IDE-style list no longer covers the line you type.
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.
 - `figxit status` shows what is running and in use, and names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
+- `figxit uninstall` also deletes the extra completions you downloaded.
 - `figxit changelog` shows what changed since the version you last saw.
 - `figxit init` typed on its own opens `figxit setup`.

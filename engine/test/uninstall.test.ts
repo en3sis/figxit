@@ -38,6 +38,13 @@ test("uninstall --yes removes only the lines setup wrote, the fish file and the 
   expect(readFileSync(join(work, "config/figxit/config"), "utf8")).toBe("ui = inline\n");
 });
 
+test("uninstall deletes the extra completions that were downloaded", () => {
+  const work = installed();
+  mkdirSync(join(work, "extras/aws"), { recursive: true });
+  expect(run(work, ["--yes"]).out).toContain("Delete ~/extras");
+  expect(existsSync(join(work, "extras"))).toBe(false);
+});
+
 test("uninstall --purge also deletes the settings and says so", () => {
   const work = installed();
   const result = run(work, ["--purge", "--yes"]);

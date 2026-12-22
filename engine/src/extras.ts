@@ -29,7 +29,7 @@ interface ExtraState extends Extra {
   state: "installed" | "outdated" | "missing";
 }
 
-function extrasDir(): string {
+export function extrasDir(): string {
   return process.env.FIGXIT_EXTRAS_DIR ?? join(homedir(), "Library/Application Support/Figxit/specs");
 }
 

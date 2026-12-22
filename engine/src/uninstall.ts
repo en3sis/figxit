@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as say from "./say";
+import { extrasDir } from "./extras";
 import { restart } from "./lifecycle";
 import { configDir, ENGINE_SOCK, helperPath, HISTORY_DB, ownRoot, tilde } from "./paths";
 import { setupsIn } from "./shells";
@@ -59,6 +60,8 @@ export function steps(root = ownRoot(), kind = install(), platform = process.pla
     const text = kept.length > 0 ? `Delete ${tilde(state)}, except ${basename(HISTORY_DB)}` : `Delete ${tilde(state)}`;
     all.push({ text, run: () => (kept.length > 0 ? clearExcept(state, kept) : rmSync(state, { recursive: true, force: true }), null) });
   }
+  const extras = extrasDir();
+  if (existsSync(extras)) all.push({ text: `Delete ${tilde(extras)}`, run: () => (rmSync(extras, { recursive: true, force: true }), null) });
   const installer = root && kind === "own" ? join(root, "share/install.sh") : null;
   if (installer && existsSync(installer)) {
     all.push({ text: `Delete ${tilde(root!)} and the figxit link`, run: async () => ((await Bun.spawn(["bash", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
