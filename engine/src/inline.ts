@@ -64,7 +64,7 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "flag.fill": ["-", "\u{f023d}", "-"],
   "folder.fill": ["/", "\u{f024b}", "/"],
   "gearshape.2.fill": ["*", "\u{f08bb}", "*"],
-  "greaterthan.square.fill": ["›", "\u{f018d}", "$"],
+  "greaterthan.square.fill": ["$", "\u{f018d}", "$"],
   "hammer.fill": ["#", "\u{f01a7}", "#"],
   "info.circle.fill": ["?", "\u{f0349}", "?"],
   "paperplane.fill": ["^", "\u{f14df}", "^"],
@@ -78,7 +78,7 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "tag.fill": ["#", "\u{f04fc}", "#"],
   "trash.fill": ["×", "\u{f0a7a}", "x"],
 };
-const OTHER = { unicode: "›", nerd: "\u{f07b7}", ascii: "$" };
+const OTHER = { unicode: "$", nerd: "\u{f07b7}", ascii: "$" };
 
 export function plain(text: string): string {
   return text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");

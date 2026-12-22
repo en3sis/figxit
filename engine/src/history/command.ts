@@ -3,18 +3,27 @@ import { settings } from "../config";
 import { HISTORY_DB, tilde } from "../paths";
 import { importAll, type Imported } from "./import";
 import { ignoreList, matcher } from "./secrets";
-import { Store, type Row } from "./store";
+import { browse, groupText, headings, ignorePattern, matching, runsText } from "./browse";
+import { Store, type Group } from "./store";
+import { nerdAvailable, overSsh, shellTerminals } from "../fonts";
+import { terminal } from "../prompt";
 
-const USAGE = `Usage:  figxit history [list [n] | search <text> | forget <pattern> | import | stats | clear [--yes]]`;
+const USAGE = `Usage:  figxit history [list [n] | search <text> | forget <pattern> | ignore <pattern> | import | stats | clear [--yes]]`;
 
-function when(ts: number): string {
-  const date = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function show(groups: Group[]) {
+  if (groups.length === 0) return console.log("No commands");
+  const width = process.stdout.columns || 120;
+  say.note(headings(width));
+  for (const group of groups) console.log(groupText(group, width).trimEnd());
 }
 
-function show(rows: Row[]) {
-  for (const row of rows) console.log(`${when(row.ts)}  ${String(row.exit === -1 ? "" : row.exit).padStart(3)}  ${row.command.replaceAll("\n", " ¶ ")}`);
+async function open(store: Store): Promise<number> {
+  const { io, restore } = await terminal();
+  try {
+    return await browse(io, store, process.cwd(), !process.env.NO_COLOR, () => nerdAvailable(shellTerminals(), overSsh()));
+  } finally {
+    restore();
+  }
 }
 
 function commands(count: number): string {
@@ -52,20 +61,20 @@ export function storeSummary(path = HISTORY_DB): string {
   }
 }
 
-export function historyCommand(args: string[], path = HISTORY_DB): number {
-  const [action = "list", ...rest] = args;
+export async function historyCommand(args: string[], path = HISTORY_DB): Promise<number> {
+  const [action = process.stdin.isTTY && process.stdout.isTTY ? "browse" : "list", ...rest] = args;
   if (action === "--help" || action === "-h") {
     console.log(USAGE);
     return 0;
   }
-  const known = ["list", "search", "forget", "import", "stats", "clear"];
+  const known = ["browse", "list", "search", "forget", "ignore", "import", "stats", "clear"];
   if (!known.includes(action)) {
     say.fail("figxit history", `unknown action ${action}`, "figxit history --help");
     return 2;
   }
   const text = rest.filter((arg) => arg !== "--yes").join(" ");
-  if ((action === "search" || action === "forget") && text.trim() === "") {
-    say.fail(`figxit history ${action}`, action === "search" ? "missing text to look for" : "missing pattern", action === "search" ? "figxit history search <text>" : "figxit history forget 'vault *'");
+  if (["search", "forget", "ignore"].includes(action) && text.trim() === "") {
+    say.fail(`figxit history ${action}`, action === "search" ? "missing text to look for" : "missing pattern", action === "search" ? "figxit history search <text>" : `figxit history ${action} 'vault *'`);
     return 2;
   }
   if (action === "list" && rest.length > 0 && !/^\d+$/.test(rest[0]!)) {
@@ -81,15 +90,26 @@ export function historyCommand(args: string[], path = HISTORY_DB): number {
   }
   try {
     switch (action) {
+      case "browse":
+        return await open(store);
       case "list":
-        show(store.newest(Number(rest[0] ?? 20)));
+        show(store.groups().slice(0, Number(rest[0] ?? 20)));
         return 0;
       case "search":
-        show(store.search(text, 50));
+        show(matching(store.groups(), text).slice(0, 50));
         return 0;
       case "forget": {
         const count = store.forget(matcher(text));
         say.done(`Forgot ${commands(count)}`);
+        return 0;
+      }
+      case "ignore": {
+        const { error, deleted } = ignorePattern(store, text.trim());
+        if (error) {
+          say.fail("figxit history ignore", error);
+          return 1;
+        }
+        say.done(`Never records ${text.trim()} · deleted ${runsText(deleted)}`);
         return 0;
       }
       case "import":

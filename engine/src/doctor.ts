@@ -6,11 +6,18 @@ import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
 import { storeSummary } from "./history/command";
 import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
-import { findShell, isExecutable, loginShell, MINIMUM, setupIn, SHELLS } from "./shells";
+import { findShell, loginShell, MINIMUM, runnable, setupIn, SHELLS } from "./shells";
 import { version } from "../package.json";
-import { rows, type State } from "./say";
+import { groupedRows, type State } from "./say";
 import { reachable, request } from "./socket";
 import { readState, updateDetail } from "./update";
+
+const GROUPS = {
+  Engine: ["engine", "engine error", "last error", "shells", "popup helper", "accessibility", "desktop"],
+  "In use": ["list", "icons", "history", "updates"],
+  Shells: ["this terminal", ...Object.keys(SHELLS), "tmux"],
+  Install: ["install", "specs", "user specs", "user aliases", "state folder", "socket path"],
+};
 
 type Check = [boolean | null, string, string, string?];
 
@@ -30,11 +37,11 @@ function shellRows(): Check[] {
       continue;
     }
     const found = setupIn(name);
-    if (found && found.command.startsWith("/") && !isExecutable(found.command)) {
-      rows.push([null, name, `${version} · ${tilde(found.file)} points to a missing ${found.command}`, "figxit setup"]);
+    if (found && found.command.startsWith("/") && !runnable(found.command)) {
+      rows.push([null, name, `${version} · ${tilde(found.file)} points to a missing ${found.command}`, "figxit config"]);
       continue;
     }
-    rows.push(found ? [true, name, `${version} · ${tilde(found.file)}`] : [false, name, `${version} · not set up`, "figxit setup"]);
+    rows.push(found ? [true, name, `${version} · ${tilde(found.file)}`] : [false, name, `${version} · not set up`, "figxit config"]);
   }
   return rows;
 }
@@ -103,7 +110,7 @@ function integrationRow(): Check {
   if (process.env.FIGXIT_ROOT) return [true, "this terminal", "loaded"];
   const login = loginShell();
   if (setupIn(login)) return [true, "this terminal", "loads in a new terminal"];
-  return [false, "this terminal", "not set up", "figxit setup"];
+  return [false, "this terminal", "not set up", "figxit config"];
 }
 
 export function iconsRow(found = nerdAvailable(shellTerminals(), overSsh()), setting = settings().icons, basic = basicTerminal(process.env.TERM ?? "")): Check {
@@ -174,7 +181,7 @@ export async function doctor(fromApp: boolean, json: boolean, afterSetup = false
     console.log(JSON.stringify(checks.map((check) => ({ level: level(check), name: check[1], detail: check[2], ...(check[3] ? { fix: check[3] } : {}) }))));
     return 0;
   }
-  rows(checks.map((check) => ({ state: level(check), name: check[1], value: check[2], fix: check[3] })));
+  groupedRows(checks.map((check) => ({ state: level(check), name: check[1], value: check[2], fix: check[3] })), GROUPS);
   return checks.every((check) => level(check) !== "bad") ? 0 : 1;
 }
 

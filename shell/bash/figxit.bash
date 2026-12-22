@@ -17,7 +17,7 @@ unset _figxit_aliased
 [[ -z ${_figxit_sep-} ]] || return 0
 FIGXIT_HOME=${FIGXIT_HOME:-$(cd "${BASH_SOURCE[0]%/*}/../.." 2>/dev/null && pwd -P)}
 if (( BASH_VERSINFO[0] < 5 )); then
-  echo "figxit: bash $BASH_VERSION is too old, 5 or later is needed. Run figxit doctor" >&2
+  echo "figxit: bash $BASH_VERSION is too old, 5 or later is needed. Run figxit status" >&2
   return 0
 fi
 

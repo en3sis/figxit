@@ -1659,7 +1659,7 @@ describe("a daemon whose history is still loading", () => {
   }, 30000);
 });
 
-test("after a crash, the next prompt in one shell says to run figxit doctor", async () => {
+test("after a crash, the next prompt in one shell says to run figxit status", async () => {
   const work = mkdtempSync("/tmp/fx");
   writeFileSync(join(work, "engine-error"), "TypeError: from the run that crashed\n");
   const got: string[] = [];
@@ -1671,7 +1671,7 @@ test("after a crash, the next prompt in one shell says to run figxit doctor", as
   try {
     started.shell!.write(`${hello}\nL\n`);
     const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-    expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: the engine crashed and restarted. Run figxit doctor`);
+    expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: the engine crashed and restarted. Run figxit status`);
     second.write(`${hello}\nL\n`);
     started.shell!.write("L\n");
     await Bun.sleep(300);
@@ -1687,7 +1687,7 @@ test("after a crash, the next prompt in one shell says to run figxit doctor", as
 }, 30000);
 
 describe.skipIf(process.platform !== "darwin")("a daemon for someone who used the Figxit app before and has not chosen a style", () => {
-  test("one shell a day is told to run figxit setup, and none once the style is in the config", async () => {
+  test("one shell a day is told to run figxit config, and none once the style is in the config", async () => {
     const work = mkdtempSync("/tmp/fx");
     writeFileSync(join(work, "earlier.plist"), "");
     const got: string[] = [];
@@ -1699,7 +1699,7 @@ describe.skipIf(process.platform !== "darwin")("a daemon for someone who used th
     try {
       started.shell!.write(`${hello}\nL\n`);
       const notice = await poll(() => got.find((reply) => reply.startsWith(`M${SEP}`)));
-      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: the list can now open under the prompt. Run figxit setup`);
+      expect(notice?.replace(/\x1b\[[0-9;]*m/g, "")).toBe(`M${SEP}figxit: the list can now open under the prompt. Run figxit config`);
       second.write(`${hello}\nL\n`);
       started.shell!.write("L\n");
       await Bun.sleep(300);

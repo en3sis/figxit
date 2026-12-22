@@ -37,8 +37,12 @@ const MAX_INDEXED = 400;
 const FLUSH_MS = 200;
 const ROOT = "\0";
 
+function failure(exit: number): boolean {
+  return exit !== 0 && exit !== -1 && exit !== 130;
+}
+
 function exitWeight(exit: number): number {
-  if (exit === 0 || exit === -1) return 1;
+  if (!failure(exit)) return 1;
   if (exit === 127) return 0;
   return 0.6;
 }
@@ -135,7 +139,7 @@ export class History {
     if (weight === 0 || command.length > MAX_INDEXED) return;
     const a = weight;
     const b = weight * Math.pow(2, (ts - this.origin) / HALF_LIFE);
-    const failed = exit !== 0 && exit !== -1 ? 1 : 0;
+    const failed = failure(exit) ? 1 : 0;
     this.size++;
     this.version++;
     for (const words of historySegments(command)) {

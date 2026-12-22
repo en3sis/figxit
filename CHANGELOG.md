@@ -3,18 +3,19 @@
 ## 2.0.0
 
 - Figxit runs on Linux. On macOS and Linux it installs the same way, with `curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh`, into `~/.local/lib/figxit`, and `figxit update` installs new versions.
-- Two list styles, on macOS and Linux. Pick one in `figxit setup`, or switch any time with `figxit config set ui inline` or `ide`.
+- Two list styles, on macOS and Linux. Pick one in `figxit config`, or switch any time with `figxit config set ui inline` or `ide`.
 - Inline, new: the list opens under the prompt, drawn by the shell. It needs no app, no permission and no display, so it works over SSH, in tmux, in any terminal and on the Linux console. zsh and bash for now; fish keeps IDE-style.
-- The inline list has two designs, Plain and Card (a frame around the list), and three icon sets: Nerd, Symbols and None. Pick them under Look in `figxit setup`.
+- The inline list has two designs, Plain and Card (a frame around the list), and three icon sets: Nerd, Symbols and None. Pick them under Look in `figxit config`.
 - IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them, and `figxit update` then adds IDE-style.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.
 - Figxit.app in Applications goes away: its last update installs Figxit into `~/.local/lib/figxit`, points your shell lines at it, and moves Figxit.app to the Trash.
 - IDE-style shows Makefile and script sections as headers, like the inline list.
-- `figxit setup` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history.
+- `figxit config` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history. `figxit config set` still changes one setting.
 - Homebrew has one `figxit` package for macOS and Linux: `brew install en3sis/tap/figxit`, then `figxit setup`. It replaces the cask, and `brew upgrade figxit` updates it.
 - `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
-- Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. See `figxit history`; `history-ignore` keeps lines out.
+- Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. `history-ignore` keeps lines out.
+- `figxit history` opens a screen with one row per command: runs, failures, time, last run and folder. Search it, delete a command, or never record it again.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - On Omarchy, `omarchy` and every `omarchy-*` command complete their subcommands, options and values, read from the Omarchy you have installed. Themes, fonts, packages and the like list what is there.
 - `files-first` and `folders-first` set the order of files and folders per command.
@@ -26,6 +27,6 @@
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
 - One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.
-- `figxit doctor` names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
+- `figxit status` shows what is running and in use, and names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
 - `figxit changelog` shows what changed since the version you last saw.
 - `figxit init` typed on its own opens `figxit setup`.

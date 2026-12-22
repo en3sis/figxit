@@ -34,6 +34,15 @@ export const SETTINGS = {
 
 export type Key = keyof typeof SETTINGS;
 
+const GROUPS: Record<string, Key[]> = {
+  Look: ["ui", "look", "icons", "theme", "panel", "hints", "preview", "rows"],
+  Keys: ["enter", "keys-next", "keys-previous", "keys-insert", "keys-run", "keys-close"],
+  History: ["history", "history-ignore"],
+  Files: ["files-first", "folders-first"],
+  Updates: ["updates"],
+  "IDE-style": ["popup-theme", "compact", "editor-terminals", "zed-terminals"],
+};
+
 const COMMANDS = /^\s*([\w.+@-]+\s*(,\s*[\w.+@-]+\s*)*)?$/;
 
 export function commandList(value: string): string[] {
@@ -226,7 +235,9 @@ export function configCommand(args: string[], nerdFont = () => nerdAvailable(she
   const [action, key, value] = args;
   const all = settings();
   if (action === undefined || action === "list") {
-    say.table((Object.keys(SETTINGS) as Key[]).map((name) => [name, shownValue(name, all[name].value) || "none", sourceText(all[name])]));
+    const lines = (Object.keys(SETTINGS) as Key[]).map((name): [string, string, string] => [name, shownValue(name, all[name].value) || "none", sourceText(all[name])]);
+    if (process.stdout.isTTY) say.groupedTable(lines, GROUPS);
+    else say.table(lines);
     for (const path of [systemConfig(), userConfig()]) {
       let text = "";
       try {

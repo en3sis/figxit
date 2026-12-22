@@ -46,7 +46,7 @@ The whole line is dropped, not redacted, when:
   - a known token shape: `ghp_`, `github_pat_`, `glpat-`, `sk-`, `xox?-`, `AKIA`, a JWT;
   - an assignment or `export` of a name like `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASS*`, `*AUTH*`, `*CREDENTIAL*`;
   - a password on the command line: `--password=x`, `--token x`, `-p` for mysql and similar, `sshpass -p`, `curl -u user:pass`, an `Authorization:` header, a URL with `user:pass@`;
-- it matches the `history-ignore` setting: patterns separated by commas, where `*` matches anything and a pattern without `*` matches any line containing it, for example `history-ignore = vault *, pass *`.
+- it matches the `history-ignore` setting: patterns separated by commas, where `*` matches anything a pattern without `*` matches any line containing it, `git *` also matches `git` alone, and a pattern in double quotes matches only that exact line, for example `history-ignore = vault *, pass *`.
 
 The same rules apply to imported lines.
 
@@ -58,7 +58,7 @@ Each past run adds to the score of the word it used. A run counts:
 
 - **recency:** `0.05 + 0.95 × 2^(-age / 30 days)`. A run from today counts 1, one from 30 days ago about 0.5, an old one never less than 0.05. Frequency and recency together make the frecency;
 - **folder:** ×11 when it ran in the current folder, ×3 when it ran in the same git repository, else ×1;
-- **exit status:** ×1 for success or unknown, ×0.6 for a failure. A run that exited 127 (command not found) does not count at all, so typos never rank.
+- **exit status:** ×1 for success, unknown or stopped with Ctrl-C (130), ×0.6 for a failure. A run that exited 127 (command not found) does not count at all, so typos never rank.
 
 A command name only shows from history after two runs, and only if it is still a command, alias or function in that shell. A path from history only shows in the folder it was typed in.
 
@@ -82,11 +82,21 @@ After that Figxit records by itself. `figxit history import` runs the import aga
 | `history` | `on`, `off` | Record the commands you run. `off` keeps what is stored and still ranks from it |
 | `history-ignore` | patterns, comma separated | Lines that are never stored |
 
-- `figxit history list [n]`: the last n commands, 20 by default.
-- `figxit history search <text>`: commands that contain the text, newest first.
-- `figxit history forget <pattern>`: delete every stored command that matches the pattern (`*` matches anything; with no `*` it matches any line containing the text).
+- `figxit history`: the history screen, below. In a pipe it prints the same as `list`.
+- `figxit history list [n]`: the last n commands, one row per command, 20 by default, with its runs, failures, average time, last run and last folder.
+- `figxit history search <text>`: the same rows for commands with all the words, 50 at most.
+- `figxit history forget <pattern>`: delete every stored command that matches the pattern, written as in `history-ignore`.
+- `figxit history ignore <pattern>`: add the pattern to `history-ignore` and delete what it matches.
 - `figxit history import`: import again from atuin or the shell history files.
 - `figxit history stats`: rows, size, the most used commands and folders.
 - `figxit history clear`: delete every stored command. Asks first, or takes `--yes`.
 
-`figxit doctor` shows the store, its row count and its size.
+### The history screen
+
+One row per command, newest first, with the same columns as `list`. Narrow terminals drop the folder, then the numbers.
+
+- Typing filters the rows. Commands with the words side by side come first.
+- Tab changes the view: Recent, Most run, This folder, Failed. A command stopped with Ctrl-C is not a failure.
+- Enter opens a command: its runs, average time, most used folders and last 5 runs. From there: Delete, Never record this command (adds it in quotes to `history-ignore`) and Never record the program (adds `git *`). Each says how many runs it deletes and needs Enter twice.
+
+`figxit status` shows the store, its row count and its size.

@@ -119,6 +119,10 @@ export function loginShell(): string {
   return Object.hasOwn(SHELLS, name) ? name : "zsh";
 }
 
+export function runnable(path: string): boolean {
+  return path.endsWith(".ts") ? existsSync(path) : isExecutable(path);
+}
+
 export function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);

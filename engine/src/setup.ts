@@ -318,7 +318,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
     own?.restore();
   }
   for (const line of result.done) {
-    if (line.startsWith("! ")) say.fail("figxit setup", line.slice(2));
+    if (line.startsWith("! ")) say.fail("figxit config", line.slice(2));
     else say.done(doneText(line));
   }
   if (result.done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());

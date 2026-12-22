@@ -81,9 +81,35 @@ export function rows(list: Row[]) {
   for (const line of rowLines(list)) console.log(line);
 }
 
+function grouped(lines: { name: string; line: string }[], groups: Record<string, string[]>) {
+  let first = true;
+  for (const [title, names] of Object.entries(groups)) {
+    const found = names.flatMap((name) => lines.filter((entry) => entry.name === name));
+    if (found.length === 0) continue;
+    if (!first) console.log();
+    first = false;
+    note(title);
+    for (const { line } of found) console.log(line);
+  }
+}
+
+export function groupedRows(list: Row[], groups: Record<string, string[]>) {
+  const lines = rowLines(list);
+  grouped(list.map(({ name }, at) => ({ name, line: lines[at]! })), groups);
+}
+
+export function groupedTable(lines: [string, string, string][], groups: Record<string, string[]>) {
+  const text = tableLines(lines);
+  grouped(lines.map(([name], at) => ({ name, line: text[at]! })), groups);
+}
+
 export function table(lines: [string, string, string][]) {
+  for (const line of tableLines(lines)) console.log(line);
+}
+
+function tableLines(lines: [string, string, string][]): string[] {
   const tone = tones(process.stdout);
   const first = Math.max(...lines.map(([name]) => width(name)), 0) + 2;
   const second = Math.max(...lines.map(([, value]) => width(value)), 0) + 2;
-  for (const [name, value, detail] of lines) console.log(`${paint(tone ? "1" : "", name)}${" ".repeat(first - width(name))}${value}${" ".repeat(second - width(value))}${paint(tone?.dim, detail)}`.trimEnd());
+  return lines.map(([name, value, detail]) => `${paint(tone ? "1" : "", name)}${" ".repeat(first - width(name))}${value}${" ".repeat(second - width(value))}${paint(tone?.dim, detail)}`.trimEnd());
 }

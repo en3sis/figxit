@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { History, parseBash, parseFish, parseZsh } from "../src/history/index";
-import { storable } from "../src/history/secrets";
+import { browse } from "../src/history/browse";
+import { ignoreList, storable } from "../src/history/secrets";
 import { Store } from "../src/history/store";
 import { pinnedEnv } from "./env";
 
@@ -212,9 +213,20 @@ test("figxit history lists, searches and forgets stored commands, and clear asks
     });
     return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
   };
-  expect(cli("list").out.split("\n").filter(Boolean).map((line) => line.slice(18))).toEqual(["  0  docker compose up", "  0  docker ps", "  2  make deploy"]);
+  history.open();
+  history.record(run("docker ps", "/p", 1));
+  history.close();
+  const [heading, ...rows] = cli("list").out.split("\n").filter(Boolean).map((line) => line.trim().split(/\s{2,}/));
+  expect(heading).toEqual(["Command", "Runs", "Failed", "Took", "Last run", "Folder"]);
+  expect(rows.map((row) => [row[0], row[1], row.at(-1)])).toEqual([["docker ps", "2", "/p"], ["make deploy", "1", "/p"], ["docker compose up", "1", "/p"]]);
   expect(cli("search", "docker").out).not.toContain("make deploy");
-  expect(cli("forget", "docker *").out).toBe("• Forgot 2 commands\n");
+  expect(cli("forget", "docker *").out).toBe("• Forgot 3 commands\n");
+  history.open();
+  history.record(run("vault read x", "/p"));
+  history.close();
+  expect(cli("ignore", "vault *").out).toBe("• Never records vault * · deleted 1 run\n");
+  expect(cli("list").out).not.toContain("vault");
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("history-ignore = vault *\n");
   expect(cli("clear").code).toBe(2);
   expect(cli("list").out).toContain("make deploy");
   expect(cli("clear", "--yes").out).toBe("• Deleted 1 command\n");
@@ -243,7 +255,7 @@ test("a command run in a shell is saved with its folder, exit status and duratio
     await say("T");
     await daemon.exited;
     const store = new Store(join(dir, "history.db"));
-    const rows = store.newest(10);
+    const rows = [...store.rows()].slice(-10);
     store.close();
     expect(rows.map(({ command, cwd, exit, shell, session }) => ({ command, cwd, exit, shell, session }))).toEqual([
       { command: "make\ndeploy", cwd: "/srv/app", exit: 2, shell: "zsh", session: "4242" },
@@ -258,6 +270,50 @@ test("past the row limit the oldest commands are deleted", () => {
   const store = new Store(join(work, "history.db"));
   store.insert(["ls", "pwd", "whoami"].map((command, at) => ({ ...run(command, "/p", 0, 1000 + at), root: null, host: "" })));
   expect(store.trim(2)).toBe(1);
-  expect(store.newest(5).map((row) => row.command)).toEqual(["pwd", "whoami"]);
+  expect([...store.rows()].slice(-5).map((row) => row.command)).toEqual(["pwd", "whoami"]);
   store.close();
+});
+
+test("a quoted pattern skips only that line, and a command name with * also skips it without arguments", () => {
+  const skipped = (pattern: string, line: string) => !storable(line, ignoreList(pattern));
+  expect(["ls", "ls -la", "false"].map((line) => skipped('"ls"', line))).toEqual([true, false, false]);
+  expect(["git", "git log", "gitk"].map((line) => skipped("git *", line))).toEqual([true, true, false]);
+});
+
+test("the history screen finds a command, asks before deleting it, and can stop recording it", async () => {
+  const before = process.env.FIGXIT_CONFIG;
+  process.env.FIGXIT_CONFIG = join(work, "config");
+  const store = new Store(join(work, "history.db"));
+  const at = Date.now();
+  store.insert(["ls", "ls", "ls -la", "git log", "git push"].map((command, index) => ({ command, cwd: "/p", root: null, exit: 0, ts: at + index, duration: 5, shell: "zsh", session: "1", host: "h" })));
+  const press = async (...pressed: string[]) => {
+    let drawn = "";
+    const code = await browse({ keys: (async function* () { yield* pressed; })(), write: (text) => void (drawn = text), width: () => 100, height: () => 30 }, store, "/p", false, () => false);
+    return { code, drawn };
+  };
+  const stored = () => store.groups().map((group) => group.command).sort();
+  try {
+    expect((await press("g", "i", "t")).drawn).toContain("2 commands · 2 runs");
+    expect((await press("p", "u", "s", "h", "enter", "enter")).drawn).toContain("Delete 1 run? Enter again");
+    expect(stored()).toContain("git push");
+    await press("p", "u", "s", "h", "enter", "enter", "enter");
+    expect(stored()).toEqual(["git log", "ls", "ls -la"]);
+    await press("tab", "enter", "down", "enter", "enter");
+    expect(stored()).toEqual(["git log", "ls -la"]);
+    expect(readFileSync(join(work, "config"), "utf8")).toBe('history-ignore = "ls"\n');
+    expect((await press("cancel")).code).toBe(0);
+  } finally {
+    store.close();
+    if (before === undefined) delete process.env.FIGXIT_CONFIG;
+    else process.env.FIGXIT_CONFIG = before;
+  }
+});
+
+test("a command stopped with Ctrl-C ranks like one that worked", () => {
+  const history = new History();
+  history.add("make dev", "/p", Date.now(), 130);
+  history.add("make lint", "/p", Date.now(), 1);
+  const stats = history.nextTokens(["make"], "/p", null);
+  expect(stats.get("dev")!.failed).toBe(0);
+  expect(stats.get("dev")!.score).toBeGreaterThan(stats.get("lint")!.score);
 });

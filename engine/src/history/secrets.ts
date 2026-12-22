@@ -18,10 +18,17 @@ export function secret(line: string): boolean {
 
 export function matcher(pattern: string): (line: string) => boolean {
   const text = pattern.trim();
+  if (/^".+"$/s.test(text)) return (line) => line === text.slice(1, -1);
+  const program = /^([^*]*\S)\s+\*$/.exec(text)?.[1];
+  if (program) return (line) => line === program || line.startsWith(`${program} `);
   if (!text.includes("*")) return (line) => line.includes(text);
   const body = text.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
   const rule = new RegExp(`^${body}$`, "s");
   return (line) => rule.test(line);
+}
+
+export function literal(command: string): string | null {
+  return /[,#\n]/.test(command) ? null : `"${command}"`;
 }
 
 export function ignoreList(value: string): ((line: string) => boolean)[] {

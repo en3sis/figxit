@@ -2,13 +2,13 @@ import { rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { ICONS } from "./brands";
 import { keys, settings, setSetting, unsetSetting, type Key } from "./config";
-import { badge, body, keyBar, keyName, type Look as ListLook, type Row } from "./inline";
+import { badge, body, keyName, type Look as ListLook, type Row } from "./inline";
 import { omarchyColors, palette, type Background, type Palette } from "./palette";
 import { tilde } from "./paths";
 import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
-import { graphicsFor, TMUX_CLIENT } from "./logo";
 import { fontCommand } from "./fonts";
+import { frame, pad, screenGraphics } from "./screen";
 
 const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 import { depth, iconSet } from "./ui";
@@ -183,43 +183,6 @@ function sections(deps: MenuDeps, state: State): Section[] {
   return all;
 }
 
-let tmuxClient: string | null = null;
-
-function screenGraphics() {
-  if (tmuxClient === null) tmuxClient = process.env.TMUX ? (Bun.spawnSync(["tmux", "display", "-p", TMUX_CLIENT], { stderr: "ignore" }).stdout?.toString().trim() ?? "") : "";
-  return graphicsFor(process.env.TERM_PROGRAM ?? "", process.env.TERM ?? "", tmuxClient, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "true");
-}
-
-const CONTROL = /(\x1b\[[0-9;?]*[A-Za-z]|\x1bPtmux;(?:\x1b\x1b|[^\x1b])*\x1b\\|\x1b_[^\x1b]*\x1b\\|\x1b\][^\x07]*\x07)/;
-
-function cut(text: string, width: number): string {
-  const parts = text.split(CONTROL);
-  const shown = parts.filter((part) => !CONTROL.test(part)).join("");
-  if (Bun.stringWidth(shown) <= width) return text;
-  let out = "";
-  let used = 0;
-  for (const part of parts) {
-    if (CONTROL.test(part)) {
-      out += part;
-      continue;
-    }
-    for (const char of part) {
-      const size = Bun.stringWidth(char);
-      if (used + size > width - 1) return `${out}…\x1b[0m`;
-      out += char;
-      used += size;
-    }
-  }
-  return out;
-}
-
-function fitted(text: string, room: number): string {
-  const parts = text.split(" · ");
-  while (parts.length > 1 && Bun.stringWidth(parts.join(" · ")) > room) parts.pop();
-  const kept = parts.join(" · ");
-  return Bun.stringWidth(kept) <= room ? kept : "";
-}
-
 function list(names: string[]): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
@@ -259,6 +222,7 @@ function counted(count: number, noun: string): string {
 }
 
 export function skips(pattern: string): string {
+  if (/^".+"$/.test(pattern)) return `Skips only ${pattern.slice(1, -1)}`;
   const parts = pattern.split("*");
   if (parts.length === 1) return `Skips lines with "${pattern}"`;
   if (parts.every((part) => part === "")) return "Skips every line";
@@ -266,14 +230,6 @@ export function skips(pattern: string): string {
   if (parts.length === 2 && parts[0] === "") return `Skips lines ending "${parts[1]}"`;
   if (parts.length === 3 && parts[0] === "" && parts[2] === "") return `Skips lines with "${parts[1]}"`;
   return `Skips lines like "${pattern}"`;
-}
-
-function paint(color: boolean) {
-  return (code: string, text: string) => (color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
-}
-
-function pad(text: string, width: number): string {
-  return text + " ".repeat(Math.max(0, width - Bun.stringWidth(text)));
 }
 
 function shellRow(shell: Shell): { mark: boolean; note: string } {
@@ -324,23 +280,14 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
 }
 
 export function screenLines(deps: MenuDeps, state: State, width: number, height: number, shade: Background, color: boolean, ink = ""): string[] {
-  const all = settings();
-  const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
-  const colors = palette({ theme: all.theme.value, depth: level, background: shade, tint: all.panel.value === "tint", ink });
-  const tint = color && all.panel.value === "tint" ? `\x1b[${colors.panel}m` : "";
-  const p = paint(color);
+  const { colors, icons, p, title, finish } = frame({ width, height, background: shade, color, ink }, deps.nerdFont);
   const list = sections(deps, state);
   const open = state.open === null ? null : list[state.open] ?? null;
   const fixes = list.filter((section) => section.problem).length;
   const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : state.picking ? [open.name, ACTION_NAMES[state.picking.action].label] : [open.name]) : [];
-  const icons = iconSet(all.icons.value, level === "basic", () => deps.nerdFont());
-  const path = ["Settings", ...trail];
-  const [brand, brandWidth] = color ? badge({ icons, palette: colors, graphics: screenGraphics() }) : ["FIGXIT", 6];
-  const title = `${brand}\x1b[0m  ${path.map((part, at) => (at === path.length - 1 ? p(`1;${colors.accent}`, part) : p(colors.dim, part))).join(` ${p(colors.dim, "›")} `)}`;
-  const titleWidth = brandWidth + 2 + Bun.stringWidth(path.join(" › "));
-  const status = fitted(fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status, width - titleWidth - 2);
+  const status = fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status;
   const out: { text: string; band: boolean }[] = [
-    { text: `${title}${" ".repeat(Math.max(2, width - titleWidth - Bun.stringWidth(status)))}${p(fixes > 0 ? colors.danger : colors.dim, status)}`, band: false },
+    { text: title(["Settings", ...trail], status, fixes > 0), band: false },
     { text: p(colors.dim, "Changes save as you make them"), band: false },
     { text: "", band: false },
   ];
@@ -406,17 +353,8 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("enter"), "done"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
-  const look: ListLook = { cols: width, lines: height, rows: 4, style: "plain", icons, hints: true, palette: colors, enter: "run" };
-  const bar = color ? keyBar(look, groups, width) : `  ${groups.map(([name, action]) => `${name} ${action}`).join(" · ")}`;
   const preview = open?.name === "Look" ? [{ text: "", band: false }, ...previewCard(deps, colors, width, p).map((text) => ({ text, band: false }))] : [];
-  const tail = [...preview, { text: "", band: false }, { text: bar, band: false }];
-  const room = Math.max(4, height - tail.length);
-  const top = out.length <= room ? 0 : Math.min(Math.max(0, out.findIndex((line) => line.band) - Math.floor(room / 2)), out.length - room);
-  const shown = [...out.slice(0, 3), ...out.slice(Math.max(3, top + 3), top + room)];
-  return [...shown, ...tail].map(({ text, band }) => {
-    const back = band && color ? `\x1b[${colors.band}m` : tint;
-    return `${back}${cut(text, width).replaceAll("\x1b[0m", `\x1b[0m${back}`)}\x1b[K\x1b[0m`;
-  });
+  return finish(out, 3, preview, groups);
 }
 
 function previewCard(deps: MenuDeps, colors: Palette, width: number, p: (code: string, text: string) => string): string[] {

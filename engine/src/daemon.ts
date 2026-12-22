@@ -290,7 +290,7 @@ function daily(marker: string, now: number): boolean {
 
 function chooseStyle(now: number): Notice | null {
   if (settings().ui.source !== "earlier" || !daily(STYLE_ASKED, now)) return null;
-  return { key: "choose style", text: "the list can now open under the prompt", command: "figxit setup" };
+  return { key: "choose style", text: "the list can now open under the prompt", command: "figxit config" };
 }
 
 function askEditors(s: Session, now: number): Notice | null {
@@ -325,7 +325,7 @@ let crashed = false;
 function crash(): Notice | null {
   if (!crashed) return null;
   crashed = false;
-  return { key: "crash", text: "the engine crashed and restarted", command: "figxit doctor" };
+  return { key: "crash", text: "the engine crashed and restarted", command: "figxit status" };
 }
 
 function announce(s: Session) {

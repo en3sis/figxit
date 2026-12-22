@@ -1,6 +1,6 @@
 # Figxit
 
-Figxit is autocomplete for the terminal on macOS and Linux. As you type in zsh, bash or fish, it lists commands, subcommands, options, files and history. The list has two styles, which you pick in `figxit setup` or with `figxit config set ui`:
+Figxit is autocomplete for the terminal on macOS and Linux. As you type in zsh, bash or fish, it lists commands, subcommands, options, files and history. The list has two styles, which you pick in `figxit config` or with `figxit config set ui`:
 
 - **inline** (default): drawn under the prompt by the shell itself. Works over SSH, in tmux and on the Linux console.
 - **ide** ("IDE-style" in prose and UI text): a floating list at the cursor, drawn by a small native helper app.
@@ -59,12 +59,12 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `stopped` (set by `figxit stop`, so nothing autostarts);
   - `shells` (count of connected shells);
   - `aliases/` (one file per shell pid);
-  - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit doctor`;
+  - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit status`;
   - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
   - `updates.json` and `update.log`;
   - `changelog-seen` (the newest version `figxit changelog` showed);
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
-  - `style-asked` and `access-asked`, when the prompt last asked an old app's user to run `figxit setup`, and an IDE-style user to allow Accessibility.
+  - `style-asked` and `access-asked`, when the prompt last asked an old app's user to run `figxit config`, and an IDE-style user to allow Accessibility.
 - **Socket path limit.** Socket paths over 103 bytes are refused on both platforms (`SOCKET_PATH_MAX`).
 
 ## Where things live
@@ -74,8 +74,9 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/main.ts` | CLI entry: help text and the command switch |
 | `engine/src/shells.ts` | Finding shells, rc files and init lines, `figxit init` |
 | `engine/src/lifecycle.ts` | `figxit start`, `stop`, `access`, and the steps setup runs for the popup |
-| `engine/src/doctor.ts` | `figxit doctor` |
-| `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit setup`: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
+| `engine/src/doctor.ts` | `figxit status`: what is running and in use. `figxit doctor` still works |
+| `engine/src/screen.ts` | What the settings and history screens share: title, footer, scrolling, colors |
+| `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit config` in a terminal, and `figxit setup`, the installer's name for it: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
 | `engine/src/config.ts` | Config keys, files, `figxit config` |
 | `engine/src/update.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
 | `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |
@@ -86,7 +87,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
 | `engine/src/suggest.ts`, `specs.ts`, `generators.ts`, `tokenize.ts`, `sources.ts`, `aliases.ts` | Completion: parsing, specs, generators, ranking |
-| `engine/src/history/` | The history store, import, secret filter, ranking index and `figxit history` |
+| `engine/src/history/` | The history store, import, secret filter, ranking index, and `figxit history` with its screen (`browse.ts`) |
 | `engine/src/inline.ts`, `palette.ts`, `ui.ts` | The inline list: frames, colors and themes, choosing inline or popup |
 | `docs/design/inline-list.md` | The inline list design: anatomy, colors, height |
 | `docs/design/matching.md` | Which rows match what you typed, their order, and the list on a complete command |
@@ -126,11 +127,11 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 
 ## Config
 
-The config is the file `~/.config/figxit/config`, in `key = value` lines. A system-wide `/etc/figxit/config` applies under it. Change values with `figxit config list | get <key> | set <key> <value>`. An invalid line is ignored, and `config list` names it.
+The config is the file `~/.config/figxit/config`, in `key = value` lines. A system-wide `/etc/figxit/config` applies under it. `figxit config` opens the settings screen. In scripts, use `figxit config list | get <key> | set <key> <value>`. An invalid line is ignored, and `config list` names it.
 
 | Key | Values (default first) | Meaning |
 |---|---|---|
-| `ui` | `inline`, `ide` | Style of the list. `popup`, the earlier name, still reads as `ide`. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `ide` until `figxit setup` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
+| `ui` | `inline`, `ide` | Style of the list. `popup`, the earlier name, still reads as `ide`. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `ide` until `figxit config` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
 | `rows` | 1 to 20 | Fixed cap on the inline list's height. Unset, the height follows `docs/design/inline-list.md` |
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
 | `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close` | `down`, `up`, `tab`, `enter`, `escape` | Keys for the open list, separated by commas: `tab`, `shift-tab`, `enter`, `up`, `down`, `left`, `right`, `escape`, or `ctrl-` and a letter (not c, i, m, q, s, x or z). A key you set leaves the action that has it by default. Esc always closes. In bash and fish, Ctrl-J acts as Enter unless an action has it. New shells pick up a change |
@@ -142,7 +143,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `panel` | `none`, `tint` | Tinted background behind the inline list |
 | `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
 | `history` | `on`, `off` | Record the commands you run. `off` keeps what is stored and still ranks from it |
-| `history-ignore` | patterns, comma separated | Lines never stored. `*` matches anything; without `*` a pattern matches any line containing it |
+| `history-ignore` | patterns, comma separated | Lines never stored. `*` matches anything; without `*` a pattern matches any line containing it, and one in double quotes only that line |
 | `files-first` | command names, comma separated | These commands list files before folders, whatever their spec says (`docs/design/matching.md`) |
 | `folders-first` | command names, comma separated | These commands keep folders before files. Wins over `files-first` |
 
@@ -168,7 +169,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
   - 130: setup interrupted with Ctrl-C.
   - Setup's Cancel exits 1.
 - **Errors** start with `figxit <command>:`, go to stderr, and say what to run next.
-- **Naming:** `ide` is the config value and the flag (`--ui ide`). Prose and UI text say "IDE-style". Doctor and `config list` show `ide (IDE-style)`.
+- **Naming:** `ide` is the config value and the flag (`--ui ide`). Prose and UI text say "IDE-style". `figxit status` and `config list` show `ide (IDE-style)`.
 
 ## Conventions
 

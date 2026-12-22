@@ -6,7 +6,7 @@ const ABOUT: Record<string, string> = {
   ui: "List style",
   rows: "Most rows shown",
   enter: "What Enter does",
-  look: "Icons, plain text or a card",
+  look: "Plain or a card",
   icons: "Icon set",
   hints: "Footer under the list: keys and count",
   theme: "List colors",
@@ -44,7 +44,7 @@ export const figxit: Spec = {
   subcommands: [
     {
       name: "setup",
-      description: "Choose shells, look and keys",
+      description: "Set up shells, or open the settings",
       options: [
         { name: ["--shell", "--shells"], description: "Shells to set up, like zsh,bash", args: { name: "shells", suggestions: ["zsh", "bash", "fish", "zsh,bash", "zsh,bash,fish"] } },
         { name: "--ui", description: "List style", args: { name: "ui", suggestions: ["inline", "ide"] } },
@@ -54,7 +54,7 @@ export const figxit: Spec = {
     },
     {
       name: "config",
-      description: "Show or change settings",
+      description: "Change settings",
       subcommands: [
         { name: "list", description: "List the settings" },
         { name: "get", description: "Print a setting", args: keyArg },
@@ -73,17 +73,18 @@ export const figxit: Spec = {
     },
     {
       name: "history",
-      description: "Show the commands you ran",
+      description: "Browse the commands you ran",
       subcommands: [
-        { name: "list", description: "Show the last commands", args: { name: "count", isOptional: true } },
+        { name: "list", description: "Print the last commands", args: { name: "count", isOptional: true } },
         { name: "search", description: "Find commands with text", args: { name: "text" } },
         { name: "forget", description: "Delete matching commands", args: { name: "pattern" } },
+        { name: "ignore", description: "Delete and never record", args: { name: "pattern" } },
         { name: "import", description: "Import shell and atuin history" },
         { name: "stats", description: "Show counts and top commands" },
         { name: "clear", description: "Delete all history", options: [{ name: "--yes", description: "Clear without asking" }] },
       ],
     },
-    { name: "doctor", description: "Check the install", options: [{ name: "--json", description: "Print JSON" }] },
+    { name: "status", description: "Show what is running", options: [{ name: "--json", description: "Print JSON" }] },
     {
       name: "extras",
       description: "Add extra completions",

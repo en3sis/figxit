@@ -28,7 +28,7 @@ async function startEngine(): Promise<number> {
       return 0;
     }
   }
-  say.fail("figxit start", "the engine did not start", "figxit doctor");
+  say.fail("figxit start", "the engine did not start", "figxit status");
   return 1;
 }
 
@@ -47,7 +47,7 @@ export async function start(): Promise<number> {
     if (await reachable(HELPER_SOCK)) return 0;
   }
   if (process.platform !== "darwin") return 0;
-  say.fail("figxit start", "the IDE-style helper did not start", "figxit doctor");
+  say.fail("figxit start", "the IDE-style helper did not start", "figxit status");
   return 1;
 }
 
@@ -118,7 +118,7 @@ export async function prepare(step: "helper" | "access"): Promise<string | null>
     await Bun.sleep(100);
     if (await reachable(HELPER_SOCK)) return null;
   }
-  return "the IDE-style helper did not start. Run figxit doctor";
+  return "the IDE-style helper did not start. Run figxit status";
 }
 
 export async function applyInput(): Promise<number> {

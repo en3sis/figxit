@@ -2037,7 +2037,7 @@ describe("specs", () => {
   });
 
   test("figxit completes its own commands", async () => {
-    expect(await labels("figxit ")).toContain("doctor");
+    expect(await labels("figxit ")).toContain("status");
     expect(await labels("figxit init ")).toEqual(["bash", "fish", "zsh"]);
   });
 

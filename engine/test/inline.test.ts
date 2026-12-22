@@ -300,7 +300,7 @@ describe("the inline list", () => {
 
   test("each verb and kind has one glyph per icon set, one cell wide, and a prompt sign for any other command", () => {
     const icons = ["sf:return", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:greaterthan.square.fill", "sf:bookmark.fill", "sf:checkmark", "sf:display", "sf:terminal.fill", "brand:git"];
-    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»>+××#~v^*/•◊«*›o+@››");
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»>+××#~v^*/•◊«*$o+@$$");
     expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<>+xx#~v^*/-oh*$o+@$$");
     expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0311 f0f1b f0096 f0425 f0a7a f01a7 f140c f0120 f14df f08bb f024b f0214 f04ce f02da f062c f018d f0718 f012c f0379 f07b7 f07b7");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
@@ -613,7 +613,7 @@ describe("the design", () => {
     const rows = [{ label: "x".repeat(30), detail: "d".repeat(100), icon: "sf:play.fill" }, { label: "y", detail: "short" }];
     const text = listOf(rows, 0, { palette: LIGHT, cols: 60 }).map(strip);
     expect(text[1]).toMatch(new RegExp(`^   >  ${"x".repeat(30)}   d{17}…   $`));
-    expect(text[2]).toMatch(/^   ›  y {23}   short +$/);
+    expect(text[2]).toMatch(/^   \$  y {23}   short +$/);
     const other = listOf(rows, 1, { palette: LIGHT, cols: 60 }).map(strip);
     expect(other[1]).toMatch(/^   >  x{23}…   d{23,}…   $/);
     expect(other[1]!.indexOf("d")).toBe(other[2]!.indexOf("short"));

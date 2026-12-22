@@ -3423,7 +3423,7 @@ describe("aliases defined before Figxit", () => {
   test.skipIf(!old)("bash 3.2: the file still loads with its version notice, figxit is the same as without the aliases, and the aliases stay on", () => {
     const clean = loadBash(old!, "");
     const aliased = loadBash(old!, COMMANDS);
-    expect(aliased.errors).toMatch(/^(figxit: bash 3\.[^\n]* is too old, 5 or later is needed\. Run figxit doctor\n){2}$/);
+    expect(aliased.errors).toMatch(/^(figxit: bash 3\.[^\n]* is too old, 5 or later is needed\. Run figxit status\n){2}$/);
     expect(aliased.functions).toBe(clean.functions!);
     expect(aliased.after).toBe("on\nalias bun='bun --bun'\nalias kill='kill -9'\nalias read='read -e'\n");
   });

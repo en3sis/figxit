@@ -18,6 +18,20 @@ export interface Row extends Run {
   id: number;
 }
 
+export interface Group {
+  command: string;
+  runs: number;
+  failed: number;
+  last: number;
+  cwd: string;
+  duration: number | null;
+}
+
+export interface Detail {
+  folders: { cwd: string; runs: number }[];
+  recent: { ts: number; exit: number; duration: number }[];
+}
+
 const KEEP_ROWS = 200_000;
 
 const SCHEMA = `
@@ -98,12 +112,20 @@ export class Store {
     return this.db.query(`select ${COLUMNS} from commands order by ts asc, id asc`).iterate() as IterableIterator<Row>;
   }
 
-  newest(limit: number): Row[] {
-    return (this.db.query(`select ${COLUMNS} from commands order by ts desc, id desc limit ?`).all(limit) as Row[]).reverse();
+  groups(cwd?: string): Group[] {
+    return this.db
+      .query(
+        `select command, count(*) as runs, sum(exit not in (-1, 0, 130)) as failed, max(ts) as last, cwd, avg(case when duration >= 0 then duration end) as duration
+         from commands where ?1 is null or cwd = ?1 group by command order by last desc`,
+      )
+      .all(cwd ?? null) as Group[];
   }
 
-  search(text: string, limit: number): Row[] {
-    return (this.db.query(`select ${COLUMNS} from commands where instr(command, ?) > 0 order by ts desc, id desc limit ?`).all(text, limit) as Row[]).reverse();
+  detail(command: string): Detail {
+    return {
+      folders: this.db.query("select cwd, count(*) as runs from commands where command = ? and cwd != '' group by cwd order by runs desc limit 3").all(command) as Detail["folders"],
+      recent: this.db.query("select ts, exit, duration from commands where command = ? order by ts desc limit 5").all(command) as Detail["recent"],
+    };
   }
 
   forget(test: (line: string) => boolean): number {

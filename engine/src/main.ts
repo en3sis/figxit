@@ -13,10 +13,9 @@ const HELP = `Usage:  figxit <command>
 Autocomplete for zsh, bash and fish
 
 Commands:
-  setup       Choose shells, look and keys
-  config      Show or change settings
-  doctor      Check the install
-  history     Show the commands you ran
+  config      Change settings
+  status      Show what is running
+  history     Browse the commands you ran
   extras      Add extra completions
   update      Update Figxit
   changelog   Show what changed
@@ -74,7 +73,7 @@ async function extrasCommand(args: string[]): Promise<number> {
 
 const [command, argument] = process.argv.slice(2);
 (await import("./migrate")).handOff(process.argv.slice(2));
-const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"], changelog: ["--all"] };
+const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], status: ["--json"], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"], changelog: ["--all"] };
 const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
 if (stray !== undefined) {
   say.fail(`figxit ${command}`, `unknown option ${stray}`, "figxit help");
@@ -109,7 +108,7 @@ switch (command) {
   case "uninstall":
     process.exit(await (await import("./uninstall")).uninstall(process.argv.slice(3)));
   case "config": {
-    if (process.argv[3] === "set" && process.argv[4] === undefined && process.stdin.isTTY && process.stdout.isTTY) process.exit(await setupCommand([]));
+    if ((process.argv[3] ?? "set") === "set" && process.argv[4] === undefined && process.stdin.isTTY && process.stdout.isTTY) process.exit(await setupCommand([]));
     const code = configCommand(process.argv.slice(3));
     if (code === 0 && process.argv[3] === "set" && process.argv[4] === "zed-terminals") process.exit(await applyInput());
     process.exit(code);
@@ -117,7 +116,8 @@ switch (command) {
   case "setup":
     process.exit(await setupCommand(process.argv.slice(3)));
   case "history":
-    process.exit((await import("./history/command")).historyCommand(process.argv.slice(3)));
+    process.exit(await (await import("./history/command")).historyCommand(process.argv.slice(3)));
+  case "status":
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":
