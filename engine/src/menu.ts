@@ -9,11 +9,11 @@ import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
 import { fontCommand } from "./fonts";
 import { frame, pad, screenGraphics } from "./screen";
-
-const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 import { depth, iconSet } from "./ui";
 import { ACTIONS, DEFAULT_KEYS, type Action } from "./keys";
 import { withoutInit } from "./uninstall";
+
+const fontInstallable = () => Boolean(fontCommand() && Bun.which(fontCommand()!.split(" ")[0]!));
 
 export interface MenuDeps extends Deps {
   status?(): Promise<string>;
@@ -42,7 +42,7 @@ interface State {
   section: number;
   at: number;
   editing: string | null;
-  ignore: { open: boolean; key: ListKey; at: number; edit: number | null };
+  list: { open: boolean; key: ListKey; at: number; edit: number | null };
   picking: { action: Action; at: number; adding: number | null } | null;
   helper: string;
   access: "unknown" | "allowed" | "off" | "waiting";
@@ -284,7 +284,7 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
   const list = sections(deps, state);
   const open = state.open === null ? null : list[state.open] ?? null;
   const fixes = list.filter((section) => section.problem).length;
-  const trail = open ? (state.ignore.open ? [open.name, LISTS[state.ignore.key].label] : state.picking ? [open.name, ACTION_NAMES[state.picking.action].label] : [open.name]) : [];
+  const trail = open ? (state.list.open ? [open.name, LISTS[state.list.key].label] : state.picking ? [open.name, ACTION_NAMES[state.picking.action].label] : [open.name]) : [];
   const status = fixes > 0 ? `! ${fixes} thing${fixes === 1 ? "" : "s"} to fix` : state.status;
   const out: { text: string; band: boolean }[] = [
     { text: title(["Settings", ...trail], status, fixes > 0), band: false },
@@ -309,22 +309,22 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
       const here = pick.at === names.length;
       out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p(colors.accent, "+")} ${here ? p("1", "Add a key") : "Add a key"}`, band: here });
     }
-  } else if (open && state.ignore.open) {
-    const shape = LISTS[state.ignore.key];
+  } else if (open && state.list.open) {
+    const shape = LISTS[state.list.key];
     for (const line of shape.intro) out.push({ text: p(colors.dim, line), band: false });
     out.push({ text: "", band: false });
-    const list = entries(state.ignore.key);
-    const rows = state.ignore.edit === list.length ? [...list, ""] : list;
+    const list = entries(state.list.key);
+    const rows = state.list.edit === list.length ? [...list, ""] : list;
     for (const [index, pattern] of rows.entries()) {
-      const here = index === state.ignore.at;
+      const here = index === state.list.at;
       const mark = here ? p(colors.accent, "›") : " ";
-      if (state.ignore.edit === index) {
+      if (state.list.edit === index) {
         const typed = state.editing ?? "";
         out.push({ text: `${mark} ${typed}${p(colors.accent, "_")}${" ".repeat(Math.max(2, LABEL + 4 - Bun.stringWidth(typed) - 1))}${p(colors.dim, typed.trim() ? shape.explain(typed.trim()) : `Type a ${shape.noun}`)}`, band: here });
       } else out.push({ text: `${mark} ${p("1", pad(pattern, LABEL + 2))}  ${p(colors.dim, shape.explain(pattern))}`, band: here });
     }
-    if (state.ignore.edit !== list.length) {
-      const here = state.ignore.at === list.length;
+    if (state.list.edit !== list.length) {
+      const here = state.list.at === list.length;
       out.push({ text: `${here ? p(colors.accent, "›") : " "} ${p(colors.accent, "+")} ${here ? p("1", `Add a ${shape.noun}`) : `Add a ${shape.noun}`}`, band: here });
     }
   } else if (open) {
@@ -348,8 +348,8 @@ export function screenLines(deps: MenuDeps, state: State, width: number, height:
         : [[key("move"), "move"], ["del", "remove"], [key("esc"), "back"]]
     : state.editing !== null
       ? [[key("enter"), "keep"], [key("esc"), "undo"]]
-      : state.ignore.open
-        ? [[key("move"), "move"], [key("enter"), state.ignore.at === entries(state.ignore.key).length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
+      : state.list.open
+        ? [[key("move"), "move"], [key("enter"), state.list.at === entries(state.list.key).length ? "add" : "edit"], ["del", "remove"], [key("esc"), "back"]]
         : open
           ? [[key("move"), "move"], open.name === "Shells" ? ["space", "add or remove"] : [sides, "change"], [key("enter"), "done"]]
           : [[key("move"), "move"], [key("enter"), "open"], [key("esc"), "done"]];
@@ -407,8 +407,70 @@ function setValue(key: Key, value: string): string | null {
   return error ? `! ${error}` : `${key} = ${value}`;
 }
 
+type Note = (text: string | null) => void;
+
+function pickKeys(state: State, pick: NonNullable<State["picking"]>, key: string, note: Note) {
+  const names = actionKeys(pick.action);
+  const free = freeKeys();
+  if (pick.adding !== null) {
+    if (key === "left" || key === "h") pick.adding = (pick.adding + free.length - 1) % free.length;
+    else if (key === "right" || key === "l" || key === "space") pick.adding = (pick.adding + 1) % free.length;
+    else if (key === "enter") {
+      note(saveKeys(pick.action, [...names.filter((name) => name !== "escape"), free[pick.adding]!]));
+      pick.at = actionKeys(pick.action).length;
+      pick.adding = null;
+    } else if (key === "cancel") pick.adding = null;
+    return;
+  }
+  const rows = names.length + (free.length ? 1 : 0);
+  if (key === "cancel" || key === "q" || key === "left" || key === "h" || (key === "enter" && pick.at < names.length)) state.picking = null;
+  else if (key === "up" || key === "k") pick.at = (pick.at + rows - 1) % rows;
+  else if (key === "down" || key === "j" || key === "tab") pick.at = (pick.at + 1) % rows;
+  else if ((key === "enter" || key === "right" || key === "space") && pick.at === names.length) pick.adding = 0;
+  else if ((key === "delete" || key === "backspace") && pick.at < names.length && names[pick.at] !== "escape" && (pick.action === "close" || names.length > 1)) {
+    note(saveKeys(pick.action, names.filter((name, index) => index !== pick.at && name !== "escape")));
+    pick.at = Math.min(pick.at, actionKeys(pick.action).length - 1);
+  }
+}
+
+function editList(state: State, key: string, note: Note) {
+  const editor = state.list;
+  const entered = entries(editor.key);
+  if (state.editing !== null && editor.edit !== null) {
+    if (key === "enter") {
+      const next = [...entered];
+      const typed = state.editing.trim();
+      if (typed && !next.includes(typed)) next.splice(editor.edit, 1, typed);
+      else if (!typed) next.splice(editor.edit, 1);
+      else if (editor.edit < entered.length && entered[editor.edit] !== typed) next.splice(editor.edit, 1);
+      note(setValue(editor.key, next.join(", ")));
+      editor.at = Math.min(editor.edit + (typed && editor.edit === entered.length ? 1 : 0), entries(editor.key).length);
+      editor.edit = null;
+      state.editing = null;
+    } else if (key === "cancel") {
+      editor.edit = null;
+      state.editing = null;
+    } else if (key === "backspace") state.editing = [...state.editing].slice(0, -1).join("");
+    else if ([...key].length === 1 || key === "space") {
+      const typed = key === "space" ? " " : key;
+      if (LISTS[editor.key].typable(typed)) state.editing += typed;
+    }
+    return;
+  }
+  if (key === "cancel" || key === "q" || key === "left" || key === "h") editor.open = false;
+  else if (key === "up" || key === "k") editor.at = (editor.at + entered.length) % (entered.length + 1);
+  else if (key === "down" || key === "j" || key === "tab") editor.at = (editor.at + 1) % (entered.length + 1);
+  else if (key === "enter" || key === "right") {
+    editor.edit = editor.at;
+    state.editing = entered[editor.at] ?? "";
+  } else if ((key === "delete" || key === "backspace") && editor.at < entered.length) {
+    note(setValue(editor.key, entered.filter((_, index) => index !== editor.at).join(", ")));
+    editor.at = Math.min(editor.at, entries(editor.key).length);
+  }
+}
+
 export async function menu(io: Io, deps: MenuDeps, command: string[], color: boolean): Promise<{ done: string[]; code: number }> {
-  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, ignore: { open: false, key: "history-ignore", at: 0, edit: null }, picking: null, helper: "", access: "unknown", status: "", done: [] };
+  const state: State = { shells: detect(deps), open: null, section: 0, at: 0, editing: null, list: { open: false, key: "history-ignore", at: 0, edit: null }, picking: null, helper: "", access: "unknown", status: "", done: [] };
   const draw = () => io.write(`\x1b[?2026h\x1b[H${screenLines(deps, state, io.width(), io.height(), io.background ?? "", color, io.ink).join("\r\n")}${color && settings().panel.value === "tint" ? `\x1b[${palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: true }).panel}m` : ""}\x1b[J\x1b[0m\x1b[?2026l`);
   const refresh = async () => {
     if (current("ui") === "ide") {
@@ -420,7 +482,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
       draw();
     }
   };
-  const note = (text: string | null) => {
+  const note: Note = (text) => {
     if (!text) return;
     const key = /^([a-z-]+) = /.exec(text)?.[1];
     state.done = state.done.filter((line) => line !== text && (!key || !line.startsWith(`${key} = `)));
@@ -433,9 +495,9 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
   for (;;) {
     const { value: key, done } = await keys.next();
     if (done) return { done: state.done, code: 0 };
+    if (key === "interrupt") return { done: state.done, code: 130 };
     const list = sections(deps, state);
     if (state.open === null && state.editing === null) {
-      if (key === "interrupt") return { done: state.done, code: 130 };
       if (key === "cancel" || key === "q") return { done: state.done, code: 0 };
       if (key === "up" || key === "k") state.section = (state.section + list.length - 1) % list.length;
       else if (key === "down" || key === "j" || key === "tab") state.section = (state.section + 1) % list.length;
@@ -449,73 +511,15 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     const selectable = list[state.open ?? 0]?.items ?? [];
     const item = selectable[Math.min(state.at, selectable.length - 1)]!;
     if (state.picking) {
-      const pick = state.picking;
-      const names = actionKeys(pick.action);
-      const free = freeKeys();
-      if (key === "interrupt") return { done: state.done, code: 130 };
-      if (pick.adding !== null) {
-        if (key === "left" || key === "h") pick.adding = (pick.adding + free.length - 1) % free.length;
-        else if (key === "right" || key === "l" || key === "space") pick.adding = (pick.adding + 1) % free.length;
-        else if (key === "enter") {
-          note(saveKeys(pick.action, [...names.filter((name) => name !== "escape"), free[pick.adding]!]));
-          pick.at = actionKeys(pick.action).length;
-          pick.adding = null;
-        } else if (key === "cancel") pick.adding = null;
-        draw();
-        continue;
-      }
-      const rows = names.length + (free.length ? 1 : 0);
-      if (key === "cancel" || key === "q" || key === "left" || key === "h" || (key === "enter" && pick.at < names.length)) state.picking = null;
-      else if (key === "up" || key === "k") pick.at = (pick.at + rows - 1) % rows;
-      else if (key === "down" || key === "j" || key === "tab") pick.at = (pick.at + 1) % rows;
-      else if ((key === "enter" || key === "right" || key === "space") && pick.at === names.length) pick.adding = 0;
-      else if ((key === "delete" || key === "backspace") && pick.at < names.length && names[pick.at] !== "escape" && (pick.action === "close" || names.length > 1)) {
-        note(saveKeys(pick.action, names.filter((name, index) => index !== pick.at && name !== "escape")));
-        pick.at = Math.min(pick.at, actionKeys(pick.action).length - 1);
-      }
+      pickKeys(state, state.picking, key, note);
       draw();
       continue;
     }
-    if (state.ignore.open) {
-      const ignore = state.ignore;
-      const list = entries(ignore.key);
-      if (key === "interrupt") return { done: state.done, code: 130 };
-      if (state.editing !== null && ignore.edit !== null) {
-        if (key === "enter") {
-          const next = [...list];
-          const typed = state.editing.trim();
-          if (typed && !next.includes(typed)) next.splice(ignore.edit, 1, typed);
-          else if (!typed) next.splice(ignore.edit, 1);
-          else if (ignore.edit < list.length && list[ignore.edit] !== typed) next.splice(ignore.edit, 1);
-          note(setValue(ignore.key, next.join(", ")));
-          ignore.at = Math.min(ignore.edit + (typed && ignore.edit === list.length ? 1 : 0), entries(ignore.key).length);
-          ignore.edit = null;
-          state.editing = null;
-        } else if (key === "cancel") {
-          ignore.edit = null;
-          state.editing = null;
-        } else if (key === "backspace") state.editing = [...state.editing].slice(0, -1).join("");
-        else if ([...key].length === 1 || key === "space") {
-          const typed = key === "space" ? " " : key;
-          if (LISTS[ignore.key].typable(typed)) state.editing += typed;
-        }
-        draw();
-        continue;
-      }
-      if (key === "cancel" || key === "q" || key === "left" || key === "h") ignore.open = false;
-      else if (key === "up" || key === "k") ignore.at = (ignore.at + list.length) % (list.length + 1);
-      else if (key === "down" || key === "j" || key === "tab") ignore.at = (ignore.at + 1) % (list.length + 1);
-      else if (key === "enter" || key === "right") {
-        ignore.edit = ignore.at;
-        state.editing = list[ignore.at] ?? "";
-      } else if ((key === "delete" || key === "backspace") && ignore.at < list.length) {
-        note(setValue(ignore.key, list.filter((_, index) => index !== ignore.at).join(", ")));
-        ignore.at = Math.min(ignore.at, entries(ignore.key).length);
-      }
+    if (state.list.open) {
+      editList(state, key, note);
       draw();
       continue;
     }
-    if (key === "interrupt") return { done: state.done, code: 130 };
     if (key === "cancel" || key === "q" || ((key === "left" || key === "h") && item.kind !== "value") || (key === "enter" && (item.kind === "value" || item.kind === "shell"))) {
       state.open = null;
       state.section = Math.min(state.section, sections(deps, state).length - 1);
@@ -534,7 +538,7 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
         void refresh();
       }
     } else if (item.kind === "keys" && (key === "enter" || key === "right" || key === "space")) state.picking = { action: item.action, at: 0, adding: null };
-    else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.ignore = { open: true, key: item.key, at: 0, edit: null };
+    else if (item.kind === "text" && (key === "enter" || key === "right" || key === "space")) state.list = { open: true, key: item.key, at: 0, edit: null };
     else if (item.kind === "check" && key === "enter") {
       if (item.check === "helper") {
         state.helper = "";
