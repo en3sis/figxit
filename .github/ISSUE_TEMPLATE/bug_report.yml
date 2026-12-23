@@ -39,6 +39,9 @@ body:
         - WezTerm
         - Alacritty
         - kitty
+        - VS Code or Cursor
+        - Zed
+        - herdr
         - Other
     validations:
       required: true
@@ -56,7 +59,7 @@ body:
     attributes:
       label: Figxit version
       description: Run `figxit --version`.
-      placeholder: 0.2.3
+      placeholder: 1.0.0
   - type: textarea
     id: doctor
     attributes:

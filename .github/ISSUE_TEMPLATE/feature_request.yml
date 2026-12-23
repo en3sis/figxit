@@ -16,10 +16,13 @@ body:
       label: Area
       options:
         - Completions for a tool
-        - Popup look or position
+        - Popup look
+        - Popup position or a terminal app
         - Keys
-        - Shell or terminal support
+        - History
+        - Shell support
         - Settings
+        - Install or other platforms
         - Other
   - type: textarea
     id: media
