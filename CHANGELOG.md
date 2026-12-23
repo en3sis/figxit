@@ -18,6 +18,7 @@
 - `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. `history-ignore` keeps lines out.
 - Installed commands show from their first letters, also ones you never ran. A short command typed in full, such as `ss`, stays first, so Enter runs it.
+- A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
 - `figxit specs new <tool>` drafts a completion spec from a tool's Homebrew or npm package, into `~/.config/figxit/specs`. A spec is four JSON files you can edit. `figxit specs test` runs its tests and `figxit specs update` reads the newest version. Both run the tool only in a Docker container without network or access to your files.

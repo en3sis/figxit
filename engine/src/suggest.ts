@@ -130,7 +130,7 @@ async function ahead(request: Request): Promise<Result> {
   const { buffer, cursor, installed } = request;
   const base = await inside(await complete(request), request);
   const head = buffer.slice(0, cursor);
-  if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || (installed && !installed(head)) || !(await loadSpec(head))) return base;
+  if (cursor !== buffer.length || !COMMAND.test(head) || keyword(head) || !(installed ?? onPath)(head) || !(await loadSpec(head))) return base;
 
   const next = await complete({ ...request, buffer: `${head} `, cursor: cursor + 1 });
   const join = (list: Suggestion | null): Suggestion | null => {
@@ -199,6 +199,10 @@ function specOf(command: string | undefined): Promise<Spec | null> {
   return !command || command.includes("/") ? Promise.resolve(null) : loadSpec(command);
 }
 
+function onPath(command: string): boolean {
+  return Bun.which(command, { PATH: shellPath() ?? "" }) !== null;
+}
+
 async function knownCommands(prefix: string, installed: (command: string) => boolean): Promise<string[]> {
   return (await specNames()).filter((name) => !RESERVED.has(name) && matchScore(name, prefix) >= OTHER_CASE && installed(name));
 }
@@ -231,7 +235,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
   const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
   const emitted: Emitted | null = position ? emit(position, valuePrefix) : null;
-  const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (!installed || installed(prefix)) && (await loadSpec(prefix)) !== null;
+  const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (installed ?? onPath)(prefix) && (await loadSpec(prefix)) !== null;
   const programs = depth === 0 ? await installedPrograms(prefix) : [];
   const commands = depth === 0 && installed && !keyword(prefix) ? await knownCommands(prefix, installed) : [];
   const runs = depth === 0 && (keyword(prefix) || aliases?.get(prefix) !== undefined || installed?.(prefix) === true);

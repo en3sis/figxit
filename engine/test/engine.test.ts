@@ -1583,6 +1583,7 @@ describe("shell command aliases", () => {
 
 describe("a command that is not installed", () => {
   registerSpec("fxmissing", { name: "fxmissing", subcommands: [{ name: "start" }, { name: "stop" }] });
+  registerSpec("uname", { name: "uname", subcommands: [{ name: "start" }] });
   const noteOf = async (buffer: string, installed?: (command: string) => boolean, aliases?: Aliases) => {
     const result = await suggestAsync(buffer, buffer.length, "/", historyOf([]), NOW, aliases, undefined, installed);
     const list = result.more ? await result.more : result.now;
@@ -1594,6 +1595,11 @@ describe("a command that is not installed", () => {
     expect((await noteOf("fxmissing st", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
     expect((await noteOf("fxmissing", () => false)).note).toBeUndefined();
     expect((await noteOf("sudo fxmissing ", () => false)).note).toBe("fxmissing isn't installed. Options come from its spec.");
+  });
+
+  test("typed in full, shows no subcommands before the shell has reported its commands", async () => {
+    expect(await noteOf("fxmissing")).toEqual({ note: undefined, labels: [] });
+    expect((await noteOf("uname")).labels).toEqual(["uname", "start"]);
   });
 
   test("an alias names the command it stands for", async () => {

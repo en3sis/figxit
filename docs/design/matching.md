@@ -43,7 +43,7 @@ A path from history shows only in the folder where you typed it.
 
 The first word lists every command that runs in this shell and has a spec, even if you never ran it: `mak` shows `make` on a new machine. Commands you ran come first.
 
-A name from history shows only if it runs in this shell, as a program on its PATH, an alias, a builtin or a function. A typo like `cago` never shows. Until the shell has sent its list of commands, we can't check this and show names from history as they are.
+A name from history shows only if it runs in this shell, as a program on its PATH, an alias, a builtin or a function. A typo like `cago` never shows. Until the shell has sent its list of commands, we can't check this and show names from history as they are. A complete command then counts as installed only if it's a program on the PATH.
 
 After `omarchy-`, the list has the installed `omarchy-*` programs and those from history. Programs that Omarchy hides from `omarchy commands` don't show, but their options and values do once you type the name.
 
