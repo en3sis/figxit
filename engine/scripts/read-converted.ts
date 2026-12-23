@@ -21,6 +21,7 @@ const needs = process.env.NEEDS?.split(" ") ?? [];
 const RECOGNIZED = 0.5;
 const IN_PROGRAM = 4;
 const MAX_REFUSAL = 160;
+const USAGE_LINES = 5;
 const REFUSED = /unknown|unrecogni[sz]ed|invalid|no such|not a |not found|unexpected|does not exist|isn't a|no help/i;
 const UNKNOWN = /unknown|unrecogni[sz]ed|unexpected (?:argument|option|flag)|(?:could not find|no|does not have) an? (?:option|flag)|no option named|not defined|no such (?:option|flag)|(?:invalid|illegal|bad|unsupported|undefined) (?:option|flag|argument:? -)|not a (?:valid|recogni[sz]ed) (?:option|flag|argument)|not expected|nonexistent/i;
 const MISSING = "--no-such-option-here";
@@ -68,6 +69,13 @@ function recognized(old: Command, fresh: Command): number {
   const share = (words: string[]) => (words.length ? words.filter((word) => after.has(word)).length / words.length : 0);
   const commands = before.filter((word) => !word.startsWith("-"));
   return commands.length > 2 ? Math.max(share(commands), share(before)) : share(before);
+}
+
+function explains(text: string, path: string[]): boolean {
+  const lines = text.split("\n");
+  const at = lines.findIndex((line) => /\b(?:usage|synopsis)\b/i.test(line));
+  const words = lines.slice(at, at + USAGE_LINES).join(" ").replace(/[`$]/g, " ");
+  return at >= 0 && new RegExp(`(?:^|\\s)${path.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+(?:\\[[^\\]]*\\]\\s+)*")}(?:\\s|$)`).test(words);
 }
 
 function covered(old: Command, fresh: Command): number {
@@ -140,14 +148,15 @@ async function combine(old: Command, fresh: Command, path: string[], box: Box, s
       continue;
     }
     const next = [...path, namesOf(key)[0]!];
-    commands[before ? namedBy(before, key, (word) => keyFor(fresh.commands, [word]) !== undefined) : key] = before ? await combine(old.commands![before]!, command, next, box, source, extra) : command;
+    const about = before && source.also?.includes(next.join(" ")) ? old.commands![before]!.about : undefined;
+    commands[before ? namedBy(before, key, (word) => keyFor(fresh.commands, [word]) !== undefined) : key] = before ? { ...(await combine(old.commands![before]!, command, next, box, source, extra)), ...(about ? { about } : {}) } : command;
   }
   for (const [key, command] of Object.entries(old.commands ?? {})) {
     if (done.has(key) || !key) continue;
     const word = namesOf(key)[0]!;
     const answer = /[\s-]/.test(word[0]!) || word.includes(" ") ? "" : await box.ask([...path, word, ...flag]).catch(() => "");
     const exists = answer.trim() !== "" && answer.trim() !== text.trim() && !answer.split("\n").slice(0, 3).some((line) => line.length < MAX_REFUSAL && REFUSED.test(line));
-    if (exists && source.read !== "man") unlisted.add([...path, word].join(" "));
+    if (exists && source.read !== "man" && explains(answer, [...path, word])) unlisted.add([...path, word].join(" "));
     if (namesOf(key).some((other) => words.has(other)) || exists || (await inProgram(word)) || (source.read === "man" && sure === "keep")) (kept.commands ??= {})[key] = command;
     else lost.push(`${[tool, ...path].join(" ")} ${key}`);
   }

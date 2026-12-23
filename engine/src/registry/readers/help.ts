@@ -347,7 +347,7 @@ export function readUsage(lines: string[], path: string[], help: Help) {
 
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ \.{4,} /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
+  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
   const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
   const loose: Help["commands"] = new Map();
   const start = `${path.join(" ")} `;
@@ -385,7 +385,7 @@ export function parseHelp(text: string, path: string[]): Help {
       column = 0;
       section = body.toLowerCase();
       if (/^alias(es)?:\s*\S/.test(section)) help.aliases.push(...section.replace(/^alias(es)?:\s*/, "").split(/,\s*/));
-      if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
+      if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):|\bdoes not exist\b/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
       continue;
     }
     const packed = PACKED.test(body) && !/ {2,}|, /.test(body) && !/^(?:usage|examples?)/.test(section) ? body.split(/\s+(?=-[a-z])/) : [];

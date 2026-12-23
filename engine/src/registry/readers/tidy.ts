@@ -6,7 +6,7 @@ const PAIRS: Record<string, string> = { "]": "[", ")": "(", "}": "{" };
 export function tidyText(text: string): string | undefined {
   const plain = text
     .replace(/[\s\u0000-\u001f\u007f]+/g, " ")
-    .replace(/^(?:[:=|*•]|--?)\s+|^[\])]+(?=\s|$|\.)/, "")
+    .replace(/^(?:[:=|*•]|--?)\s+|^[\])]+,?(?=\s|$|\.)/, "")
     .trim();
   return /[\p{L}\p{N}]/u.test(plain) ? plain : undefined;
 }
