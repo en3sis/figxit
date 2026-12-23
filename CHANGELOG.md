@@ -22,6 +22,7 @@
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
 - About 420 tools, such as `git`, `docker`, `npm`, `kubectl` and `find`, complete the commands and options of their current versions.
+- Subcommands that start with a dash, such as `cmake --build`, show after you type the dash too.
 - System commands such as `ls`, `sed` and `ps` list the options of the system you are on, macOS or Linux. Figxit downloads new specs once a day, without a Figxit update. `updates = off` stops it.
 - The specs of 700+ tools are in [figxit-specs](https://github.com/en3sis/figxit-specs), so each can be fixed without a Figxit update. `aws`, `az` and `gcloud` stay separate downloads.
 - `figxit specs new <tool>` drafts a completion spec from a tool's Homebrew or npm package, into `~/.config/figxit/specs`. A spec is four JSON files you can edit. `figxit specs test` runs its tests and `figxit specs update` reads the newest version. Both run the tool only in a Docker container without network or access to your files.

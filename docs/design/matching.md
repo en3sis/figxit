@@ -17,6 +17,8 @@ The list shows only the best kind it finds and never mixes them.
 
 The first word on the line, the command name, must start with what you typed. Options with one dash must match the case: `git -c` never shows `-C`, which does something else.
 
+Subcommands that start with a dash, such as `cmake --build` or `networksetup -getinfo`, show after the space and also after the dash, until the line has an option.
+
 ## Order
 
 1. What you run often and recently, most of all in this folder or repository.

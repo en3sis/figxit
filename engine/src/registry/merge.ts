@@ -55,6 +55,17 @@ function addTo(node: Command, extra: Command) {
   }
 }
 
+function dropListedTwice(node: Command) {
+  const commands = new Set(Object.keys(node.commands ?? {}).flatMap(namesOf).filter((name) => name.startsWith("-")));
+  if (!commands.size || !node.options) return;
+  node.options = Object.fromEntries(
+    Object.entries(node.options).flatMap(([key, option]) => {
+      const left = namesOf(key).filter((name) => !commands.has(name));
+      return left.length ? [[left.join(", "), option]] : [];
+    }),
+  );
+}
+
 export function merge(generated: Generated, edits: Edits, source?: Source): { spec: Built; problems: string[] } {
   const spec: Built = structuredClone(generated);
   const problems: string[] = [];
@@ -76,6 +87,7 @@ export function merge(generated: Generated, edits: Edits, source?: Source): { sp
       else problems.push(`edit "${path}": there is no such command`);
     }
   }
+  for (const node of everyCommand(spec)) dropListedTwice(node);
   if (edits.aliases) spec.aliases = edits.aliases;
   if (edits.values) spec.values = edits.values;
   if (source?.ask) spec.ask = source.ask;

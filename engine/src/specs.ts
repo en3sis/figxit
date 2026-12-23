@@ -459,6 +459,9 @@ export function emit(position: Position, prefix: string): Emitted {
   }
 
   if (prefix.startsWith("-") && !position.afterDashes) {
+    if (position.allowSubcommands && position.used.size === 0) {
+      for (const sub of nodes(position.node.subcommands)) if (namesOf(sub).some((name) => name.startsWith("-"))) push(toCandidate(sub, brand, "subcommand", prefix));
+    }
     const last = position.path.length - 1;
     position.path.forEach((node, index) => {
       for (const option of nodes(node.options)) {

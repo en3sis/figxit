@@ -286,6 +286,17 @@ describe("reading a macOS manual page", () => {
   });
 });
 
+test("a subcommand that starts with a dash shows before and after the dash", async () => {
+  const commands = { "--build": { about: "Build" }, open: {} };
+  expect(await failures({}, [{ type: "tool ", show: ["--build", "open"] }, { type: "tool --b", show: ["--build"] }, { type: "tool -", show: ["--build"], hide: ["open"] }], commands)).toEqual([]);
+});
+
+test("a name that is both a command and an option is listed once", () => {
+  const { spec } = merge({ name: "tool", options: { "--build, -b": {}, "--fast": {} } }, { add: { ".": { commands: { "--build": { options: { "--target": {} } } } } } });
+  expect(Object.keys(spec.options!)).toEqual(["-b", "--fast"]);
+  expect(Object.keys(spec.commands!)).toEqual(["--build"]);
+});
+
 test("a command that differs between macOS and Linux has a spec for each", () => {
   const specs = [{ name: "ls", os: "macos" as const }, { name: "ls", os: "linux" as const }, { name: "ls" }];
   expect(forThisSystem(specs, "linux")).toEqual([specs[1]!, specs[2]!]);

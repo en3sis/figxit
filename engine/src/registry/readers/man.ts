@@ -19,7 +19,7 @@ const OPTIONS_NOT_IN = /^(name|synopsis|syntax|usage|examples?|environment|see a
 const COMMANDS_IN = /\b(sub)?(commands|verbs)\b/i;
 const NOT_COMMANDS = /editing|interactive|key|special|execution|examples?|variable|dot.?commands/i;
 const COMMAND = /^([a-z][\w-]*)((?: ?[|,] ?[a-z][\w-]*)*)(?: \(([a-z][\w-]*)\))?(?=$| )/;
-const OTHER_SYSTEM = /^\[(?!.*(?:unix|mac|general|most|only))[^\]]+\] /i;
+const OTHER_SYSTEM = /^\[(?!.*(?:unix|mac|general|most|non-|when|support))[^\]]+\] /i;
 const BROKEN = /[[\]<>~]|^\|/;
 const BUNDLE = /\[-([^\s\-\]<=|][^\s\]<=|]+)\]/g;
 

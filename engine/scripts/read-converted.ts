@@ -8,6 +8,7 @@ import { readFrom, readMan } from "../src/registry/readers";
 import { inContainer, type Box } from "../src/registry/readers/container";
 import { manBox, placeholders } from "../src/registry/readers/man";
 import { failuresOf } from "../src/specs-test";
+import { updateFlagCommands } from "./flag-commands";
 
 const [target, texts, tool, kind, name, sure] = process.argv.slice(2);
 if (!target || !texts || !tool || !kind || !name) {
@@ -196,7 +197,7 @@ async function settle(box: Box, old: Generated, edits: Edits, source: Source, re
   const { name: _name, checked, ...fresh } = read;
   const { name: _old, ...before } = old;
   const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...(await combine(before, fresh, [], box, source, extra)) })) as Generated;
-  return { source, generated, edits: fitting(generated, { ...edits, add: { ...edits.add, ...extra } }), share };
+  return { source, generated, edits: updateFlagCommands(generated, fitting(generated, { ...edits, add: { ...edits.add, ...extra } })), share };
 }
 
 const dir = join(resolve(target), process.env.FOLDER ?? tool);
