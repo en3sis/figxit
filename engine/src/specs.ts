@@ -4,6 +4,9 @@ import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
 import { FIGXIT_ICONS, FIGXIT_SPECS, installedSpec, PATCHES } from "./figxit";
 import { extraSource } from "./extras";
+import { folderStamp, readUserFolder } from "./registry/folder";
+import type { Built } from "./registry/format";
+import { pickSpec, registrySpec, specsFile } from "./registry/store";
 import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
 import { loadVersioned } from "./versioned";
 import type { Candidate } from "./row";
@@ -53,7 +56,7 @@ async function specCatalog(dir: string): Promise<{ names: Set<string>; versioned
 export async function specNames(): Promise<string[]> {
   if (directory === undefined) directory = specsDir();
   const bundled = directory ? (await specCatalog(directory)).names : [];
-  return [...new Set([...modules.keys(), ...bundled])].filter((name) => !name.includes("/"));
+  return [...new Set([...modules.keys(), ...(specsFile()?.names ?? []), ...bundled])].filter((name) => !name.includes("/"));
 }
 
 function fixSpec(name: string, spec: Spec | null): Spec | null {
@@ -71,6 +74,12 @@ export function argumentIcon(command: string | undefined): Icon {
 
 export function registerSpec(name: string, spec: Spec | null) {
   modules.set(name, Promise.resolve(fixSpec(name, spec)));
+}
+
+const tried = new Map<string, Promise<Spec | null>>();
+
+export function trySpec(name: string, spec: Spec) {
+  tried.set(name, Promise.resolve(spec));
 }
 
 async function importSpec(name: string, file: string): Promise<Spec | null> {
@@ -107,18 +116,47 @@ function userSpec(name: string): { file: string; stamp: string } | null {
 
 const userModules = new Map<string, { stamp: string; spec: Promise<Spec | null> }>();
 
+async function ourSpec(name: string): Promise<Spec | null> {
+  return ((await registrySpec(name).catch(() => null)) as Spec | null) ?? bundledSpec(name);
+}
+
+const userFolders = new Map<string, { stamp: string; specs: Built[] }>();
+
+function userFolderSpec(name: string): Promise<Spec | null> | null {
+  const dir = join(userSpecsDir(), name);
+  const stamp = folderStamp(dir);
+  if (!stamp) {
+    userFolders.delete(name);
+    return null;
+  }
+  let entry = userFolders.get(name);
+  if (entry?.stamp !== stamp) {
+    let specs: Built[] = [];
+    try {
+      specs = [readUserFolder(dir)];
+    } catch {}
+    entry = { stamp, specs };
+    userFolders.set(name, entry);
+  }
+  return pickSpec(entry.specs, `${name}\0${stamp}`);
+}
+
 export function loadSpec(name: string): Promise<Spec | null> {
-  const user = SPEC_NAME.test(name) ? userSpec(name) : null;
+  const own = tried.get(name);
+  if (own) return own;
+  if (!SPEC_NAME.test(name)) return Promise.resolve(null);
+  const user = userSpec(name);
   if (!user) {
     userModules.delete(name);
-    return bundledSpec(name);
+    const folder = userFolderSpec(name);
+    return folder ? folder.then((spec) => spec ?? ourSpec(name)) : ourSpec(name);
   }
   let entry = userModules.get(name);
   if (entry?.stamp !== user.stamp) {
     entry = { stamp: user.stamp, spec: importSpec(name, `${user.file}?${encodeURIComponent(user.stamp)}`) };
     userModules.set(name, entry);
   }
-  return entry.spec.then((spec) => spec ?? bundledSpec(name));
+  return entry.spec.then((spec) => spec ?? ourSpec(name));
 }
 
 function bundledSpec(name: string): Promise<Spec | null> {
@@ -184,7 +222,7 @@ function splitFlags(path: Spec[], word: string): string[] | null {
   return flags;
 }
 
-export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Position> {
+export async function locate(spec: Spec, words: string[], cwd = "/", joined = false): Promise<Position> {
   let node = spec;
   const path = [spec];
   const used = new Set<string>();
@@ -225,7 +263,7 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
       used.add(name);
       if (option) {
         for (const alias of namesOf(option)) used.add(alias);
-        if (equals < 0) {
+        if (equals < 0 && (!option.joined || (joined && queue.length === 0))) {
           pending = nodes(option.args);
           variadicTaken = false;
         }
@@ -273,16 +311,20 @@ export async function locate(spec: Spec, words: string[], cwd = "/"): Promise<Po
   };
 }
 
-const BRANCHES: Record<string, Icon> = { branch: ICONS.branch, "local branch": ICONS.branch, "current branch": ICONS.current, "remote branch": ICONS.remote, remote: ICONS.remote };
+const BRANCHES: Record<string, Icon> = { branch: ICONS.branch, "local branch": ICONS.branch, "current branch": ICONS.current, "remote branch": ICONS.remote, remote: ICONS.remote, tag: ICONS.tag };
+
+const LONGEST_KIND = 40;
 
 function kindOf(item: Spec): string {
-  return typeof item.description === "string" ? item.description.trim().toLowerCase() : "";
+  return typeof item.description === "string" && item.description.length <= LONGEST_KIND ? item.description.trim().toLowerCase() : "";
 }
 
 const SHOWN_BY_ICON = new Set(["subcommand", "option", "folder", "file", "suggestion", "argument"]);
 
 function detailOf(item: Spec, fallback: string): string {
-  const text = typeof item.description === "string" ? item.description.split("\n")[0]!.trim() : "";
+  const about = typeof item.description === "string" ? item.description : "";
+  const end = about.indexOf("\n");
+  const text = (end < 0 ? about : about.slice(0, end)).trim();
   if (!text) return SHOWN_BY_ICON.has(fallback) ? "" : fallback;
   return text.length > MAX_DETAIL ? text.slice(0, MAX_DETAIL - 1) + "…" : text;
 }
@@ -292,17 +334,18 @@ function hintIcon(item: Spec, fallback: Icon): Icon {
   if (item.type === "file") return ICONS.file;
   if (item.icon === ICONS.jump.icon) return ICONS.jump;
   if (item.icon === ICONS.best.icon) return ICONS.best;
-  if (Object.hasOwn(BRANCHES, kindOf(item))) return BRANCHES[kindOf(item)]!;
+  const kind = kindOf(item);
+  if (Object.hasOwn(BRANCHES, kind)) return BRANCHES[kind]!;
   const hint = typeof item.icon === "string" ? item.icon : "";
   if (hint.includes("type=git")) return ICONS.branch;
   if (hint.includes("\u{1F3F7}")) return ICONS.tag;
   return fallback;
 }
 
-function pickName(aliases: string[], prefix: string): string {
+function pickName(aliases: string[], prefix: string, first: boolean): string {
   const matching = prefix ? aliases.filter((name) => name.startsWith(prefix)) : aliases;
   const pool = matching.length ? matching : aliases;
-  return pool.reduce((best, name) => (name.length > best.length ? name : best));
+  return first ? pool[0]! : pool.reduce((best, name) => (name.length > best.length ? name : best));
 }
 
 export function toCandidate(
@@ -315,7 +358,7 @@ export function toCandidate(
   const node: Spec = typeof item === "string" ? { name: item } : item;
   const aliases = namesOf(node);
   if (aliases.length === 0 || node.hidden || node.deprecated) return null;
-  const name = kind === "subcommand" ? pickName(aliases, prefix) : aliases[0]!;
+  const name = kind === "subcommand" ? pickName(aliases, prefix, node.firstName === true) : aliases[0]!;
   if (kindOf(node) === "remote branch" && /(^|\/)HEAD$/.test(name)) return null;
   const aliased = /^Alias for '([\w-]+)/.exec(String(node.description ?? ""))?.[1];
   const own = kind === "subcommand" || aliased ? verbIcon(aliased ?? name) : fallback;

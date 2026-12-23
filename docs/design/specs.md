@@ -1,6 +1,6 @@
 # Specs
 
-A proposal. Nothing here is built yet.
+The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved. Users don't get our specs yet: that needs the repository online and the signing key in `engine/src/registry/origin.ts`. Until then the engine uses Fig's.
 
 A spec lists a tool's commands and options. Ours come from Fig's collection, which stopped updating in May 2025. We will keep our own collection and send changes to users without a Figxit release.
 
@@ -13,7 +13,7 @@ It has to:
 
 ## One folder per tool
 
-The specs live in a public repository, `figxit/specs`:
+The specs live in their own repository. Its name is set in one place, `SPECS_REPO` in `origin.ts` (now `en3sis/figxit-specs`):
 
 | File in `tools/<tool>/` | Who writes it | What it holds |
 |---|---|---|
@@ -83,16 +83,60 @@ An edit changes only the fields it names. If its command no longer exists, the b
 
 `since` is the first version that has an option, `until` the first that doesn't. The bot adds them when it sees a change, so the first import has none. If we don't know which version is installed, we hide everything with an `until` and show the rest.
 
-Live values, such as open pull requests, come from running a command and reading its JSON or its lines. Some need code. That code is part of the engine, and the spec calls it by name. An older engine without it skips those values and uses the rest of the spec.
+The schema of all four files is `engine/src/registry/schema.json`. `figxit specs check` applies it.
+
+### Commands and options
+
+- The key holds every name: `"checkout, co"`, `"--force, -f"`. The first one shows in the list. Edits can use any of them.
+- An option can have `args`, `equals` (its value needs a `=`), `repeat` and `inherited` (subcommands take it too).
+- An argument can have `name`, `optional`, `many`, `choices` and `values`. One named file, path or folder lists files or folders by itself. `"values": []` stops that.
+- `danger` holds Enter back. `hidden` leaves it out. `rare` puts it after the others, for example Git's low-level commands.
+
+### Edits
+
+- `edit` changes what the tool lists. Its keys are command paths: `"pr checkout"`, several with commas, `"."` for the tool itself, or `"*"` for every command that has the option.
+- `add` holds what the tool doesn't list. If the tool lists it later, the tool's text wins.
+- `aliases` is a value whose rows also work as commands, such as Git's aliases.
+
+### Live values
+
+A value gets its rows from one of these:
+
+| Field | Source |
+|---|---|
+| `run` | the output of a command |
+| `read` | the nearest file with that name, from the current folder up, such as `package.json` |
+| `choices` | a fixed list that several arguments share |
+
+Then it says how to read them:
+
+- For JSON, `from` is where the items are (`"packages[].targets[]"`), `where` keeps some of them, and `each` has the `name`, what to `show` instead of it and what it is `about`. In an object without a list, each entry has a `key` and a `value`.
+- For lines, `line` is a pattern such as `"{name}: {about}"`. Lines that don't fit are skipped.
+- `when` and `unless` name options: `npm uninstall -g ` lists global packages, without `-g` the ones in `package.json`.
+- `cache` is how long the rows stay, such as `30s`.
+
+These words in `run` are replaced:
+
+| Word | With |
+|---|---|
+| `{typed}` | what you typed so far |
+| `{before:/}` | what you typed before the first `/` |
+| `{given:--repo=,-R=}` | those options, if they are on the line. `=` means they take a value |
+| `{after git:-C=}` | the same, but only right after that word |
+
+Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. An older engine without it skips those values and uses the rest of the spec.
 
 Two tools can share a name: `atlas` is a MongoDB tool and also a database schema tool. `source.json` can say how to tell them apart, so nobody gets the wrong spec.
 
 ## Working on a spec
 
-- `figxit specs new <tool>` drafts a folder from the tool on your machine.
+- `figxit specs new <tool>` drafts a folder from the tool's Homebrew package. `--brew` or `--npm` names another package.
 - `figxit specs test <tool>` runs its tests.
-- `figxit specs update <tool>` reads the tool again.
+- `figxit specs update <tool>` reads the newest version of the package again.
+- `figxit specs check` checks the files.
 - `figxit specs report <tool>` opens a GitHub issue with the versions filled in. You see it before you send it.
+
+They work on `./tools` in a checkout of the specs repository, or else on `~/.config/figxit/specs`. A test holds the output of the commands it needs, so testing runs nothing. `new` and `update` need Docker, as described in [Reading a tool safely](#reading-a-tool-safely).
 
 To remove a tool, delete its folder. The next update removes it for users.
 
@@ -101,7 +145,7 @@ To remove a tool, delete its folder. The next update removes it for users.
 CI runs once a day for all tools:
 
 1. One job compares the latest version of each tool with `checked`. Homebrew has most versions in one file. The others come from npm, PyPI, crates.io or GitHub.
-2. A few jobs install the tools that have a new version, each in its own container, and compare their commands with `generated.json`.
+2. A few jobs read the tools that have a new version, each in its own container.
 3. One job opens the pull requests.
 
 | What changed | What we do |
@@ -116,19 +160,48 @@ If a tool fails, `checked` stays the same and we try again the next day. We read
 
 The jobs in step 2 run other people's programs. They have no secrets and can't write to the repository, and step 3 doesn't trust the file they hand over.
 
-A reader is the code that gets the commands out of a tool. Many tools are built with Cobra or clap, so those two come first, then one for plain `--help` text. Asking a tool for its commands can make it call a server, so readers run with no network, an empty home folder and a time limit.
+Pull requests that the job opens don't start the checks on GitHub, so the job tests each spec before it opens one.
+
+A reader is the code that gets the commands out of a tool. Many tools are built with Cobra or clap, so those two come first, then one for plain `--help` text. 
+### Reading a tool safely
+
+A tool we read is someone else's program, so it is never downloaded or run on your machine itself, only in Docker containers made from `ubuntu:26.04`. This holds for `figxit specs new` and `update` as much as for CI. Without Docker they stop and say so.
+
+1. Figxit asks Homebrew's JSON API which packages the tool needs. This is data only.
+2. A first container downloads them, checks each one against its published SHA-256 and unpacks it. npm packages install without their scripts.
+3. A second container, with no network, runs the tool. Figxit asks it for one help text at a time and parses the text outside.
+
+Both containers have no access to your files, environment, credentials or the Docker socket. They run as a normal user with no capabilities, a read-only system, and limits on memory, processor and processes. A question has 10 seconds and 4 MB. The result must fit the schema. Both containers and their volume are deleted at the end.
+
+### Homebrew as a source
+
+Homebrew gives us versions and packages. We tried its completion files and man pages in place of asking the tool:
+
+| Tool | Completion files | Man pages |
+|---|---|---|
+| `gh` | only call `gh __complete` | one per command, same options as the reader |
+| `docker` | only call `docker __complete` | 3 of 286 commands |
+| `git` | 369 options, for bash | one per command, already used for what `-h` leaves out |
+| `cargo` | 105 options | 37 of 47 commands |
+| `npm` | only call `npm completion` | 69 of 146 commands |
+
+They have no arguments, aliases or choices in a form we can use for all tools, so asking the tool stays the main source and man pages fill gaps (`man` in `source.json`).
+
+We don't run `brew install`. A package is unpacked at the path it was built for, and its library paths are set. `without` in `source.json` leaves out a large package that the help doesn't need: `cargo` without `llvm` reads in 17 seconds instead of 4 minutes, but `cargo clippy` then can't start, so its options are an edit.
 
 Some changes get past this:
 
 - A command's output changes but its options don't. CI can catch it for tools that need no account.
-- CI can't install or read the tool. We mark it as manual and flag it when the last check gets old. macOS tools are checked for each macOS release.
+- Homebrew and npm don't have the tool, or it doesn't run on Linux. We mark it as manual and flag it when the last check gets old. macOS tools are checked for each macOS release.
 - The tool doesn't list an option. We depend on users to report it.
 
 ## Getting specs to users
 
-CI joins all specs into one signed file. Figxit looks for a new one every day and loads it without a restart. It refuses a file that is unsigned or older than the one it has. `updates = off` stops this too.
+CI joins all specs into one signed file. The first line is an Ed25519 signature of the rest, the second an index, then each spec compressed on its own, so the engine reads only the tools you type. The five first tools take 134 KB.
 
-Everyone downloads the same file, so we never learn which tools you use. `aws`, `az` and `gcloud` are large and stay separate downloads. Each Figxit release includes the latest file, so a new install works offline.
+Figxit looks for a new one every day and loads it without a restart. It refuses a file that is unsigned or older than the one it has. `updates = off` stops this too.
+
+Everyone downloads the same file, so we never learn which tools you use. `aws`, `az` and `gcloud` are large and stay separate downloads. A Figxit release includes the latest file when `FIGXIT_SPECS_FILE` names it for `scripts/build.sh`, so a new install works offline.
 
 Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then Fig's until the move is done.
 
@@ -137,7 +210,7 @@ Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then F
 Specs arrive without a Figxit release, so we limit what they can do:
 
 - They contain no code.
-- They can run only the tool itself or a program on a list in the engine. The list has no shells or interpreters, and a command is a list of words, never a shell line.
+- They can run only the tool itself or a program on a list in the engine: `cargo`, `docker`, `git`, `npm`, `rustc` and `rustup`. The list has no shells or interpreters, and a command is a list of words, never a shell line.
 - The commands they run must only read. We can't check that automatically, so reviewers do.
 
 CI and the engine both check the first two.
@@ -159,16 +232,19 @@ A tool has moved when its tests show the same rows as before, or we accept the d
 
 ## Order of work
 
-1. The format, tried on `gh`, `git`, `docker`, `npm` and `cargo`. It can change until those five work.
-2. The script that converts Fig's specs, and the comparison of old and new rows.
-3. The repository, its checks and the signed file.
-4. The daily run, for Cobra and clap tools.
-5. The `figxit specs` commands.
-6. Removing Fig's specs.
+Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run and the `figxit specs` commands.
+
+1. Put the repository online, make the signing key, and turn our specs on.
+2. The script that converts Fig's other specs.
+3. Removing Fig's specs.
+
+## Decided while building
+
+- **Shared options.** Each command repeats its options. Compressed, the repeats cost almost nothing, and a spec stays easy to read.
+- **The installed version.** The engine asks a tool for its version only when its spec has a `since`, an `until` or a name shared with another tool. It asks once per installed file, in the background. Until the answer comes, the version counts as unknown.
 
 ## Still to decide
 
-- `docker` and `kubectl` repeat many options. How do commands share them?
-- How do we know the installed version without running the tool each time?
 - Who can merge, and does a person review the daily additions?
-- If we have no spec for a tool, should Figxit read it on the user's machine?
+- If we have no spec for a tool, should Figxit read it on the user's machine without being asked? `figxit specs new` does it on request.
+- The first import has no `since`. Someone with an older tool sees options their version doesn't have.

@@ -1,0 +1,175 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { execute, shellPath } from "../generators";
+import { ENGINE_SOCK, installRoot, resolveCommand } from "../paths";
+import type { Spec } from "../specs";
+import { compile } from "./compile";
+import { publicKey, unpack, type SpecsFile } from "./file";
+import { versionIn, type Built } from "./format";
+import { downloadUrl, SIGNING_KEY } from "./origin";
+
+const DAY = 24 * 60 * 60 * 1000;
+const TIMEOUT_MS = 60_000;
+const VERSION_MS = 5000;
+const MAX_BYTES = 64_000_000;
+const RESOLVE_MS = 5000;
+const LOOK_MS = 1000;
+
+interface State {
+  checked?: number;
+  etag?: string;
+}
+
+const STATE = dirname(ENGINE_SOCK);
+const FILE = join(STATE, "specs");
+const STATE_FILE = join(STATE, "specs.json");
+
+let current: SpecsFile | null = null;
+let looked = { at: 0, stamp: "" };
+const compiled = new Map<string, Spec>();
+const versions = new Map<string, Promise<string>>();
+const known = new Map<string, string>();
+const programs = new Map<string, { at: number; stamp: string }>();
+
+function key(): string {
+  return process.env.FIGXIT_SPECS_KEY ?? SIGNING_KEY;
+}
+
+function open(path: string): SpecsFile | null {
+  if (!key() || !existsSync(path)) return null;
+  try {
+    return unpack(readFileSync(path), publicKey(key()));
+  } catch {
+    return null;
+  }
+}
+
+function newest(): SpecsFile | null {
+  const root = installRoot();
+  const found = [open(FILE), root ? open(join(root, "share/specs-registry")) : null].filter((file) => file !== null);
+  return found.sort((a, b) => b.released - a.released)[0] ?? null;
+}
+
+export function specsFile(): SpecsFile | null {
+  const now = Date.now();
+  if (Math.abs(now - looked.at) < LOOK_MS) return current;
+  const stat = statSync(FILE, { throwIfNoEntry: false });
+  const stamp = stat ? `${stat.mtimeMs}:${stat.size}` : "none";
+  if (stamp !== looked.stamp) {
+    const found = newest();
+    if (found && found.released !== current?.released) current = found;
+  }
+  looked = { at: now, stamp };
+  return current;
+}
+
+export function specsDetail(): string {
+  const file = specsFile();
+  return file ? `${file.names.size} kept by Figxit, ${new Date(file.released * 1000).toISOString().slice(0, 10)}` : "";
+}
+
+function readState(): State {
+  try {
+    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as State;
+  } catch {
+    return {};
+  }
+}
+
+function save(path: string, data: string | Uint8Array) {
+  const temporary = `${path}.${process.pid}`;
+  writeFileSync(temporary, data, { mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+export async function refreshSpecs(force = false, now = Date.now(), url = downloadUrl()): Promise<{ released?: number; error?: string }> {
+  if (!key()) return {};
+  const state = readState();
+  if (!force && state.checked !== undefined && now >= state.checked && now - state.checked < DAY) return {};
+  const saved = open(FILE) !== null;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: saved && state.etag ? { "If-None-Match": state.etag } : {} });
+    let released: number | undefined;
+    if (response.status !== 304) {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (Number(response.headers.get("content-length")) > MAX_BYTES) throw new Error("the file is too large");
+      const data = await response.bytes();
+      const next = unpack(data, publicKey(key()));
+      const before = specsFile()?.released ?? 0;
+      if (next.released < before) throw new Error("the file is older than the one in use");
+      mkdirSync(STATE, { recursive: true });
+      save(FILE, data);
+      current = next;
+      if (next.released > before) released = next.released;
+      state.etag = response.headers.get("etag") ?? undefined;
+    }
+    save(STATE_FILE, JSON.stringify({ ...state, checked: now }));
+    return { released };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
+function hasVersions(spec: Built): boolean {
+  return spec.match !== undefined || /"(?:since|until)":/.test(JSON.stringify(spec));
+}
+
+function stampOf(name: string): string {
+  const from = shellPath();
+  const key = `${name}\0${from}`;
+  const hit = programs.get(key);
+  if (hit && Date.now() - hit.at < RESOLVE_MS) return hit.stamp;
+  const path = resolveCommand(name, from);
+  const stat = statSync(path, { throwIfNoEntry: false });
+  const stamp = stat ? `${path}:${stat.mtimeMs}:${stat.size}` : "";
+  programs.set(key, { at: Date.now(), stamp });
+  return stamp;
+}
+
+function versionText(spec: Built, stamp: string): Promise<string> {
+  let asked = versions.get(stamp);
+  if (!asked) {
+    asked = execute([spec.name, ...(spec.ask ?? ["--version"])], homedir(), VERSION_MS, false).then(({ stdout }) => stdout);
+    void asked.then((text) => known.set(stamp, text));
+    versions.set(stamp, asked);
+  }
+  return asked;
+}
+
+const versioned = new Map<string, boolean>();
+
+export async function pickSpec(specs: Built[], id: string): Promise<Spec | null> {
+  for (const spec of specs) {
+    const cacheKey = `${id}\0${spec.match ?? ""}`;
+    let depends = versioned.get(cacheKey);
+    if (depends === undefined) versioned.set(cacheKey, (depends = hasVersions(spec)));
+    const stamp = depends ? stampOf(spec.name) : "";
+    const asked = stamp ? versionText(spec, stamp) : "";
+    const text = spec.match ? await asked : (known.get(stamp) ?? "");
+    if (spec.match && !text.includes(spec.match)) continue;
+    const version = versionIn(text);
+    const compiledKey = `${cacheKey}\0${version ?? ""}`;
+    let ready = compiled.get(compiledKey);
+    if (!ready) compiled.set(compiledKey, (ready = compile(spec, version)));
+    return ready;
+  }
+  return null;
+}
+
+const built = new Map<string, Built[]>();
+let builtFrom: SpecsFile | null = null;
+
+export async function registrySpec(name: string): Promise<Spec | null> {
+  const file = specsFile();
+  if (!file?.names.has(name)) return null;
+  if (builtFrom !== file) {
+    built.clear();
+    versioned.clear();
+    compiled.clear();
+    builtFrom = file;
+  }
+  let specs = built.get(name);
+  if (!specs) built.set(name, (specs = file.read(name)));
+  return pickSpec(specs, name);
+}

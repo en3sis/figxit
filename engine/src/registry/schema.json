@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "generated": {
+      "type": "object",
+      "required": ["name", "checked"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "pattern": "^[\\w@.+-]+$" },
+        "checked": { "type": "string", "pattern": "^\\d+(\\.\\d+)+[\\w.-]*$" },
+        "about": { "$ref": "#/$defs/text" },
+        "args": { "$ref": "#/$defs/args" },
+        "commands": { "$ref": "#/$defs/commands" },
+        "options": { "$ref": "#/$defs/options" }
+      }
+    },
+    "edits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "aliases": { "$ref": "#/$defs/value" },
+        "values": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" }, "additionalProperties": { "$ref": "#/$defs/value" } },
+        "edit": { "type": "object", "additionalProperties": { "$ref": "#/$defs/command" } },
+        "add": { "type": "object", "additionalProperties": { "$ref": "#/$defs/command" } }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["version", "read"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "brew": { "$ref": "#/$defs/package" },
+            "npm": { "$ref": "#/$defs/package" },
+            "pypi": { "$ref": "#/$defs/package" },
+            "crate": { "$ref": "#/$defs/package" },
+            "github": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$" }
+          }
+        },
+        "read": { "enum": ["cobra", "clap", "help", "manual"] },
+        "install": { "type": "array", "items": { "$ref": "#/$defs/package" } },
+        "without": { "type": "array", "items": { "$ref": "#/$defs/package" } },
+        "ask": { "$ref": "#/$defs/words" },
+        "match": { "$ref": "#/$defs/text" },
+        "setup": { "$ref": "#/$defs/words" },
+        "list": { "$ref": "#/$defs/words" },
+        "help": { "$ref": "#/$defs/words" },
+        "man": { "type": "string", "pattern": "^[\\w.-]+(\\{command\\})?$" },
+        "skip": { "$ref": "#/$defs/words" },
+        "also": { "$ref": "#/$defs/words" }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "required": ["tests"],
+      "additionalProperties": false,
+      "properties": {
+        "tests": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "type": "string" },
+              "with": { "type": "object" },
+              "show": { "$ref": "#/$defs/words" },
+              "hide": { "$ref": "#/$defs/words" }
+            }
+          }
+        }
+      }
+    },
+    "text": { "type": "string", "pattern": "^[^\\u0000-\\u001f]+$" },
+    "words": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "package": { "type": "string", "pattern": "^[\\w@][\\w@./+-]*$" },
+    "version": { "type": "string", "pattern": "^\\d+(\\.\\d+)+[\\w.-]*$" },
+    "optionNames": { "pattern": "^[-+][^\\s,=]*(, [-+][^\\s,=]*)*$" },
+    "commandNames": { "pattern": "^[^\\s,-][^\\s,]*(, [^\\s,-][^\\s,]*)*$" },
+    "commands": { "type": "object", "propertyNames": { "$ref": "#/$defs/commandNames" }, "additionalProperties": { "$ref": "#/$defs/command" } },
+    "options": { "type": "object", "propertyNames": { "$ref": "#/$defs/optionNames" }, "additionalProperties": { "$ref": "#/$defs/option" } },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "about": { "$ref": "#/$defs/text" },
+        "args": { "$ref": "#/$defs/args" },
+        "commands": { "$ref": "#/$defs/commands" },
+        "options": { "$ref": "#/$defs/options" },
+        "danger": { "type": "boolean" },
+        "rare": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "since": { "$ref": "#/$defs/version" },
+        "until": { "$ref": "#/$defs/version" }
+      }
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "about": { "$ref": "#/$defs/text" },
+        "args": { "$ref": "#/$defs/args" },
+        "equals": { "type": "boolean" },
+        "repeat": { "type": "boolean" },
+        "inherited": { "type": "boolean" },
+        "danger": { "type": "boolean" },
+        "rare": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "since": { "$ref": "#/$defs/version" },
+        "until": { "$ref": "#/$defs/version" }
+      }
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          { "$ref": "#/$defs/text" },
+          {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": { "name": { "$ref": "#/$defs/text" }, "about": { "$ref": "#/$defs/text" } }
+          }
+        ]
+      }
+    },
+    "args": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "#/$defs/text" },
+          "about": { "$ref": "#/$defs/text" },
+          "optional": { "type": "boolean" },
+          "many": { "type": "boolean" },
+          "choices": { "$ref": "#/$defs/choices" },
+          "values": { "anyOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/words" }] }
+        }
+      }
+    },
+    "value": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "run": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+        "read": { "type": "string", "pattern": "^[\\w.-]+$" },
+        "choices": { "$ref": "#/$defs/choices" },
+        "from": { "anyOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/words" }] },
+        "each": {
+          "type": "object",
+          "required": ["name"],
+          "additionalProperties": false,
+          "properties": { "name": { "$ref": "#/$defs/text" }, "show": { "$ref": "#/$defs/text" }, "about": { "$ref": "#/$defs/text" } }
+        },
+        "where": { "type": "object", "additionalProperties": { "type": "string" } },
+        "line": { "type": "string", "pattern": "\\{(name|expands)\\}" },
+        "about": { "$ref": "#/$defs/text" },
+        "kind": { "enum": ["file", "folder"] },
+        "priority": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "when": { "$ref": "#/$defs/optionNames" },
+        "unless": { "$ref": "#/$defs/optionNames" },
+        "cache": { "type": "string", "pattern": "^\\d+[smhd]$" }
+      }
+    }
+  }
+}

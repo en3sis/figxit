@@ -18,7 +18,7 @@ export function fold(name: string): string {
 
 export function matchScore(label: string, prefix: string): number {
   if (prefix === "") return 1;
-  const name = label.normalize("NFC");
+  const name = ASCII.test(label) ? label : label.normalize("NFC");
   const typed = prefix.normalize("NFC");
   const a = fold(name);
   const b = fold(typed);

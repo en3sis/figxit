@@ -6,6 +6,7 @@ import { helper, padReady, parseShell, place, show, termPad, tmuxQuery, type Gri
 import { History } from "./history";
 import { download, downloadRow } from "./downloads";
 import { updateExtras } from "./extras";
+import { refreshSpecs } from "./registry/store";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, settings, uiName } from "./config";
 import { capacity, frame, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
@@ -231,6 +232,7 @@ const REPLACED_MS = 10_000;
 async function checkUpdates() {
   updates = await check(Date.now());
   startAutoUpdate(updates, installed);
+  if (settings().updates.value !== "off") void refreshSpecs();
 }
 
 function askClient(s: Session) {

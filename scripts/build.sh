@@ -38,6 +38,7 @@ resources() {
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
     shell/ "$ROOT/share/shell/"
   cp install/install.sh "$ROOT/share/install.sh"
+  if [ -n "${FIGXIT_SPECS_FILE:-}" ]; then cp "$FIGXIT_SPECS_FILE" "$ROOT/share/specs-registry"; fi
 }
 
 case "${1:-all}" in

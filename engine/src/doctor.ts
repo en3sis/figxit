@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { settings } from "./config";
 import { fontCommand, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
@@ -7,6 +7,8 @@ import { basicTerminal, iconSet } from "./ui";
 import { storeSummary } from "./history/command";
 import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, loginShell, MINIMUM, runnable, setupIn, SHELLS } from "./shells";
+import { readUserFolder } from "./registry/folder";
+import { specsDetail } from "./registry/store";
 import { version } from "../package.json";
 import { groupedRows, type State } from "./say";
 import { reachable, request } from "./socket";
@@ -46,17 +48,26 @@ function shellRows(): Check[] {
   return rows;
 }
 
+function folderProblem(dir: string): string | null {
+  try {
+    readUserFolder(dir);
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 function userFileRows(): Check[] {
   const rows: Check[] = [];
   const dir = userSpecsDir();
   let files: string[] = [];
   try {
-    files = readdirSync(dir, { recursive: true }).map(String).filter((name) => name.endsWith(".js")).sort().slice(0, 500);
+    files = readdirSync(dir, { recursive: true }).map(String).filter((name) => name.endsWith(".js") || basename(name) === "generated.json").sort().slice(0, 500);
   } catch {}
   if (files.length > 0) {
     const skipped = files.flatMap((name) => {
-      const problem = fileProblem(join(dir, name));
-      return problem ? [`${name} skipped: ${problem}`] : [];
+      const problem = name.endsWith(".js") ? fileProblem(join(dir, name)) : folderProblem(join(dir, dirname(name)));
+      return problem ? [`${name.endsWith(".js") ? name : dirname(name)} skipped: ${problem}`] : [];
     });
     const more = skipped.length > 1 ? `, and ${skipped.length - 1} more` : "";
     rows.push(skipped[0] ? [false, "user specs", skipped[0] + more] : [true, "user specs", `${files.length} · ${tilde(dir)}`]);
@@ -152,7 +163,7 @@ export async function doctor(fromApp: boolean, json: boolean, afterSetup = false
     [root !== null, "install", root ? tilde(root) : "not found", root ? undefined : "figxit update"],
     helperUp ? [true, "popup helper", "running"] : ui.ui === "ide" ? [false, "popup helper", "not running", "figxit start"] : [false, "popup helper", "off"],
     ...stateRows(),
-    [specCount > 0, "specs", specs ? String(specCount) : "not found", specs ? undefined : "figxit update"],
+    [specCount > 0, "specs", specs ? [String(specCount), specsDetail()].filter(Boolean).join(" · ") : "not found", specs ? undefined : "figxit update"],
     ...userFileRows(),
     historyRow(),
   ];

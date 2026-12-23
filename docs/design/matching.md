@@ -20,7 +20,7 @@ The first word on the line, the command name, must start with what you typed. Op
 ## Order
 
 1. What you run often and recently, most of all in this folder or repository.
-2. For command names, the shorter one. Subcommands, options and values keep the order of their spec.
+2. For command names, the shorter one. Subcommands, options and values keep the order of their spec, and the ones it marks as rare come last.
 3. Alphabetical.
 
 Folders come before files, both by name. A folder that is also in your history shows once, with a slash, and ranks by that history.

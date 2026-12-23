@@ -54,7 +54,7 @@ const MAX_FILES = 300;
 const MAX_SCAN = 20000;
 const MIN_SCAN = 5000;
 const SCAN_MS = 30;
-const INTERPRETERS = new Set([
+export const INTERPRETERS = new Set([
   "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "env", "xargs", "sudo",
   "python", "python3", "node", "bun", "deno", "ruby", "perl", "php", "osascript", "awk", "sed",
 ]);
@@ -193,7 +193,7 @@ function keyOf(generator: Spec, ctx: GenContext): string {
       : generator.trigger
         ? ctx.prefix.slice(0, ctx.prefix.lastIndexOf(typeof generator.trigger === "string" ? generator.trigger : "/") + 1)
         : "";
-  return [id, ctx.cwd, ctx.plain, scope, shellEnv.getStore()?.id ?? "", ...ctx.tokens.slice(0, -1)].join("\0");
+  return [id, ctx.cwd, ctx.plain, scope, shellEnv.getStore()?.id ?? "", ...(typeof generator.scope === "function" ? [generator.scope(ctx.tokens)] : ctx.tokens.slice(0, -1))].join("\0");
 }
 
 export function queryHead(generator: Spec, prefix: string): string {

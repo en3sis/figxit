@@ -226,7 +226,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
   const optionHead = optionWithValue?.[0] ?? "";
   const valuePrefix = prefix.slice(optionHead.length);
   const valueWords = optionWithValue ? [...effectiveWords, optionWithValue[1]!] : effectiveWords;
-  let position = spec ? await locate(spec, valueWords, cwd) : null;
+  let position = spec ? await locate(spec, valueWords, cwd, optionWithValue !== null) : null;
   if (optionWithValue) position = position?.optionArg ? { ...position, optionArg: { ...position.optionArg, isOptional: false } } : null;
   const generated = !position?.arg?.debounce && nodes(position?.arg?.generators).some((generator) => !generator.template);
   if (position?.repeated && prefix === "" && !generated) return EMPTY;
@@ -262,7 +262,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
     const add = (candidate: Candidate | null) => {
       if (!candidate) return;
       const twin = merged.get(candidate.label);
-      if (!twin || (twin.icon === ICONS.remote.icon && candidate.icon === ICONS.branch.icon)) merged.set(candidate.label, { ...candidate });
+      if (!twin || (twin.icon === ICONS.remote.icon && candidate.icon === ICONS.branch.icon)) merged.set(candidate.label, candidate);
     };
     const pick = (candidate: Candidate) => add({ ...candidate, pick: true });
     const pickValue = (candidate: Candidate) => pick(withHead(candidate, optionHead));
@@ -377,15 +377,14 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
     let items: Candidate[] = [];
     let prefixed = false;
     const dashes = prefix === "-" || prefix === "--";
+    const exactCase = SHORT_OPTION.test(prefix);
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
       const kept = candidate === exact && exact.group !== undefined;
       if (candidate === exact && !kept) continue;
       if (depth === 0 && candidate.label !== prefix && fold(candidate.label) === folded) continue;
       if (candidate.insert === undefined && ((candidate.label === prefix && !kept) || UNSAFE.test(candidate.label))) continue;
-      const names = [candidate.label, ...(candidate.aliases ?? [])];
-      const scores = names.map((name) => matchScore(name, prefix)).filter((score) => score !== OTHER_CASE || !SHORT_OPTION.test(prefix));
-      const match = candidate.matched ? 1 : Math.max(0, ...scores);
+      const match = candidate.matched ? 1 : bestMatch(candidate, prefix, exactCase);
       if (match === 0 || (depth === 0 && match < 0.9)) continue;
       const item = { ...candidate, score: candidate.score * match };
       if (match >= 0.9) prefixed = true;
@@ -429,6 +428,17 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
         ).then((lists) => assemble(lists.flat(), true))
       : null,
   };
+}
+
+function bestMatch({ label, aliases = [] }: Candidate, prefix: string, exactCase: boolean): number {
+  let best = 0;
+  const consider = (name: string) => {
+    const score = matchScore(name, prefix);
+    if (score > best && !(exactCase && score === OTHER_CASE)) best = score;
+  };
+  consider(label);
+  for (const name of aliases) if (name !== label) consider(name);
+  return best;
 }
 
 function prefersFiles(command: string | undefined, emitted: Emitted): boolean {
