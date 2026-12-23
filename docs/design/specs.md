@@ -109,13 +109,15 @@ A value gets its rows from one of these:
 | Field | Source |
 |---|---|
 | `run` | the output of a command |
-| `read` | the nearest file with that name, from the current folder up, such as `package.json` |
+| `read` | the nearest file with that name, from the current folder up, such as `package.json`, or a file in your home, such as `~/.warprc` |
+| `list` | the names in the nearest folder with that name, or in one in your home, such as `~/.asdf/plugins`. Folders end in `/`. With `deep`, also what is inside them |
 | `choices` | a fixed list that several arguments share |
 
 Then it says how to read them:
 
 - For JSON, `from` is where the items are (`"packages[].targets[]"`), `where` keeps some of them, and `each` has the `name`, what to `show` instead of it and what it is `about`. In an object without a list, each entry has a `key` and a `value`.
-- For lines, `line` is a pattern such as `"{name}: {about}"`. Lines that don't fit are skipped.
+- For lines, `line` is a pattern such as `"{name}: {about}"`. Lines that don't fit are skipped. With several patterns, the first that fits counts. `skip` leaves out the first lines, such as a header.
+- `split` is for a value that takes several names in one word, such as `a,b,c`.
 - `when` and `unless` name options: `npm uninstall -g ` lists global packages, without `-g` the ones in `package.json`.
 - `cache` is how long the rows stay, such as `30s`.
 
@@ -125,10 +127,13 @@ These words in `run` are replaced:
 |---|---|
 | `{typed}` | what you typed so far |
 | `{before:/}` | what you typed before the first `/` |
+| `{previous}` | the word before the one you type |
 | `{given:--repo=,-R=}` | those options, if they are on the line. `=` means they take a value |
 | `{after git:-C=}` | the same, but only right after that word |
 
-Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. An older engine without it skips those values and uses the rest of the spec.
+`files:*.json` lists folders and the files that match.
+
+Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `variables`, `variable-references` (`$HOME`) and `commands`. An older engine without it skips those values and uses the rest of the spec.
 
 Two tools can share a name: `atlas` is a MongoDB tool and also a database schema tool. `source.json` can say how to tell them apart, so nobody gets the wrong spec.
 
@@ -225,7 +230,7 @@ Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then F
 Specs arrive without a Figxit release, so we limit what they can do:
 
 - They contain no code.
-- They can run only the tool itself or a program on a list in the engine: `cargo`, `docker`, `git`, `npm`, `rustc` and `rustup`. The list has no shells or interpreters, and a command is a list of words, never a shell line.
+- They can run only the tool itself or a program on a list in the engine: `cargo`, `conda`, `docker`, `git`, `kubectl`, `npm`, `rustc`, `rustup` and `tmux`. The list has no shells or interpreters, and a command is a list of words, never a shell line.
 - The commands they run must only read. We can't check that automatically, so reviewers do.
 
 CI and the engine both check the first two.

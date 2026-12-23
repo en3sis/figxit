@@ -44,11 +44,15 @@ export interface Command extends Entry {
 export interface Value {
   run?: string[];
   read?: string;
+  list?: string;
+  deep?: boolean;
   choices?: (string | Choice)[];
   from?: string | string[];
   each?: { name: string; show?: string; about?: string };
   where?: Record<string, string>;
-  line?: string;
+  line?: string | string[];
+  skip?: number;
+  split?: string;
   about?: string;
   kind?: "file" | "folder";
   priority?: number;

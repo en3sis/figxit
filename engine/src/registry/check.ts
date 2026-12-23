@@ -7,7 +7,7 @@ import { ENGINE_VALUES } from "./values";
 
 type Rule = Record<string, any>;
 
-export const PROGRAMS = new Set(["cargo", "docker", "git", "npm", "rustc", "rustup"]);
+export const PROGRAMS = new Set(["cargo", "conda", "docker", "git", "kubectl", "npm", "rustc", "rustup", "tmux"]);
 
 const TYPES: Record<string, (value: unknown) => boolean> = {
   object: (value) => value !== null && typeof value === "object" && !Array.isArray(value),
@@ -53,8 +53,9 @@ export function runnable(tool: string, command: string[]): boolean {
 
 function checkValue(tool: string, name: string, value: Value): string[] {
   const problems: string[] = [];
-  if ([value.run, value.read, value.choices].filter((source) => source !== undefined).length !== 1) problems.push(`the value ${name} needs one of run, read or choices`);
+  if ([value.run, value.read, value.list, value.choices].filter((source) => source !== undefined).length !== 1) problems.push(`the value ${name} needs one of run, read, list or choices`);
   if (value.each && value.line) problems.push(`the value ${name} has both each and line`);
+  if (value.deep && !value.list) problems.push(`the value ${name} has deep without list`);
   if (value.run && !runnable(tool, value.run)) problems.push(`the value ${name} can't run ${value.run[0]}: a spec runs its own tool, or ${[...PROGRAMS].join(", ")}`);
   return problems;
 }

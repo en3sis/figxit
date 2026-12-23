@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { namesOf, type Value } from "./format";
+import { SYSTEM_VALUES } from "./system-values";
 
 type Run = (input: { command: string; args: string[] }) => Promise<{ stdout: string; status: number }>;
 type Item = Record<string, unknown>;
@@ -8,6 +10,7 @@ type Item = Record<string, unknown>;
 export interface Place {
   run: Run;
   cwd: string;
+  env?: Record<string, string | undefined>;
 }
 
 export interface Row {
@@ -19,9 +22,11 @@ export interface Row {
   expands?: string;
 }
 
-const PLACEHOLDER = /^\{(typed|before|given|after ([\w-]+))(?::([^}]+))?\}$/;
+const PLACEHOLDER = /^\{(typed|before|previous|given|after ([\w-]+))(?::([^}]+))?\}$/;
 const MAX_LINE = 2000;
 const MAX_READ = 1_000_000;
+const MAX_ENTRIES = 5000;
+const MAX_DEPTH = 6;
 
 function given(words: string[], names: string[]): string[] {
   const out: string[] = [];
@@ -66,6 +71,12 @@ export function fillCommand(template: string[], tokens: string[]): string[] | nu
       out.push(...directlyAfter(tokens.slice(0, -1), command, namesOf(detail)));
       continue;
     }
+    if (kind === "previous") {
+      const word = tokens.at(-2) ?? "";
+      if (word === "" || word.startsWith("-")) return null;
+      out.push(word);
+      continue;
+    }
     const at = kind === "before" ? typed.indexOf(detail) : typed.length;
     const text = typed.slice(0, Math.max(at, 0));
     if (text === "" || text.startsWith("-")) return null;
@@ -87,13 +98,38 @@ export function scopeOf(value: Value, tokens: string[]): string {
   return JSON.stringify([fillCommand(value.run ?? [], tokens), isGiven(tokens, value.when), isGiven(tokens, value.unless)]);
 }
 
-function nearest(name: string, cwd: string): string {
+function nearest(name: string, cwd: string, found: (path: string) => string): string {
+  if (name.startsWith("~/")) cwd = homedir();
   for (let dir = cwd; ; dir = dirname(dir)) {
     try {
-      return readFileSync(join(dir, name), "utf8").slice(0, MAX_READ);
+      return found(join(dir, name.replace(/^~\//, "")));
     } catch {}
-    if (dirname(dir) === dir) return "";
+    if (name.startsWith("~/") || dirname(dir) === dir) return "";
   }
+}
+
+const readText = (path: string) => readFileSync(path, "utf8").slice(0, MAX_READ);
+
+function entriesIn(root: string, deep: boolean): string {
+  const out: string[] = [];
+  const waiting = [""];
+  for (let folder = waiting.shift(); folder !== undefined && out.length < MAX_ENTRIES; folder = waiting.shift()) {
+    let entries;
+    try {
+      entries = readdirSync(join(root, folder), { withFileTypes: true });
+    } catch (error) {
+      if (folder === "") throw error;
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || (deep && entry.name === "node_modules")) continue;
+      const path = folder + entry.name;
+      const inside = entry.isDirectory() || (entry.isSymbolicLink() && Boolean(statSync(join(root, path), { throwIfNoEntry: false })?.isDirectory()));
+      out.push(inside ? `${path}/` : path);
+      if (deep && entry.isDirectory() && path.split("/").length < MAX_DEPTH) waiting.push(`${path}/`);
+    }
+  }
+  return out.sort().join("\n");
 }
 
 function field(item: unknown, path: string): unknown {
@@ -188,8 +224,9 @@ function rowsIn(value: Value, text: string): Row[] {
       .filter((item) => !value.where || has(item, value.where))
       .flatMap((item) => row(fill(name, item), fill(show, item), fill(about, item)));
   }
-  const match = value.line ? lineMatcher(value.line) : (line: string): Item | null => ({ name: line });
-  return text.split("\n").flatMap((raw) => {
+  const matchers = value.line ? [value.line].flat().map(lineMatcher) : [(line: string): Item | null => ({ name: line })];
+  const match = (line: string) => matchers.reduce<Item | null>((found, matcher) => found ?? matcher(line), null);
+  return text.split("\n").slice(value.skip ?? 0).flatMap((raw) => {
     const line = raw.trim();
     const item = line && line.length <= MAX_LINE ? match(line) : null;
     return item ? row(words(item.name).trim(), words(item.show).trim(), words(item.about).trim(), words(item.expands).trim()) : [];
@@ -197,14 +234,15 @@ function rowsIn(value: Value, text: string): Row[] {
 }
 
 export async function outputOf(value: Value, tokens: string[], place: Place): Promise<string> {
-  if (value.read) return nearest(value.read, place.cwd);
+  if (value.read) return nearest(value.read, place.cwd, readText);
+  if (value.list) return nearest(value.list, place.cwd, (path) => entriesIn(path, value.deep ?? false));
   const command = value.run ? fillCommand(value.run, tokens) : null;
   if (!command) return "";
   const { stdout, status } = await place.run({ command: command[0]!, args: command.slice(1) });
   return status === 0 ? stdout : "";
 }
 
-type EngineValue = (tokens: string[], place: Place) => Promise<Row[]>;
+export type EngineValue = (tokens: string[], place: Place) => Promise<Row[]>;
 
 const STAGE = /^\s*FROM\s+(?:--\S+\s+)*(\S+)\s+AS\s+([\w.-]+)/gim;
 
@@ -245,6 +283,7 @@ async function gitChanges(tokens: string[], { run }: Place): Promise<Row[]> {
 }
 
 export const ENGINE_VALUES: Record<string, EngineValue> = {
+  ...SYSTEM_VALUES,
   "dockerfile-stages": dockerfileStages,
   "git-changes": gitChanges,
 };

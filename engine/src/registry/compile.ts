@@ -5,6 +5,7 @@ import type { Spec } from "../specs";
 import { compareVersions, ENGINE_VALUE, FIG_VALUE, FILES_VALUE, HISTORY_VALUE, namesOf, valueNames, type Arg, type Built, type Choice, type Command, type Option, type Value } from "./format";
 import { changesWithTyping, ENGINE_VALUES, isGiven, outputOf, readRows, scopeOf, type Place, type Row } from "./values";
 import { runnable } from "./check";
+import { VALUE_TRIGGERS } from "./system-values";
 
 export type Outputs = Record<string, unknown>;
 
@@ -63,18 +64,22 @@ function valueGenerator(name: string, many: boolean, context: Context): Spec | n
   if (engine !== null ? !Object.hasOwn(ENGINE_VALUES, engine) : !value || (value.run && !runnable(spec.name, value.run))) return null;
   const typing = value ? changesWithTyping(value) : false;
   const ttl = milliseconds(value?.cache);
+  const split = value?.split;
+  const trigger = engine !== null ? VALUE_TRIGGERS[engine] : split;
   const rows = async (tokens: string[], place: Place): Promise<Row[]> => {
     if (engine !== null) return ENGINE_VALUES[engine]!(tokens, place);
     if ((value!.when && !isGiven(tokens, value!.when)) || isGiven(tokens, value!.unless)) return [];
     return readRows(value!, outputs ? text(outputs[name]) : await outputOf(value!, tokens, place));
   };
   return {
+    ...(trigger ? { trigger } : {}),
+    ...(split ? { getQueryTerm: split } : {}),
     ...(typing ? { trigger: typing === true ? { on: "change" } : typing } : {}),
     ...(ttl === undefined ? {} : { cache: { ttl } }),
     ...(value ? { scope: (tokens: string[]) => scopeOf(value, tokens) + (many ? tokens.slice(2, -1).join("\0") : "") } : {}),
-    custom: async (tokens: string[], run: Place["run"], { currentWorkingDirectory: cwd }: Spec) => {
-      const taken = new Set(many ? tokens.slice(2, -1) : []);
-      const place: Place = { cwd, run: outputs ? async () => ({ stdout: text(outputs[name]), status: 0 }) : run };
+    custom: async (tokens: string[], run: Place["run"], { currentWorkingDirectory: cwd, environmentVariables: env }: Spec) => {
+      const taken = new Set([...(many ? tokens.slice(2, -1) : []), ...(split ? tokens.at(-1)!.replace(/^--?[\w-]+=/, "").split(split).slice(0, -1) : [])]);
+      const place: Place = { cwd, env, run: outputs ? async () => ({ stdout: text(outputs[name]), status: 0 }) : run };
       return (await rows(tokens, place))
         .filter((row) => !taken.has(row.name))
         .map((row) => ({ ...row, ...insertOf(row.name), description: row.description?.replaceAll(`${cwd}/`, "") }));

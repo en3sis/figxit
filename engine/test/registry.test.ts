@@ -13,7 +13,11 @@ import { manOptions, parseHelp } from "../src/registry/readers/help";
 import { parseMan } from "../src/registry/readers/man";
 import { forThisSystem } from "../src/registry/store";
 import { failuresOf } from "../src/specs-test";
-import { emit, locate, registerSpec } from "../src/specs";
+import { emit, locate, registerSpec, trySpec } from "../src/specs";
+import { History } from "../src/history";
+import { suggest } from "../src/suggest";
+import { hostsIn } from "../src/registry/system-values";
+import { fillCommand } from "../src/registry/values";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -437,6 +441,54 @@ console.log(JSON.stringify(out));
   test("your own spec comes first, and a tool without ours keeps Fig's", () => {
     expect(result.own).toEqual(["own"]);
     expect(result.fig).toBe("make:false");
+  });
+});
+
+describe("lists from folders, files and the system", () => {
+  const rowsOf = async (values: NonNullable<Edits["values"]>, line: string, cwd = "/", outputs?: Record<string, unknown>) => {
+    const { spec, problems: found } = merge(tool({ open: { args: [{ name: "id" }] } }), { values, edit: { open: { args: [{ values: Object.keys(values) }] } } });
+    expect(found).toEqual([]);
+    trySpec("tool", compile(spec, undefined, outputs));
+    const { now, more } = await suggest(line, line.length, cwd, new History());
+    return ((more ? await more : now)?.items ?? []).filter((item) => !item.run).map((item) => (item.insert ?? item.label).trim());
+  };
+
+  test("a folder's names come from the nearest one above, and a pattern keeps some of them", async () => {
+    const root = temp(mkdtempSync(join(tmpdir(), "figxit-list-")));
+    mkdirSync(join(root, "sites/blog"), { recursive: true });
+    mkdirSync(join(root, "deep/er"), { recursive: true });
+    for (const name of ["main.conf", "notes.txt", "blog/post.conf"]) writeFileSync(join(root, "sites", name), "");
+    expect(await rowsOf({ sites: { list: "sites", line: "{name}.conf" } }, "tool open ", join(root, "deep/er"))).toEqual(["main"]);
+    expect(await rowsOf({ places: { list: "sites", line: "{name}/" } }, "tool open ", root)).toEqual(["blog"]);
+    expect((await rowsOf({ all: { list: "sites", deep: true, line: "{name}.conf" } }, "tool open ", root)).sort()).toEqual(["blog/post", "main"]);
+  });
+
+  test("a list can't leave its folder", () => {
+    const list = (place: string) => problems({ values: { ids: { list: place } }, edit: { push: { args: [{ values: "ids" }] } } }).length;
+    expect(["../x", "a/../../x", "/etc", "~/.."].map(list)).toEqual([1, 1, 1, 1]);
+    expect(["sites", "~/.tool/sites", "node_modules/.bin"].map(list)).toEqual([0, 0, 0]);
+  });
+
+  test("the first pattern that fits reads a line, after the header", async () => {
+    const ids = { run: ["tool", "ls"], skip: 1, line: ["* {name} {about}", "{name} {about}", "{name}"] };
+    expect(await rowsOf({ ids }, "tool open ", "/", { ids: "NAME  STATE\n* web  up\ndb  down\ncache\n" })).toEqual(["cache", "db", "web"]);
+  });
+
+  test("several names in one word complete after the comma, without the ones already there", async () => {
+    const ids = { run: ["tool", "ls"], split: "," };
+    expect(await rowsOf({ ids }, "tool open web,", "/", { ids: "web\ndb\ncache\n" })).toEqual(["web,cache", "web,db"]);
+    expect(await rowsOf({ ids }, "tool open web,d", "/", { ids: "web\ndb\ncache\n" })).toEqual(["web,db"]);
+  });
+
+  test("the word before the one you type goes into the command", () => {
+    expect(fillCommand(["tool", "versions", "{previous}"], ["tool", "install", "node", ""])).toEqual(["tool", "versions", "node"]);
+    expect(fillCommand(["tool", "versions", "{previous}"], ["tool", "--all", ""])).toBeNull();
+  });
+
+  test("SSH hosts come from the config and the known hosts, without patterns and hashed names", () => {
+    const config = "Host web db\n  HostName 10.0.0.1\nHost *.internal !old\nhost=mail\n";
+    const known = "|1|abc=|def= ssh-ed25519 AAAA\n[git.example.com]:2222,10.0.0.9 ssh-ed25519 AAAA\n@cert-authority *.corp ssh-rsa AAAA\nweb ssh-rsa AAAA\n";
+    expect(hostsIn(config, known)).toEqual(["web", "db", "mail", "git.example.com", "10.0.0.9"]);
   });
 });
 
