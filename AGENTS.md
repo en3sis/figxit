@@ -61,6 +61,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `aliases/` (one file per shell pid);
   - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit status`;
   - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
+  - `specs` (the signed file with our specs) and `specs.json` (when it was last checked);
   - `updates.json` and `update.log`;
   - `changelog-seen` (the newest version `figxit changelog` showed);
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
@@ -81,6 +82,9 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/update.ts`, `update-command.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
 | `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |
 | `CHANGELOG.md`, `engine/src/changelog.ts` | What changed per version, newest first. Built into the engine for `figxit changelog`, and rendered to the site's `changelog.html` |
+| `engine/src/registry/` | Our own specs: the format and its checks, merging edits, live values, the signed file and its daily download, and the readers of a tool's help. `readers/container.ts` downloads and runs a tool: only there, never on the host. `origin.ts` has the repository and the public key; with no key our specs are off. Design: `docs/design/specs.md` |
+| `engine/src/specs-command.ts`, `specs-test.ts` | `figxit specs`: draft, test, update, report and build specs |
+| `engine/scripts/compare-specs.ts` | Compares our spec of a tool with Fig's: what is gained and lost |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
 | `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing |
@@ -119,6 +123,7 @@ Everything goes through the Makefile at the root. Run `make help` for the full l
 - `make e2e` runs `engine/test/e2e.ts` for zsh, bash and fish, with and without tmux.
 - To test the inline list end to end in tmux: `cd engine && FIGXIT_E2E_SHELL=zsh bun run test/inline-e2e.ts`, or set `FIGXIT_E2E_SHELL=bash`.
 - `cd engine && bun run test/omarchy.ts`, on an Omarchy machine, compares the Omarchy spec with `omarchy commands --all --json` and the installed scripts. `--extras` lists the options that come only from usage text.
+- `cd engine && bun run test/specs-e2e.ts <specs checkout>` serves signed specs from 127.0.0.1 and checks in tmux that a shell shows them, picks up a change, and keeps them after a wrong signature, a cut file and no network. `FIGXIT_E2E_SHELL=bash` for bash.
 - `make smoke` builds Figxit, then tests the built `figxit` command.
 - `make outside` tests Figxit as a new user gets it, on macOS. It builds a release signed ad hoc, serves it on 127.0.0.1, and runs `curl … | sh` in tmux with an empty temp home. Then it checks setup's keys and screens, the inline list, `figxit update`, `figxit uninstall` and a second install. `make outside-linux` does the same in an `ubuntu:26.04` container. Run both before a preview or a release.
 - `make build` builds `dist/figxit`, and `make install` installs it into `~/.local/lib/figxit` the way `get.sh` does.
@@ -162,7 +167,7 @@ The macOS helper reads these from the same files:
 
 On a Mac that ran the old app, the engine moves the app's theme, compact, Electron and Zed settings and the Enter flag into the config once.
 
-Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_HISTORY_DB`, `FIGXIT_ATUIN_DB`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_ROOT`, `FIGXIT_PREFIX`, `FIGXIT_BIN`, `FIGXIT_OLD_APPS`.
+Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_SOCK`, `FIGXIT_HISTORY_DB`, `FIGXIT_ATUIN_DB`, `FIGXIT_CONFIG`, `FIGXIT_SYSTEM_CONFIG`, `FIGXIT_HOME`, `FIGXIT_ROOT`, `FIGXIT_PREFIX`, `FIGXIT_BIN`, `FIGXIT_OLD_APPS`, `FIGXIT_SPECS_URL`, `FIGXIT_SPECS_KEY` (the public key that checks the specs).
 
 ## CLI conventions
 
