@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { namesOf, type Arg, type Command, type Option } from "../format";
+import { mostlyLetters, namesOf, type Arg, type Command, type Option } from "../format";
 import { macosVersion } from "../system";
 import type { Box } from "./container";
 import { addOption, bracketOptions, brief, commandFrom, groups, hasName, joinChoices, positional, readUsage, scanOption, type Help } from "./help";
@@ -204,7 +204,7 @@ export function parseMan(page: string): Command {
   const commands = new Map<string, Command>();
   for (const section of sections) {
     const listed = COMMANDS_IN.test(section.title) && !NOT_COMMANDS.test(section.title) ? readCommands(section) : new Map<string, Command>();
-    for (const [name, command] of listed) if (!commands.has(name)) commands.set(name, command);
+    if (!mostlyLetters([...listed.keys()])) for (const [name, command] of listed) if (!commands.has(name)) commands.set(name, command);
     if (!listed.size && !OPTIONS_NOT_IN.test(section.title)) readOptions(section.lines, help, synopsis.join("\n"));
   }
   const tool = synopsis[0]?.split(" ")[0] ?? "";

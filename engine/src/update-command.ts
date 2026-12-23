@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
 import { settings } from "./config";
-import { refreshSpecs } from "./registry/store";
+import { refreshSpecs, specsVersion } from "./registry/store";
 import * as say from "./say";
 import { availableUpdate, download, install, keepSeen, listed, missingHelper, readState, releaseBases, upgradeCommand, writeState } from "./update";
 
@@ -11,15 +11,22 @@ export function whatChanged(): string {
   return `See what changed. Run ${say.command("figxit changelog")}`;
 }
 
+function progress(text: string) {
+  if (process.stdout.isTTY) process.stdout.write(`\r\x1b[K${text}`);
+}
+
 export async function update(args: string[]): Promise<number> {
   const kind = install();
   try {
-    if (!args.includes("--check") && !args.includes("--background")) {
-      const specs = await refreshSpecs(true);
-      if (specs.error) say.problem(`Specs not updated: ${specs.error}`);
-      else if (specs.released) say.done("Specs updated");
-    }
-    const found = await availableUpdate(releaseBases());
+    const shown = !args.includes("--check") && !args.includes("--background");
+    if (shown) progress("Checking for updates");
+    const specs = shown ? await refreshSpecs(true, undefined, undefined, () => progress("Downloading specs")) : {};
+    const looking = availableUpdate(releaseBases());
+    const waiting = await looking.catch(() => null);
+    if (shown) progress("");
+    if (specs.error && !waiting) say.problem(`Specs not updated: ${specs.error}`);
+    else if (shown && !specs.error && specsVersion()) say.done(`${specs.released ? "Specs updated" : "Specs up to date"} · ${specsVersion()}`);
+    const found = await looking;
     if (args.includes("--check")) {
       if (found && !(args.includes("--scheduled") && settings().updates.value === "off")) console.log(found.version);
       return 0;
@@ -27,7 +34,7 @@ export async function update(args: string[]): Promise<number> {
     const repair = found || kind !== "own" ? null : await missingHelper(releaseBases());
     const release = found ?? repair;
     if (!release) {
-      console.log(`Figxit v${version} is up to date`);
+      say.done(`Figxit up to date · v${version}`);
       return 0;
     }
     const { version: latest, base } = release;

@@ -84,7 +84,7 @@ function save(path: string, data: string | Uint8Array) {
   renameSync(temporary, path);
 }
 
-export async function refreshSpecs(force = false, now = Date.now(), url = downloadUrl()): Promise<{ released?: number; error?: string }> {
+export async function refreshSpecs(force = false, now = Date.now(), url = downloadUrl(), downloading = () => {}): Promise<{ released?: number; error?: string }> {
   if (!key()) return {};
   const state = readState();
   if (!force && state.checked !== undefined && now >= state.checked && now - state.checked < DAY) return {};
@@ -95,6 +95,7 @@ export async function refreshSpecs(force = false, now = Date.now(), url = downlo
     if (response.status !== 304) {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (Number(response.headers.get("content-length")) > MAX_BYTES) throw new Error("the file is too large");
+      downloading();
       const data = await response.bytes();
       const next = unpack(data, publicKey(key()));
       const before = specsFile()?.released ?? 0;

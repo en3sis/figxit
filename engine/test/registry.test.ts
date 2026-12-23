@@ -51,6 +51,12 @@ describe("the audit of a spec", () => {
     expect(found({ commands: { a: full, b: full, c: full, d: full, db: {} } })).toEqual(["tool: empty command"]);
   });
 
+  test("finds letters typed inside a program listed as its commands", () => {
+    const letters = Object.fromEntries(["a", "b", "c", "d", "g", "h", "p", "replacement, s"].map((key) => [key, { about: `Does ${key}` }]));
+    expect(found({ commands: letters })).toEqual(["tool: single letters"]);
+    expect(found({ commands: { "--create, -c, c": { about: "Create" }, "--list, -t, t": { about: "List" } } })).toEqual([]);
+  });
+
   test("finds two specs of a command for one system", () => {
     const built = { name: "ls", checked: "1.0" };
     expect(sharedNames({ ls: { ...built, os: "macos" }, "ls-linux": { ...built, os: "linux" } })).toEqual([]);

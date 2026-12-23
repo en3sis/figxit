@@ -146,3 +146,8 @@ export function compareVersions(a: string, b: string): number {
   }
   return 0;
 }
+
+export function mostlyLetters(keys: string[]): boolean {
+  const letters = keys.filter((key) => namesOf(key).every((name) => name.length === 1));
+  return keys.length >= 8 && letters.length > keys.length / 2;
+}

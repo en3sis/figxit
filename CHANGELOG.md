@@ -15,7 +15,7 @@
 - IDE-style shows Makefile and script sections as headers, like the inline list.
 - `figxit config` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history. `figxit config set` still changes one setting.
 - Homebrew has one `figxit` package for macOS and Linux: `brew install en3sis/tap/figxit`, then `figxit setup`. It replaces the cask, and `brew upgrade figxit` updates it.
-- `figxit update` installs new versions. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
+- `figxit update` installs new versions, shows the progress of the download, and says which version of Figxit and of the specs you have. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. `history-ignore` keeps lines out.
 - Installed commands show from their first letters, also ones you never ran. A short command typed in full, such as `ss`, stays first, so Enter runs it.
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.

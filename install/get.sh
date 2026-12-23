@@ -16,6 +16,14 @@ fetch() {
   fi
 }
 
+fetch_shown() {
+  if [ -t 2 ] && command -v curl >/dev/null; then
+    curl -fL --progress-bar "$1" -o "$2"
+  else
+    fetch "$1" "$2"
+  fi
+}
+
 archive() {
   case $(uname -s) in
     Darwin) echo figxit-macos.tar.gz ;;
@@ -92,7 +100,7 @@ main() {
   trap 'rm -rf "$tmp"' EXIT
 
   echo "Downloading $name"
-  fetch "$base/$name" "$tmp/$name" || fail "could not download $base/$name"
+  fetch_shown "$base/$name" "$tmp/$name" || fail "could not download $base/$name"
   fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
   verify "$tmp" "$name" || fail "the download does not match SHA256SUMS"
   tar -xzf "$tmp/$name" -C "$tmp"

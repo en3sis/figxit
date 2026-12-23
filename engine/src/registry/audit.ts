@@ -1,10 +1,10 @@
 import { checkFolder } from "./check";
-import { namesOf, type Arg, type Built, type Command, type Folder, type Option } from "./format";
+import { mostlyLetters, namesOf, type Arg, type Built, type Command, type Folder, type Option } from "./format";
 import { merge } from "./merge";
 
-export type Kind = "invalid" | "listed twice" | "odd name" | "odd text" | "odd value" | "copy of its parent" | "same text" | "empty command";
+export type Kind = "invalid" | "listed twice" | "odd name" | "odd text" | "odd value" | "copy of its parent" | "same text" | "empty command" | "single letters";
 
-const NOTES: Kind[] = ["same text", "empty command"];
+const NOTES: Kind[] = ["same text", "empty command", "single letters"];
 
 export const isNote = (finding: Finding) => NOTES.includes(finding.kind);
 
@@ -86,6 +86,8 @@ function nodeFindings(node: Command, at: string, parent?: Command): Finding[] {
   const bare = commands.filter(([key, child]) => !child.options && !child.commands && !child.args && !namesOf(key).includes("help") && !child.like).map(([key]) => namesOf(key)[0]);
   const full = commands.filter(([, child]) => child.options).length;
   if (bare.length && commands.length >= SIBLINGS && full / commands.length >= DESCRIBED) found.push({ kind: "empty command", at, what: `${bare.length} of ${commands.length}: ${bare.slice(0, 8).join(", ")}` });
+
+  if (mostlyLetters(commands.map(([key]) => key))) found.push({ kind: "single letters", at, what: commandNames.slice(0, 12).join(" ") });
 
   const same = parent && !at.endsWith(" help") && commandNames.length >= COPY && Object.keys(parent.commands ?? {}).join() === commands.map(([key]) => key).join();
   if (same) found.push({ kind: "copy of its parent", at, what: `the same ${commandNames.length} commands` });
