@@ -51,6 +51,7 @@ build() {
   rsync -a "$root/helper-linux/icons/" "$out/share/icons/"
   rsync -a --delete "$root/helper-linux/gnome/" "$out/share/gnome/"
   cp "$root/install/install.sh" "$out/share/install.sh"
+  if [ -n "${FIGXIT_SPECS_FILE:-}" ]; then cp "$FIGXIT_SPECS_FILE" "$out/share/specs-registry"; fi
   echo "built ${out#$root/}"
 }
 

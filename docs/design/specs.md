@@ -1,6 +1,6 @@
 # Specs
 
-The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved, and users get them from 1.0.0-preview.2 on. The other 714 tools are converted from Fig's collection, about 300 of them then read at their current version. They wait for a release of the engine that reads them. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
+The format, the readers, the signed file and the `figxit specs` commands are built. 719 tools have a spec in [figxit-specs](https://github.com/en3sis/figxit-specs), and users get them from 1.0.0-preview.3 on. 426 are read at their current version. The others are converted from Fig's collection and still list what Fig knew. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
 
 A spec lists a tool's commands and options. Ours come from Fig's collection, which stopped updating in May 2025. We will keep our own collection and send changes to users without a Figxit release.
 
@@ -216,7 +216,7 @@ CI joins all specs into one signed file. The first line is an Ed25519 signature 
 
 Figxit looks for a new one every day and loads it without a restart. It refuses a file that is unsigned or older than the one it has. `updates = off` stops this too.
 
-Everyone downloads the same file, so we never learn which tools you use. `aws`, `az` and `gcloud` are large and stay separate downloads. A Figxit release includes the latest file when `FIGXIT_SPECS_FILE` names it for `scripts/build.sh`, so a new install works offline.
+Everyone downloads the same file, so we never learn which tools you use. `aws`, `az` and `gcloud` are large and stay separate downloads. A Figxit release includes the latest file when `FIGXIT_SPECS_FILE` names it for `make mac` and `make linux`, so a new install works offline and an update has the new specs right away.
 
 Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then Fig's. A file in a newer format is refused and the one in use stays.
 
