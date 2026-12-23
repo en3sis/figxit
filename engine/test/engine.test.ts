@@ -309,14 +309,14 @@ test("history commands whose names differ only in case and run the same file sho
 });
 
 
-test("a fully typed command lists itself, then the longer commands", async () => {
+test("a fully typed command lists itself and the longer commands, or nothing when there are none", async () => {
   const bin = temp(mkdtempSync(join(tmpdir(), "figxit-typed-")));
   for (const name of ["qzsh", "qls", "qlsof"]) writeFileSync(join(bin, name), "#!/bin/sh\n", { mode: 0o755 });
   const saved = process.env.PATH;
   process.env.PATH = `${bin}:${saved}`;
   try {
     const history = historyOf(["exec qzsh", "exec qzsh", "qls a", "qls b", "qlsof -i", "qlsof -n"].map((line) => [line, "/"] as [string, string]));
-    expect((await suggest("exec qzsh", 9, "/", history, NOW))?.items.map((item) => item.label)).toEqual(["qzsh"]);
+    expect((await suggest("exec qzsh", 9, "/", history, NOW))?.items).toBeUndefined();
     const ls = await suggest("qls", 3, "/", history, NOW);
     expect(ls?.items.map((item) => item.label)).toEqual(["qls", "qlsof"]);
     expect(ls?.items[0]?.run).toBe(true);
@@ -457,8 +457,8 @@ describe("files in a folder", () => {
   });
 
   test("a name typed composed has Run first when it is stored decomposed", async () => {
-    const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht neu.md"]);
-    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md"]);
+    const cwd = folder(["U\u0308bersicht.md", "\u00dcbersicht.md.bak"]);
+    expect(await rows("view \u00dcbersicht.md", cwd)).toEqual(["run \u00dcbersicht.md", "\u00dcbersicht.md.bak"]);
   });
 
   test("a row that matches only by scattered letters is neither picked nor likely", async () => {
@@ -972,7 +972,7 @@ describe("commands", () => {
     const complete = await suggest("box ps", 6, "/", historyOf([]), NOW);
     expect(complete?.items.map((i) => [i.label, i.run === true])).toEqual([["ps", true], ["psql", false]]);
     const alias = await suggest("box cps", 7, "/", historyOf([]), NOW);
-    expect(alias?.items.map((i) => [i.label, i.run === true])).toEqual([["cps", true]]);
+    expect(alias?.items).toBeUndefined();
     expect(await suggest("box exec", 8, "/", historyOf([]), NOW)).toBeNull();
     expect(await suggest("box prune", 9, "/", historyOf([]), NOW)).toBeNull();
   });
@@ -1133,7 +1133,6 @@ console.log(JSON.stringify([${code}, Date.now()]));
     registerSpec("longfill", { name: "longfill", args: { name: "package", generators: { custom: async () => packages.map((name) => ({ name })) } } });
     const labels = async (line: string) => (await suggest(line, line.length, "/", historyOf([]), NOW))?.items.map((item) => item.label);
     expect(await labels("longfill zs")).toEqual(["zsh"]);
-    expect(await labels("longfill zsh")).toEqual(["zsh"]);
   });
 
   test("an expired list leaves the cache before lists still in their cache time", async () => {

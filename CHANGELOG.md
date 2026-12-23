@@ -18,6 +18,7 @@
 - `figxit update` installs new versions, shows the progress of the download, and says which version of Figxit and of the specs you have. With `updates = auto` they install in the background. New versions show in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. `history-ignore` keeps lines out.
 - Installed commands show from their first letters, also ones you never ran. A short command typed in full, such as `ss`, stays first, so Enter runs it.
+- A command typed in full with nothing else to suggest, such as `git status`, no longer opens a list with only `Run`.
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - After a reinstall, shells that were already open keep completing their aliases and functions.

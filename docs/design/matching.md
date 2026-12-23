@@ -51,7 +51,7 @@ After `omarchy-`, the list has the installed `omarchy-*` programs and those from
 
 ## When the command is complete
 
-If the word is a command that runs in this shell and Figxit knows it, the first row is `Run`, already selected. Enter runs the line as typed.
+If the word is a command that runs in this shell and Figxit knows it, the first row is `Run`, already selected, when other rows follow. Enter runs the line as typed.
 
 - With subcommands, they follow: `cargo` shows `Run`, `add`, `build`, `new`. Options, files and folders wait for the space.
 - Without subcommands, other commands with the same start follow: `ls` shows `Run`, `lsof`.
@@ -60,7 +60,7 @@ If the word is a command that runs in this shell and Figxit knows it, the first 
 
 A complete file or folder name also gets `Run` when longer names start the same way: `view docs` shows `Run`, `docs-old/`, `docs/`.
 
-A complete target or script in a group (a Makefile `##@` section or a spec category) also keeps its own row there: `make site` shows `Run`, then SITE with `site` and `site-build`. Without a group, only `Run` shows.
+A complete target or script in a group (a Makefile `##@` section or a spec category) also keeps its own row there: `make site` shows `Run`, then SITE with `site` and `site-build`. Without a group, it has no row of its own.
 
 ## Which row is selected
 
@@ -80,4 +80,4 @@ After the space, a command with a spec still lists its subcommands and options, 
 
 - You typed nothing.
 - Nothing matches.
-- The only match is what you already typed.
+- The only match is what you already typed: `sed`, `git status`. A production target is the exception: its red `Run` shows alone, so Enter doesn't run it by accident.

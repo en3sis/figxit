@@ -119,11 +119,17 @@ export async function suggest(
   stale = () => false,
   installed?: (command: string) => boolean,
 ): Promise<Result> {
-  const result = await ahead({ buffer, cursor, cwd, history, now, aliases, stale, installed });
+  const all = await ahead({ buffer, cursor, cwd, history, now, aliases, stale, installed });
+  const result = { now: unlessOnlyRun(all.now), more: all.more ? all.more.then(unlessOnlyRun) : null };
   const missing = installed ? await uninstalled(buffer, cursor, aliases, installed) : null;
   if (!missing?.typed) return result;
   const mark = (list: Suggestion | null): Suggestion | null => (list ? { ...list, note: `${missing.name} isn't installed. Options come from its spec.` } : list);
   return { now: mark(result.now), more: result.more ? result.more.then(mark) : null };
+}
+
+function unlessOnlyRun(list: Suggestion | null): Suggestion | null {
+  const [first, second] = list?.items ?? [];
+  return first?.run && !second && first.tint !== CAUTION ? null : list;
 }
 
 async function ahead(request: Request): Promise<Result> {

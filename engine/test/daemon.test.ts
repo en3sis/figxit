@@ -1143,7 +1143,7 @@ describe("daemon", () => {
   test("Enter refuses a row nobody chose, and the Run row", async () => {
     expect((await show(type("make ")))?.selected).toBe(-1);
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
-    expect((await show(type("make build")))?.items[0]?.icon).toBe("sf:return");
+    expect((await show(type("git")))?.items[0]?.icon).toBe("sf:return");
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
   }, 20000);
 
