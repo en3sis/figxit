@@ -485,6 +485,23 @@ describe("lists from folders, files and the system", () => {
     expect(fillCommand(["tool", "versions", "{previous}"], ["tool", "--all", ""])).toBeNull();
   });
 
+  test("lines to leave out, joined fields and several names on one line", async () => {
+    const joined = { run: ["tool", "ls"], omit: ["["], line: "{owner} {repo}", each: { name: "{owner}/{repo}" } };
+    expect(await rowsOf({ ids: joined }, "tool open ", "/", { ids: "[group one]\nana site\nben api\n" })).toEqual(["ana/site", "ben/api"]);
+    expect(await rowsOf({ ids: { run: ["tool", "ls"], between: ";", line: "*.{name}" } }, "tool open ", "/", { ids: "*.obj;*.stl\n" })).toEqual(["obj", "stl"]);
+  });
+
+  test("fixed choices complete after the comma too", async () => {
+    expect(await rowsOf({ ids: { choices: ["HIGH", "LOW"], split: "," } }, "tool open HIGH,", "/")).toEqual(["HIGH,LOW"]);
+  });
+
+  test("a command that starts with a dash lists its argument", async () => {
+    const { spec } = merge(tool({ "-getinfo": { args: [{ choices: ["Wi-Fi"] }] } }), {});
+    trySpec("tool", compile(spec));
+    const { now } = await suggest("tool -getinfo ", 14, "/", new History());
+    expect(now?.items.map((item) => item.label)).toContain("Wi-Fi");
+  });
+
   test("SSH hosts come from the config and the known hosts, without patterns and hashed names", () => {
     const config = "Host web db\n  HostName 10.0.0.1\nHost *.internal !old\nhost=mail\n";
     const known = "|1|abc=|def= ssh-ed25519 AAAA\n[git.example.com]:2222,10.0.0.9 ssh-ed25519 AAAA\n@cert-authority *.corp ssh-rsa AAAA\nweb ssh-rsa AAAA\n";

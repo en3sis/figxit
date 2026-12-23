@@ -51,7 +51,9 @@ export interface Value {
   each?: { name: string; show?: string; about?: string };
   where?: Record<string, string>;
   line?: string | string[];
+  between?: string;
   skip?: number;
+  omit?: string[];
   split?: string;
   about?: string;
   kind?: "file" | "folder";

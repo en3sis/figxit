@@ -6,6 +6,7 @@ import { utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
 import { drain, send } from "./send";
 import { temp } from "./temp";
+import { readState } from "../src/update";
 import { poll } from "./wait";
 
 const plain = (text?: string) => (text ?? "").replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b[78D]/g, "");
@@ -1795,7 +1796,7 @@ describe("a daemon that knows of a newer version", () => {
     const hello = line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "inline", "", "", "xterm-256color");
     writeFileSync(join(work, "Makefile"), "deploy:\n\ttrue\ndev:\n\ttrue\n");
     try {
-      expect(await poll(() => (JSON.parse(readFileSync(join(work, "updates.json"), "utf8")).latest === "99.0.0" ? true : undefined))).toBe(true);
+      expect(await poll(() => (readState(join(work, "updates.json")).latest === "99.0.0" ? true : undefined))).toBe(true);
       started.shell!.write(`${hello}\nL\n${line("E", 6, work, "make d", "120 30")}\n`);
       const painted = await poll(() => got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
       expect(plain(painted)).toMatch(/(\S )?v99\.0\.0 available {2}\d+\/\d+/);

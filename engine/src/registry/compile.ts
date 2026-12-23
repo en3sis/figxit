@@ -117,7 +117,8 @@ function compileArg(arg: Arg, context: Context, owner = ""): Spec {
     names = FILE_NAME.test(about) ? ["files"] : FOLDER_NAME.test(about) ? ["folders"] : [];
   }
   for (const name of names) {
-    const choices = context.spec.values?.[name]?.choices;
+    const value = context.spec.values?.[name];
+    const choices = value?.split ? undefined : value?.choices;
     if (name === "files") templates.push("filepaths");
     else if (name === "folders") templates.push("folders");
     else if (name === HISTORY_VALUE) templates.push("history");

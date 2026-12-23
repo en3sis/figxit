@@ -214,8 +214,9 @@ function rowsIn(value: Value, text: string): Row[] {
   const base = { ...(value.kind ? { type: value.kind } : {}), ...(value.priority ? { priority: value.priority } : {}) };
   const row = (name: string, show: string, about: string, expands?: string): Row[] =>
     name === "" ? [] : [{ name, ...base, ...(show ? { displayName: show } : {}), description: about || value.about || "", ...(expands ? { expands } : {}) }];
-  if (value.each) {
-    const { name, show, about } = value.each;
+  const { name = "", show, about } = value.each ?? {};
+  if (value.choices) return value.choices.map((item) => (typeof item === "string" ? { name: item } : { name: item.name, displayName: item.show, description: item.about, priority: item.priority }));
+  if (value.each && !value.line) {
     const data = parse(text);
     return [value.from ?? undefined]
       .flat()
@@ -226,9 +227,10 @@ function rowsIn(value: Value, text: string): Row[] {
   }
   const matchers = value.line ? [value.line].flat().map(lineMatcher) : [(line: string): Item | null => ({ name: line })];
   const match = (line: string) => matchers.reduce<Item | null>((found, matcher) => found ?? matcher(line), null);
-  return text.split("\n").slice(value.skip ?? 0).flatMap((raw) => {
+  return text.split("\n").slice(value.skip ?? 0).flatMap((line) => (value.between ? line.split(value.between) : [line])).flatMap((raw) => {
     const line = raw.trim();
-    const item = line && line.length <= MAX_LINE ? match(line) : null;
+    const item = line && line.length <= MAX_LINE && !value.omit?.some((start) => line.startsWith(start)) ? match(line) : null;
+    if (item && value.each) return [...name.matchAll(/\{(\w+)\}/g)].some(([, part]) => !item[part!]) ? [] : row(fill(name, item), fill(show, item), fill(about, item));
     return item ? row(words(item.name).trim(), words(item.show).trim(), words(item.about).trim(), words(item.expands).trim()) : [];
   });
 }

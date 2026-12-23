@@ -249,17 +249,18 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
   while (queue.length) {
     const word = queue.shift()!;
     seen.push(word);
-    const optionLike = !afterDashes && word.startsWith("-") && word !== "-";
+    const dashed = !afterDashes && word.startsWith("-") && word !== "-";
     if (pending.length) {
       const arg = pending[0]!;
-      if (!(optionLike && (arg.isOptional || variadicTaken))) {
+      if (!(dashed && (arg.isOptional || variadicTaken))) {
         if (arg.isVariadic) variadicTaken = true;
         else pending.shift();
         continue;
       }
       pending = [];
     }
-    if (optionLike) {
+    const command = positional ? undefined : nodes(node.subcommands).find((candidate) => namesOf(candidate).includes(word));
+    if (dashed && !(command && (command.args || command.subcommands || command.options))) {
       if (word === "--") {
         afterDashes = true;
         continue;
@@ -284,7 +285,7 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
       continue;
     }
     if (!positional) {
-      let sub = nodes(node.subcommands).find((candidate) => namesOf(candidate).includes(word));
+      let sub = command;
       if (sub) {
         if (typeof sub.loadSpec === "string") {
           const loaded = await load(sub.loadSpec);

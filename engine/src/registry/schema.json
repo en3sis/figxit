@@ -80,7 +80,7 @@
       }
     },
     "text": { "type": "string", "pattern": "^[^\\u0000-\\u001f]+$" },
-    "line": { "type": "string", "pattern": "\\{(name|expands)\\}" },
+    "line": { "type": "string", "pattern": "\\{\\w+\\}" },
     "place": { "type": "string", "pattern": "^(?!.*(^|/)\\.\\.?(/|$))(~/)?[\\w.-]+(/[\\w.-]+)*$" },
     "words": { "type": "array", "items": { "$ref": "#/$defs/text" } },
     "package": { "type": "string", "pattern": "^[\\w@][\\w@./+-]*$" },
@@ -177,6 +177,8 @@
         "where": { "type": "object", "additionalProperties": { "type": "string" } },
         "line": { "anyOf": [{ "$ref": "#/$defs/line" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/line" } }] },
         "skip": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "omit": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
+        "between": { "enum": [",", ";", " "] },
         "split": { "enum": [",", ":", "+"] },
         "about": { "$ref": "#/$defs/text" },
         "kind": { "enum": ["file", "folder"] },
