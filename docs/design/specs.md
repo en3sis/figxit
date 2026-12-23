@@ -1,6 +1,6 @@
 # Specs
 
-The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved, and users get them from 1.0.0-preview.2 on. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`. Other tools still use Fig's.
+The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved, and users get them from 1.0.0-preview.2 on. The other 714 tools are converted from Fig's collection and wait for a release of the engine that reads them. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
 
 A spec lists a tool's commands and options. Ours come from Fig's collection, which stopped updating in May 2025. We will keep our own collection and send changes to users without a Figxit release.
 
@@ -90,7 +90,11 @@ The schema of all four files is `engine/src/registry/schema.json`. `figxit specs
 - The key holds every name: `"checkout, co"`, `"--force, -f"`. The first one shows in the list. Edits can use any of them.
 - An option can have `args`, `equals` (its value needs a `=`), `repeat` and `inherited` (subcommands take it too).
 - An argument can have `name`, `optional`, `many`, `choices` and `values`. One named file, path or folder lists files or folders by itself. `"values": []` stops that.
-- `danger` holds Enter back. `hidden` leaves it out. `rare` puts it after the others, for example Git's low-level commands.
+- `danger` holds Enter back. `hidden` leaves it out. `rare` puts it after the others, for example Git's low-level commands. `priority`, from 1 to 100, sets the order exactly.
+- `show` is another text for the row, `insert` another text for the line.
+- `like` names a tool this command works like: `fvm flutter` lists what `flutter` does.
+- `wholeFlags` is for tools such as `terraform`, where `-chdir` is one option and not six.
+- `separator` is what goes between an option and its value when it isn't a space or `=`.
 
 ### Edits
 
@@ -203,7 +207,7 @@ Figxit looks for a new one every day and loads it without a restart. It refuses 
 
 Everyone downloads the same file, so we never learn which tools you use. `aws`, `az` and `gcloud` are large and stay separate downloads. A Figxit release includes the latest file when `FIGXIT_SPECS_FILE` names it for `scripts/build.sh`, so a new install works offline.
 
-Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then Fig's until the move is done.
+Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then Fig's. A file in a newer format is refused and the one in use stays.
 
 ## Keeping it safe
 
@@ -215,9 +219,17 @@ Specs arrive without a Figxit release, so we limit what they can do:
 
 CI and the engine both check the first two.
 
-## Moving Fig's 728 tools
+## Moving Fig's tools
 
-It depends on how much code a tool's spec has:
+`engine/scripts/convert-fig.ts <tools folder>` converted all of them but `z`, which has its own spec in the engine. A converted tool has no `checked` until we read the tool itself.
+
+Our format has no code, so a list that Fig makes with code has the value `fig`. For those the engine takes the list, and only the list, from the Fig spec it ships. 251 tools have at least one. When none is left, Fig's specs go.
+
+`engine/scripts/compare-fig.ts <tools folder>` asks the engine for the rows of both specs, for every command, option and argument, and prints what differs. In 572,000 rows, the ones lost were names that could never match, such as `–-watch` with a wrong dash, or were replaced by a better one: Fig had `--output-document=FILE` as the name of an option.
+
+`aws`, `az` and `gcloud` have `separate` in `source.json`, which keeps them out of the file everyone downloads.
+
+How much code the specs had:
 
 | Functions in the spec | Tools | How we move it |
 |---|---|---|
@@ -228,14 +240,14 @@ It depends on how much code a tool's spec has:
 
 Fig has 466 different functions that read a command's output. 346 of them only parse JSON or split lines, which our format can do. Another 251 generate values in their own way, and we go through those one by one.
 
-A tool has moved when its tests show the same rows as before, or we accept the difference. When all have moved, Fig's specs go.
-
 ## Order of work
 
 Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run, the `figxit specs` commands, and the repository online with its signing key.
 
-1. The script that converts Fig's other specs.
-2. Removing Fig's specs.
+1. Reading the current version of each converted tool, the most used first.
+2. Replacing the `fig` values.
+3. Downloading `aws`, `az` and `gcloud` on their own.
+4. Removing Fig's specs.
 
 ## Decided while building
 

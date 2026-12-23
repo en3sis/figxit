@@ -1,7 +1,8 @@
 import { createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 import type { Built } from "./format";
 
-const FORMAT = 1;
+const FORMAT = 2;
+const READABLE = [1, 2];
 const SIGNATURE = /^[A-Za-z0-9+/]{86}==$/;
 
 interface Index {
@@ -42,7 +43,7 @@ export function unpack(data: Uint8Array, key: KeyObject): SpecsFile {
   if (!SIGNATURE.test(signature) || !verify(null, body, key, Buffer.from(signature, "base64"))) throw new Error("the signature is wrong");
   const start = body.indexOf(10) + 1;
   const index = JSON.parse(body.subarray(0, start).toString()) as Index;
-  if (index.format !== FORMAT) throw new Error(`the format ${index.format} needs a newer Figxit`);
+  if (!READABLE.includes(index.format)) throw new Error(`the format ${index.format} needs a newer Figxit`);
   const byName = new Map<string, [number, number][]>();
   for (const [name, offset, length] of Object.values(index.tools)) byName.set(name, [...(byName.get(name) ?? []), [offset, length]]);
   return {

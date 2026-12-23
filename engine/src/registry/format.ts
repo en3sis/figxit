@@ -1,6 +1,12 @@
-export interface Choice {
-  name: string;
+interface Row {
   about?: string;
+  show?: string;
+  insert?: string;
+  priority?: number;
+}
+
+export interface Choice extends Row {
+  name: string;
 }
 
 export interface Arg {
@@ -12,8 +18,7 @@ export interface Arg {
   values?: string | string[];
 }
 
-interface Entry {
-  about?: string;
+interface Entry extends Row {
   args?: Arg[];
   danger?: boolean;
   hidden?: boolean;
@@ -24,11 +29,14 @@ interface Entry {
 
 export interface Option extends Entry {
   equals?: boolean;
+  separator?: string;
   repeat?: boolean;
   inherited?: boolean;
 }
 
 export interface Command extends Entry {
+  like?: string;
+  wholeFlags?: boolean;
   commands?: Record<string, Command>;
   options?: Record<string, Option>;
 }
@@ -51,7 +59,7 @@ export interface Value {
 
 export interface Generated extends Command {
   name: string;
-  checked: string;
+  checked?: string;
 }
 
 export interface Edits {
@@ -76,6 +84,7 @@ export interface Source {
   man?: string;
   skip?: string[];
   also?: string[];
+  separate?: boolean;
 }
 
 export interface Case {
@@ -105,6 +114,9 @@ export interface Folder {
 
 export const ENGINE_VALUE = "engine:";
 export const FILES_VALUE = "files:";
+export const FIG_VALUE = "fig";
+export const HISTORY_VALUE = "history";
+export const BUILT_IN_VALUES = ["files", "folders", FIG_VALUE, HISTORY_VALUE];
 
 export function namesOf(key: string): string[] {
   return key.split(",").map((name) => name.trim()).filter(Boolean);

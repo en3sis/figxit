@@ -105,9 +105,9 @@ async function update(tool: string, from: string | undefined): Promise<number> {
   if (wrong.length || fresh!.name !== folder.generated.name) throw new Error(wrong[0] ?? `the reading is for ${fresh!.name}`);
   const generated = apply(folder.generated, fresh!);
   write(join(dir, "generated.json"), generated);
-  const [before, after] = [folder.generated.checked, generated.checked];
-  const changes = before === after ? "read again" : `${count(generated, "since", after)} added, ${count(generated, "until", after)} removed`;
-  say.done(`${tool} ${before === after ? after : `${before} to ${after}`}: ${changes}`);
+  const [before, after] = [folder.generated.checked, generated.checked!];
+  const changes = !before || before === after ? "read again" : `${count(generated, "since", after)} added, ${count(generated, "until", after)} removed`;
+  say.done(`${tool} ${!before || before === after ? after : `${before} to ${after}`}: ${changes}`);
   return report(tool, checkFolder({ ...folder, generated }));
 }
 
@@ -147,7 +147,7 @@ function build(out: string, released: number): number {
     const folder = readFolder(join(home, name));
     const problems = checkFolder(folder);
     if (problems.length) return report(name, problems);
-    specs[name] = merge(folder.generated, folder.edits, folder.source).spec;
+    if (!folder.source.separate) specs[name] = merge(folder.generated, folder.edits, folder.source).spec;
   }
   const data = pack(released, specs, createPrivateKey(secret));
   writeFileSync(out, data);
@@ -161,7 +161,7 @@ export async function issueUrl(tool: string): Promise<string> {
   const ours = file?.read(tool)[0];
   const lines = [
     `Tool: ${tool} ${versionIn((await execute([tool, ...(ours?.ask ?? ["--version"])], homedir(), VERSION_MS, false)).stdout) ?? "(version unknown)"}`,
-    ours ? `Spec: checked for ${ours.checked}, released ${new Date(file!.released * 1000).toISOString().slice(0, 10)}` : "Spec: Fig's",
+    ours ? `Spec: ${ours.checked ? `checked for ${ours.checked}` : "converted from Fig's"}, released ${new Date(file!.released * 1000).toISOString().slice(0, 10)}` : "Spec: Fig's",
     ...(own ? ["A spec in ~/.config/figxit/specs is used instead"] : []),
     `Figxit: ${version}, ${process.platform} ${process.arch}`,
     "",

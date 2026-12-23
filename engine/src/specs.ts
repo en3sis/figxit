@@ -159,7 +159,7 @@ export function loadSpec(name: string): Promise<Spec | null> {
   return entry.spec.then((spec) => spec ?? ourSpec(name));
 }
 
-function bundledSpec(name: string): Promise<Spec | null> {
+export function bundledSpec(name: string): Promise<Spec | null> {
   if (!SPEC_NAME.test(name)) return Promise.resolve(null);
   const hit = modules.get(name) ?? installedSpec(name);
   if (hit) return hit;
@@ -222,8 +222,19 @@ function splitFlags(path: Spec[], word: string): string[] | null {
   return flags;
 }
 
-export async function locate(spec: Spec, words: string[], cwd = "/", joined = false): Promise<Position> {
+async function figPosition(words: string[], cwd: string, joined: boolean): Promise<Position | null> {
+  const spec = await bundledSpec(words[0]!);
+  return spec && locate(spec, words, cwd, joined, bundledSpec);
+}
+
+function withFig(arg: Spec, fig: Spec | null | undefined): Spec {
+  const live = fig?.debounce ? [] : nodes(fig?.generators).filter((generator) => !generator.template);
+  return { ...arg, generators: [...nodes(arg.generators), ...live] };
+}
+
+export async function locate(spec: Spec, words: string[], cwd = "/", joined = false, load = loadSpec): Promise<Position> {
   let node = spec;
+  let seen = [words[0]!];
   const path = [spec];
   const used = new Set<string>();
   let argIndex = 0;
@@ -237,6 +248,7 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
 
   while (queue.length) {
     const word = queue.shift()!;
+    seen.push(word);
     const optionLike = !afterDashes && word.startsWith("-") && word !== "-";
     if (pending.length) {
       const arg = pending[0]!;
@@ -257,6 +269,7 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
       const option = findOption(path, name);
       const flags = option || equals >= 0 ? null : splitFlags(path, word);
       if (flags) {
+        seen.pop();
         queue.unshift(...flags);
         continue;
       }
@@ -274,19 +287,24 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
       let sub = nodes(node.subcommands).find((candidate) => namesOf(candidate).includes(word));
       if (sub) {
         if (typeof sub.loadSpec === "string") {
-          const loaded = await loadSpec(sub.loadSpec);
-          if (loaded) sub = { ...sub, ...loaded, name: sub.name };
+          const loaded = await load(sub.loadSpec);
+          if (loaded) {
+            sub = { ...sub, ...loaded, name: sub.name };
+            seen = [sub.loadSpec];
+          }
         }
         node = sub;
         path.push(sub);
         argIndex = 0;
         continue;
       }
-      const directive = list<Spec>(node.args)[argIndex]?.parserDirectives?.alias;
+      const taking = list<Spec>(node.args)[argIndex];
+      const directive = (taking?.fig ? (await figPosition(seen.slice(0, -1), cwd, false))?.arg : taking)?.parserDirectives?.alias;
       if (directive && aliasDepth < MAX_ALIAS_DEPTH && ALIAS.test(word)) {
         const expanded = await expandAlias(directive, word, cwd);
         if (expanded && expanded[0] !== word) {
           aliasDepth++;
+          seen.pop();
           queue.unshift(...expanded);
           continue;
         }
@@ -298,13 +316,21 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
     else if (arg) repeated = true;
   }
 
+  let optionArg = pending[0] ?? null;
+  let arg = list<Spec>(node.args)[argIndex] ?? null;
+  if (optionArg?.fig || arg?.fig) {
+    const fig = await figPosition(seen, cwd, joined);
+    if (optionArg?.fig) optionArg = withFig(optionArg, fig?.optionArg);
+    if (arg?.fig) arg = withFig(arg, fig?.arg);
+  }
+
   return {
     command: words[0]!,
     node,
     path,
     used,
-    optionArg: pending[0] ?? null,
-    arg: list<Spec>(node.args)[argIndex] ?? null,
+    optionArg,
+    arg,
     allowSubcommands: !positional,
     afterDashes,
     repeated: repeated && pending.length === 0,

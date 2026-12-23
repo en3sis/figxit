@@ -1,4 +1,4 @@
-import { ENGINE_VALUE, FILES_VALUE, keyFor, namesOf, valueNames, type Arg, type Built, type Command, type Edits, type Generated, type Option, type Source } from "./format";
+import { BUILT_IN_VALUES, ENGINE_VALUE, FILES_VALUE, keyFor, namesOf, valueNames, type Arg, type Built, type Command, type Edits, type Generated, type Option, type Source } from "./format";
 
 export const ROOT = ".";
 export const EVERY = "*";
@@ -81,7 +81,7 @@ export function merge(generated: Generated, edits: Edits, source?: Source): { sp
   if (source?.ask) spec.ask = source.ask;
   if (source?.match) spec.match = source.match;
 
-  const known = new Set([...Object.keys(edits.values ?? {}), "files", "folders"]);
+  const known = new Set([...Object.keys(edits.values ?? {}), ...BUILT_IN_VALUES]);
   const used = new Set(everyCommand(spec).flatMap((node) => [node, ...Object.values(node.options ?? {})].flatMap((entry) => (entry.args ?? []).flatMap(valueNames))));
   for (const name of used) if (!known.has(name) && !name.startsWith(ENGINE_VALUE) && !name.startsWith(FILES_VALUE)) problems.push(`there is no value ${name}`);
   for (const name of Object.keys(edits.values ?? {})) if (!used.has(name)) problems.push(`the value ${name} is not used`);

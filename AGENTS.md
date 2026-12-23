@@ -85,6 +85,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/registry/` | Our own specs: the format and its checks, merging edits, live values, the signed file and its daily download, and the readers of a tool's help. `readers/container.ts` downloads and runs a tool: only there, never on the host. `origin.ts` has the repository and the public key; with no key our specs are off. Design: `docs/design/specs.md` |
 | `engine/src/specs-command.ts`, `specs-test.ts` | `figxit specs`: draft, test, update, report and build specs |
 | `engine/scripts/compare-specs.ts` | Compares our spec of a tool with Fig's: what is gained and lost |
+| `engine/scripts/convert-fig.ts`, `compare-fig.ts` | Converts Fig's specs to our format, and compares every row of both |
 | `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
 | `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing |

@@ -31,7 +31,7 @@ function mergeCommand(old: Command, fresh: Command, version: string, update: boo
 }
 
 export function apply(old: Generated | null, fresh: Generated): Generated {
-  if (!old) return fresh;
+  if (!old?.checked || !fresh.checked) return fresh;
   const order = compareVersions(fresh.checked, old.checked);
   if (order < 0) throw new Error(`${fresh.name} ${fresh.checked} is older than ${old.checked}, which is already checked`);
   return { name: fresh.name, checked: fresh.checked, ...mergeCommand(old, fresh, fresh.checked, order > 0) };

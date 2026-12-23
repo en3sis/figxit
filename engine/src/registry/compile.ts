@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Spec } from "../specs";
-import { compareVersions, ENGINE_VALUE, FILES_VALUE, namesOf, valueNames, type Arg, type Built, type Choice, type Command, type Option, type Value } from "./format";
+import { compareVersions, ENGINE_VALUE, FIG_VALUE, FILES_VALUE, HISTORY_VALUE, namesOf, valueNames, type Arg, type Built, type Choice, type Command, type Option, type Value } from "./format";
 import { changesWithTyping, ENGINE_VALUES, isGiven, outputOf, readRows, scopeOf, type Place, type Row } from "./values";
 import { runnable } from "./check";
 
@@ -87,14 +87,24 @@ function insertOf(name: string): { insertValue?: string } {
   return BRACES.test(name) ? { insertValue: `${name} ` } : {};
 }
 
+function rowOf({ about, show, insert, priority }: Omit<Choice, "name">): Spec {
+  return {
+    ...(about ? { description: about } : {}),
+    ...(show ? { displayName: show } : {}),
+    ...(insert ? { insertValue: insert } : {}),
+    ...(priority ? { priority } : {}),
+  };
+}
+
 function choice(item: string | Choice): Spec {
-  const { name, about } = typeof item === "string" ? { name: item, about: undefined } : item;
-  return { name, ...(about ? { description: about } : {}), ...insertOf(name) };
+  if (typeof item === "string") return { name: item, ...insertOf(item) };
+  return { name: item.name, ...insertOf(item.name), ...rowOf(item) };
 }
 
 function compileArg(arg: Arg, context: Context, owner = ""): Spec {
   const templates: string[] = [];
   const generators: Spec[] = [];
+  let fig = false;
   const suggestions = (arg.choices ?? []).map(choice);
   let names = valueNames(arg);
   if (arg.values === undefined && !arg.choices?.length) {
@@ -105,6 +115,8 @@ function compileArg(arg: Arg, context: Context, owner = ""): Spec {
     const choices = context.spec.values?.[name]?.choices;
     if (name === "files") templates.push("filepaths");
     else if (name === "folders") templates.push("folders");
+    else if (name === HISTORY_VALUE) templates.push("history");
+    else if (name === FIG_VALUE) fig = true;
     else if (choices) suggestions.push(...choices.map(choice));
     else {
       const key = `${name}\0${arg.many ?? false}`;
@@ -120,17 +132,18 @@ function compileArg(arg: Arg, context: Context, owner = ""): Spec {
     ...(suggestions.length ? { suggestions } : {}),
     ...(templates.length ? { template: templates } : {}),
     ...(generators.length ? { generators } : {}),
+    ...(fig && !context.outputs ? { fig } : {}),
   };
 }
 
 function common(key: string, entry: Command | Option, context: Context): Spec {
   return {
     name: namesOf(key),
-    ...(entry.about ? { description: entry.about } : {}),
+    ...(entry.rare ? { priority: RARE_PRIORITY } : {}),
+    ...rowOf(entry),
     ...(entry.args?.length ? { args: entry.args.map((arg) => compileArg(arg, context, key.startsWith("-") ? namesOf(key)[0] : "")) } : {}),
     ...(entry.danger ? { isDangerous: true } : {}),
     ...(entry.hidden ? { hidden: true } : {}),
-    ...(entry.rare ? { priority: RARE_PRIORITY } : {}),
   };
 }
 
@@ -141,8 +154,8 @@ function compileOption(key: string, option: Option, all: Set<string>, context: C
     ...common(key, opposite && !option.about ? { ...option, about: `Opposite of ${opposite}` } : option, context),
     ...(option.repeat ? { isRepeatable: true } : {}),
     ...(option.inherited ? { isPersistent: true } : {}),
-    ...(joined ? { joined: true } : option.equals ? { requiresSeparator: true } : {}),
-    ...(opposite ? { priority: RARE_PRIORITY } : {}),
+    ...(joined ? { joined: true } : option.separator || option.equals ? { requiresSeparator: option.separator ?? true } : {}),
+    ...(opposite && !option.priority ? { priority: RARE_PRIORITY } : {}),
   };
 }
 
@@ -154,6 +167,8 @@ function compileCommand(key: string, command: Command, context: Context): Spec {
   return {
     ...common(key, command, context),
     firstName: true,
+    ...(command.like ? { loadSpec: command.like } : {}),
+    ...(command.wholeFlags ? { parserDirectives: { flagsArePosixNoncompliant: true } } : {}),
     ...(commands.length ? { subcommands: commands.map(([name, child]) => compileCommand(name, child, context)) } : {}),
     ...(options.length ? { options: options.map(([name, option]) => compileOption(name, option, all, context)) } : {}),
   };

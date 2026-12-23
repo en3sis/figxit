@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pinnedEnv } from "./env";
 
@@ -17,6 +17,8 @@ const tmuxName = `figxit-specs-${process.pid}`;
 const failures: string[] = [];
 
 cpSync(join(resolve(checkout), "tools"), join(specs, "tools"), { recursive: true });
+mkdirSync(join(work, ".ssh"));
+writeFileSync(join(work, ".ssh/config"), "Host rehearsal-host\n");
 writeFileSync(join(work, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
 writeFileSync(join(work, ".bashrc"), `HISTFILE=${work}/history\nPS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);
 const launch: Record<string, string[]> = {
@@ -101,7 +103,8 @@ try {
   check("docker compose lists a command Fig's spec does not have", await shows("docker compose publ", /publish\s+\S/));
   check("npm lists a command Fig's spec does not have", await shows("npm sb", /sbom\s+\S/));
   check("cargo lists a command Fig's spec does not have", await shows("cargo inf", /info\s+\S/));
-  check("a tool we do not keep still has Fig's rows", await shows("curl --compr", /--compressed\s+\S/));
+  check("curl lists its options", await shows("curl --compr", /--compressed\s+\S/));
+  check("ssh lists the hosts of ~/.ssh/config", await shows("ssh rehearsal", /rehearsal-host\s+SSH host/));
 
   addCommand("gh", "rehearse", "Added by the rehearsal");
   served = build();

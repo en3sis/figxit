@@ -9,6 +9,7 @@ import type { Command, Edits, Folder, Generated } from "../src/registry/format";
 import { merge } from "../src/registry/merge";
 import { manOptions, parseHelp } from "../src/registry/readers/help";
 import { failuresOf } from "../src/specs-test";
+import { emit, locate, registerSpec } from "../src/specs";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -369,4 +370,52 @@ globalThis.fetch = (async (from: string) => from.endsWith("/gadget.json") ? Resp
     expect((await figxit("new")).code).toBe(2);
     expect((await figxit("new", "../x")).code).toBe(2);
   });
+});
+
+describe("a spec converted from Fig's", () => {
+  const pods = { custom: async () => [{ name: "web" }] };
+  const aliases = { alias: async () => "get" };
+  const fig = { name: "figtool", args: { parserDirectives: aliases }, subcommands: [{ name: "get", args: { name: "pod", generators: pods }, options: [{ name: "-n", args: { name: "space", generators: pods } }] }] };
+  const own: Generated = {
+    name: "figtool",
+    args: [{ values: ["fig"] }],
+    commands: { get: { args: [{ name: "pod", values: ["fig"], choices: ["all"] }], options: { "-n": { args: [{ name: "space", values: ["fig"] }] } } }, run: { like: "figother" } },
+  };
+  const at = async (words: string[]) => emit(await locate(compile(own), words), "");
+
+  beforeAll(() => {
+    registerSpec("figtool", fig);
+    registerSpec("figother", { name: "figother", subcommands: [{ name: "start", args: { generators: pods } }] });
+  });
+
+  test("keeps the live lists of Fig's spec next to its own choices", async () => {
+    const found = await at(["figtool", "get"]);
+    expect(found.statics.map((row) => row.label)).toEqual(["all"]);
+    expect(found.generators).toEqual([pods]);
+  });
+
+  test("keeps the live list of an option", async () => {
+    expect((await at(["figtool", "get", "-n"])).generators).toEqual([pods]);
+  });
+
+  test("follows the tool's own aliases", async () => {
+    expect((await at(["figtool", "g"])).generators).toEqual([pods]);
+  });
+
+  test("lists another tool's commands where it works like that tool", async () => {
+    expect((await at(["figtool", "run"])).statics.map((row) => row.label)).toEqual(["start"]);
+    expect((await at(["figtool", "run", "start"])).generators).toEqual([pods]);
+  });
+});
+
+test("a row can show one text and insert another", async () => {
+  const spec = compile(tool({ forward: { args: [{ choices: [{ name: "tcp", show: "tcp port", insert: "tcp:", priority: 90 }] }] } }));
+  const [row] = emit(await locate(spec, ["tool", "forward"]), "").statics;
+  expect(row).toMatchObject({ label: "tcp port", insert: "tcp:", score: 1.8 });
+});
+
+test("an option written with one dash and several letters isn't split into flags", async () => {
+  const labels = async (whole: boolean, word: string) => emit(await locate(compile({ name: "tool", wholeFlags: whole, options: { "-a": {}, "-b": { args: [{ choices: ["x"] }] } } }), ["tool", word]), "").statics.map((row) => row.label);
+  expect(await labels(false, "-ab")).toEqual(["x"]);
+  expect(await labels(true, "-ab")).toEqual([]);
 });

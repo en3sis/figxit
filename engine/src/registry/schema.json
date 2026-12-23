@@ -3,12 +3,14 @@
   "$defs": {
     "generated": {
       "type": "object",
-      "required": ["name", "checked"],
+      "required": ["name"],
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "pattern": "^[\\w@.+-]+$" },
         "checked": { "type": "string", "pattern": "^\\d+(\\.\\d+)+[\\w.-]*$" },
         "about": { "$ref": "#/$defs/text" },
+        "like": { "$ref": "#/$defs/package" },
+        "wholeFlags": { "type": "boolean" },
         "args": { "$ref": "#/$defs/args" },
         "commands": { "$ref": "#/$defs/commands" },
         "options": { "$ref": "#/$defs/options" }
@@ -50,7 +52,8 @@
         "help": { "$ref": "#/$defs/words" },
         "man": { "type": "string", "pattern": "^[\\w.-]+(\\{command\\})?$" },
         "skip": { "$ref": "#/$defs/words" },
-        "also": { "$ref": "#/$defs/words" }
+        "also": { "$ref": "#/$defs/words" },
+        "separate": { "type": "boolean" }
       }
     },
     "tests": {
@@ -80,7 +83,7 @@
     "package": { "type": "string", "pattern": "^[\\w@][\\w@./+-]*$" },
     "version": { "type": "string", "pattern": "^\\d+(\\.\\d+)+[\\w.-]*$" },
     "optionNames": { "pattern": "^[-+][^\\s,=]*(, [-+][^\\s,=]*)*$" },
-    "commandNames": { "pattern": "^[^\\s,-][^\\s,]*(, [^\\s,-][^\\s,]*)*$" },
+    "commandNames": { "pattern": "^[^\\s,]+( [^\\s,]+)*(, [^\\s,]+( [^\\s,]+)*)*$" },
     "commands": { "type": "object", "propertyNames": { "$ref": "#/$defs/commandNames" }, "additionalProperties": { "$ref": "#/$defs/command" } },
     "options": { "type": "object", "propertyNames": { "$ref": "#/$defs/optionNames" }, "additionalProperties": { "$ref": "#/$defs/option" } },
     "command": {
@@ -91,6 +94,11 @@
         "args": { "$ref": "#/$defs/args" },
         "commands": { "$ref": "#/$defs/commands" },
         "options": { "$ref": "#/$defs/options" },
+        "show": { "$ref": "#/$defs/text" },
+        "insert": { "$ref": "#/$defs/text" },
+        "priority": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "like": { "$ref": "#/$defs/package" },
+        "wholeFlags": { "type": "boolean" },
         "danger": { "type": "boolean" },
         "rare": { "type": "boolean" },
         "hidden": { "type": "boolean" },
@@ -105,6 +113,10 @@
         "about": { "$ref": "#/$defs/text" },
         "args": { "$ref": "#/$defs/args" },
         "equals": { "type": "boolean" },
+        "separator": { "$ref": "#/$defs/text" },
+        "show": { "$ref": "#/$defs/text" },
+        "insert": { "$ref": "#/$defs/text" },
+        "priority": { "type": "integer", "minimum": 1, "maximum": 100 },
         "repeat": { "type": "boolean" },
         "inherited": { "type": "boolean" },
         "danger": { "type": "boolean" },
@@ -123,7 +135,7 @@
             "type": "object",
             "required": ["name"],
             "additionalProperties": false,
-            "properties": { "name": { "$ref": "#/$defs/text" }, "about": { "$ref": "#/$defs/text" } }
+            "properties": { "name": { "$ref": "#/$defs/text" }, "about": { "$ref": "#/$defs/text" }, "show": { "$ref": "#/$defs/text" }, "insert": { "$ref": "#/$defs/text" }, "priority": { "type": "integer", "minimum": 1, "maximum": 100 } }
           }
         ]
       }

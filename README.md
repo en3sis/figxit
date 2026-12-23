@@ -45,7 +45,7 @@ Figxit does all three: the list opens as you type, it knows 700+ tools, and your
 
 ### Subcommands and options
 
-Figxit has specs for 700+ tools: its own for `gh`, `git`, `docker`, `npm` and `cargo`, and the open source Fig specs for the rest. Type a command and a space for its subcommands, or a dash for its options.
+Figxit has specs for 700+ tools: `gh`, `git`, `docker`, `npm` and `cargo` are read from their current versions, and the rest are converted from the open source Fig specs. Type a command and a space for its subcommands, or a dash for its options.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/git-dark.png">
