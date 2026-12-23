@@ -1,4 +1,5 @@
 process.env.FIGXIT_SPECS = "off";
+process.env.FIGXIT_SPECS_KEY = "";
 process.env.FIGXIT_USER_SPECS = "/nonexistent/figxit-user-specs";
 process.env.FIGXIT_USER_ALIASES = "/nonexistent/figxit-user-aliases";
 
