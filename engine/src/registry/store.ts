@@ -6,7 +6,8 @@ import { ENGINE_SOCK, installRoot, resolveCommand } from "../paths";
 import type { Spec } from "../specs";
 import { compile } from "./compile";
 import { publicKey, unpack, type SpecsFile } from "./file";
-import { versionIn, type Built } from "./format";
+import { versionIn, type Built, type System } from "./format";
+import { macosVersion } from "./system";
 import { downloadUrl, SIGNING_KEY, SPECS_FILE } from "./origin";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -137,16 +138,22 @@ function versionText(spec: Built, stamp: string): Promise<string> {
   return asked;
 }
 
+const SYSTEM: System = process.platform === "darwin" ? "macos" : "linux";
+
+export function forThisSystem(specs: Built[], system = SYSTEM): Built[] {
+  return specs.filter((spec) => spec.os === undefined || spec.os === system);
+}
+
 const versioned = new Map<string, boolean>();
 
 export async function pickSpec(specs: Built[], id: string): Promise<Spec | null> {
-  for (const spec of specs) {
+  for (const spec of forThisSystem(specs)) {
     const cacheKey = `${id}\0${spec.match ?? ""}`;
     let depends = versioned.get(cacheKey);
     if (depends === undefined) versioned.set(cacheKey, (depends = hasVersions(spec)));
-    const stamp = depends ? stampOf(spec.name) : "";
+    const stamp = depends && spec.os !== "macos" ? stampOf(spec.name) : "";
     const asked = stamp ? versionText(spec, stamp) : "";
-    const text = spec.match ? await asked : (known.get(stamp) ?? "");
+    const text = spec.os === "macos" ? (depends ? macosVersion() : "") : spec.match ? await asked : (known.get(stamp) ?? "");
     if (spec.match && !text.includes(spec.match)) continue;
     const version = versionIn(text);
     const compiledKey = `${cacheKey}\0${version ?? ""}`;

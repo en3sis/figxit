@@ -4,18 +4,20 @@ import { checkFolder } from "../src/registry/check";
 import { readFolder, readJson } from "../src/registry/folder";
 import { keyFor, namesOf, type Arg, type Command, type Edits, type Generated, type Option, type Source } from "../src/registry/format";
 import { findCommand, merge } from "../src/registry/merge";
-import { readFrom } from "../src/registry/readers";
+import { readFrom, readMan } from "../src/registry/readers";
 import { inContainer, type Box } from "../src/registry/readers/container";
+import { manBox, placeholders } from "../src/registry/readers/man";
 import { failuresOf } from "../src/specs-test";
 
 const [target, texts, tool, kind, name, sure] = process.argv.slice(2);
 if (!target || !texts || !tool || !kind || !name) {
-  console.error("Usage: bun run scripts/read-converted.ts <tools folder> <folder for help texts> <tool> brew|npm <package> [sure]");
+  console.error("Usage: bun run scripts/read-converted.ts <tools folder> <folder for help texts> <tool> brew|npm|man <package or page> [sure]");
   process.exit(2);
 }
 
 const needs = process.env.NEEDS?.split(" ") ?? [];
 const RECOGNIZED = 0.5;
+const IN_PROGRAM = 4;
 const REFUSED = /unknown|unrecogni[sz]ed|invalid|no such|not a |not found|unexpected|does not exist|isn't a|no help/i;
 const UNKNOWN = /unknown|unrecogni[sz]ed|unexpected (?:argument|option|flag)|(?:could not find|no|does not have) an? (?:option|flag)|no option named|not defined|no such (?:option|flag)|(?:invalid|illegal|bad|unsupported|undefined) (?:option|flag|argument:? -)|not a (?:valid|recogni[sz]ed) (?:option|flag|argument)|not expected|nonexistent/i;
 const MISSING = "--no-such-option-here";
@@ -110,10 +112,12 @@ async function combine(old: Command, fresh: Command, path: string[], box: Box, s
     const answer = await box.ask([...path, option.args?.some((arg) => !arg.optional) && word.startsWith("--") ? `${word}=1` : word, ...flag]).catch(() => "");
     return answer.trim() !== "" && !UNKNOWN.test(answer.split("\n").slice(0, 6).join("\n"));
   };
+  const inProgram = async (word: string) => source.read === "man" && word.replace(/^-+/, "").length >= IN_PROGRAM && ((await box.contains(word)) || (await box.contains(word.replace(/^-+/, ""))));
   let strict: Promise<boolean> | undefined;
   for (const [key, option] of Object.entries(old.options ?? {})) {
     if (seen.has(key)) continue;
     const listed = namesOf(key).filter((word) => words.has(word));
+    if (known && !listed.length) for (const word of namesOf(key)) if (await inProgram(word)) listed.push(word);
     if (known && !listed.length) {
       strict ??= accepts(MISSING, {}).then((accepted) => !accepted);
       if (!(await strict) && (sure === "keep" || namesOf(key).some((word) => everywhere.has(word)))) listed.push(...namesOf(key));
@@ -139,7 +143,7 @@ async function combine(old: Command, fresh: Command, path: string[], box: Box, s
     const word = namesOf(key)[0]!;
     const answer = /[\s-]/.test(word[0]!) || word.includes(" ") ? "" : await box.ask([...path, word, ...flag]).catch(() => "");
     const exists = answer.trim() !== "" && answer.trim() !== text.trim() && !REFUSED.test(answer.split("\n").slice(0, 3).join("\n"));
-    if (namesOf(key).some((other) => words.has(other)) || exists) (kept.commands ??= {})[key] = command;
+    if (namesOf(key).some((other) => words.has(other)) || exists || (await inProgram(word)) || (source.read === "man" && sure === "keep")) (kept.commands ??= {})[key] = command;
     else lost.push(`${[tool, ...path].join(" ")} ${key}`);
   }
   if (Object.keys(options).length) out.options = options;
@@ -164,7 +168,7 @@ function fitting(generated: Generated, edits: Edits): Edits {
 }
 
 async function work(box: Box, old: Generated, edits: Edits) {
-  const base: Source = { version: { [kind!]: name }, ...(needs.length ? { install: [kind === "brew" ? name! : "node", ...needs] } : {}), read: (await box.contains("spf13/cobra")) ? "cobra" : (await box.contains("clap_builder")) ? "clap" : "help" };
+  const base: Source = { version: { [kind!]: name }, ...(needs.length ? { install: [kind === "brew" ? name! : "node", ...needs] } : {}), ...(process.env.FOLDER ? { os: "linux" as const } : {}), read: (await box.contains("spf13/cobra")) ? "cobra" : (await box.contains("clap_builder")) ? "clap" : "help" };
   if ((await box.page(tool!)).length > 0) base.man = `${tool}-{command}`;
   let best: { source: Source; generated: Generated; score: number } | null = null;
   let problem = "";
@@ -181,21 +185,32 @@ async function work(box: Box, old: Generated, edits: Edits) {
     }
   }
   if (!best) throw new Error(problem);
-  const share = recognized(old, best.generated);
-  if (share < RECOGNIZED && !sure) throw new Error(`only ${Math.round(share * 100)}% of the names in the old spec are there`);
-  const extra: Record<string, Command> = {};
-  for (const word of every(best.generated)) if (word.split(" ").at(-1)!.startsWith("-")) everywhere.add(word.split(" ").at(-1)!);
-  const { name: _name, checked, ...fresh } = best.generated;
-  const { name: _old, ...before } = old;
-  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...(await combine(before, fresh, [], box, best.source, extra)) })) as Generated;
-  return { source: best.source, generated, edits: fitting(generated, { ...edits, add: { ...edits.add, ...extra } }), share };
+  return settle(box, old, edits, best.source, best.generated);
 }
 
-const dir = join(resolve(target), tool);
+async function settle(box: Box, old: Generated, edits: Edits, source: Source, read: Generated) {
+  const share = recognized(old, read);
+  if (share < RECOGNIZED && !sure) throw new Error(`only ${Math.round(share * 100)}% of the names in the old spec are there`);
+  const extra: Record<string, Command> = {};
+  for (const word of every(read)) if (word.split(" ").at(-1)!.startsWith("-")) everywhere.add(word.split(" ").at(-1)!);
+  const { name: _name, checked, ...fresh } = read;
+  const { name: _old, ...before } = old;
+  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...(await combine(before, fresh, [], box, source, extra)) })) as Generated;
+  return { source, generated, edits: fitting(generated, { ...edits, add: { ...edits.add, ...extra } }), share };
+}
+
+const dir = join(resolve(target), process.env.FOLDER ?? tool);
 const folder = readFolder(dir);
 if (folder.generated.checked) throw new Error(`${tool} is already read`);
 mkdirSync(resolve(texts), { recursive: true });
-const saved = join(resolve(texts), `${tool}.json`);
+async function workMan(old: Generated, edits: Edits) {
+  const box = manBox(tool!);
+  const source: Source = { version: {}, read: "man", os: "macos", ...(name === tool ? {} : { man: name }) };
+  const text = placeholders(await box.page(name!)).replace(/[<>]/g, " ");
+  return settle({ ...box, page: async () => "", ask: async () => text }, old, edits, source, await readMan(box, tool!, source));
+}
+
+const saved = join(resolve(texts), `${process.env.FOLDER ?? tool}.json`);
 const found = readJson<Texts>(saved);
 const count = (command: Command): number => Object.values(command.commands ?? {}).reduce((sum, child) => sum + 1 + count(child), Object.keys(command.options ?? {}).length);
 
@@ -208,7 +223,7 @@ try {
     }
   };
   const inside = () => inContainer(tool, { version: { [kind]: name }, read: "help", ...(needs.length ? { install: [kind === "brew" ? name : "node", ...needs] } : {}) }, (box) => attempt(box, { ask: {}, page: {}, contains: {}, ...found, version: box.version, installed: box.installed }));
-  const result = found ? await attempt(null, found).catch((error) => (error.message === "NEEDS_CONTAINER" ? inside() : Promise.reject(error))) : await inside();
+  const result = kind === "man" ? await workMan(folder.generated, folder.edits) : found ? await attempt(null, found).catch((error) => (error.message === "NEEDS_CONTAINER" ? inside() : Promise.reject(error))) : await inside();
   const { spec } = merge(result.generated, result.edits, result.source);
   const kept: typeof folder.tests.tests = [];
   for (const test of folder.tests.tests) {

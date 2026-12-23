@@ -13,7 +13,7 @@ import { versionIn, type Built, type Command, type Generated, type Source, type 
 import { merge } from "./registry/merge";
 import { SPECS_REPO } from "./registry/origin";
 import { draft, read } from "./registry/readers";
-import { specsFile } from "./registry/store";
+import { forThisSystem, specsFile } from "./registry/store";
 import * as say from "./say";
 import { failuresOf } from "./specs-test";
 
@@ -158,7 +158,7 @@ function build(out: string, released: number): number {
 export async function issueUrl(tool: string): Promise<string> {
   const own = existsSync(join(userSpecsDir(), tool)) || existsSync(join(userSpecsDir(), `${tool}.js`));
   const file = specsFile();
-  const ours = file?.read(tool)[0];
+  const ours = forThisSystem(file?.read(tool) ?? [])[0];
   const lines = [
     `Tool: ${tool} ${versionIn((await execute([tool, ...(ours?.ask ?? ["--version"])], homedir(), VERSION_MS, false)).stdout) ?? "(version unknown)"}`,
     ours ? `Spec: ${ours.checked ? `checked for ${ours.checked}` : "converted from Fig's"}, released ${new Date(file!.released * 1000).toISOString().slice(0, 10)}` : "Spec: Fig's",

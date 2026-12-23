@@ -193,10 +193,20 @@ They have no arguments, aliases or choices in a form we can use for all tools, s
 
 We don't run `brew install`. A package is unpacked at the path it was built for, and its library paths are set. `without` in `source.json` leaves out a large package that the help doesn't need: `cargo` without `llvm` reads in 17 seconds instead of 4 minutes, but `cargo clippy` then can't start, so its options are an edit.
 
+### Commands of the system
+
+`ls`, `sed` and `ps` have other options on macOS than on Linux. Such a command has two folders, `ls` and `ls-linux`, and `os` in `source.json` says which system each is for. The engine uses the one for the system it runs on.
+
+- **macOS**: `"read": "man"` reads the manual page as text. The command never runs. `checked` is the macOS version, and `since` and `until` compare with it.
+- **Linux**: the GNU, util-linux or procps version, from the Linux package in Homebrew, read in a container. Ubuntu has its own rewrite of `ls` and others, with nearly the same options.
+
+Apple's `container` runs Linux only, so a macOS command can't run apart from the Mac.
+
 Some changes get past this:
 
 - A command's output changes but its options don't. CI can catch it for tools that need no account.
-- Homebrew and npm don't have the tool, or it doesn't run on Linux. We mark it as manual and flag it when the last check gets old. macOS tools are checked for each macOS release.
+- Homebrew and npm don't have the tool, or it doesn't run on Linux. We mark it as manual and flag it when the last check gets old.
+- A command comes with macOS. The daily run is on Linux, so `figxit specs update <command>` runs on a Mac after each macOS release.
 - The tool doesn't list an option. We depend on users to report it.
 
 ## Getting specs to users
@@ -227,6 +237,8 @@ Our format has no code, so a list that Fig makes with code has the value `fig`. 
 
 `engine/scripts/read-converted.ts <tools folder> <texts folder> <tool> brew|npm <package>` reads a converted tool in a container and updates its spec. Names, options and descriptions come from the tool. Live lists, choices and notes stay from the converted spec. When the help leaves out an old option or command, the script asks the tool about it, and drops it only if the tool refuses it or it is not listed anywhere. If less than half of the old names are there, the package is probably another tool with the same name, and nothing changes. The texts folder keeps every answer, so a second run needs no download.
 
+`man` in place of `brew` reads the macOS manual page. There, an old option that the page leaves out stays when the command's own file has its name. `FOLDER=ls-linux` writes the Linux spec of `ls` to its own folder.
+
 `engine/scripts/compare-fig.ts <tools folder>` asks the engine for the rows of both specs, for every command, option and argument, and prints what differs. In 572,000 rows, the ones lost were names that could never match, such as `–-watch` with a wrong dash, or were replaced by a better one: Fig had `--output-document=FILE` as the name of an option.
 
 `aws`, `az` and `gcloud` have `separate` in `source.json`, which keeps them out of the file everyone downloads.
@@ -246,7 +258,7 @@ Fig has 466 different functions that read a command's output. 346 of them only p
 
 Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run, the `figxit specs` commands, and the repository online with its signing key.
 
-1. Reading the current version of the converted tools that are left. They have no Homebrew or npm package for Linux, come with the system, or need a project, a plugin or an account to list their commands.
+1. Reading the current version of the converted tools that are left. They have no Homebrew or npm package for Linux, or need a project, a plugin or an account to list their commands.
 2. Replacing the `fig` values.
 3. Downloading `aws`, `az` and `gcloud` on their own.
 4. Removing Fig's specs.

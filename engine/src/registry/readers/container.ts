@@ -54,6 +54,8 @@ for keg in Cellar/*/*; do
   for part in bin lib share; do
     if [ -d "$keg/$part" ]; then cp -rsf "${PREFIX}/$keg/$part/." "$part/"; fi
   done
+  if [ -d "$keg/sbin" ]; then cp -rsf "${PREFIX}/$keg/sbin/." bin/; fi
+  if [ -d "$keg/libexec/gnubin" ]; then cp -rsf "${PREFIX}/$keg/libexec/gnubin/." bin/; fi
 done
 if [ -n "$package" ]; then SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt npm install --global --force --ignore-scripts --no-audit --no-fund --cache ${PREFIX}/.npm-cache --prefix ${PREFIX} "$package@latest" >&2; rm -rf ${PREFIX}/.npm-cache; fi
 `;

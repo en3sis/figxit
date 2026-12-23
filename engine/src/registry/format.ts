@@ -69,7 +69,8 @@ export interface Edits {
   add?: Record<string, Command>;
 }
 
-export type Reader = "cobra" | "clap" | "help" | "manual";
+export type Reader = "cobra" | "clap" | "help" | "man" | "manual";
+export type System = "macos" | "linux";
 
 export interface Source {
   version: { brew?: string; npm?: string; pypi?: string; crate?: string; github?: string };
@@ -85,6 +86,7 @@ export interface Source {
   skip?: string[];
   also?: string[];
   separate?: boolean;
+  os?: System;
 }
 
 export interface Case {
@@ -103,6 +105,7 @@ export interface Built extends Generated {
   values?: Record<string, Value>;
   ask?: string[];
   match?: string;
+  os?: System;
 }
 
 export interface Folder {

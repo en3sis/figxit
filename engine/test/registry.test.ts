@@ -9,6 +9,8 @@ import type { Command, Edits, Folder, Generated } from "../src/registry/format";
 import { merge } from "../src/registry/merge";
 import { readFrom } from "../src/registry/readers";
 import { manOptions, parseHelp } from "../src/registry/readers/help";
+import { parseMan } from "../src/registry/readers/man";
+import { forThisSystem } from "../src/registry/store";
 import { failuresOf } from "../src/specs-test";
 import { emit, locate, registerSpec } from "../src/specs";
 import { pinnedEnv } from "./env";
@@ -231,6 +233,16 @@ Options:
     ]);
   });
 
+  test("with several options on one line, and optional signs", () => {
+    const options = parseHelp("Tests:\n      -amin N -empty -name PATTERN\n\nOptions:\n  -n, --lines=[-]NUM  Print NUM lines\n", ["tool"]).options;
+    expect([...options]).toEqual([
+      ["-amin", { args: [{ name: "N" }] }],
+      ["-empty", {}],
+      ["-name", { args: [{ name: "PATTERN" }] }],
+      ["--lines, -n", { args: [{ name: "NUM" }], about: "Print NUM lines" }],
+    ]);
+  });
+
   test("lists an option once when every command repeats it", async () => {
     const pages: Record<string, string> = {
       "--help": "Commands:\n  add  Add one\n  list  List all\n\nOptions:\n  --debug  Show debugging output\n",
@@ -245,6 +257,39 @@ Options:
       commands: { add: { about: "Add one", options: { "--force": { about: "Replace it" } } }, list: { about: "List all" } },
     });
   });
+});
+
+describe("reading a macOS manual page", () => {
+  const under = (word: string) => [...word].map((letter) => `_\b${letter}`).join("");
+  const page = (...lines: string[]) => parseMan(["TOOL(1)", "", ...lines, ""].join("\n"));
+
+  test("takes options from the text and their values from the synopsis", () => {
+    const read = page("NAME", "     tool - do things", "", "SYNOPSIS", `     tool [-abv] [-o ${under("fmt")}] [${under("file")} ${under("...")}]`, "", "DESCRIPTION", "     -a      Show all.  Slow.", "", "     -b      Be brief.", "", "     -o      Set the format.", "", `     -s ${under("name")} ${under("value")}`, "             Set a value.", "", "EXAMPLES", "     -x      Not an option");
+    expect(read).toEqual({
+      about: "Do things",
+      args: [{ name: "file", optional: true, many: true }],
+      options: {
+        "-a": { about: "Show all" },
+        "-b": { about: "Be brief" },
+        "-o": { about: "Set the format", args: [{ name: "fmt" }] },
+        "-s": { about: "Set a value", args: [{ name: "name" }, { name: "value" }] },
+        "-v": {},
+      },
+    });
+  });
+
+  test("keeps the options of a subcommand with it", () => {
+    const read = page("SYNOPSIS", "     tool subcommand", "", "SUBCOMMANDS", "     Some subcommands need root.", "", `     ${under("start")} | ${under("stop")} [-k] ${under("job")}`, "             Start or stop a job.", "", "             -k      Kill it first.");
+    const job = { about: "Start or stop a job", args: [{ name: "job" }], options: { "-k": { about: "Kill it first" } } };
+    expect(read.commands).toEqual({ start: job, stop: job });
+    expect(read.options).toBeUndefined();
+  });
+});
+
+test("a command that differs between macOS and Linux has a spec for each", () => {
+  const specs = [{ name: "ls", os: "macos" as const }, { name: "ls", os: "linux" as const }, { name: "ls" }];
+  expect(forThisSystem(specs, "linux")).toEqual([specs[1]!, specs[2]!]);
+  expect(forThisSystem(specs, "macos")).toEqual([specs[0]!, specs[2]!]);
 });
 
 describe("getting specs", () => {

@@ -2,6 +2,7 @@ import { namesOf, versionIn, type Command, type Generated, type Option, type Sou
 import { checkFile } from "../check";
 import { inContainer, type Box } from "./container";
 import { commandFrom, manOptions, parseHelp, type Help } from "./help";
+import { manBox, parseMan } from "./man";
 
 type HelpCommand = Help["commands"] extends Map<string, infer Entry> ? Entry : never;
 
@@ -56,6 +57,14 @@ function liftRepeated(command: Command) {
       if (Object.keys(child.options).length === 0) delete child.options;
     }
   }
+}
+
+function checkedReading(tool: string, checked: string, command: Command): Generated {
+  if (!command.commands && !command.options) throw new Error(`nothing found in the help of ${tool}`);
+  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...command })) as Generated;
+  const wrong = checkFile("generated", generated);
+  if (wrong.length) throw new Error(wrong[0]);
+  return generated;
 }
 
 export async function readFrom(box: Box, tool: string, source: Source): Promise<Generated> {
@@ -148,15 +157,19 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
     (command.commands ??= {})[name] = { ...child.command, ...(entry.about ? { about: entry.about } : {}) };
   }
   liftRepeated(command);
-  if (!command.commands && !command.options) throw new Error(`nothing found in the help of ${tool}`);
-  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...command })) as Generated;
-  const wrong = checkFile("generated", generated);
-  if (wrong.length) throw new Error(wrong[0]);
-  return generated;
+  return checkedReading(tool, checked, command);
 }
 
-export function read(tool: string, source: Source): Promise<Generated> {
+export async function readMan(box: Box, tool: string, source: Source): Promise<Generated> {
+  if (!box.version) throw new Error("macOS manual pages are read only on a Mac");
+  const page = await box.page(source.man ?? tool);
+  if (!page) throw new Error(`this Mac has no manual page for ${source.man ?? tool}`);
+  return checkedReading(tool, box.version, parseMan(page));
+}
+
+export async function read(tool: string, source: Source): Promise<Generated> {
   if (source.read === "manual") throw new Error(`${tool} is written by hand`);
+  if (source.read === "man") return readMan(manBox(tool), tool, source);
   return inContainer(tool, source, (box) => readFrom(box, tool, source));
 }
 

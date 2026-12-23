@@ -80,6 +80,7 @@ export function merge(generated: Generated, edits: Edits, source?: Source): { sp
   if (edits.values) spec.values = edits.values;
   if (source?.ask) spec.ask = source.ask;
   if (source?.match) spec.match = source.match;
+  if (source?.os) spec.os = source.os;
 
   const known = new Set([...Object.keys(edits.values ?? {}), ...BUILT_IN_VALUES]);
   const used = new Set(everyCommand(spec).flatMap((node) => [node, ...Object.values(node.options ?? {})].flatMap((entry) => (entry.args ?? []).flatMap(valueNames))));

@@ -7,7 +7,7 @@
       "additionalProperties": false,
       "properties": {
         "name": { "type": "string", "pattern": "^[\\w@.+-]+$" },
-        "checked": { "type": "string", "pattern": "^\\d+(\\.\\d+)+[\\w.-]*$" },
+        "checked": { "type": "string", "pattern": "^\\d+(\\.\\d+)*[\\w.-]*$" },
         "about": { "$ref": "#/$defs/text" },
         "like": { "$ref": "#/$defs/package" },
         "wholeFlags": { "type": "boolean" },
@@ -42,7 +42,7 @@
             "github": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$" }
           }
         },
-        "read": { "enum": ["cobra", "clap", "help", "manual"] },
+        "read": { "enum": ["cobra", "clap", "help", "man", "manual"] },
         "install": { "type": "array", "items": { "$ref": "#/$defs/package" } },
         "without": { "type": "array", "items": { "$ref": "#/$defs/package" } },
         "ask": { "$ref": "#/$defs/words" },
@@ -53,7 +53,8 @@
         "man": { "type": "string", "pattern": "^[\\w.-]+(\\{command\\})?$" },
         "skip": { "$ref": "#/$defs/words" },
         "also": { "$ref": "#/$defs/words" },
-        "separate": { "type": "boolean" }
+        "separate": { "type": "boolean" },
+        "os": { "enum": ["macos", "linux"] }
       }
     },
     "tests": {
