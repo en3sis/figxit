@@ -7,7 +7,7 @@ import type { Spec } from "../specs";
 import { compile } from "./compile";
 import { publicKey, unpack, type SpecsFile } from "./file";
 import { versionIn, type Built } from "./format";
-import { downloadUrl, SIGNING_KEY } from "./origin";
+import { downloadUrl, SIGNING_KEY, SPECS_FILE } from "./origin";
 
 const DAY = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 60_000;
@@ -64,9 +64,9 @@ export function specsFile(): SpecsFile | null {
   return current;
 }
 
-export function specsDetail(): string {
+export function specsVersion(): string {
   const file = specsFile();
-  return file ? `${file.names.size} kept by Figxit, ${new Date(file.released * 1000).toISOString().slice(0, 10)}` : "";
+  return file ? `${SPECS_FILE} v${new Date(file.released * 1000).toISOString().slice(0, 10).replaceAll("-", ".")}` : "";
 }
 
 function readState(): State {

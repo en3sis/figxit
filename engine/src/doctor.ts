@@ -8,7 +8,8 @@ import { storeSummary } from "./history/command";
 import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, loginShell, MINIMUM, runnable, setupIn, SHELLS } from "./shells";
 import { readUserFolder } from "./registry/folder";
-import { specsDetail } from "./registry/store";
+import { specsVersion } from "./registry/store";
+import { specNames } from "./specs";
 import { version } from "../package.json";
 import { groupedRows, type State } from "./say";
 import { reachable, request } from "./socket";
@@ -140,12 +141,7 @@ function engineRow(running: boolean, stopped: boolean, shells: number): Check {
 export async function doctor(fromApp: boolean, json: boolean, afterSetup = false): Promise<number> {
   const root = installRoot();
   const specs = specsDir();
-  let specCount = 0;
-  if (specs) {
-    try {
-      specCount = (await import(join(specs, "index.js"))).default.length;
-    } catch {}
-  }
+  const tools = specs ? (await specNames()).length : 0;
   const running = await reachable(ENGINE_SOCK);
   const stopped = existsSync(join(dirname(ENGINE_SOCK), "stopped"));
   let shells = 0;
@@ -163,7 +159,7 @@ export async function doctor(fromApp: boolean, json: boolean, afterSetup = false
     [root !== null, "install", root ? tilde(root) : "not found", root ? undefined : "figxit update"],
     helperUp ? [true, "popup helper", "running"] : ui.ui === "ide" ? [false, "popup helper", "not running", "figxit start"] : [false, "popup helper", "off"],
     ...stateRows(),
-    [specCount > 0, "specs", specs ? [String(specCount), specsDetail()].filter(Boolean).join(" · ") : "not found", specs ? undefined : "figxit update"],
+    [tools > 0, "specs", tools ? [`${tools} tools`, specsVersion()].filter(Boolean).join(" · ") : "not found", tools ? undefined : "figxit update"],
     ...userFileRows(),
     historyRow(),
   ];

@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from "node:crypto";
+import { pack } from "../src/registry/file";
 import { poll } from "./wait";
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
@@ -540,6 +542,23 @@ test("doctor says which user spec it skips and why", () => {
       { level: "bad", name: "user specs", detail: `open/tool.js skipped: ${realpathSync(join(specs, "open"))} is writable by everyone` },
       { level: "ok", name: "user aliases", detail: join(work, "aliases") },
     ]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("status shows how many tools have specs, and the version of the downloaded ones", () => {
+  const work = mkdtempSync(join(tmpdir(), "figxit-doctor-"));
+  try {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const env = { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock"), FIGXIT_SPECS_KEY: publicKey.export({ format: "der", type: "spki" }).toString("base64") };
+    const specs = () => {
+      const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], { env, stdout: "pipe", stderr: "pipe" });
+      return JSON.parse(result.stdout.toString()).find((row: { name: string }) => row.name === "specs").detail;
+    };
+    expect(specs()).toMatch(/^\d+ tools$/);
+    writeFileSync(join(work, "specs"), pack(Date.UTC(2026, 0, 5) / 1000, { fxtool: { name: "fxtool", checked: "1.0.0" } }, privateKey));
+    expect(specs()).toMatch(/^\d+ tools · figxit-specs v2026\.01\.05$/);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
