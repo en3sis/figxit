@@ -7,6 +7,7 @@ import { checkFolder } from "../src/registry/check";
 import { compile } from "../src/registry/compile";
 import type { Command, Edits, Folder, Generated } from "../src/registry/format";
 import { merge } from "../src/registry/merge";
+import { readFrom } from "../src/registry/readers";
 import { manOptions, parseHelp } from "../src/registry/readers/help";
 import { failuresOf } from "../src/specs-test";
 import { emit, locate, registerSpec } from "../src/specs";
@@ -189,6 +190,60 @@ Options:
   test("of npm, where a one-line description has no full stop", () => {
     expect([...parseHelp("Options:\n  -e PATTERN, --regexp=PATTERN\n        A pattern to search for.\n", ["rg"]).options]).toEqual([["--regexp, -e", { args: [{ name: "PATTERN" }], about: "A pattern to search for" }]]);
     expect(parseHelp("Install a package\n\nUsage:\nnpm install [<package-spec> ...]\n\nOptions:\n[-S|--save|--no-save]\n", ["npm", "install"]).about).toBe("Install a package");
+  });
+
+  const listed = (text: string, path: string[]) => [...parseHelp(text, path).commands.values()].map((command) => [command.names.join("|"), command.about]);
+
+  test("with commands in groups, and wrapped descriptions", () => {
+    const text = "Usage: atuin <COMMAND>\n\n  search  Search the history\n\nAI:\n  threads  Read captured\n           threads\n\nOptions:\n  -h, --help  Print help\n";
+    expect(listed(text, ["atuin"])).toEqual([
+      ["search", "Search the history"],
+      ["threads", "Read captured threads"],
+    ]);
+  });
+
+  test("with commands that start at the edge, repeat the tool's name, or follow a dash", () => {
+    expect(listed("Commands:\nadd [<flags>] <profile>\n    Add credentials.\n\nlist\n    List profiles.\n", ["vault"])).toEqual([
+      ["add", "Add credentials"],
+      ["list", "List profiles"],
+    ]);
+    expect(listed("Commands:\n  tool generate <name>  Generate a component  [aliases: gen]\n  tool init             Set up\n", ["tool"])).toEqual([
+      ["generate|gen", "Generate a component"],
+      ["init", "Set up"],
+    ]);
+    expect(listed("Most used commands:\n  list - list packages\n  show - show a package\n", ["apt"])).toEqual([
+      ["list", "List packages"],
+      ["show", "Show a package"],
+    ]);
+  });
+
+  test("keeps prose out of the commands", () => {
+    const text = "Usage: rg [OPTIONS] PATTERN\n\nPATTERN:\n    A regular expression used for searching. To match\n    multiple\n    patterns, use the flag\n";
+    expect(listed(text, ["rg"])).toEqual([]);
+  });
+
+  test("with options split by a slash or a space, and yargs types", () => {
+    const options = parseHelp("Options:\n  -c/--connections NUM  Connections to use\n  -A --after [LINES]  Lines after\n  --mode  Mode to use  [string] [choices: \"dev\", \"prod\"]\n", ["tool"]).options;
+    expect([...options]).toEqual([
+      ["--connections, -c", { args: [{ name: "NUM" }], about: "Connections to use" }],
+      ["--after, -A", { args: [{ name: "LINES" }], about: "Lines after" }],
+      ["--mode", { args: [{ choices: ["dev", "prod"] }], about: "Mode to use" }],
+    ]);
+  });
+
+  test("lists an option once when every command repeats it", async () => {
+    const pages: Record<string, string> = {
+      "--help": "Commands:\n  add  Add one\n  list  List all\n\nOptions:\n  --debug  Show debugging output\n",
+      "add --help": "Options:\n  --debug  Show debugging output\n  --force  Replace it\n",
+      "list --help": "Options:\n  --debug  Show debugging output\n",
+    };
+    const box = { version: "1.0.0", ask: async (args: string[]) => pages[args.join(" ")] ?? "", page: async () => "", contains: async () => false };
+    expect(await readFrom(box, "tool", { version: { brew: "tool" }, read: "help" })).toEqual({
+      name: "tool",
+      checked: "1.0.0",
+      options: { "--debug": { about: "Show debugging output", inherited: true } },
+      commands: { add: { about: "Add one", options: { "--force": { about: "Replace it" } } }, list: { about: "List all" } },
+    });
   });
 });
 

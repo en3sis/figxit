@@ -3,7 +3,11 @@ import { checkFile } from "../check";
 import { inContainer, type Box } from "./container";
 import { commandFrom, manOptions, parseHelp, type Help } from "./help";
 
+type HelpCommand = Help["commands"] extends Map<string, infer Entry> ? Entry : never;
+
 const AT_ONCE = 8;
+const REPEATED = 0.8;
+const CHOICES = 3;
 const MAX_DEPTH = 5;
 const MAX_COMMANDS = 4000;
 const HELP_FLAG = { cobra: ["--help"], clap: ["-h"], help: ["--help"] };
@@ -38,10 +42,27 @@ function sharesName(options: Record<string, Option>, key: string): string | unde
   return Object.keys(options).find((other) => namesOf(other).some((name) => namesOf(key).includes(name)));
 }
 
+function liftRepeated(command: Command) {
+  const children = Object.entries(command.commands ?? {}).filter(([key]) => !namesOf(key).includes("help")).map(([, child]) => child);
+  for (const child of children) liftRepeated(child);
+  if (children.length < 2) return;
+  for (const [key, option] of Object.entries(command.options ?? {})) {
+    const repeating = children.filter((child) => child.options?.[key]?.about === option.about).length;
+    if (!option.about || repeating < Math.max(2, children.length * REPEATED)) continue;
+    option.inherited = true;
+    for (const child of children) {
+      if (child.options?.[key]?.about !== option.about) continue;
+      delete child.options[key];
+      if (Object.keys(child.options).length === 0) delete child.options;
+    }
+  }
+}
+
 export async function readFrom(box: Box, tool: string, source: Source): Promise<Generated> {
   const ask = limited(box.ask);
   const flag = source.help ?? HELP_FLAG[source.read as keyof typeof HELP_FLAG];
   const skip = new Set(source.skip ?? []);
+  const joined = new Map<string, HelpCommand>();
   let count = 0;
 
   const visit = async (path: string[], parentText: string): Promise<{ command: Command; help: Help; same: boolean }> => {
@@ -54,6 +75,10 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
         if (known) Object.assign(known, { names: [...new Set([...known.names, ...entry.names])], ...(entry.rare ? { rare: true } : {}) });
         else if (![...help.commands.values()].some((other) => other.names.includes(name))) help.commands.set(name, entry);
       }
+    }
+    if (source.read === "cobra") {
+      const guessed = [...help.commands].filter(([, entry]) => entry.fromUsage && !entry.choice);
+      if (guessed.length < CHOICES) for (const [name] of guessed) help.commands.delete(name);
     }
     if (source.read === "cobra" && help.commands.size) {
       for (const [name, about] of await cobraCommands(ask, path)) if (!help.commands.has(name)) help.commands.set(name, { names: [name], about });
@@ -73,13 +98,18 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
 
     const command = commandFrom(help);
     if (same) delete command.about;
-    const children = [...help.commands].filter(([name, entry]) => name !== path.at(-1) && (!same || entry.fromUsage));
+    for (const [name, entry] of help.commands) {
+      if (path.length === 0 || !name.startsWith(`${path.at(-1)}:`)) continue;
+      help.commands.delete(name);
+      joined.set(name, entry);
+    }
+    const children = [...help.commands].filter(([name, entry]) => name !== path.at(-1) && !name.endsWith(".") && (!same || entry.fromUsage));
     if (children.length && path.length < MAX_DEPTH && (count += children.length) < MAX_COMMANDS) {
       const seen = await Promise.all(
         children.map(async ([name, entry]) => {
           const bare = { command: {} as Command, help: null, same: false };
           const child = name === "help" || skip.has([...path, name].join(" ")) ? bare : await visit([...path, name], text);
-          const names = [...new Set([...entry.names, ...(child.help?.aliases ?? [])])].filter((alias) => /^[\w.+-]+$/.test(alias) && (alias === name || !help.commands.has(alias)));
+          const names = [...new Set([...entry.names, ...(child.help?.aliases ?? [])])].filter((alias) => /^[\w.:+-]+$/.test(alias) && (alias === name || !help.commands.has(alias)));
           return { key: names.join(", "), child, command: { ...child.command, ...(entry.about ?? child.command.about ? { about: entry.about ?? child.command.about } : {}), ...(entry.rare ? { rare: true } : {}) } };
         }),
       );
@@ -108,9 +138,16 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
   };
 
   if (source.setup) await ask(source.setup);
-  const checked = box.version ?? versionIn(await ask(source.ask ?? ["--version"]));
+  const checked = box.version ?? versionIn(await ask(source.ask ?? ["--version"])) ?? versionIn(box.installed ?? "");
   if (!checked) throw new Error(`${tool} does not print a version`);
-  const { command } = await visit([], "");
+  const { command, help } = await visit([], "");
+  const listed = new Set([...help.commands.values()].flatMap((entry) => entry.names));
+  for (const [name, entry] of joined) {
+    if (listed.has(name) || skip.has(name) || ++count > MAX_COMMANDS) continue;
+    const child = await visit([name], "");
+    (command.commands ??= {})[name] = { ...child.command, ...(entry.about ? { about: entry.about } : {}) };
+  }
+  liftRepeated(command);
   if (!command.commands && !command.options) throw new Error(`nothing found in the help of ${tool}`);
   const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...command })) as Generated;
   const wrong = checkFile("generated", generated);

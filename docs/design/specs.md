@@ -1,6 +1,6 @@
 # Specs
 
-The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved, and users get them from 1.0.0-preview.2 on. The other 714 tools are converted from Fig's collection and wait for a release of the engine that reads them. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
+The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved, and users get them from 1.0.0-preview.2 on. The other 714 tools are converted from Fig's collection, about 300 of them then read at their current version. They wait for a release of the engine that reads them. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
 
 A spec lists a tool's commands and options. Ours come from Fig's collection, which stopped updating in May 2025. We will keep our own collection and send changes to users without a Figxit release.
 
@@ -225,6 +225,8 @@ CI and the engine both check the first two.
 
 Our format has no code, so a list that Fig makes with code has the value `fig`. For those the engine takes the list, and only the list, from the Fig spec it ships. 251 tools have at least one. When none is left, Fig's specs go.
 
+`engine/scripts/read-converted.ts <tools folder> <texts folder> <tool> brew|npm <package>` reads a converted tool in a container and updates its spec. Names, options and descriptions come from the tool. Live lists, choices and notes stay from the converted spec. When the help leaves out an old option or command, the script asks the tool about it, and drops it only if the tool refuses it or it is not listed anywhere. If less than half of the old names are there, the package is probably another tool with the same name, and nothing changes. The texts folder keeps every answer, so a second run needs no download.
+
 `engine/scripts/compare-fig.ts <tools folder>` asks the engine for the rows of both specs, for every command, option and argument, and prints what differs. In 572,000 rows, the ones lost were names that could never match, such as `–-watch` with a wrong dash, or were replaced by a better one: Fig had `--output-document=FILE` as the name of an option.
 
 `aws`, `az` and `gcloud` have `separate` in `source.json`, which keeps them out of the file everyone downloads.
@@ -244,7 +246,7 @@ Fig has 466 different functions that read a command's output. 346 of them only p
 
 Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run, the `figxit specs` commands, and the repository online with its signing key.
 
-1. Reading the current version of each converted tool, the most used first.
+1. Reading the current version of the converted tools that are left. They have no Homebrew or npm package for Linux, come with the system, or need a project, a plugin or an account to list their commands.
 2. Replacing the `fig` values.
 3. Downloading `aws`, `az` and `gcloud` on their own.
 4. Removing Fig's specs.

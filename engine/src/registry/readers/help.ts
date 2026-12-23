@@ -4,14 +4,27 @@ export interface Help {
   about?: string;
   args: Arg[];
   aliases: string[];
-  commands: Map<string, { names: string[]; about?: string; rare?: boolean; fromUsage?: boolean }>;
+  commands: Map<string, { names: string[]; about?: string; rare?: boolean; fromUsage?: boolean; choice?: boolean }>;
   options: Map<string, Option>;
   inherited: Map<string, Option>;
 }
 
 const MAX_ABOUT = 140;
-const FLAG = /^(?:--\[no-\][\w-]+|--?[A-Za-z0-9?#@][\w-]*(?:\.[\w-]+)*)/;
-const COMMAND_LINE = /^\s{1,8}([a-z0-9][\w.+-]*)\*?((?:, [\w.+-]+)*)(?::\s+|\s{2,}|\s*$)(.*)$/i;
+const FLAG = /^(?:--\[no-?\][\w-]+|--?[A-Za-z0-9?#@][\w-]*(?:\.[\w-]+)*)/;
+const COMMAND_LINE = /^\s{1,20}([a-z0-9][\w.+-]*)\*?((?:, [\w.+-]+)*)(?::\s+|\s+-\s+|\s{2,}|\s*$)(.*)$/i;
+const SYNOPSIS = /^\s{1,8}([a-z0-9][\w.+-]*(?::[\w.+-]+)*)((?:[|,] ?[\w.:+-]+)*)(?: (?:[[<(]\S*|\S*[\])>]|\.{3}|\|))*(?:\s+-\s+|\s{2,}|\s*$)(.*)$/i;
+const HEADING = /^(?:[a-z ]*\b(?:commands|verbs)|examples?|notes?):$/i;
+const DESCRIBED = /^ {1,8}([a-z][\w.+-]*(?::[\w.+-]+)*)(?:(?:,? [\w[<(|.\])>-]\S*)*? {2,}(\S.*))?$/;
+const TAKES_COMMAND = /[<[{(](?:sub-?)?(?:command|verb)|\b(?:SUB)?COMMAND\b|(?:^|\s)command(?:\s|$)/;
+const UNLISTED = /usage|option|flag|arg|param|env|variable|example|alias|topic|learn|note|more|see |default|config|format|exit/i;
+const FLUSH = /^([a-z][\w-]*(?::[\w-]+)*)(?: (?:[[<(-][^\s:]*|[^\s:]*[\])>]|\.{3}|[A-Z_]+))*:?$/;
+const FLUSH_SECTION = /^(?:available )?(?:sub)?commands:?$/;
+const BRACES = /^\{([\w.:+-]+(?:,[\w.:+-]+)+)\}/;
+const MARK = /\s*\[(?:(?:aliases?|choices): [^\]]*|boolean|string|number|array|count|required|deprecated)\]/g;
+const TRAILING = /\s*(?:\(default[:=]? ?(?:""|\[\]|false|0)\)|[[(]\$[A-Z_][\w, $]*[\])]|\(accepts multiple inputs\))/g;
+const PROSE = /^(?:and|or|the|to|is|with)$/;
+const PLACE = /-(?:names?|ids?|paths?|directory|dir|keys?|files?|wf)$/;
+const WRAPPED = 10;
 const WORD_LIST = /^[a-z][\w-]*(?:, ?[\w-]+)*,?$/;
 const CHOICE = /^[\w.:+-]+$/;
 const LITERAL = /^[a-z][a-z0-9-]*$/;
@@ -23,6 +36,8 @@ const REPEATED = /^(list|strings|stringArray|stringSlice|stringToString|map)$/;
 
 export function brief(text: string): string | undefined {
   const flat = text
+    .replace(MARK, "")
+    .replace(TRAILING, "")
     .replace(/\s+/g, " ")
     .replace(/\s*\[possible values: [^\]]*\]/g, "")
     .replace(/\s+'[\w ]+': .*$/, "")
@@ -83,11 +98,21 @@ function scanOption(line: string): Scanned | null {
         option.args = [{ optional: true }];
       }
     }
-    const next = /^\s*[,|]\s*(?=-)/.exec(rest);
+    const next = /^\s*[,|/]\s*(?=-)/.exec(rest) ?? (names.some((name) => name.startsWith("--")) ? null : /^\s+(?=--[a-z[])/.exec(rest));
     if (!next) break;
     rest = rest.slice(next[0].length);
   }
+  if (/^\S*:$/.test(value) && !rest.trim() && line.trim().endsWith(`=${value}`)) {
+    if (!/^(?:true|false):$/.test(value)) option.args = [{}];
+    value = "";
+  }
   if (!names.length || (rest && !/^[\s\])]/.test(rest))) return null;
+  const kind = value ? undefined : /\[(string|number|array)\]/.exec(rest)?.[1];
+  if (kind) {
+    const choices = /\[choices: ([^\]]+)\]/.exec(rest)?.[1]?.split(/,\s*/).map((name) => name.replace(/"/g, ""));
+    option.args = [choices?.every((name) => CHOICE.test(name)) ? { choices } : {}];
+    if (kind === "array") option.repeat = true;
+  }
   if (value) {
     option.args = [{ ...argOf(value, rest), ...option.args?.[0] }];
     if (REPEATED.test(value)) option.repeat = true;
@@ -96,13 +121,14 @@ function scanOption(line: string): Scanned | null {
 }
 
 function addOption(options: Map<string, Option>, names: string[], option: Option) {
-  const [negated, plain] = [names.filter((name) => name.startsWith("--[no-]")), names.map((name) => name.replace("[no-]", ""))];
+  const [negated, plain] = [names.filter((name) => /^--\[no-?\]/.test(name)), names.map((name) => name.replace(/\[no-?\]/, ""))];
   const long = plain.filter((name) => name.startsWith("--"));
   const short = plain.filter((name) => !name.startsWith("--"));
-  const key = [...long, ...short].join(", ");
-  if (!options.has(key)) options.set(key, option);
+  for (const name of long) if (plain.length > 1 && Object.keys(options.get(name) ?? { known: true }).length === 0) options.delete(name);
+  const key = [...long, ...short].filter((name) => !hasName(options, [name])).join(", ");
+  if (key) options.set(key, option);
   for (const name of negated) {
-    const opposite = name.replace("[no-]", "no-");
+    const opposite = name.replace("[no-]", "no-").replace("[no]", "no");
     if (!options.has(opposite)) options.set(opposite, {});
   }
 }
@@ -146,8 +172,17 @@ function pieces(text: string): string[] {
   return [...out, current.trim()];
 }
 
+function isBundle(text: string): boolean {
+  const letters = [...(/^-([A-Za-z0-9]{4,})$/.exec(text)?.[1] ?? "")];
+  return letters.length > 0 && new Set(letters).size === letters.length && letters.every((letter, index) => index === 0 || letters[index - 1]!.toLowerCase() <= letter.toLowerCase());
+}
+
 function bracketOptions(group: string, options: Map<string, Option>) {
   const inner = unwrap(group).replace(/\[(--?[\w-]+ <[^>]+>) \.{3}\]$/, "").trim();
+  if (isBundle(inner)) {
+    for (const letter of inner.slice(1)) if (!hasName(options, [`-${letter}`])) addOption(options, [`-${letter}`], {});
+    return;
+  }
   if (!/^\(?-/.test(inner)) return;
   const repeat = /\.{3}\]?$/.test(unwrap(group));
   let pending: string[] = [];
@@ -230,6 +265,7 @@ function alternatives(group: string): string[] {
 
 function readUsage(lines: string[], path: string[], help: Help) {
   const bare: string[] = [];
+  const choices = new Set<string>();
   const bracketed: string[] = [];
   const candidates: Arg[][] = [];
   for (const line of lines) {
@@ -247,10 +283,12 @@ function readUsage(lines: string[], path: string[], help: Help) {
     }
     if (!fits) continue;
     const rest = parts.slice(at);
+    if (rest.some((part) => PROSE.test(part))) continue;
     const next = rest.find((part) => !/^[[(]\(?[-+]|^\[(options|flags)/i.test(part));
     if (next && LITERAL.test(next)) bare.push(next);
     else if (next && /^[[(]/.test(next)) {
       const words = alternatives(next);
+      if (next.startsWith("(")) for (const word of words) choices.add(word);
       (words.length > 1 || next.startsWith("(") ? bare : bracketed).push(...words);
       if (words.length && !next.startsWith("(")) rest.splice(rest.indexOf(next), 1);
     }
@@ -275,17 +313,24 @@ function readUsage(lines: string[], path: string[], help: Help) {
     candidates.push(args);
   }
   const names = bare.length ? [...bare, ...bracketed] : bracketed.length > 1 ? bracketed : [];
-  for (const name of names) if (!help.commands.has(name)) help.commands.set(name, { names: [name], fromUsage: true });
+  for (const name of names) if (!help.commands.has(name) && !PLACE.test(name)) help.commands.set(name, { names: [name], fromUsage: true, ...(choices.has(name) ? { choice: true } : {}) });
   if (help.args.length === 0) help.args = candidates.find((args) => args.length > 0) ?? [];
 }
 
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b\[[\d;]*m/g, "").replace(/.\x08/g, "").replace(/\t/g, "    ");
+  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ \.{4,} /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `([\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1");
+  const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
+  const loose: Help["commands"] = new Map();
+  const start = `${path.join(" ")} `;
+  const lines = clean.split("\n");
+  let listed = false;
   let section = "";
-  let last: { indent: number; add: (more: string) => void } | null = null;
-  for (const raw of clean.split("\n")) {
-    const line = raw.trimEnd();
+  let last: { indent: number; bare?: boolean; add: (more: string) => void } | null = null;
+  for (const [at, raw] of lines.entries()) {
+    const flush = raw.startsWith(start) && / {2,}\S/.test(raw) && !UNLISTED.test(section);
+    const listing = FLUSH_SECTION.test(section) && /^[a-z][\w-]* {2,}\S/.test(raw);
+    const line = (flush ? `  ${raw.slice(start.length)}` : listing ? `  ${raw}` : raw).trimEnd();
     if (!line) {
       last = null;
       if (section.startsWith("usage")) section = "";
@@ -293,16 +338,28 @@ export function parseHelp(text: string, path: string[]): Help {
     }
     const indent = line.length - line.trimStart().length;
     const body = line.trim();
-    if (indent === 0) {
+    if (indent === 0 && last && lines[at - 1]?.trim() && /^[a-z][^:]*$/.test(body) && !flush && !listing) {
+      last.add(body);
+      continue;
+    }
+    if (indent === 0 && FLUSH_SECTION.test(section) && FLUSH.test(body) && /^ {2,}\S/.test(lines[at + 1] ?? "")) {
+      const name = FLUSH.exec(body)![1]!;
+      const about = brief(lines.slice(at + 1, at + 3).find((next) => !/^\s*aliases:/.test(next)) ?? "");
+      help.commands.set(name, { names: [name], ...(about ? { about } : {}) });
       last = null;
+      continue;
+    }
+    if ((indent === 0 && !(/^--?[\w?]/.test(body) && / {2,}\S/.test(body))) || (indent <= 4 && HEADING.test(body))) {
+      last = null;
+      listed = false;
       section = body.toLowerCase();
       if (/^alias(es)?:\s*\S/.test(section)) help.aliases.push(...section.replace(/^alias(es)?:\s*/, "").split(/,\s*/));
       if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
       continue;
     }
     const options = /inherited|global (flags|options)/.test(section) && path.length > 1 ? help.inherited : help.options;
-    const scanned = body.startsWith("-") && !/^usage/.test(section) && !/examples?/.test(section) ? scanOption(body) : null;
-    if (scanned && (!last || indent < last.indent || indent <= 8)) {
+    const scanned = body.startsWith("-") && (!/^usage/.test(section) || / {2,}\S/.test(body)) && !/examples?/.test(section) ? scanOption(body) : null;
+    if (scanned && (!last || indent < last.indent || indent <= 8 || last.bare)) {
       const { names, option } = scanned;
       let about = scanned.rest;
       const keep = () => {
@@ -318,6 +375,7 @@ export function parseHelp(text: string, path: string[]): Help {
       addOption(options, names, option);
       last = {
         indent: indent + 1,
+        bare: !about,
         add: (more) => {
           about += ` ${more}`;
           keep();
@@ -327,6 +385,12 @@ export function parseHelp(text: string, path: string[]): Help {
     }
     if (last && indent >= last.indent) {
       last.add(body);
+      continue;
+    }
+    const braces = BRACES.exec(body)?.[1];
+    if (braces && !/^usage/.test(section)) {
+      for (const name of braces.split(",")) if (!help.commands.has(name)) help.commands.set(name, { names: [name] });
+      listed = true;
       continue;
     }
     if (/^arguments/.test(section)) {
@@ -346,24 +410,55 @@ export function parseHelp(text: string, path: string[]): Help {
       }
       continue;
     }
-    if (!/commands\b/.test(section) || /alias|external|topics|interfaces/.test(section)) continue;
+    if (!listed && ((!/^(?:.*\b(?:(?:sub)?commands|verbs)\b.*:|(?:\S+ ){0,4}(?:(?:sub)?commands|verbs)\b.{0,40})$|^command is one of/.test(section) && !/^topics$/.test(section)) || /alias|external|topics.|interfaces/.test(section))) {
+      last = null;
+      const found = UNLISTED.test(section) || body.startsWith("-") ? null : DESCRIBED.exec(line);
+      if (found && !loose.has(found[1]!)) {
+        const about = /^ +[\w.:+-]+(?: [[<(]\S*)* {2,}/.test(line) ? brief(found[2] ?? "") : undefined;
+        const entry: { names: string[]; about?: string } = { names: [found[1]!], ...(about ? { about } : {}) };
+        loose.set(found[1]!, entry);
+        let text = found[2] ?? "";
+        if (about) last = { indent: WRAPPED, add: (more) => void (entry.about = brief((text += ` ${more}`)) ?? about) };
+      }
+      continue;
+    }
     if (WORD_LIST.test(body) && (body.includes(",") || /^all commands/.test(section)) && !/\s{2,}/.test(body)) {
       for (const name of body.split(/,\s*/).filter(Boolean)) help.commands.set(name, { names: [name] });
       continue;
     }
-    const command = COMMAND_LINE.exec(line);
-    if (!command) continue;
+    const others = /^aliases: (.+)$/.exec(body)?.[1];
+    if (others) {
+      [...help.commands.values()].at(-1)?.names.push(...others.split(/,\s*/));
+      continue;
+    }
+    const command = /^(\s+[a-z][\w-]*) \((\w[\w-]*(?:, [\w-]+)*)\)$/.test(line) ? COMMAND_LINE.exec(line.replace(" (", ", ").replace(")", "")) : COMMAND_LINE.exec(line) ?? SYNOPSIS.exec(line.replace(own, "$1"));
+    if (!command || (listed && !help.commands.has(command[1]!))) continue;
     const aliased = /^alias(?: for)?:? "?([\w-]+)"?$/i.exec(command[3]!)?.[1];
     if (aliased) {
       help.commands.get(aliased)?.names.push(command[1]!);
       continue;
     }
     if (/^alias(?: for)?\b/i.test(command[3]!)) continue;
-    const about = brief(command[3]!);
-    help.commands.set(command[1]!, { names: [command[1]!, ...command[2]!.split(", ").filter(Boolean)], ...(about ? { about } : {}), ...(RARE.test(section) ? { rare: true } : {}) });
-    last = null;
+    const entry = { names: [command[1]!, ...command[2]!.split(/[|,]\s*/).filter(Boolean)], about: undefined as string | undefined, ...(RARE.test(section) ? { rare: true } : {}) };
+    let text = command[3]!;
+    const describe = () => {
+      const short = brief(text);
+      if (short) entry.about = short;
+      for (const name of /\[aliases?: ([^\]]+)\]/.exec(text)?.[1]?.split(/,\s*/) ?? []) if (!entry.names.includes(name)) entry.names.push(name);
+    };
+    describe();
+    if (entry.about || !help.commands.get(command[1]!)?.about) help.commands.set(command[1]!, entry);
+    last = {
+      indent: Math.max(indent + 1, WRAPPED),
+      add: (more) => {
+        text += ` ${more}`;
+        describe();
+      },
+    };
   }
-  readUsage(usageOf(clean), path, help);
+  const usage = usageOf(clean);
+  if (help.commands.size === 0 && loose.size > 1 && [...loose.values()].filter((command) => command.about).length * 2 >= loose.size && (usage.length === 0 || usage.some((line) => TAKES_COMMAND.test(line)))) for (const [name, command] of loose) help.commands.set(name, command);
+  readUsage(usage, path, help);
   for (const group of clean.matchAll(/^\[-.*(?:\n\[?-.*)*/gm)) for (const part of groups(group[0])) mergeBracket(part, help.options);
   return help;
 }
