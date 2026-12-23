@@ -45,7 +45,7 @@ Figxit does all three: the list opens as you type, it knows 700+ tools, and your
 
 ### Subcommands and options
 
-Figxit uses the open source Fig specs for 700+ tools. Type a command and a space for its subcommands, or a dash for its options.
+Figxit has specs for 700+ tools: its own for `gh`, `git`, `docker`, `npm` and `cargo`, and the open source Fig specs for the rest. Type a command and a space for its subcommands, or a dash for its options.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/git-dark.png">
@@ -254,10 +254,13 @@ Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/s
 
 Figxit runs on your computer. It stores the commands you run in `~/.local/state/figxit/history.db`, readable only by you, reads the files in the current folder, and sends neither anywhere.
 
-Figxit makes two kinds of network requests of its own:
+Figxit makes three kinds of network requests of its own:
 
-- The daily update check, which reads one file from the latest release on GitHub. Turn it off with `figxit config set updates off`.
+- The daily update check, which reads one file from the latest release on GitHub.
+- The daily specs download, one signed file from [figxit-specs](https://github.com/en3sis/figxit-specs) on GitHub. It is the same file for everyone, so it doesn't show which tools you use.
 - Extra completions from figxit.com, only the ones you download. When an update changes one you have, the engine downloads the new version.
+
+`figxit config set updates off` turns off the daily check and the daily specs download.
 
 To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings. A few specs look things up online on their own while you type:
 
@@ -291,7 +294,7 @@ You need [Bun](https://bun.sh), and on macOS the Xcode command line tools. `make
 
 ## Credits
 
-Completion specs from [withfig/autocomplete](https://github.com/withfig/autocomplete) (MIT). Tool icons from [Simple Icons](https://simpleicons.org) (CC0), and the logos belong to their owners.
+Completion specs from [figxit-specs](https://github.com/en3sis/figxit-specs) and [withfig/autocomplete](https://github.com/withfig/autocomplete) (both MIT). Tool icons from [Simple Icons](https://simpleicons.org) (CC0), and the logos belong to their owners.
 
 Figxit is not affiliated with Fig, Amazon, or Kiro.
 

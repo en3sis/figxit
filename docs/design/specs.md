@@ -1,6 +1,6 @@
 # Specs
 
-The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved. Users don't get our specs yet: that needs the repository online and the signing key in `engine/src/registry/origin.ts`. Until then the engine uses Fig's.
+The format, the readers, the signed file and the `figxit specs` commands are built. `gh`, `git`, `docker`, `npm` and `cargo` have moved, and users get them from 1.0.0-preview.2 on. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`. Other tools still use Fig's.
 
 A spec lists a tool's commands and options. Ours come from Fig's collection, which stopped updating in May 2025. We will keep our own collection and send changes to users without a Figxit release.
 
@@ -232,11 +232,10 @@ A tool has moved when its tests show the same rows as before, or we accept the d
 
 ## Order of work
 
-Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run and the `figxit specs` commands.
+Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run, the `figxit specs` commands, and the repository online with its signing key.
 
-1. Put the repository online, make the signing key, and turn our specs on.
-2. The script that converts Fig's other specs.
-3. Removing Fig's specs.
+1. The script that converts Fig's other specs.
+2. Removing Fig's specs.
 
 ## Decided while building
 

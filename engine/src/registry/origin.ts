@@ -1,5 +1,5 @@
 export const SPECS_REPO = "en3sis/figxit-specs";
-export const SIGNING_KEY = "";
+export const SIGNING_KEY = "MCowBQYDK2VwAyEAA5D25Xq+EIOMxj30+MA1d0JcuFobKE4wjZKYnsWBQso=";
 export const SPECS_FILE = "figxit-specs";
 
 export function downloadUrl(): string {

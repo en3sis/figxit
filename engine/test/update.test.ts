@@ -131,7 +131,7 @@ describe("update checks", () => {
   });
 
   test("update from a source checkout says to pull, and installs nothing", async () => {
-    const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "update"], { env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_SOCK: join(work, "e.sock") }, stdout: "pipe", stderr: "pipe" });
+    const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "update"], { env: { ...process.env, FIGXIT_BASE_URL: base, FIGXIT_SPECS_KEY: "", FIGXIT_SOCK: join(work, "e.sock") }, stdout: "pipe", stderr: "pipe" });
     expect(await new Response(run.stdout).text()).toBe("Figxit v99.0.0 is out. Run git pull\n");
     expect(await run.exited).toBe(0);
   });

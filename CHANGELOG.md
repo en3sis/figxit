@@ -21,6 +21,7 @@
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
+- `gh`, `git`, `docker`, `npm` and `cargo` complete the commands and options of their current versions. Figxit downloads new specs once a day, without a Figxit update. `updates = off` stops it.
 - `figxit specs new <tool>` drafts a completion spec from a tool's Homebrew or npm package, into `~/.config/figxit/specs`. A spec is four JSON files you can edit. `figxit specs test` runs its tests and `figxit specs update` reads the newest version. Both run the tool only in a Docker container without network or access to your files.
 - `figxit history` opens a screen with one row per command: runs, failures, time, last run and folder. Search it, delete a command, or never record it again.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
