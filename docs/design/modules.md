@@ -30,7 +30,7 @@ All imports follow the rules today. The files still have to move into a folder p
 | `specs`, `render`, `popup` | `core`, `rows` |
 | `completion` | `core`, `rows`, `specs`, `history` |
 | `daemon` | `core`, `rows`, `specs`, `history`, `completion`, `render`, `popup`, `updates` |
-| `cli` | `core`, `rows`, `specs`, `history`, `render`, `popup`, `updates` |
+| `cli` | `core`, `rows`, `specs`, `history`, `completion`, `render`, `popup`, `updates` |
 
 Type imports count too. Files in the same module can import each other, as `menu` and `setup` do.
 
@@ -42,7 +42,7 @@ Type imports count too. Files in the same module can import each other, as `menu
 |---|---|
 | `core` | `paths`, `libc`, `socket`, `protocol`, `keys`, `config`, `tokenize`, `repo` |
 | `rows` | `brands`, `verbs`, `row` |
-| `specs` | `specs`, `versioned`, `generators`, `extras`, `figxit/` |
+| `specs` | `specs`, `versioned`, `generators`, `extras`, `figxit/`, `registry/` |
 | `history` | `history/index`, `store`, `import`, `secrets` |
 | `completion` | `suggest`, `match`, `secret-args`, `sources`, `aliases` |
 | `render` | `inline`, `palette`, `logo`, `fonts`, `ui`, `themes/` |
@@ -50,7 +50,7 @@ Type imports count too. Files in the same module can import each other, as `menu
 | `updates` | `update` |
 | `daemon` | `daemon`, `notices`, `downloads`, `update-mark` |
 | `bridge` | `bridge` |
-| `cli` | `say`, `screen`, `prompt`, `menu`, `setup`, `shells`, `lifecycle`, `doctor`, `uninstall`, `migrate`, `changelog`, `config-command`, `update-command`, `history/command`, `history/browse` |
+| `cli` | `say`, `screen`, `prompt`, `menu`, `setup`, `shells`, `lifecycle`, `doctor`, `uninstall`, `migrate`, `changelog`, `config-command`, `update-command`, `specs-command`, `specs-test`, `history/command`, `history/browse` |
 
 JSON and theme files go with the file that reads them.
 

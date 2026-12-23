@@ -20,6 +20,7 @@
 - Installed commands show from their first letters, also ones you never ran. A short command typed in full, such as `ss`, stays first, so Enter runs it.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
+- `figxit specs new <tool>` drafts a completion spec from a tool's Homebrew or npm package, into `~/.config/figxit/specs`. A spec is four JSON files you can edit. `figxit specs test` runs its tests and `figxit specs update` reads the newest version. Both run the tool only in a Docker container without network or access to your files.
 - `figxit history` opens a screen with one row per command: runs, failures, time, last run and folder. Search it, delete a command, or never record it again.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
 - On Omarchy, `omarchy` and every `omarchy-*` command complete their subcommands, options and values, read from the Omarchy you have installed. Themes, fonts, packages and the like list what is there.

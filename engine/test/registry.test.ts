@@ -1,0 +1,372 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { apply } from "../src/registry/apply";
+import { checkFolder } from "../src/registry/check";
+import { compile } from "../src/registry/compile";
+import type { Command, Edits, Folder, Generated } from "../src/registry/format";
+import { merge } from "../src/registry/merge";
+import { manOptions, parseHelp } from "../src/registry/readers/help";
+import { failuresOf } from "../src/specs-test";
+import { pinnedEnv } from "./env";
+import { temp } from "./temp";
+
+const root = join(import.meta.dir, "..");
+const tool = (commands: Record<string, Command>, checked = "2.0.0"): Generated => ({ name: "tool", checked, commands });
+const folder = (generated: Generated, edits: Edits = {}): Folder => ({ generated, edits, source: { version: {}, read: "help" }, tests: { tests: [{ type: "tool " }] } });
+const problems = (edits: Edits) => checkFolder(folder(tool({ "push, p": { options: { "--force, -f": {} } } }), edits));
+const names = (spec: any) => (spec.subcommands ?? []).map((command: any) => command.name[0]);
+const failures = (edits: Edits, tests: Parameters<typeof failuresOf>[1], commands: Record<string, Command> = { open: { args: [{ name: "id" }] } }) =>
+  failuresOf(merge(tool(commands), edits).spec, tests);
+
+describe("checking a spec", () => {
+  test("accepts an edit that names a command by its alias", () => {
+    expect(problems({ edit: { p: { options: { "-f": { danger: true } } } } })).toEqual([]);
+  });
+
+  test("refuses an edit for a command or an option that is gone", () => {
+    expect(problems({ edit: { pull: { about: "Pull" } } })).toEqual(['edit "pull": there is no such command']);
+    expect(problems({ edit: { push: { options: { "--fast": {} } } } })).toEqual(['edit "push": there is no option --fast']);
+  });
+
+  test("refuses a field it does not know", () => {
+    expect(problems({ edit: { push: { script: "rm" } as Command } })[0]).toContain("unknown field script");
+  });
+
+  test("refuses to run shells, interpreters, paths and other programs", () => {
+    for (const program of ["sh", "bash", "python3", "/tmp/tool", "curl"]) {
+      const found = problems({ values: { ids: { run: [program, "x"] } }, edit: { push: { args: [{ values: "ids" }] } } });
+      expect(found.join()).toContain(`can't run ${program}`);
+    }
+    expect(problems({ values: { ids: { run: ["tool", "x"] } }, edit: { push: { args: [{ values: "ids" }] } } })).toEqual([]);
+  });
+
+  test("an edit cannot bring back a program the engine refuses at run time", async () => {
+    const { spec } = merge(tool({ open: {} }), { values: { ids: { run: ["sh", "-c", "echo x"] } }, edit: { open: { args: [{ values: "ids" }] } } });
+    expect((compile(spec) as any).subcommands[0].args[0].generators).toBeUndefined();
+  });
+});
+
+describe("versions of a tool", () => {
+  const spec = merge(tool({ build: {}, watch: { since: "2.0.0" }, legacy: { until: "2.0.0" } }), {}).spec;
+
+  test("an older tool does not list what came later", () => {
+    expect(names(compile(spec, "1.9.0"))).toEqual(["build", "legacy"]);
+  });
+
+  test("a newer tool does not list what was removed", () => {
+    expect(names(compile(spec, "2.0.0"))).toEqual(["build", "watch"]);
+  });
+
+  test("an unknown version hides only what was removed", () => {
+    expect(names(compile(spec))).toEqual(["build", "watch"]);
+  });
+
+  test("reading a new version marks what was added and what is gone", () => {
+    const old = tool({ build: { options: { "--fast": {} } }, legacy: {} }, "1.0.0");
+    const fresh = tool({ build: { options: { "--quick": {} } }, watch: {} }, "2.0.0");
+    expect(apply(old, fresh).commands).toEqual({
+      build: { options: { "--quick": { since: "2.0.0" }, "--fast": { until: "2.0.0" } } },
+      watch: { since: "2.0.0" },
+      legacy: { until: "2.0.0" },
+    });
+  });
+
+  test("reading the same version again fixes the spec without marks", () => {
+    expect(apply(tool({ biuld: {} }), tool({ build: {} })).commands).toEqual({ build: {} });
+  });
+
+  test("an older version than the checked one is refused", () => {
+    expect(() => apply(tool({ build: {} }, "2.0.0"), tool({ build: {} }, "1.0.0"))).toThrow("older");
+  });
+});
+
+describe("live values", () => {
+  const use = (ids: NonNullable<Edits["values"]>[string]): Edits => ({ values: { ids }, edit: { open: { args: [{ values: "ids" }] } } });
+
+  test("come from JSON", async () => {
+    const edits = use({ run: ["tool", "list"], from: "items[]", where: { kind: "open" }, each: { name: "id", about: "{title} by {by.name}" } });
+    const items = [{ id: 1, kind: "open", title: "One", by: { name: "ana" } }, { id: 2, kind: "closed" }];
+    expect(await failures(edits, [{ type: "tool open ", with: { ids: { items } }, show: ["1"], hide: ["2"] }])).toEqual([]);
+  });
+
+  test("come from the keys of a JSON object", async () => {
+    const edits = use({ read: "package.json", from: "scripts", each: { name: "key", about: "value" } });
+    expect(await failures(edits, [{ type: "tool open ", with: { ids: { scripts: { build: "tsc" } } }, show: ["build"] }])).toEqual([]);
+  });
+
+  test("come from lines, and lines that do not fit are left out", async () => {
+    const edits = use({ run: ["tool", "list"], line: "{name}: {about}" });
+    expect(await failures(edits, [{ type: "tool open ", with: { ids: "one: first\nno match\n" }, show: ["one"], hide: ["no match", "no"] }])).toEqual([]);
+  });
+
+  test("can depend on an option of the line", async () => {
+    const edits: Edits = {
+      values: { local: { run: ["tool", "a"], unless: "--global, -g" }, global: { run: ["tool", "b"], when: "--global, -g" } },
+      edit: { open: { args: [{ values: ["local", "global"] }] } },
+    };
+    const output = { local: "here\n", global: "everywhere\n" };
+    expect(
+      await failures(
+        edits,
+        [
+          { type: "tool open ", with: output, show: ["here"], hide: ["everywhere"] },
+          { type: "tool open -g ", with: output, show: ["everywhere"], hide: ["here"] },
+        ],
+        { open: { args: [{ name: "id" }], options: { "--global, -g": {} } } },
+      ),
+    ).toEqual([]);
+  });
+
+  test("a failed test names the row it misses", async () => {
+    expect(await failures({}, [{ type: "tool ", show: ["open", "close"] }])).toEqual(['"tool " does not show close']);
+  });
+});
+
+describe("reading help", () => {
+  test("of a Cobra tool", () => {
+    const help = parseHelp(
+      `Check out a pull request.
+
+USAGE
+  gh pr checkout [<number> | <url>] [flags]
+
+ALIASES
+  gh pr co
+
+FLAGS
+  -b, --branch string   Local branch name to use
+  -f, --force           Reset the local branch
+      --merge string    How to merge: {squash|rebase}
+
+INHERITED FLAGS
+  -R, --repo [HOST/]OWNER/REPO   Select another repository
+`,
+      ["gh", "pr", "checkout"],
+    );
+    expect(help.about).toBe("Check out a pull request");
+    expect(help.aliases).toEqual(["co"]);
+    expect(help.options.get("--branch, -b")).toEqual({ about: "Local branch name to use", args: [{}] });
+    expect(help.options.get("--force, -f")).toEqual({ about: "Reset the local branch" });
+    expect(help.options.get("--merge")?.args).toEqual([{ choices: ["squash", "rebase"] }]);
+    expect([...help.inherited.keys()]).toEqual(["--repo, -R"]);
+  });
+
+  test("of a clap tool", () => {
+    const help = parseHelp(
+      `Compile the current package
+
+Usage: cargo build [OPTIONS]
+
+Commands:
+  add     Add dependencies
+  config  Inspect settings
+
+Options:
+      --color <WHEN>          Coloring [possible values: auto, always, never]
+      --config <KEY=VALUE|PATH>  Override a setting
+  -v, --verbose...            Use verbose output
+`,
+      ["cargo", "build"],
+    );
+    expect([...help.commands.keys()]).toEqual(["add", "config"]);
+    expect(help.options.get("--color")).toEqual({ about: "Coloring", args: [{ choices: ["auto", "always", "never"] }] });
+    expect(help.options.get("--config")?.args?.[0]?.choices).toBeUndefined();
+    expect(help.options.get("--verbose, -v")?.repeat).toBe(true);
+  });
+
+  test("of Git, with its opposites and its manual", () => {
+    const help = parseHelp("usage: git add [<options>] [--] <pathspec>...\n\n    -n, --[no-]dry-run    dry run\n    --[no-]chmod (+|-)x   override the executable bit\n", ["git", "add"]);
+    expect(help.args).toEqual([{ name: "pathspec", many: true }]);
+    expect([...help.options.keys()]).toContain("--no-dry-run");
+    expect(help.options.get("--dry-run, -n")?.about).toBe("Dry run");
+    const page = ".PP\n\\-\\-cached\n.RS 4\nWork on the index\\&. More text\\&.\n.RE\n";
+    expect(manOptions(page).get("--cached")?.about).toBe("Work on the index");
+  });
+
+  test("of npm, where a one-line description has no full stop", () => {
+    expect([...parseHelp("Options:\n  -e PATTERN, --regexp=PATTERN\n        A pattern to search for.\n", ["rg"]).options]).toEqual([["--regexp, -e", { args: [{ name: "PATTERN" }], about: "A pattern to search for" }]]);
+    expect(parseHelp("Install a package\n\nUsage:\nnpm install [<package-spec> ...]\n\nOptions:\n[-S|--save|--no-save]\n", ["npm", "install"]).about).toBe("Install a package");
+  });
+});
+
+describe("getting specs", () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-registry-")));
+  let result: Record<string, any> = {};
+
+  beforeAll(async () => {
+    mkdirSync(join(work, "state"));
+    const fake = join(work, "bin/gadget");
+    mkdirSync(join(work, "bin"));
+    writeFileSync(fake, '#!/bin/sh\necho "gadget 1.0.0"\n');
+    chmodSync(fake, 0o755);
+    writeFileSync(
+      join(work, "run.ts"),
+      `
+import { generateKeyPairSync } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { pack } from "${root}/src/registry/file";
+import { refreshSpecs, specsFile } from "${root}/src/registry/store";
+import { loadSpec } from "${root}/src/specs";
+const mine = generateKeyPairSync("ed25519");
+const other = generateKeyPairSync("ed25519");
+process.env.FIGXIT_SPECS_KEY = mine.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+const file = (released: number, command: string, key = mine.privateKey) =>
+  pack(released, { gadget: { name: "gadget", checked: "1.0.0", commands: { [command]: {}, later: { since: "1.5.0" } } } }, key);
+let served = file(100, "first");
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(served) });
+const url = "http://127.0.0.1:" + server.port;
+const names = async () => ((await loadSpec("gadget"))?.subcommands ?? []).map((command: any) => command.name[0]);
+const out: Record<string, unknown> = { before: await names() };
+const step = async (name: string, data: Uint8Array) => {
+  served = data;
+  const { error } = await refreshSpecs(true, Date.now(), url);
+  out[name] = { error, names: (await names()).filter((name: string) => name !== "later") };
+};
+await step("first", served);
+out.fig = ((await loadSpec("make"))?.name ?? "") + ":" + specsFile()!.names.has("make");
+await step("changed", file(200, "second"));
+await step("forged", file(300, "forged", other.privateKey));
+await step("truncated", file(300, "short").slice(0, -20));
+await step("older", file(150, "older"));
+server.stop(true);
+await step("offline", file(300, "third"));
+for (let i = 0; i < 60 && (await names()).includes("later"); i++) await Bun.sleep(50);
+out.old = await names();
+const own = process.env.FIGXIT_USER_SPECS + "/gadget";
+mkdirSync(own, { recursive: true, mode: 0o755 });
+writeFileSync(own + "/generated.json", JSON.stringify({ name: "gadget", checked: "1.0.0", commands: { own: {} } }), { mode: 0o644 });
+out.own = await names();
+console.log(JSON.stringify(out));
+`,
+    );
+    const env = { ...pinnedEnv(work), PATH: `${join(work, "bin")}:${process.env.PATH}`, SHELL: "/bin/sh", FIGXIT_SOCK: join(work, "state/engine.sock") };
+    const run = Bun.spawn([process.execPath, join(work, "run.ts")], { env, stdout: "pipe" });
+    result = JSON.parse(await new Response(run.stdout).text());
+  });
+
+  afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+  test("a new file is used without a restart", () => {
+    expect(result.before).toEqual([]);
+    expect(result.first).toEqual({ names: ["first"] });
+    expect(result.changed).toEqual({ names: ["second"] });
+  });
+
+  test("a wrong signature, a cut file, an older file and no network keep the specs in use", () => {
+    expect(result.forged).toEqual({ error: "the signature is wrong", names: ["second"] });
+    expect(result.truncated).toEqual({ error: "the signature is wrong", names: ["second"] });
+    expect(result.older).toEqual({ error: "the file is older than the one in use", names: ["second"] });
+    expect(result.offline.names).toEqual(["second"]);
+    expect(result.offline.error).toBeString();
+  });
+
+  test("the installed version decides what is listed", () => {
+    expect(result.old).toEqual(["second"]);
+  });
+
+  test("your own spec comes first, and a tool without ours keeps Fig's", () => {
+    expect(result.own).toEqual(["own"]);
+    expect(result.fig).toBe("make:false");
+  });
+});
+
+describe("figxit specs", () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-specs-command-")));
+  const bin = join(work, "bin");
+  const log = join(work, "docker.log");
+  const script = (path: string, text: string) => {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(path, `#!/bin/sh\n${text}`);
+    chmodSync(path, 0o755);
+  };
+  const publish = (version: string, commands: string) => {
+    script(join(work, "inside"), `case "$*" in\n  --version) echo "gadget ${version}" ;;\n  *) printf 'A gadget.\\n\\nCommands:\\n${commands}' ;;\nesac\n`);
+    script(join(bin, "docker"), `echo "$*" >>"${log}"
+case "$1 $2" in
+  "info "*) echo linux/aarch64 ;;
+  "volume create") echo vol ;;
+  "run --detach") echo box ;;
+  "run --interactive") cat >/dev/null ;;
+  "exec box") shift 6; if [ "$1" = gadget ]; then shift; exec "${join(work, "inside")}" "$@"; fi; exit 1 ;;
+esac
+`);
+  };
+  writeFileSync(
+    join(work, "homebrew.ts"),
+    `const url = "https://ghcr.io/v2/homebrew/core/gadget/blobs/sha256:${"a".repeat(64)}";
+globalThis.fetch = (async (from: string) => from.endsWith("/gadget.json") ? Response.json({ bottle: { stable: { files: { arm64_linux: { url, sha256: "${"a".repeat(64)}" } } } } }) : new Response("", { status: 404 })) as unknown as typeof fetch;
+`,
+  );
+  script(join(bin, "gadget"), `echo "gadget 1.1.0"; echo "$*" >>"${join(work, "host.log")}"\n`);
+  const figxit = async (...args: string[]) => {
+    const env = { ...pinnedEnv(work), PATH: `${bin}:/usr/bin:/bin`, FIGXIT_SOCK: join(work, "engine.sock") };
+    const run = Bun.spawn([process.execPath, "--preload", join(work, "homebrew.ts"), join(root, "src/main.ts"), "specs", ...args], { cwd: work, env, stdout: "pipe", stderr: "pipe" });
+    const [out, error] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
+    return { code: await run.exited, text: out + error };
+  };
+  const drafted = () => JSON.parse(readFileSync(join(work, "user-specs/gadget/generated.json"), "utf8")) as Generated;
+
+  afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+  test("drafts a spec, tests it, and reads the tool again after an update", async () => {
+    publish("1.0.0", "  build  Build it\\n  clean  Clean up\\n");
+    expect((await figxit("new", "gadget")).code).toBe(0);
+    expect(Object.keys(drafted().commands!)).toEqual(["build", "clean"]);
+    expect(statSync(join(work, "user-specs/gadget/generated.json")).mode & 0o022).toBe(0);
+    expect(statSync(join(work, "user-specs/gadget")).mode & 0o022).toBe(0);
+    expect((await figxit("test", "gadget")).text).toContain("gadget: 1 test passed");
+    publish("1.1.0", "  build  Build it\\n  watch  Build on changes\\n");
+    expect((await figxit("update", "gadget")).text).toContain("gadget 1.0.0 to 1.1.0: 1 added, 1 removed");
+    expect(drafted().commands).toMatchObject({ watch: { since: "1.1.0" }, clean: { until: "1.1.0" } });
+  });
+
+  test("a tool is downloaded and run only in a container that has no network, no rights and none of your files", () => {
+    const runs = readFileSync(log, "utf8").split("\n").filter((line) => line.startsWith("run "));
+    expect(runs.length).toBe(4);
+    for (const line of runs) {
+      for (const limit of ["--user 1001:1001", "--cap-drop ALL", "--security-opt no-new-privileges", "--read-only", "--memory ", "--cpus ", "--pids-limit "]) expect(line).toContain(limit);
+      expect(line).not.toMatch(/ -v |--volume|type=bind|docker\.sock|--privileged/);
+      expect(line).not.toContain(work);
+      if (line.startsWith("run --detach")) expect(line).toContain("--network none");
+    }
+    expect(existsSync(join(work, "host.log"))).toBe(false);
+  });
+
+  test("without a container nothing is read, and the message says to start Docker", async () => {
+    script(join(bin, "docker"), "exit 1\n");
+    const { code, text } = await figxit("update", "gadget");
+    expect(code).toBe(1);
+    expect(text).toContain("Start Docker");
+    expect(existsSync(join(work, "host.log"))).toBe(false);
+  });
+
+  test("a package Homebrew does not have is reported", async () => {
+    publish("1.0.0", "  build  Build it\\n");
+    const { code, text } = await figxit("new", "widget");
+    expect(code).toBe(1);
+    expect(text).toContain("Homebrew has no formula widget");
+  });
+
+  test("a failing test says which line and which row, and exits 1", async () => {
+    cpSync(join(work, "user-specs/gadget"), join(work, "user-specs/broken"), { recursive: true });
+    writeFileSync(join(work, "user-specs/broken/tests.json"), JSON.stringify({ tests: [{ type: "gadget ", show: ["deploy"] }] }));
+    const { code, text } = await figxit("test", "broken");
+    expect(code).toBe(1);
+    expect(text).toContain('"gadget " does not show deploy');
+  });
+
+  test("a report has the version of the tool and nothing about you", async () => {
+    const { text } = await figxit("report", "gadget");
+    const body = new URL(text.trim()).searchParams.get("body")!;
+    expect(body).toContain("gadget 1.1.0");
+    expect(body).not.toContain(work);
+  });
+
+  test("a wrong command is a usage error", async () => {
+    expect((await figxit("frobnicate")).code).toBe(2);
+    expect((await figxit("new")).code).toBe(2);
+    expect((await figxit("new", "../x")).code).toBe(2);
+  });
+});

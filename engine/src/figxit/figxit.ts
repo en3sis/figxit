@@ -101,6 +101,17 @@ export const figxit: Spec = {
       options: [{ name: "--json", description: "Print JSON" }],
     },
     {
+      name: "specs",
+      description: "Add, test and update the spec of a tool",
+      subcommands: [
+        { name: "new", description: "Draft a spec from a tool's package", args: { name: "tool" }, options: [{ name: "--brew", description: "Homebrew formula of the tool", args: { name: "formula" } }, { name: "--npm", description: "npm package of the tool", args: { name: "package" } }] },
+        { name: "test", description: "Run the tests of a spec", args: { name: "tool", isOptional: true, isVariadic: true } },
+        { name: "update", description: "Read the tool again", args: { name: "tool" } },
+        { name: "report", description: "Report a wrong or old spec on GitHub", args: { name: "tool" } },
+        { name: "check", description: "Check the files of a spec", args: { name: "tool", isOptional: true, isVariadic: true } },
+      ],
+    },
+    {
       name: "init",
       description: "Print the shell init lines",
       args: { name: "shell", isOptional: true, strict: true, suggestions: ["zsh", "bash", "fish"] },

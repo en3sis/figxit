@@ -17,6 +17,7 @@ Commands:
   status      Show what is running
   history     Browse the commands you ran
   extras      Add extra completions
+  specs       Add, test and update the spec of a tool
   update      Update Figxit
   changelog   Show what changed
   start       Start the engine
@@ -101,6 +102,8 @@ switch (command) {
     process.exit(await stop());
   case "extras":
     process.exit(await extrasCommand(process.argv.slice(3)));
+  case "specs":
+    process.exit(await (await import("./specs-command")).specsCommand(process.argv.slice(3)));
   case "update":
     process.exit(await (await import("./update-command")).update(process.argv.slice(3)));
   case "changelog":
