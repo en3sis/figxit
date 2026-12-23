@@ -8,6 +8,7 @@ import { readFrom, readMan } from "../src/registry/readers";
 import { inContainer, type Box } from "../src/registry/readers/container";
 import { manBox, placeholders } from "../src/registry/readers/man";
 import { failuresOf } from "../src/specs-test";
+import { tidy } from "../src/registry/readers/tidy";
 import { updateFlagCommands } from "./flag-commands";
 
 const [target, texts, tool, kind, name, sure] = process.argv.slice(2);
@@ -19,6 +20,7 @@ if (!target || !texts || !tool || !kind || !name) {
 const needs = process.env.NEEDS?.split(" ") ?? [];
 const RECOGNIZED = 0.5;
 const IN_PROGRAM = 4;
+const MAX_REFUSAL = 160;
 const REFUSED = /unknown|unrecogni[sz]ed|invalid|no such|not a |not found|unexpected|does not exist|isn't a|no help/i;
 const UNKNOWN = /unknown|unrecogni[sz]ed|unexpected (?:argument|option|flag)|(?:could not find|no|does not have) an? (?:option|flag)|no option named|not defined|no such (?:option|flag)|(?:invalid|illegal|bad|unsupported|undefined) (?:option|flag|argument:? -)|not a (?:valid|recogni[sz]ed) (?:option|flag|argument)|not expected|nonexistent/i;
 const MISSING = "--no-such-option-here";
@@ -93,6 +95,7 @@ function namedBy(old: string, fresh: string, taken: (name: string) => boolean): 
 }
 
 const lost: string[] = [];
+const unlisted = new Set<string>();
 const everywhere = new Set<string>();
 
 async function combine(old: Command, fresh: Command, path: string[], box: Box, source: Source, extra: Record<string, Command>): Promise<Command> {
@@ -143,7 +146,8 @@ async function combine(old: Command, fresh: Command, path: string[], box: Box, s
     if (done.has(key) || !key) continue;
     const word = namesOf(key)[0]!;
     const answer = /[\s-]/.test(word[0]!) || word.includes(" ") ? "" : await box.ask([...path, word, ...flag]).catch(() => "");
-    const exists = answer.trim() !== "" && answer.trim() !== text.trim() && !REFUSED.test(answer.split("\n").slice(0, 3).join("\n"));
+    const exists = answer.trim() !== "" && answer.trim() !== text.trim() && !answer.split("\n").slice(0, 3).some((line) => line.length < MAX_REFUSAL && REFUSED.test(line));
+    if (exists && source.read !== "man") unlisted.add([...path, word].join(" "));
     if (namesOf(key).some((other) => words.has(other)) || exists || (await inProgram(word)) || (source.read === "man" && sure === "keep")) (kept.commands ??= {})[key] = command;
     else lost.push(`${[tool, ...path].join(" ")} ${key}`);
   }
@@ -186,7 +190,11 @@ async function work(box: Box, old: Generated, edits: Edits) {
     }
   }
   if (!best) throw new Error(problem);
-  return settle(box, old, edits, best.source, best.generated);
+  const first = await settle(box, old, edits, best.source, best.generated);
+  if (unlisted.size === 0) return first;
+  const source = { ...best.source, also: [...unlisted] };
+  lost.length = 0;
+  return settle(box, old, edits, source, await readFrom(box, tool!, source));
 }
 
 async function settle(box: Box, old: Generated, edits: Edits, source: Source, read: Generated) {
@@ -196,7 +204,7 @@ async function settle(box: Box, old: Generated, edits: Edits, source: Source, re
   for (const word of every(read)) if (word.split(" ").at(-1)!.startsWith("-")) everywhere.add(word.split(" ").at(-1)!);
   const { name: _name, checked, ...fresh } = read;
   const { name: _old, ...before } = old;
-  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...(await combine(before, fresh, [], box, source, extra)) })) as Generated;
+  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...tidy(await combine(before, fresh, [], box, source, extra)) })) as Generated;
   return { source, generated, edits: updateFlagCommands(generated, fitting(generated, { ...edits, add: { ...edits.add, ...extra } })), share };
 }
 

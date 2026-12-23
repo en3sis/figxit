@@ -138,6 +138,7 @@ Two tools can share a name: `atlas` is a MongoDB tool and also a database schema
 - `figxit specs test <tool>` runs its tests.
 - `figxit specs update <tool>` reads the newest version of the package again.
 - `figxit specs check` checks the files.
+- `figxit specs audit` goes through every spec and finds names listed twice, broken names and texts, commands that repeat their parent, and two specs for one command. It also lists commands with nothing in them beside commands that have options, for you to look at.
 - `figxit specs report <tool>` opens a GitHub issue with the versions filled in. You see it before you send it.
 
 They work on `./tools` in a checkout of the specs repository, or else on `~/.config/figxit/specs`. A test holds the output of the commands it needs, so testing runs nothing. `new` and `update` need Docker, as described in [Reading a tool safely](#reading-a-tool-safely).

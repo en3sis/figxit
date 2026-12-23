@@ -3,10 +3,11 @@ import { checkFile } from "../check";
 import { inContainer, type Box } from "./container";
 import { commandFrom, manOptions, parseHelp, type Help } from "./help";
 import { manBox, parseMan } from "./man";
+import { tidy } from "./tidy";
 
 type HelpCommand = Help["commands"] extends Map<string, infer Entry> ? Entry : never;
 
-const AT_ONCE = 8;
+const AT_ONCE = 4;
 const REPEATED = 0.8;
 const CHOICES = 3;
 const MAX_DEPTH = 5;
@@ -61,7 +62,7 @@ function liftRepeated(command: Command) {
 
 function checkedReading(tool: string, checked: string, command: Command): Generated {
   if (!command.commands && !command.options) throw new Error(`nothing found in the help of ${tool}`);
-  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...command })) as Generated;
+  const generated = JSON.parse(JSON.stringify({ name: tool, checked, ...tidy(command) })) as Generated;
   const wrong = checkFile("generated", generated);
   if (wrong.length) throw new Error(wrong[0]);
   return generated;

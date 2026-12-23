@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { apply } from "../src/registry/apply";
+import { audit, sharedNames } from "../src/registry/audit";
 import { checkFolder } from "../src/registry/check";
 import { compile } from "../src/registry/compile";
 import type { Command, Edits, Folder, Generated } from "../src/registry/format";
@@ -23,6 +24,39 @@ const problems = (edits: Edits) => checkFolder(folder(tool({ "push, p": { option
 const names = (spec: any) => (spec.subcommands ?? []).map((command: any) => command.name[0]);
 const failures = (edits: Edits, tests: Parameters<typeof failuresOf>[1], commands: Record<string, Command> = { open: { args: [{ name: "id" }] } }) =>
   failuresOf(merge(tool(commands), edits).spec, tests);
+
+describe("the audit of a spec", () => {
+  const found = (generated: Partial<Generated>) => audit(folder({ name: "tool", checked: "2.0.0", ...generated })).map(({ kind, at }) => `${at}: ${kind}`);
+
+  test("finds a name listed twice, as an option, a command or a value", () => {
+    expect(found({ options: { "--force, -f": {}, "-f, --file": {} } })).toEqual(["tool: listed twice"]);
+    expect(found({ commands: { "get, g": {}, "group, g": {} } })).toEqual(["tool: listed twice"]);
+    expect(found({ options: { "--color": { args: [{ choices: ["auto", "never", "auto"] }] } } })).toEqual(["tool --color: listed twice"]);
+  });
+
+  test("finds broken names and texts", () => {
+    expect(found({ commands: { "queries.": {} } })).toEqual(["tool: odd name"]);
+    expect(found({ options: { "---stats": {} } })).toEqual(["tool: odd name"]);
+    expect(found({ options: { "--port": { about: "] server port", args: [{ name: "PORT[:PORT2" }] } } })).toEqual(["tool --port: odd value", "tool --port: odd text"]);
+  });
+
+  test("finds a command that repeats its parent, but not help", () => {
+    const four = { a: {}, b: {}, c: {}, d: {} };
+    expect(found({ commands: { ...four, help: { commands: { ...four, help: {} } } } })).toEqual([]);
+    expect(found({ commands: { a: { commands: { a: {}, b: {}, c: {}, d: {} } }, b: {}, c: {}, d: {} } })).toEqual(["tool a: copy of its parent"]);
+  });
+
+  test("finds commands with nothing in them beside commands that have options", () => {
+    const full = { options: { "--all": {} } };
+    expect(found({ commands: { a: full, b: full, c: full, d: full, db: {} } })).toEqual(["tool: empty command"]);
+  });
+
+  test("finds two specs of a command for one system", () => {
+    const built = { name: "ls", checked: "1.0" };
+    expect(sharedNames({ ls: { ...built, os: "macos" }, "ls-linux": { ...built, os: "linux" } })).toEqual([]);
+    expect(sharedNames({ ls: built, "ls-linux": { ...built, os: "linux" } }).map(({ at }) => at)).toEqual(["ls"]);
+  });
+});
 
 describe("checking a spec", () => {
   test("accepts an edit that names a command by its alias", () => {
@@ -295,6 +329,22 @@ test("a name that is both a command and an option is listed once", () => {
   const { spec } = merge({ name: "tool", options: { "--build, -b": {}, "--fast": {} } }, { add: { ".": { commands: { "--build": { options: { "--target": {} } } } } } });
   expect(Object.keys(spec.options!)).toEqual(["-b", "--fast"]);
   expect(Object.keys(spec.commands!)).toEqual(["--build"]);
+});
+
+test("reads values with brackets inside brackets", () => {
+  const { options } = parseHelp(["Options:", "  --port=PORT[:PORT2]   Server port", "  -R, --repo [HOST/]OWNER/REPO   Repository", "  -D <macro>=<value>   Define a macro", "  --stat[=<width>[,<count>]]   Show a summary", "  --service --serviceId [NAME]   Service to use"].join("\n"), ["tool"]);
+  expect([...options].map(([key, option]) => [key, option.args?.[0]?.name, option.about])).toEqual([
+    ["--port", "PORT[:PORT2]", "Server port"],
+    ["--repo, -R", "[HOST/]OWNER/REPO", "Repository"],
+    ["-D", "macro=value", "Define a macro"],
+    ["--stat", "width[,count]", "Show a summary"],
+    ["--service, --serviceId", "NAME", "Service to use"],
+  ]);
+});
+
+test("reads a command whose name fills its column", () => {
+  const { commands } = parseHelp(["Commands:", "  db                   Manage databases", "  network-restrictions Manage restrictions"].join("\n"), ["tool"]);
+  expect([...commands].map(([name, { about }]) => [name, about])).toEqual([["db", "Manage databases"], ["network-restrictions", "Manage restrictions"]]);
 });
 
 test("a command that differs between macOS and Linux has a spec for each", () => {

@@ -6,6 +6,7 @@ import { version } from "../package.json";
 import { execute } from "./generators";
 import { SPEC_NAME, tilde, userSpecsDir } from "./paths";
 import { apply } from "./registry/apply";
+import { audit, isNote, sharedNames, type Finding } from "./registry/audit";
 import { checkFile, checkFolder } from "./registry/check";
 import { pack } from "./registry/file";
 import { readFolder, readJson } from "./registry/folder";
@@ -25,6 +26,7 @@ Commands:
   update <tool>    Read the tool again
   report <tool>    Report a wrong or old spec on GitHub
   check [tool…]    Check the files of a spec
+  audit [tool…]    Look for names listed twice, broken names and texts
 
 For the specs repository:
   read <tool>      Print what the tool lists
@@ -138,6 +140,26 @@ async function check(names: string[], run: boolean): Promise<number> {
   return failed ? 1 : 0;
 }
 
+function auditAll(names: string[]): number {
+  const home = specsHome();
+  const all = names.length ? names : foldersIn(home);
+  if (all.length === 0) throw new Error(`no specs in ${shown(home)}. Run figxit specs new <tool>`);
+  const specs: Record<string, Built> = {};
+  const found: Finding[] = [];
+  for (const name of all) {
+    const folder = readFolder(join(home, name));
+    found.push(...audit(folder));
+    specs[name] = merge(folder.generated, folder.edits, folder.source).spec;
+  }
+  found.push(...sharedNames(specs));
+  const line = ({ at, kind, what }: Finding) => `${at}: ${kind}, ${what}`;
+  const wrong = found.filter((finding) => !isNote(finding));
+  for (const finding of wrong) say.problem(line(finding));
+  for (const finding of found.filter(isNote)) say.note(line(finding));
+  if (wrong.length === 0) say.done(`${all.length} ${all.length === 1 ? "spec" : "specs"}, nothing wrong`);
+  return wrong.length ? 1 : 0;
+}
+
 function build(out: string, released: number): number {
   const secret = process.env.FIGXIT_SPECS_SIGNING_KEY;
   if (!secret) throw new Error("FIGXIT_SPECS_SIGNING_KEY is not set");
@@ -193,14 +215,15 @@ export async function specsCommand(args: string[]): Promise<number> {
     say.fail("figxit specs", text, "figxit specs help");
     return 2;
   };
-  if (!["new", "test", "update", "report", "check", "read", "build"].includes(command)) return usage(`unknown command ${command}`);
+  if (!["new", "test", "update", "report", "check", "audit", "read", "build"].includes(command)) return usage(`unknown command ${command}`);
   if (NEEDS_NAME.has(command) && !name) return usage(`missing ${command === "build" ? "file" : "tool"}`);
   if (command !== "build" && [name, ...(command === "update" || command === "new" ? [] : rest)].some((tool) => tool !== undefined && !SPEC_NAME.test(tool))) return usage("a tool name has letters, digits and @ . _ + -");
   const options = { new: ["--brew", "--npm"], update: ["--from"], build: ["--released"] }[command] ?? [];
-  if (command !== "test" && command !== "check" && rest.length && (!options.includes(rest[0]!) || rest.length !== 2)) return usage(`unknown argument ${rest[0]}`);
+  if (!["test", "check", "audit"].includes(command) && rest.length && (!options.includes(rest[0]!) || rest.length !== 2)) return usage(`unknown argument ${rest[0]}`);
   try {
     if (command === "new") return await create(name!, rest[0], rest[1]);
     if (command === "test" || command === "check") return await check(args.slice(1), command === "test");
+    if (command === "audit") return auditAll(args.slice(1));
     if (command === "update") return await update(name!, rest[1]);
     if (command === "report") return await openReport(name!);
     if (command === "build") {

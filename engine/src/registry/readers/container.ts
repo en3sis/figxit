@@ -178,16 +178,22 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
     await must("fetching the tool", ["run", "--interactive", ...limits(volume, "rw"), IMAGE, "bash", "-s", "--", npm ?? "", ...packages], { input: FETCH, timeout: 20 * MINUTE });
     container = await must("starting the reader", ["run", "--detach", "--network", "none", ...limits(volume, "ro"), IMAGE, "sleep", String(LIFE_SECONDS)]);
     const within = (seconds: number, args: string[]) => docker(["exec", container, "timeout", "--signal", "KILL", String(seconds), ...args], { timeout: 3 * seconds * 1000 });
+    let alone: Promise<unknown> = Promise.resolve();
+    const unanswered = (answer: { code: number; out: string }) => answer.code === KILLED && !answer.out.trim();
     const inside = async (args: string[]) => {
       const first = await within(ASK_SECONDS, args);
-      return first.code === KILLED && !first.out.trim() ? within(SLOW_SECONDS, args) : first;
+      if (!unanswered(first)) return first;
+      const slow = alone.then(() => within(SLOW_SECONDS, args));
+      alone = slow.catch(() => undefined);
+      return slow;
     };
     const installed = npm ? /"version": "([^"]+)"/.exec((await inside(["cat", `${PREFIX}/lib/node_modules/${npm}/package.json`])).out)?.[1] : undefined;
     return await use({
       version: npm ? undefined : version,
       installed,
       ask: async (args) => {
-        const { out, error } = await inside([tool, ...args]);
+        const { code, out, error } = await inside([tool, ...args]);
+        if (unanswered({ code, out })) console.error(`${[tool, ...args].join(" ")} did not answer`);
         return (out.trim() ? out : error).replaceAll(HOME, "~");
       },
       page: async (name) => (await inside(["sh", "-c", PAGE, "sh", name])).out,

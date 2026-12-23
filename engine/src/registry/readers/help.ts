@@ -26,6 +26,7 @@ const PROSE = /^(?:and|or|the|to|is|with)$/;
 const PLACE = /-(?:names?|ids?|paths?|directory|dir|keys?|files?|wf)$/;
 const PACKED = /^-[a-z][\w-]{2,}(?: \S+)*? -[a-z][\w-]{2,}/;
 const WRAPPED = 10;
+const FULL_COLUMN = /^ {1,8}[a-z][\w:.-]*(?:, [\w:.-]+)* $/;
 const WORD_LIST = /^[a-z][\w-]*(?:, ?[\w-]+)*,?$/;
 const CHOICE = /^[\w.:+-]+$/;
 const LITERAL = /^[a-z][a-z0-9-]*$/;
@@ -41,6 +42,7 @@ export function brief(text: string): string | undefined {
     .replace(TRAILING, "")
     .replace(/\s+/g, " ")
     .replace(/^\]\S*\s+/, "")
+    .replace(/^(?:[:=|*]|--?)\s+|^[\])]+(?=\s|$|\.)/, "")
     .replace(/\s*\[possible values: [^\]]*\]/g, "")
     .replace(/\s+'[\w ]+': .*$/, "")
     .replace(/\s*(?:[:.]\s*|\s)(?:\{[^{}\s]*\|[^{}\s]*\}|\([^()\s]*\|[^()\s]*\)|"[^"\s]*"(?:\|"[^"\s]*")+)/g, "")
@@ -59,10 +61,30 @@ export function choicesIn(text: string): string[] | undefined {
 }
 
 function argOf(value: string, about: string): Arg {
-  const listed = LISTED.exec(about.replace(/\.?\s*\(default[^)]*\)$/i, ""))?.[1]?.replace(/ or /g, " ").split(/, ?/);
+  const braced = /^\{([\w.-]+(?:,[\w.-]+)+)\}$/.exec(value)?.[1]?.split(",");
+  const listed = braced ?? LISTED.exec(about.replace(/\.?\s*\(default[^)]*\)$/i, ""))?.[1]?.replace(/ or /g, " ").split(/, ?/);
   const choices = listed ?? (value.includes("=") ? undefined : choicesIn(value)) ?? choicesIn(/\[possible values|\{[^}\s]*\|/.test(about) ? about : (/\(([^()\s]*\|[^()\s]*)\)/.exec(about)?.[0] ?? ""));
-  const name = value.replace(/\.{3}$/, "").replace(/^\[[-+]\](?=\w)/, "").replace(/^[[<(]+|[\])>]+$/g, "").replace(/(\w)\[[^\]]*$/, "$1").trim();
+  const name = bare(value.replace(/\.{3}$/, "").replace(/^\[[-+]\](?=\w)/, "")).replace(/[<>]/g, "").trim();
   return { ...(name && name !== "..." && !choices && !TYPE.test(name) ? { name } : {}), ...(choices ? { choices } : {}) };
+}
+
+function depthOf(text: string): number {
+  return [...text].reduce((depth, sign) => depth + ("[<(".includes(sign) ? 1 : "]>)".includes(sign) ? -1 : 0), 0);
+}
+
+function bare(value: string): string {
+  const inner = /^(?:\[(.*)\]|<(.*)>|\((.*)\))$/s.exec(value)?.slice(1).find((part) => part !== undefined);
+  if (inner === undefined) return value;
+  let depth = 0;
+  for (const sign of inner) if ((depth += depthOf(sign)) < 0) return value;
+  return bare(inner);
+}
+
+function restOfValue(value: string, rest: string): string {
+  let depth = depthOf(value);
+  let end = 0;
+  while (depth > 0 && end < rest.length && !/^\s{2}/.test(rest.slice(end))) depth += depthOf(rest[end++]!);
+  return depth === 0 ? rest.slice(0, end) : "";
 }
 
 interface Scanned {
@@ -85,22 +107,26 @@ export function scanOption(line: string): Scanned | null {
       option.repeat = true;
       rest = rest.slice(3);
     }
-    const joined = /^\[=([^\]]+)\]|^=(<[^>]+>|\([^)]+\)|(?:\[[^\]\s]*\]+|[^\s,|\]])+)/.exec(rest);
-    const loose = /^ (\[?<[^>]+>\]?(?:\.{3})?|\[[^-\]\s][^\]\s]*\]\S*|\([^)\s]+\)\S*)|^ ([A-Za-z][^\s,]*|\[[^-\s]\S*)(?=\s{2,}|\s*$|\]|,\s+-)/.exec(rest);
-    const found = joined ?? loose;
+    const joined = /^ ?\[=([^\]]+)\]|^ ?=(<[^>]+>[^\s,|\]]*|\{[^}\s]+\}|\([^)]+\)|(?:\[[^\]\s]*\]+|[^\s,|\]]|\|(?=\w))+)/.exec(rest);
+    const loose = /^,? (\[?<[^>]+>\]?(?:\.{3}|[=,:[]\S+)?|\[[^-\]\s][^\]\s]*\]\S*|\([^)\s]+\)\S*)|^ ([A-Za-z][^\s,]*|\[[^-\s]\S*)(?=\s{2,}|\s*$|\]|,\s+-|\s+\|\s+-)/.exec(rest);
+    const found = joined ?? loose ?? /^ (<[^>]+>)(?=: )/.exec(rest);
     if (found) {
       value = found[1] ?? found[2]!;
       rest = rest.slice(found[0].length);
+      const closed = joined?.[1] !== undefined;
+      const more = restOfValue(closed ? `[${value}]` : value, rest);
+      value = closed ? `${value}]${more}`.slice(0, -1) : value + more;
+      rest = rest.slice(more.length);
       if (joined && found[1] !== undefined) option.equals = true;
       if ((joined && found[1] !== undefined) || /^\[</.test(value)) option.args = [{ optional: true }];
-      const fallback = /^([\w]+)\[="?([^"\]]*)"?\]$/.exec(value);
+      const fallback = /^([a-z]\w*)\[="?([^"\]]*)"?\]$/.exec(value);
       if (fallback) {
         value = fallback[1]!;
         option.equals = true;
         option.args = [{ optional: true }];
       }
     }
-    const next = /^\s*[,|/]\s*(?=-)/.exec(rest) ?? (names.some((name) => name.startsWith("--")) ? null : /^\s+(?=--[a-z[])/.exec(rest));
+    const next = /^\s*[,|/]\s*(?=-)/.exec(rest) ?? (names.some((name) => name.startsWith("--")) ? /^ (?=--[A-Za-z][\w-]*(?: [[<]\S+)?(?: {2,}|$))/.exec(rest) : /^\s+(?=--[a-z[])/.exec(rest));
     if (!next) break;
     rest = rest.slice(next[0].length);
   }
@@ -108,7 +134,7 @@ export function scanOption(line: string): Scanned | null {
     if (!/^(?:true|false):$/.test(value)) option.args = [{}];
     value = "";
   }
-  if (!names.length || (rest && !/^[\s\])]/.test(rest))) return null;
+  if (!names.length || (rest && !/^(?:[\s\])]|: )/.test(rest))) return null;
   const kind = value ? undefined : /\[(string|number|array)\]/.exec(rest)?.[1];
   if (kind) {
     const choices = /\[choices: ([^\]]+)\]/.exec(rest)?.[1]?.split(/,\s*/).map((name) => name.replace(/"/g, ""));
@@ -321,18 +347,20 @@ export function readUsage(lines: string[], path: string[], help: Help) {
 
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ \.{4,} /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `([\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1");
+  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ \.{4,} /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
   const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
   const loose: Help["commands"] = new Map();
   const start = `${path.join(" ")} `;
   const lines = clean.split("\n");
   let listed = false;
+  let column = 0;
   let section = "";
   let last: { indent: number; bare?: boolean; add: (more: string) => void } | null = null;
   for (const [at, raw] of lines.entries()) {
     const flush = raw.startsWith(start) && / {2,}\S/.test(raw) && !UNLISTED.test(section);
     const listing = FLUSH_SECTION.test(section) && /^[a-z][\w-]* {2,}\S/.test(raw);
-    const line = (flush ? `  ${raw.slice(start.length)}` : listing ? `  ${raw}` : raw).trimEnd();
+    const plain = (flush ? `  ${raw.slice(start.length)}` : listing ? `  ${raw}` : raw).trimEnd();
+    const line = column && FULL_COLUMN.test(plain.slice(0, column)) && /\S/.test(plain[column] ?? "") ? `${plain.slice(0, column)} ${plain.slice(column)}` : plain;
     if (!line) {
       last = null;
       if (section.startsWith("usage")) section = "";
@@ -354,6 +382,7 @@ export function parseHelp(text: string, path: string[]): Help {
     if ((indent === 0 && !(/^--?[\w?]/.test(body) && / {2,}\S/.test(body))) || (indent <= 4 && HEADING.test(body)) || (indent <= 2 && /^examples?/.test(section) && /^[A-Z].*:$/.test(body))) {
       last = null;
       listed = false;
+      column = 0;
       section = body.toLowerCase();
       if (/^alias(es)?:\s*\S/.test(section)) help.aliases.push(...section.replace(/^alias(es)?:\s*/, "").split(/,\s*/));
       if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
@@ -369,7 +398,7 @@ export function parseHelp(text: string, path: string[]): Help {
       continue;
     }
     const options = /inherited|global (flags|options)/.test(section) && path.length > 1 ? help.inherited : help.options;
-    const scanned = body.startsWith("-") && (!/^usage/.test(section) || / {2,}\S/.test(body)) && !/examples?/.test(section) ? scanOption(body) : null;
+    const scanned = body.startsWith("-") && (!/^usage/.test(section) || / {2,}\S/.test(body) || /^ {9,}[^\s[(<-]/.test(lines[at + 1] ?? "")) && !/examples?/.test(section) ? scanOption(body) : null;
     if (scanned && (!last || indent < last.indent || indent <= 8 || last.bare)) {
       const { names, option } = scanned;
       let about = scanned.rest;
@@ -444,6 +473,7 @@ export function parseHelp(text: string, path: string[]): Help {
     }
     const command = /^(\s+[a-z][\w-]*) \((\w[\w-]*(?:, [\w-]+)*)\)$/.test(line) ? COMMAND_LINE.exec(line.replace(" (", ", ").replace(")", "")) : COMMAND_LINE.exec(line) ?? SYNOPSIS.exec(line.replace(own, "$1"));
     if (!command || (listed && !help.commands.has(command[1]!))) continue;
+    column = (/^ +\S+(?:, \S+)* {2,}(?=\S)/.exec(line)?.[0].length ?? column) || column;
     const aliased = /^alias(?: for)?:? "?([\w-]+)"?$/i.exec(command[3]!)?.[1];
     if (aliased) {
       help.commands.get(aliased)?.names.push(command[1]!);
