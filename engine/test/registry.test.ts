@@ -121,6 +121,19 @@ describe("versions of a tool", () => {
     });
   });
 
+  test("a new version keeps what we know about an argument and its help leaves out", () => {
+    const old = tool({ auth: { about: "Sign in", args: [{ name: "token", values: [] }], options: { "--org": { args: [{ name: "slug", choices: ["mine"] }] } } } }, "1.0.0");
+    const fresh = tool({ auth: { args: [{}], options: { "--org": { about: "Organization", args: [{ name: "org" }] } } } }, "2.0.0");
+    expect(apply(old, fresh).commands).toEqual({
+      auth: { about: "Sign in", args: [{ name: "token", values: [] }], options: { "--org": { about: "Organization", args: [{ name: "org", choices: ["mine"] }] } } },
+    });
+  });
+
+  test("a new version keeps a second name its help leaves out, unless something else has it now", () => {
+    const old = tool({ "action, ac": {}, "list, ls": {} }, "1.0.0");
+    expect(Object.keys(apply(old, tool({ action: {}, list: {}, ls: {} }, "2.0.0")).commands!)).toEqual(["action, ac", "list", "ls"]);
+  });
+
   test("reading the same version again fixes the spec without marks", () => {
     expect(apply(tool({ biuld: {} }), tool({ build: {} })).commands).toEqual({ build: {} });
   });

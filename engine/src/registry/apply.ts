@@ -1,6 +1,24 @@
-import { compareVersions, keyFor, namesOf, type Command, type Generated, type Option } from "./format";
+import { compareVersions, keyFor, namesOf, type Arg, type Command, type Generated, type Option } from "./format";
 
 type Entry = Command | Option;
+
+function keptArgs(old: Arg[] | undefined, fresh: Arg[] | undefined): Arg[] | undefined {
+  if (!old?.length) return fresh;
+  if (!fresh?.length) return old;
+  return fresh.map((arg, index) => {
+    const { name, about, choices, values } = old[index] ?? {};
+    return { ...arg, ...(!arg.name && name ? { name } : {}), ...(!arg.about && about ? { about } : {}), ...(!arg.choices && choices ? { choices } : {}), ...(!arg.values && values ? { values } : {}) };
+  });
+}
+
+export function keepDetails<T extends Entry>(old: T, fresh: T): T {
+  const args = keptArgs(old.args, fresh.args);
+  return { ...fresh, ...(!fresh.about && old.about ? { about: old.about } : {}), ...(args ? { args } : {}) };
+}
+
+function keptNames<T>(old: string, key: string, fresh: Record<string, T>): string {
+  return [...namesOf(key), ...namesOf(old).filter((name) => keyFor(fresh, [name]) === undefined)].join(", ");
+}
 
 function mergeEntries<T extends Entry>(old: Record<string, T> | undefined, fresh: Record<string, T> | undefined, version: string, update: boolean, inside: (old: T, fresh: T) => T): Record<string, T> | undefined {
   const out: Record<string, T> = {};
@@ -13,7 +31,7 @@ function mergeEntries<T extends Entry>(old: Record<string, T> | undefined, fresh
     }
     seen.add(known);
     const { since } = old![known]!;
-    out[key] = { ...inside(old![known]!, entry), ...(since ? { since } : {}) };
+    out[keptNames(known, key, fresh!)] = { ...inside(old![known]!, entry), ...(since ? { since } : {}) };
   }
   for (const [key, entry] of Object.entries(old ?? {})) {
     if (seen.has(key)) continue;
@@ -24,9 +42,9 @@ function mergeEntries<T extends Entry>(old: Record<string, T> | undefined, fresh
 }
 
 function mergeCommand(old: Command, fresh: Command, version: string, update: boolean): Command {
-  const options = mergeEntries(old.options, fresh.options, version, update, (_, entry) => entry);
+  const options = mergeEntries(old.options, fresh.options, version, update, keepDetails);
   const commands = mergeEntries(old.commands, fresh.commands, version, update, (before, after) => mergeCommand(before, after, version, update));
-  const { options: _options, commands: _commands, ...fields } = fresh;
+  const { options: _options, commands: _commands, ...fields } = keepDetails(old, fresh);
   return { ...fields, ...(options ? { options } : {}), ...(commands ? { commands } : {}) };
 }
 

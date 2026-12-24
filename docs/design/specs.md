@@ -83,6 +83,8 @@ An edit changes only the fields it names. If its command no longer exists, the b
 
 `since` is the first version that has an option, `until` the first that doesn't. The bot adds them when it sees a change, so the first import has none. If we don't know which version is installed, we hide everything with an `until` and show the rest.
 
+A new version keeps what we already know about an argument, such as its name, choices and lists, and a command's second name, when the tool's help doesn't say it.
+
 The schema of all four files is `engine/src/registry/schema.json`. `figxit specs check` applies it.
 
 ### Commands and options

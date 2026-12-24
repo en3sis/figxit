@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { keepDetails } from "../src/registry/apply";
 import { checkFolder } from "../src/registry/check";
 import { readFolder, readJson } from "../src/registry/folder";
-import { keyFor, namesOf, type Arg, type Command, type Edits, type Generated, type Option, type Source } from "../src/registry/format";
+import { keyFor, namesOf, type Command, type Edits, type Generated, type Option, type Source } from "../src/registry/format";
 import { findCommand, merge } from "../src/registry/merge";
 import { readFrom, readMan } from "../src/registry/readers";
 import { inContainer, type Box } from "../src/registry/readers/container";
@@ -83,21 +84,6 @@ function covered(old: Command, fresh: Command): number {
   return [...every(old)].filter((word) => after.has(word)).length;
 }
 
-function argsOf(old: Arg[] | undefined, fresh: Arg[] | undefined): Arg[] | undefined {
-  if (!old?.length) return fresh;
-  if (!fresh?.length) return old;
-  return fresh.map((arg, index) => {
-    const before = old[index];
-    if (!before) return arg;
-    return { ...arg, ...(!arg.name && before.name ? { name: before.name } : {}), ...(!arg.about && before.about ? { about: before.about } : {}), ...(!arg.choices && before.choices ? { choices: before.choices } : {}), ...(before.values && !arg.values ? { values: before.values } : {}) };
-  });
-}
-
-function fill<T extends Command | Option>(old: T, fresh: T): T {
-  const args = argsOf(old.args, fresh.args);
-  return { ...fresh, ...(fresh.about || !old.about ? {} : { about: old.about }), ...(args ? { args } : {}) };
-}
-
 function namedBy(old: string, fresh: string, taken: (name: string) => boolean): string {
   return [...namesOf(fresh), ...namesOf(old).filter((word) => !namesOf(fresh).includes(word) && !taken(word))].join(", ");
 }
@@ -110,7 +96,7 @@ async function combine(old: Command, fresh: Command, path: string[], box: Box, s
   const flag = source.help ?? (source.read === "clap" ? ["-h"] : ["--help"]);
   const text = (await box.ask([...path, ...flag]).catch(() => "")) + (source.man ? await box.page(path.length ? source.man.replace("{command}", path.join("-")) : tool!).catch(() => "") : "");
   const words = new Set(text.replaceAll("\\-", "-").replace(/\\f(\(..|\[[^\]]*\]|.)/g, "").replace(/--\[no-?\]-?([\w-]+)/g, "--$1 --no-$1").match(/[-+\w][\w.:+-]*/g)?.flatMap((word) => [word.replace(/[.:]+$/, ""), word.split(":")[0]!]) ?? []);
-  const out: Command = fill(old, fresh);
+  const out: Command = keepDetails(old, fresh);
   const options: Record<string, Option> = {};
   const kept: Command = {};
   const known = Object.keys(fresh.options ?? {}).length > 0;
@@ -118,7 +104,7 @@ async function combine(old: Command, fresh: Command, path: string[], box: Box, s
   for (const [key, option] of Object.entries(fresh.options ?? {})) {
     const before = keyFor(old.options, namesOf(key));
     if (before) seen.add(before);
-    options[before ? namedBy(before, key, (word) => keyFor(fresh.options, [word]) !== undefined || !words.has(word)) : key] = before ? fill(old.options![before]!, option) : option;
+    options[before ? namedBy(before, key, (word) => keyFor(fresh.options, [word]) !== undefined || !words.has(word)) : key] = before ? keepDetails(old.options![before]!, option) : option;
   }
   const accepts = async (word: string, option: Option) => {
     const answer = await box.ask([...path, option.args?.some((arg) => !arg.optional) && word.startsWith("--") ? `${word}=1` : word, ...flag]).catch(() => "");
