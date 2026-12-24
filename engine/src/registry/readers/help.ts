@@ -315,7 +315,7 @@ export function readUsage(lines: string[], path: string[], help: Help) {
     const next = rest.find((part) => !/^[[(]\(?[-+]|^\[(options|flags)/i.test(part));
     if (next && LITERAL.test(next)) bare.push(next);
     else if (next && /^[[(]/.test(next)) {
-      const words = alternatives(next);
+      const words = alternatives(next).includes("command") ? [] : alternatives(next);
       if (next.startsWith("(")) for (const word of words) choices.add(word);
       (words.length > 1 || next.startsWith("(") ? bare : bracketed).push(...words);
       if (words.length && !next.startsWith("(")) rest.splice(rest.indexOf(next), 1);
@@ -347,7 +347,7 @@ export function readUsage(lines: string[], path: string[], help: Help) {
 
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
+  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
   const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
   const loose: Help["commands"] = new Map();
   const start = `${path.join(" ")} `;

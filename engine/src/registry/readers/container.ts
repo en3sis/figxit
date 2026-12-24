@@ -16,6 +16,7 @@ const LIFE_SECONDS = 1800;
 const MAX_OUTPUT = 4_000_000;
 const MAX_PACKAGES = 150;
 const REMOVE_TRIES = 25;
+const MAX_THREADS = 2048;
 
 const DOCKERFILE = `FROM ubuntu:26.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 patchelf && rm -rf /var/lib/apt/lists/*
@@ -156,7 +157,7 @@ export function limits(volume: string, access: "rw" | "ro"): string[] {
   };
   return [
     ...["--rm", "--user", "1001:1001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--hostname", "localhost"],
-    ...["--memory", "2g", "--memory-swap", "2g", "--cpus", "1", "--pids-limit", "256"],
+    ...["--memory", "2g", "--memory-swap", "2g", "--cpus", "1", "--pids-limit", String(MAX_THREADS)],
     ...["--tmpfs", "/tmp:nosuid,nodev,size=256m", "--tmpfs", `${HOME}:nosuid,nodev,uid=1001,gid=1001,size=256m`],
     ...["--mount", `type=volume,src=${volume},dst=/home/linuxbrew${access === "ro" ? ",readonly" : ""}`],
     ...Object.entries(environment).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
@@ -188,7 +189,7 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
       return slow;
     };
     const installed = npm ? /"version": "([^"]+)"/.exec((await inside(["cat", `${PREFIX}/lib/node_modules/${npm}/package.json`])).out)?.[1] : undefined;
-    return await use({
+    const result = await use({
       version: npm ? undefined : version,
       installed,
       ask: async (args) => {
@@ -199,6 +200,9 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
       page: async (name) => (await inside(["sh", "-c", PAGE, "sh", name])).out,
       contains: async (text) => (await inside(["sh", "-c", 'grep -qF -- "$2" "$(readlink -f "$(command -v "$1")")"', "sh", tool, text])).code === 0,
     });
+    const refused = await docker(["exec", container, "cat", "/sys/fs/cgroup/pids.events"]);
+    if (/^max [1-9]/m.test(refused.out)) throw new Error(`${tool} needs more than ${MAX_THREADS} threads, so some of its help is missing`);
+    return result;
   } finally {
     if (container) await docker(["kill", container]);
     for (let left = REMOVE_TRIES; left > 0 && (await docker(["volume", "rm", volume])).code !== 0; left--) await Bun.sleep(200);

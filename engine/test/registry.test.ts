@@ -314,6 +314,14 @@ Options:
       commands: { add: { about: "Add one", options: { "--force": { about: "Replace it" } } }, list: { about: "List all" } },
     });
   });
+
+  test("a usage line that starts with a triangle says which arguments and commands there are", () => {
+    const logs = parseHelp("▲ shipit logs <id> [options]\nShow logs\n\nOptions:\n  --json  Output as JSON\n\nCommon fields:\n  level   string; for example error\n  source  string; for example function\n", ["shipit", "logs"]);
+    expect([...logs.commands.keys()]).toEqual([]);
+    expect(logs.args).toEqual([{ name: "id" }]);
+    expect(logs.about).toBe("Show logs");
+    expect([...parseHelp("▲ shipit [options] [command | path]\n\nCommands:\n  build  Build it\n", ["shipit"]).commands.keys()]).toEqual(["build"]);
+  });
 });
 
 describe("reading a macOS manual page", () => {
@@ -564,7 +572,7 @@ describe("figxit specs", () => {
     writeFileSync(path, `#!/bin/sh\n${text}`);
     chmodSync(path, 0o755);
   };
-  const publish = (version: string, commands: string) => {
+  const publish = (version: string, commands: string, refusedThreads = 0) => {
     script(join(work, "inside"), `case "$*" in\n  --version) echo "gadget ${version}" ;;\n  *) printf 'A gadget.\\n\\nCommands:\\n${commands}' ;;\nesac\n`);
     script(join(bin, "docker"), `echo "$*" >>"${log}"
 case "$1 $2" in
@@ -572,7 +580,7 @@ case "$1 $2" in
   "volume create") echo vol ;;
   "run --detach") echo box ;;
   "run --interactive") cat >/dev/null ;;
-  "exec box") shift 6; if [ "$1" = gadget ]; then shift; exec "${join(work, "inside")}" "$@"; fi; exit 1 ;;
+  "exec box") case "$*" in *pids.events) echo "max ${refusedThreads}"; exit ;; esac; shift 6; if [ "$1" = gadget ]; then shift; exec "${join(work, "inside")}" "$@"; fi; exit 1 ;;
 esac
 `);
   };
@@ -615,6 +623,15 @@ globalThis.fetch = (async (from: string) => from.endsWith("/gadget.json") ? Resp
       if (line.startsWith("run --detach")) expect(line).toContain("--network none");
     }
     expect(existsSync(join(work, "host.log"))).toBe(false);
+  });
+
+  test("a tool that could not start all its threads is not read, and its spec stays as it was", async () => {
+    const before = drafted();
+    publish("1.2.0", "  watch  Build on changes\\n", 3);
+    const { code, text } = await figxit("update", "gadget");
+    expect(code).toBe(1);
+    expect(text).toContain("some of its help is missing");
+    expect(drafted()).toEqual(before);
   });
 
   test("without a container nothing is read, and the message says to start Docker", async () => {
