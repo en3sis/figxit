@@ -99,7 +99,7 @@ async function allowAccess(wait: boolean): Promise<boolean> {
   return false;
 }
 
-function helperMissing(root: string): string {
+export function helperMissing(root: string): string {
   try {
     return readFileSync(join(root, "share/helper-missing"), "utf8").trim();
   } catch {

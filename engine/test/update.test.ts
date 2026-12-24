@@ -168,6 +168,28 @@ describe("how Figxit was installed", () => {
     rmSync(root, { recursive: true });
   });
 
+  test("figxit update waits for the packages of IDE-style before it installs the same version again", async () => {
+    const root = mkdtempSync(join(tmpdir(), "figxit-root-"));
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2.0.0\n") });
+    const bases = [`http://127.0.0.1:${server.port}`];
+    const path = process.env.PATH;
+    const ldd = (line: string) => writeFileSync(join(root, "tools/ldd"), `#!/bin/sh\n[ -f "$2" ] && echo "${line}"\n`, { mode: 0o755 });
+    for (const folder of ["share", "lib", "tools"]) mkdirSync(join(root, folder));
+    writeFileSync(join(root, "share/helper-missing"), "");
+    writeFileSync(join(root, "lib/libQt6Gui.so.6"), "");
+    process.env.PATH = `${join(root, "tools")}:${path}`;
+    try {
+      ldd("libEGL.so.1 => not found");
+      expect(await missingHelper(bases, root, "2.0.0")).toBeNull();
+      ldd("libEGL.so.1 => /lib/libEGL.so.1");
+      expect((await missingHelper(bases, root, "2.0.0"))?.version).toBe("2.0.0");
+    } finally {
+      process.env.PATH = path;
+      server.stop(true);
+      rmSync(root, { recursive: true });
+    }
+  });
+
   test("after brew upgrade the old engine sees it was replaced", () => {
     const brew = realpathSync(mkdtempSync(join(tmpdir(), "figxit-brew-")));
     const keg = (version: string) => join(brew, "Cellar/figxit", version, "libexec");

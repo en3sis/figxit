@@ -80,8 +80,15 @@ export async function availableUpdate(bases: string[], current = version): Promi
   return offered(latest.version, current) ? latest : null;
 }
 
+function helperLibrariesLoad(root: string): boolean {
+  const lib = join(root, "lib");
+  if (!existsSync(lib)) return true;
+  const run = Bun.spawnSync(["sh", "-c", 'ldd -r "$LD_LIBRARY_PATH"/*.so* 2>&1'], { env: { ...process.env, LD_LIBRARY_PATH: lib, LC_ALL: "C" } });
+  return !/not found|undefined symbol/.test(run.stdout.toString());
+}
+
 export async function missingHelper(bases: string[], root = ownRoot(), current = version): Promise<Release | null> {
-  if (!root || !existsSync(join(root, "share/helper-missing"))) return null;
+  if (!root || !existsSync(join(root, "share/helper-missing")) || !helperLibrariesLoad(root)) return null;
   const latest = await latestRelease(bases);
   return latest.version.replace(/^v/, "") === current ? latest : null;
 }

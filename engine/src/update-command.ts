@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
 import { settings } from "./config";
+import { helperMissing } from "./lifecycle";
+import { helperPath, ownRoot } from "./paths";
 import { refreshSpecs, specsVersion } from "./registry/store";
 import * as say from "./say";
 import { availableUpdate, download, install, keepSeen, listed, missingHelper, readState, releaseBases, upgradeCommand, writeState } from "./update";
@@ -35,6 +37,8 @@ export async function update(args: string[]): Promise<number> {
     const release = found ?? repair;
     if (!release) {
       say.done(`Figxit up to date · v${version}`);
+      const root = ownRoot();
+      if (root && settings().ui.value === "ide" && !existsSync(helperPath(root))) say.problem(helperMissing(root));
       return 0;
     }
     const { version: latest, base } = release;

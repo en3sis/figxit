@@ -8,6 +8,7 @@
 - The inline list has two designs, Plain and Card (a frame around the list), and three icon sets: Nerd, Symbols and None. Pick them under Look in `figxit config`.
 - The list grows with the terminal, up to half its height, in both styles. Set a fixed height under Look, or with `figxit config set rows 10`.
 - IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them, and `figxit update` then adds IDE-style.
+- While those packages are missing, `figxit update` no longer downloads the version you already have.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.
 - Figxit.app in Applications goes away: its last update installs Figxit into `~/.local/lib/figxit`, points your shell lines at it, and moves Figxit.app to the Trash.
