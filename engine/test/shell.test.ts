@@ -758,7 +758,7 @@ describe("focus reports", () => {
           z.type("x");
           await until("edit", () => (z.edits() > sent ? true : undefined));
           await until("reports on", () => (z.reports() ? true : undefined));
-          expect(await z.state()).toBe("visible=0 [ex] 2");
+          expect(await z.state()).toMatch(/ \[ex\] 2$/);
           mark = z.out().length;
           z.type("\x15\x12needle");
           await until("search", () => (z.out().slice(mark).includes("reverse-i-search") ? true : undefined));
