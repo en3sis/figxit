@@ -109,7 +109,7 @@ A value gets its rows from one of these:
 | Field | Source |
 |---|---|
 | `run` | the output of a command |
-| `read` | the nearest file with that name, from the current folder up, such as `package.json`, or a file in your home, such as `~/.warprc` |
+| `read` | the nearest file with that name, from the current folder up, such as `package.json`, or a file in your home, such as `~/.warprc`. A `*` at the end reads every file whose name starts that way: `~/.config/gcloud/configurations/config_*` |
 | `list` | the names in the nearest folder with that name, or in one in your home, such as `~/.asdf/plugins`. Folders end in `/`. With `deep`, also what is inside them |
 | `choices` | a fixed list that several arguments share |
 
@@ -131,7 +131,9 @@ These words in `run` are replaced:
 | `{given:--repo=,-R=}` | those options, if they are on the line. `=` means they take a value |
 | `{after git:-C=}` | the same, but only right after that word |
 
-`files:*.json` lists folders and the files that match.
+`files:*.json` lists folders and the files that match. `files:file://*.json` does the same for a value that has to start with `file://`: it lists `file://` first, then the files after it.
+
+A name with spaces or shell signs is escaped when it goes on the line.
 
 Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `variables`, `variable-references` (`$HOME`) and `commands`. An older engine without it skips those values and uses the rest of the spec.
 

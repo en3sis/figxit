@@ -163,7 +163,7 @@
       "additionalProperties": false,
       "properties": {
         "run": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/text" } },
-        "read": { "$ref": "#/$defs/place" },
+        "read": { "type": "string", "pattern": "^(?!.*(^|/)\\.\\.?(/|$))(~/)?[\\w.-]+(/[\\w.-]+)*(/[\\w.-]+\\*)?$" },
         "list": { "$ref": "#/$defs/place" },
         "deep": { "type": "boolean" },
         "choices": { "$ref": "#/$defs/choices" },
