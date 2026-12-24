@@ -119,7 +119,7 @@ Then it says how to read them:
 - For lines, `line` is a pattern such as `"{name}: {about}"`. Lines that don't fit are skipped. With several patterns, the first that fits counts. `skip` leaves out the first lines, such as a header, and `omit` the lines that start with one of its texts. `between` is for several names on one line, such as `*.3ds;*.obj`. To join parts of a line into a name, use `each` with `line`: `"{model}/{tag}"` and `"{model}:{tag}"`.
 - `split` is for a value that takes several names in one word, such as `a,b,c`. It works with `choices` too.
 - `when` and `unless` name options: `npm uninstall -g ` lists global packages, without `-g` the ones in `package.json`.
-- `cache` is how long the rows stay, such as `30s`.
+- `cache` is how long the rows stay, such as `30s`. If the command fails or takes too long, Figxit asks again after 10 seconds.
 
 These words in `run` are replaced:
 

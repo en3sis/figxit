@@ -1105,6 +1105,22 @@ console.log(JSON.stringify([${code}, Date.now()]));
     await Promise.all(later.map((found) => found.refresh));
   });
 
+  test("a list whose command failed is asked for again after 10 seconds, an empty one only after its cache time", async () => {
+    const list = (command: string) => ({ cache: { ttl: 300_000 }, custom: async (_: string[], run: any) => (await run({ command, args: [] }), []) });
+    const ctx = context("/");
+    const at = NOW + 30 * DAY;
+    const asksAgain = async (command: string, after: number) => {
+      const generator = list(command);
+      await lookup(generator, ctx, at).refresh;
+      const { refresh } = lookup(generator, ctx, at + after);
+      await refresh;
+      return refresh !== undefined;
+    };
+    expect(await asksAgain("false", 5_000)).toBe(false);
+    expect(await asksAgain("false", 15_000)).toBe(true);
+    expect(await asksAgain("true", 200_000)).toBe(false);
+  });
+
   test("a list stays fresh for its cache time counted from when its command finished", async () => {
     const slow = { cache: { ttl: 1000 }, custom: async () => (await Bun.sleep(300), [{ name: "done" }]) };
     const ctx = context("/slow");
