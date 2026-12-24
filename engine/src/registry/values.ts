@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { namesOf, type Value } from "./format";
 import { SYSTEM_VALUES } from "./system-values";
 
@@ -108,7 +108,15 @@ function nearest(name: string, cwd: string, found: (path: string) => string): st
   }
 }
 
-const readText = (path: string) => readFileSync(path, "utf8").slice(0, MAX_READ);
+function readText(path: string): string {
+  if (!path.endsWith("*")) return readFileSync(path, "utf8").replace(/^\uFEFF/, "").slice(0, MAX_READ);
+  const start = basename(path).slice(0, -1);
+  return readdirSync(dirname(path))
+    .filter((name) => name.startsWith(start))
+    .sort()
+    .map((name) => readText(join(dirname(path), name)))
+    .join("\n");
+}
 
 function entriesIn(root: string, deep: boolean): string {
   const out: string[] = [];

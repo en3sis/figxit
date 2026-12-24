@@ -109,7 +109,7 @@ A value gets its rows from one of these:
 | Field | Source |
 |---|---|
 | `run` | the output of a command |
-| `read` | the nearest file with that name, from the current folder up, such as `package.json`, or a file in your home, such as `~/.warprc` |
+| `read` | the nearest file with that name, from the current folder up, such as `package.json`, or a file in your home, such as `~/.warprc`. A `*` at the end reads every file whose name starts that way: `~/.config/gcloud/configurations/config_*` |
 | `list` | the names in the nearest folder with that name, or in one in your home, such as `~/.asdf/plugins`. Folders end in `/`. With `deep`, also what is inside them |
 | `choices` | a fixed list that several arguments share |
 
@@ -119,7 +119,7 @@ Then it says how to read them:
 - For lines, `line` is a pattern such as `"{name}: {about}"`. Lines that don't fit are skipped. With several patterns, the first that fits counts. `skip` leaves out the first lines, such as a header, and `omit` the lines that start with one of its texts. `between` is for several names on one line, such as `*.3ds;*.obj`. To join parts of a line into a name, use `each` with `line`: `"{model}/{tag}"` and `"{model}:{tag}"`.
 - `split` is for a value that takes several names in one word, such as `a,b,c`. It works with `choices` too.
 - `when` and `unless` name options: `npm uninstall -g ` lists global packages, without `-g` the ones in `package.json`.
-- `cache` is how long the rows stay, such as `30s`.
+- `cache` is how long the rows stay, such as `30s`. If the command fails or takes too long, Figxit asks again after 10 seconds.
 
 These words in `run` are replaced:
 
@@ -131,7 +131,9 @@ These words in `run` are replaced:
 | `{given:--repo=,-R=}` | those options, if they are on the line. `=` means they take a value |
 | `{after git:-C=}` | the same, but only right after that word |
 
-`files:*.json` lists folders and the files that match.
+`files:*.json` lists folders and the files that match. `files:file://*.json` does the same for a value that has to start with `file://`: it lists `file://` first, then the files after it.
+
+A name with spaces or shell signs is escaped when it goes on the line.
 
 Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `variables`, `variable-references` (`$HOME`) and `commands`. An older engine without it skips those values and uses the rest of the spec.
 
@@ -239,9 +241,11 @@ CI and the engine both check the first two.
 
 `engine/scripts/convert-fig.ts <tools folder>` converted all of them but `z`, which has its own spec in the engine. A converted tool has no `checked` until we read the tool itself.
 
-Our format has no code, so a list that Fig makes with code has the value `fig`. For those the engine takes the list, and only the list, from the Fig spec it ships. Only `aws` still has some. We wrote the lists of the other tools ourselves, and compared each with Fig's on the same sample output. When `aws` is done, Fig's specs go.
+Our format has no code, so a list that Fig makes with code has the value `fig`. For those the engine takes the list, and only the list, from the Fig spec it ships. No tool takes one from Fig any more: we wrote the lists ourselves, and compared each with Fig's on the same sample output. Only `kubectl` and `bat` still use `fig`, for the specs Figxit has of its own. So Fig's specs can go.
 
-A list never goes online by itself, reads the clipboard, opens a sign-in page or starts a program in the background. Lists that did are gone, such as the templates of `degit` and the apps of `heroku`, where any command can start an update of Heroku.
+A list goes online only when it completes the value being typed, with a command of the tool itself that reads and changes nothing, under the user's own sign-in. It has a `cache`, and passes on the options that pick the account, such as `--profile` and `--region`. `aws`, `gh`, `flyctl`, `firebase` and `pulumi` have such lists. A call that fails or takes over 1.5 seconds gives no list.
+
+A list never reads the clipboard, opens a sign-in page or starts a program in the background. Lists that did are gone, such as the templates of `degit` and the apps of `heroku`, where any command can start an update of Heroku.
 
 `engine/scripts/read-converted.ts <tools folder> <texts folder> <tool> brew|npm <package>` reads a converted tool in a container and updates its spec. Names, options and descriptions come from the tool. Live lists, choices and notes stay from the converted spec. When the help leaves out an old option or command, the script asks the tool about it, and drops it only if the tool refuses it or it is not listed anywhere. If less than half of the old names are there, the package is probably another tool with the same name, and nothing changes. The texts folder keeps every answer, so a second run needs no download.
 
@@ -267,7 +271,7 @@ Fig has 466 different functions that read a command's output. 346 of them only p
 Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run, the `figxit specs` commands, and the repository online with its signing key.
 
 1. Reading the current version of the converted tools that are left. They have no Homebrew or npm package for Linux, or need a project, a plugin or an account to list their commands.
-2. Downloading `aws`, `az` and `gcloud` on their own, with our own lists for `aws`.
+2. Downloading `aws`, `az` and `gcloud` on their own.
 3. Removing Fig's specs.
 
 ## Decided while building

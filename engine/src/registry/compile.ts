@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { escapePath } from "../generators";
 import type { Spec } from "../specs";
 import { compareVersions, ENGINE_VALUE, FIG_VALUE, FILES_VALUE, HISTORY_VALUE, namesOf, valueNames, type Arg, type Built, type Choice, type Command, type Option, type Value } from "./format";
 import { changesWithTyping, ENGINE_VALUES, isGiven, outputOf, readRows, scopeOf, type Place, type Row } from "./values";
@@ -37,13 +38,16 @@ function milliseconds(cache: string | undefined): number | undefined {
   return match ? Number(match[1]) * UNITS[match[2]!]! : undefined;
 }
 
-function fileGenerator(pattern: string): Spec {
+function fileGenerator(files: string): Spec {
+  const [, scheme = "", pattern = ""] = /^([a-z]+:\/\/)?(.*)$/.exec(files)!;
   const wanted = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`);
   return {
     trigger: "/",
     getQueryTerm: "/",
     custom: async (tokens: string[], _run: unknown, { currentWorkingDirectory: cwd }: Spec) => {
-      const typed = tokens.at(-1)!.replace(/^--?[\w-]+=/, "");
+      const word = tokens.at(-1)!.replace(/^--?[\w-]+=/, "");
+      if (!word.startsWith(scheme)) return word.includes("/") ? [] : [{ name: scheme, insertValue: scheme }];
+      const typed = word.slice(scheme.length);
       const folder = typed.slice(0, typed.lastIndexOf("/") + 1);
       try {
         return readdirSync(folder.startsWith("~/") ? join(homedir(), folder.slice(2)) : folder.startsWith("/") ? folder : join(cwd, folder), { withFileTypes: true }).flatMap((entry): Spec[] => {
@@ -82,7 +86,7 @@ function valueGenerator(name: string, many: boolean, context: Context): Spec | n
       const place: Place = { cwd, env, run: outputs ? async () => ({ stdout: text(outputs[name]), status: 0 }) : run };
       return (await rows(tokens, place))
         .filter((row) => !taken.has(row.name))
-        .map((row) => ({ ...row, ...insertOf(row.name), description: row.description?.replaceAll(`${cwd}/`, "") }));
+        .map((row) => ({ ...row, ...(engine === null ? escaped(row.name) : insertOf(row.name)), description: row.description?.replaceAll(`${cwd}/`, "") }));
     },
   };
 }
@@ -90,6 +94,11 @@ function valueGenerator(name: string, many: boolean, context: Context): Spec | n
 function insertOf(name: string): { insertValue?: string } {
   if (NO_SPACE.test(name)) return { insertValue: name };
   return BRACES.test(name) ? { insertValue: `${name} ` } : {};
+}
+
+function escaped(name: string): { insertValue?: string } {
+  const safe = escapePath(name);
+  return safe === name || BRACES.test(name) ? insertOf(name) : { insertValue: NO_SPACE.test(name) ? safe : `${safe} ` };
 }
 
 function rowOf({ about, show, insert, priority }: Omit<Choice, "name">): Spec {

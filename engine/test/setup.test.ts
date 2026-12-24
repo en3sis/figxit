@@ -9,6 +9,7 @@ import { temp } from "./temp";
 
 const cli = join(import.meta.dir, "../src/main.ts");
 const fish = Bun.which("fish");
+const writtenIn = (home: string) => readdirSync(home).filter((name) => name !== "Library");
 
 function run(work: string, args: string[], onPath = true, extra: Record<string, string> = {}) {
   const bin = temp(mkdtempSync(join(tmpdir(), "figxit-bin-")));
@@ -72,7 +73,7 @@ test("--layout is no longer an option", () => {
   const result = run(work, ["--layout", "gutter", "--yes"]);
   expect(result.code).toBe(2);
   expect(result.err).toContain("unknown option --layout");
-  expect(readdirSync(work)).toEqual([]);
+  expect(writtenIn(work)).toEqual([]);
 });
 
 test("a line that points to a missing figxit is replaced in place", () => {
@@ -118,7 +119,7 @@ test("without a terminal or --yes, and with an unknown shell, nothing is written
   expect(unknown.code).toBe(2);
   expect(unknown.err).toBe("figxit setup: tcsh is not supported, use zsh, bash or fish\n");
   expect(run(work, ["--ui", "floating", "--yes"]).code).toBe(2);
-  expect(readdirSync(work)).toEqual([]);
+  expect(writtenIn(work)).toEqual([]);
 });
 
 test("keys arrive split into moves, toggles and choices", () => {

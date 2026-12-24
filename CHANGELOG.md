@@ -23,6 +23,8 @@
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
+- `aws` lists what your account has, such as buckets, instances, roles and functions, while you type that value. It uses your sign-in and the `--profile` and `--region` on the line, and only reads.
+- A listed name with spaces or shell signs, such as a subscription called `Pay As You Go`, is escaped when you insert it.
 - `ssh`, `scp` and `sftp` list the hosts of your `~/.ssh/config`, next to the ones you connected to before.
 - Options that take several values, such as `trivy image --severity HIGH,CRITICAL`, complete after each comma.
 - Commands that start with a dash, such as `networksetup -getinfo`, list their values.

@@ -463,6 +463,39 @@ describe("lists from folders, files and the system", () => {
     expect((await rowsOf({ all: { list: "sites", deep: true, line: "{name}.conf" } }, "tool open ", root)).sort()).toEqual(["blog/post", "main"]);
   });
 
+  test("a value that needs file:// offers it first, then lists files after it", async () => {
+    const root = temp(mkdtempSync(join(tmpdir(), "figxit-list-")));
+    mkdirSync(join(root, "input"));
+    for (const name of ["a.json", "notes.txt", "input/b.json"]) writeFileSync(join(root, name), "");
+    const { spec } = merge(tool({ open: { args: [{ name: "id", values: "files:file://*.json" }] } }), {});
+    const listed = async (line: string) => {
+      trySpec("tool", compile(spec));
+      const { now, more } = await suggest(line, line.length, root, new History());
+      return ((more ? await more : now)?.items ?? []).filter((item) => !item.run).map((item) => (item.insert ?? item.label).trim());
+    };
+    expect(await listed("tool open ")).toEqual(["file://"]);
+    expect((await listed("tool open file://")).sort()).toEqual(["file://a.json", "file://input/"]);
+    expect(await listed("tool open file://input/")).toEqual(["file://input/b.json"]);
+    expect(await listed(`tool open file://${root}/input/`)).toEqual([`file://${root}/input/b.json`]);
+    expect(await listed("tool open input/")).toEqual([]);
+  });
+
+  test("a star at the end reads every file whose name starts that way, with or without a byte order mark", async () => {
+    const root = temp(mkdtempSync(join(tmpdir(), "figxit-list-")));
+    mkdirSync(join(root, "configs"));
+    writeFileSync(join(root, "configs/config_a"), "[core]\nproject = one\n");
+    writeFileSync(join(root, "configs/config_b"), "[core]\nproject = two\npassword = three\n");
+    writeFileSync(join(root, "configs/other"), "project = four\n");
+    writeFileSync(join(root, "profile.json"), '\uFEFF{"subscriptions":[{"name":"Dev"}]}');
+    expect(await rowsOf({ projects: { read: "configs/config_*", line: "project = {name}" } }, "tool open ", root)).toEqual(["one", "two"]);
+    expect(await rowsOf({ subscriptions: { read: "profile.json", from: "subscriptions", each: { name: "name" } } }, "tool open ", root)).toEqual(["Dev"]);
+  });
+
+  test("a name with spaces or shell signs is escaped on the line", async () => {
+    const ids = { run: ["tool", "ls"] };
+    expect((await rowsOf({ ids }, "tool open ", "/", { ids: "Pay As You Go\n$(date)\nplain\nstash@{0}\n" })).sort()).toEqual(["Pay\\ As\\ You\\ Go", "\\$\\(date\\)", "plain", "stash@{0}"]);
+  });
+
   test("a list can't leave its folder", () => {
     const list = (place: string) => problems({ values: { ids: { list: place } }, edit: { push: { args: [{ values: "ids" }] } } }).length;
     expect(["../x", "a/../../x", "/etc", "~/.."].map(list)).toEqual([1, 1, 1, 1]);

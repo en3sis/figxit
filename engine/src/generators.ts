@@ -42,6 +42,7 @@ export interface Lookup {
 }
 
 const DEFAULT_TTL = 3000;
+const RETRY_TTL = 10_000;
 const SCRIPT_TIMEOUT = 1500;
 const CUSTOM_TIMEOUT = 2500;
 const ALIAS_TIMEOUT = 1000;
@@ -134,11 +135,15 @@ function limit<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-async function run(generator: Spec, ctx: GenContext): Promise<unknown[]> {
+async function run(generator: Spec, ctx: GenContext, onFailure: () => void): Promise<unknown[]> {
   try {
     if (typeof generator.custom === "function") {
       let cancelled = false;
-      const exec = (input: unknown) => (cancelled ? Promise.resolve({ stdout: "", stderr: "", status: 1 }) : execute(input, ctx.cwd, SCRIPT_TIMEOUT, ctx.plain));
+      const exec = async (input: unknown) => {
+        const result = cancelled ? { stdout: "", stderr: "", status: 1 } : await execute(input, ctx.cwd, SCRIPT_TIMEOUT, ctx.plain);
+        if (result.status !== 0) onFailure();
+        return result;
+      };
       const result = await limit(
         Promise.resolve(
           generator.custom(ctx.tokens, exec, {
@@ -223,19 +228,20 @@ export function lookup(generator: Spec, ctx: GenContext, now = Date.now()): Look
   const hit = cache.get(key);
   const ttl = typeof generator.cache?.ttl === "number" ? generator.cache.ttl : DEFAULT_TTL;
   const stale = generator.cache?.strategy !== "max-age";
-  if (hit && now - hit.at < ttl) return { value: hit.value };
+  if (hit && now - hit.at < hit.ttl) return { value: hit.value };
   if (hit && !stale) forget(key);
 
   let refresh = running.get(key);
   if (!refresh) {
     const started = Date.now();
-    refresh = run(generator, ctx).then((items) => {
+    let failed = false;
+    refresh = run(generator, ctx, () => (failed = true)).then((items) => {
       const at = now + Date.now() - started;
       const value = items.slice(0, MAX_ITEMS);
       running.delete(key);
       forget(key);
       for (const [old, entry] of cache) if (!entry.stale && at - entry.at >= entry.ttl) forget(old);
-      cache.set(key, { at, ttl, stale, value });
+      cache.set(key, { at, ttl: failed && value.length === 0 ? Math.min(ttl, RETRY_TTL) : ttl, stale, value });
       cached += value.length;
       for (const old of cache.keys()) {
         if (cache.size <= MAX_ENTRIES && cached <= MAX_CACHED) break;
