@@ -639,7 +639,7 @@ test("init with no shell name opens setup in a terminal, and prints nothing for 
     opened.kill();
     await opened.exited;
     expect(screen).not.toContain("missing shell");
-    expect(screen).toContain("zsh");
+    expect(screen).toContain("Setup will:");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
