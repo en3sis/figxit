@@ -322,6 +322,26 @@ Options:
     expect(logs.about).toBe("Show logs");
     expect([...parseHelp("▲ shipit [options] [command | path]\n\nCommands:\n  build  Build it\n", ["shipit"]).commands.keys()]).toEqual(["build"]);
   });
+
+  test("a usage line that breaks before the values of an option is not taken as the description", () => {
+    const check = parseHelp("usage: tool check [-h] [--db DB]\n                  [--output \n{json,text}]\n                  [--quiet]\n\noptions:\n  --output {json,text}\n                        Output format.\n  --quiet               Say less.\n", ["tool", "check"]);
+    expect(check.about).toBeUndefined();
+    expect(check.args).toEqual([]);
+    expect(check.options.get("--output")).toEqual({ about: "Output format", args: [{ choices: ["json", "text"] }] });
+  });
+
+  test("gaps in a usage line are not taken as the description of an option", () => {
+    const init = parseHelp("USAGE\n  $ tool init [--coupon <code> |\n    --plan <name>] |  | [--dataset <name>] |  |\n    --owner <id> | [-p <id> |  | --title <name>]\n\nFLAGS\n      --owner=<id>   Who owns the project\n      --plan=<name>  Plan of a new project\n", ["tool", "init"]);
+    expect(init.options.get("--plan")).toEqual({ about: "Plan of a new project", args: [{ name: "name" }] });
+    expect(init.options.get("--owner")).toEqual({ about: "Who owns the project", args: [{ name: "id" }] });
+  });
+
+  test("an option takes a value when its type and choices are on the lines below it", () => {
+    const options = parseHelp("Options:\n      --id        App ID, e.g. com.company.app\n                                      [string]\n      --category  Store category\n        [string] [choices: \"lights\", \"video\",\n                                     \"music\"]\n      --eslint    Use ESLint, not for\n                  Python             [boolean]\n", ["tool"]).options;
+    expect(options.get("--id")).toEqual({ about: "App ID, e.g. com.company.app", args: [{}] });
+    expect(options.get("--category")).toEqual({ about: "Store category", args: [{ choices: ["lights", "video", "music"] }] });
+    expect(options.get("--eslint")).toEqual({ about: "Use ESLint, not for Python" });
+  });
 });
 
 describe("reading a macOS manual page", () => {

@@ -93,6 +93,13 @@ interface Scanned {
   rest: string;
 }
 
+function typed(about: string): Pick<Option, "args" | "repeat"> {
+  const kind = /\[(string|number|array)\]/.exec(about)?.[1];
+  if (!kind) return {};
+  const choices = /\[choices: ([^\]]+)\]/.exec(about)?.[1]?.split(/,\s*/).map((name) => name.replace(/"/g, ""));
+  return { args: [choices?.every((name) => CHOICE.test(name)) ? { choices } : {}], ...(kind === "array" ? { repeat: true } : {}) };
+}
+
 export function scanOption(line: string): Scanned | null {
   let rest = line.trim();
   const names: string[] = [];
@@ -109,7 +116,7 @@ export function scanOption(line: string): Scanned | null {
     }
     const joined = /^ ?\[=([^\]]+)\]|^ ?=(<[^>]+>[^\s,|\]]*|\{[^}\s]+\}|\([^)]+\)|(?:\[[^\]\s]*\]+|[^\s,|\]]|\|(?=\w))+)/.exec(rest);
     const loose = /^,? (\[?<[^>]+>\]?(?:\.{3}|[=,:[]\S+)?|\[[^-\]\s][^\]\s]*\]\S*|\([^)\s]+\)\S*)|^ ([A-Za-z][^\s,]*|\[[^-\s]\S*)(?=\s{2,}|\s*$|\]|,\s+-|\s+\|\s+-)/.exec(rest);
-    const found = joined ?? loose ?? /^ (<[^>]+>)(?=: )/.exec(rest);
+    const found = joined ?? loose ?? /^ (<[^>]+>(?=: )|\{[\w.-]+(?:,[\w.-]+)+\}(?=\s|$))/.exec(rest);
     if (found) {
       value = found[1] ?? found[2]!;
       rest = rest.slice(found[0].length);
@@ -135,12 +142,6 @@ export function scanOption(line: string): Scanned | null {
     value = "";
   }
   if (!names.length || (rest && !/^(?:[\s\])]|: )/.test(rest))) return null;
-  const kind = value ? undefined : /\[(string|number|array)\]/.exec(rest)?.[1];
-  if (kind) {
-    const choices = /\[choices: ([^\]]+)\]/.exec(rest)?.[1]?.split(/,\s*/).map((name) => name.replace(/"/g, ""));
-    option.args = [choices?.every((name) => CHOICE.test(name)) ? { choices } : {}];
-    if (kind === "array") option.repeat = true;
-  }
   if (value) {
     option.args = [{ ...argOf(value, rest), ...option.args?.[0] }];
     if (REPEATED.test(value)) option.repeat = true;
@@ -347,7 +348,7 @@ export function readUsage(lines: string[], path: string[], help: Help) {
 
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
+  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/(\[--?[\w-]+) *\n(?=\{)/g, "$1 ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
   const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
   const loose: Help["commands"] = new Map();
   const start = `${path.join(" ")} `;
@@ -399,10 +400,12 @@ export function parseHelp(text: string, path: string[]): Help {
     }
     const options = /inherited|global (flags|options)/.test(section) && path.length > 1 ? help.inherited : help.options;
     const scanned = body.startsWith("-") && (!/^usage/.test(section) || / {2,}\S/.test(body) || /^ {9,}[^\s[(<-]/.test(lines[at + 1] ?? "")) && !/examples?/.test(section) ? scanOption(body) : null;
-    if (scanned && (!last || indent < last.indent || indent <= 8 || last.bare)) {
+    if (scanned && !(/^usage/.test(section) && /^[\])|[({<]/.test(scanned.rest)) && (!last || indent < last.indent || indent <= 8 || last.bare)) {
       const { names, option } = scanned;
       let about = scanned.rest;
+      const valued = option.args !== undefined;
       const keep = () => {
+        if (!valued) Object.assign(option, typed(about));
         const short = brief(about);
         if (short) option.about = short;
         const arg = option.args?.[0];
