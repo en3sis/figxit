@@ -185,7 +185,7 @@ A tool we read is someone else's program, so it is never downloaded or run on yo
 2. A first container downloads them, checks each one against its published SHA-256 and unpacks it. npm packages install without their scripts.
 3. A second container, with no network, runs the tool. Figxit asks it for one help text at a time and parses the text outside.
 
-Both containers have no access to your files, environment, credentials or the Docker socket. They run as a normal user with no capabilities, a read-only system, and limits on memory, processor and processes. A question has 10 seconds and 4 MB. If the tool runs out of processes, the reading is refused, because some of its help would be missing. The result must fit the schema. Both containers and their volume are deleted at the end.
+Both containers have no access to your files, environment, credentials or the Docker socket. They run as a normal user with no capabilities, a read-only system, and limits on memory, processor and processes. A question has 10 seconds and 4 MB. One that gets no answer is asked again with 60 seconds. If the tool runs out of processes, the reading is refused, because some of its help would be missing. The result must fit the schema. Both containers and their volume are deleted at the end.
 
 ### Homebrew as a source
 

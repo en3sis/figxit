@@ -11,7 +11,7 @@ const NPM_NAME = /^(@[\w.-]+\/)?[\w.-]+$/;
 const MINUTE = 60_000;
 const ASK_SECONDS = 10;
 const SLOW_SECONDS = 60;
-const KILLED = 137;
+const TIMED_OUT = [124, 137];
 const LIFE_SECONDS = 1800;
 const MAX_OUTPUT = 4_000_000;
 const MAX_PACKAGES = 150;
@@ -180,7 +180,7 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
     container = await must("starting the reader", ["run", "--detach", "--network", "none", ...limits(volume, "ro"), IMAGE, "sleep", String(LIFE_SECONDS)]);
     const within = (seconds: number, args: string[]) => docker(["exec", container, "timeout", "--signal", "KILL", String(seconds), ...args], { timeout: 3 * seconds * 1000 });
     let alone: Promise<unknown> = Promise.resolve();
-    const unanswered = (answer: { code: number; out: string }) => answer.code === KILLED && !answer.out.trim();
+    const unanswered = (answer: { code: number; out: string }) => TIMED_OUT.includes(answer.code) && !answer.out.trim();
     const inside = async (args: string[]) => {
       const first = await within(ASK_SECONDS, args);
       if (!unanswered(first)) return first;
@@ -194,7 +194,10 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
       installed,
       ask: async (args) => {
         const { code, out, error } = await inside([tool, ...args]);
-        if (unanswered({ code, out })) console.error(`${[tool, ...args].join(" ")} did not answer`);
+        if (unanswered({ code, out })) {
+          console.error(`${[tool, ...args].join(" ")} did not answer`);
+          return "";
+        }
         return (out.trim() ? out : error).replaceAll(HOME, "~");
       },
       page: async (name) => (await inside(["sh", "-c", PAGE, "sh", name])).out,

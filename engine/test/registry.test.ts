@@ -572,7 +572,7 @@ describe("figxit specs", () => {
     writeFileSync(path, `#!/bin/sh\n${text}`);
     chmodSync(path, 0o755);
   };
-  const publish = (version: string, commands: string, refusedThreads = 0) => {
+  const publish = (version: string, commands: string, { refusedThreads = 0, slow = "none", answersIn = 60 } = {}) => {
     script(join(work, "inside"), `case "$*" in\n  --version) echo "gadget ${version}" ;;\n  *) printf 'A gadget.\\n\\nCommands:\\n${commands}' ;;\nesac\n`);
     script(join(bin, "docker"), `echo "$*" >>"${log}"
 case "$1 $2" in
@@ -580,7 +580,7 @@ case "$1 $2" in
   "volume create") echo vol ;;
   "run --detach") echo box ;;
   "run --interactive") cat >/dev/null ;;
-  "exec box") case "$*" in *pids.events) echo "max ${refusedThreads}"; exit ;; esac; shift 6; if [ "$1" = gadget ]; then shift; exec "${join(work, "inside")}" "$@"; fi; exit 1 ;;
+  "exec box") case "$*" in *pids.events) echo "max ${refusedThreads}"; exit ;; *" gadget ${slow} "*) if [ "$6" -lt ${answersIn} ]; then echo "  --warning  Old module" >&2; exit 124; fi ;; esac; shift 6; if [ "$1" = gadget ]; then shift; exec "${join(work, "inside")}" "$@"; fi; exit 1 ;;
 esac
 `);
   };
@@ -627,11 +627,22 @@ globalThis.fetch = (async (from: string) => from.endsWith("/gadget.json") ? Resp
 
   test("a tool that could not start all its threads is not read, and its spec stays as it was", async () => {
     const before = drafted();
-    publish("1.2.0", "  watch  Build on changes\\n", 3);
+    publish("1.2.0", "  watch  Build on changes\\n", { refusedThreads: 3 });
     const { code, text } = await figxit("update", "gadget");
     expect(code).toBe(1);
     expect(text).toContain("some of its help is missing");
     expect(drafted()).toEqual(before);
+  });
+
+  test("a command that is slow to answer is asked again with more time, and its warnings are never read as help", async () => {
+    publish("1.3.0", "  watch  Build on changes\\n", { slow: "watch" });
+    script(join(work, "inside"), `case "$*" in\n  --version) echo "gadget 1.3.0" ;;\n  "watch --help") printf 'Watch.\\n\\nOptions:\\n  --poll  Check every second\\n' ;;\n  *) printf 'A gadget.\\n\\nCommands:\\n  watch  Build on changes\\n' ;;\nesac\n`);
+    expect((await figxit("update", "gadget")).code).toBe(0);
+    expect(Object.keys(drafted().commands!.watch!.options!)).toEqual(["--poll"]);
+    publish("1.4.0", "  watch  Build on changes\\n", { slow: "watch", answersIn: 61 });
+    const { text } = await figxit("update", "gadget");
+    expect(text).toContain("gadget watch --help did not answer");
+    expect(Object.keys(drafted().commands!.watch!.options!)).not.toContain("--warning");
   });
 
   test("without a container nothing is read, and the message says to start Docker", async () => {
