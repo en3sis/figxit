@@ -330,6 +330,26 @@ Options:
     expect(check.options.get("--output")).toEqual({ about: "Output format", args: [{ choices: ["json", "text"] }] });
   });
 
+  test("the word command in a usage line is not a command, and one the help lists is", () => {
+    expect([...parseHelp("Usage:\n  tool auth command [options] [arguments...]\n\nCommands:\n  login  Sign in\n", ["tool", "auth"]).commands.keys()]).toEqual(["login"]);
+    expect([...parseHelp("Usage: tool aks\n\nCommands:\n  command  Run a command on a cluster\n", ["tool", "aks"]).commands.keys()]).toEqual(["command"]);
+  });
+
+  test("an error message is never taken as the description", () => {
+    const about = (text: string) => parseHelp(text, ["tool", "add"]).about;
+    expect(about("tool: unrecognized option '--help'\nUsage: tool add NAME\n")).toBeUndefined();
+    expect(about("/opt/tool/bin/tool-add: line 18: 2: LINK\n")).toBeUndefined();
+    expect(about("/opt/tool/bin/tool-add: illegal option -- -\n")).toBeUndefined();
+    expect(about("sed: can't read The: No such file or directory\n")).toBeUndefined();
+    expect(about("lsof: -e not followed by a path\n")).toBeUndefined();
+    expect(about("2026-12-23T12:37:21Z ERR Cannot find the certificate\n")).toBeUndefined();
+    expect(about("mkdir: created directory '~/.store'\n")).toBeUndefined();
+    expect(about("/opt/tool/bin/tool [options] [target]\n")).toBeUndefined();
+    expect(about("TOOL_DIR=\"/opt/tool/bin\"\n")).toBeUndefined();
+    expect(about("/opt/lib/ssh.py:17: DeprecationWarning: Old module\n  import old\nAdd a file.\n")).toBe("Add a file");
+    expect(about("Report unrecognized options in a file\n")).toBe("Report unrecognized options in a file");
+  });
+
   test("gaps in a usage line are not taken as the description of an option", () => {
     const init = parseHelp("USAGE\n  $ tool init [--coupon <code> |\n    --plan <name>] |  | [--dataset <name>] |  |\n    --owner <id> | [-p <id> |  | --title <name>]\n\nFLAGS\n      --owner=<id>   Who owns the project\n      --plan=<name>  Plan of a new project\n", ["tool", "init"]);
     expect(init.options.get("--plan")).toEqual({ about: "Plan of a new project", args: [{ name: "name" }] });

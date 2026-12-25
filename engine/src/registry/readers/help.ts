@@ -23,13 +23,15 @@ const BRACES = /^\{([\w.:+-]+(?:,[\w.:+-]+)+)\}/;
 const MARK = /\s*\[(?:(?:aliases?|choices): [^\]]*|boolean|string|number|array|count|required|deprecated)\]/g;
 const TRAILING = /\s*(?:\(default[:=]? ?(?:""|\[\]|false|0)\)|[[(]\$[A-Z_][\w, $]*[\])]|\(accepts multiple inputs\))/g;
 const PROSE = /^(?:and|or|the|to|is|with)$/;
-const PLACE = /-(?:names?|ids?|paths?|directory|dir|keys?|files?|wf)$/;
+const PLACE = /-(?:names?|ids?|paths?|directory|dir|keys?|files?|wf)$|^(?:sub)?command$/;
 const PACKED = /^-[a-z][\w-]{2,}(?: \S+)*? -[a-z][\w-]{2,}/;
 const WRAPPED = 10;
 const FULL_COLUMN = /^ {1,8}[a-z][\w:.-]*(?:, [\w:.-]+)* $/;
 const WORD_LIST = /^[a-z][\w-]*(?:, ?[\w-]+)*,?$/;
 const CHOICE = /^[\w.:+-]+$/;
 const LITERAL = /^[a-z][a-z0-9-]*$/;
+const COMPLAINT = /^(?:\/\S+: ?(?:line )?\d+:.*(?:\n[ \t]+\S.*)?|[\w./-]+: (?:.*: )?(?:(?:un(?:recognized|known)|illegal|invalid) (?:option|argument|command|flag)\b.*|(?:cannot|can't) (?:stat|open|read|access|find)\b.*|.*: (?:No such file or directory|Permission denied|command not found)|created directory .*|-\S+ .*)|\d{4}-\d\d-\d\dT\S+ (?:ERR|FTL|WRN) .*)$\n?/gim;
+const PROGRAM = /^\/[\w.-]+(?:\/[\w.@+-]+){2,} |^\w+="/;
 const TYPE = /^(string|bool|u?int\d*|float\d*|decimal|list|strings|stringArray|stringSlice|stringToString|map|value|bytes)$/;
 const LISTED = /: ([a-z][\w-]*(?:, (?:or )?[a-z][\w-]*)+)\.?$/;
 const PLACEHOLDER = /(^|[-\s_])(options?|opts|flags)$/i;
@@ -348,7 +350,7 @@ export function readUsage(lines: string[], path: string[], help: Help) {
 
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/(\[--?[\w-]+) *\n(?=\{)/g, "$1 ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
+  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(COMPLAINT, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/(\[--?[\w-]+) *\n(?=\{)/g, "$1 ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
   const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
   const loose: Help["commands"] = new Map();
   const start = `${path.join(" ")} `;
@@ -386,7 +388,7 @@ export function parseHelp(text: string, path: string[]): Help {
       column = 0;
       section = body.toLowerCase();
       if (/^alias(es)?:\s*\S/.test(section)) help.aliases.push(...section.replace(/^alias(es)?:\s*/, "").split(/,\s*/));
-      if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):|\bdoes not exist\b/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
+      if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):|\bdoes not exist\b/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !PROGRAM.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
       continue;
     }
     const packed = PACKED.test(body) && !/ {2,}|, /.test(body) && !/^(?:usage|examples?)/.test(section) ? body.split(/\s+(?=-[a-z])/) : [];
