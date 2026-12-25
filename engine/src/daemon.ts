@@ -232,7 +232,7 @@ const REPLACED_MS = 10_000;
 async function checkUpdates() {
   updates = await check(Date.now());
   startAutoUpdate(updates, installed);
-  if (settings().updates.value !== "off") void refreshSpecs();
+  if (settings().updates.value !== "off") void refreshSpecs().then(updateExtras);
 }
 
 function askClient(s: Session) {

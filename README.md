@@ -169,7 +169,7 @@ With IDE-style on macOS, split panes need Accessibility, and editor terminals ne
 
 ## Extra completions
 
-The completions for the AWS CLI (37 MB), the Azure CLI (13 MB), and the Google Cloud CLI (14 MB) are not in the install, to keep it small. Download them in the terminal:
+The completions for the AWS CLI (3.7 MB), the Azure CLI (1.1 MB) and the Google Cloud CLI (0.4 MB) are not in the install, to keep it small. Download them in the terminal:
 
 ```bash
 figxit extras             # list them
@@ -258,23 +258,11 @@ Figxit makes three kinds of network requests of its own:
 
 - The daily update check, which reads one file from the latest release on GitHub.
 - The daily specs download, one signed file from [figxit-specs](https://github.com/en3sis/figxit-specs) on GitHub. It is the same file for everyone, so it doesn't show which tools you use.
-- Extra completions from figxit.com, only the ones you download. When an update changes one you have, the engine downloads the new version.
+- Extra completions, also from figxit-specs, only the ones you download. When one of them changes, the engine downloads the new version.
 
 `figxit config set updates off` turns off the daily check and the daily specs download.
 
-To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings. A few specs look things up online on their own while you type:
-
-| Completion | Host | Sends the word you type |
-|---|---|---|
-| `yarn create`, `bun create` | api.npms.io | Yes |
-| `mgnl search`, `@magnolia/cli search` | api.npms.io, or registry.npmjs.org when the word ends in `@` | Yes |
-| `degit` | api.github.com | Yes |
-| `rustup toolchain install` | api.github.com, through `gh` when it is installed | No |
-| `black --required-version` | api.github.com, through `gh` | No |
-| `nativescript create --template` (also `ns` and `tns`), `stepzen import` | api.github.com | No |
-| `deno upgrade --version`, `deployctl upgrade` | cdn.deno.land | No |
-| `shadcn-ui add`, `shadcn-ui diff` | raw.githubusercontent.com | No |
-| `dapr init --runtime-version` | hub.docker.com | No |
+To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings.
 
 Package, crate, gem and image names, such as after `npm install`, `cargo add` or `docker pull`, are not looked up.
 
@@ -294,7 +282,7 @@ You need [Bun](https://bun.sh), and on macOS the Xcode command line tools. `make
 
 ## Credits
 
-Completion specs from [figxit-specs](https://github.com/en3sis/figxit-specs) and [withfig/autocomplete](https://github.com/withfig/autocomplete) (both MIT). Tool icons from [Simple Icons](https://simpleicons.org) (CC0), and the logos belong to their owners.
+Completion specs from [figxit-specs](https://github.com/en3sis/figxit-specs) (MIT), which started from [withfig/autocomplete](https://github.com/withfig/autocomplete) (MIT). Tool icons from [Simple Icons](https://simpleicons.org) (CC0), and the logos belong to their owners.
 
 Figxit is not affiliated with Fig, Amazon, or Kiro.
 

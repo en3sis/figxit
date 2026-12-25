@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { namesOf, type Value } from "./format";
+import { KUBECTL_VALUES } from "./kubectl-values";
 import { SYSTEM_VALUES } from "./system-values";
 
 type Run = (input: { command: string; args: string[] }) => Promise<{ stdout: string; status: number }>;
@@ -294,6 +295,7 @@ async function gitChanges(tokens: string[], { run }: Place): Promise<Row[]> {
 
 export const ENGINE_VALUES: Record<string, EngineValue> = {
   ...SYSTEM_VALUES,
+  ...KUBECTL_VALUES,
   "dockerfile-stages": dockerfileStages,
   "git-changes": gitChanges,
 };

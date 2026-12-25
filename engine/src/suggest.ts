@@ -210,7 +210,7 @@ function onPath(command: string): boolean {
 }
 
 async function knownCommands(prefix: string, installed: (command: string) => boolean): Promise<string[]> {
-  return (await specNames()).filter((name) => !RESERVED.has(name) && matchScore(name, prefix) >= OTHER_CASE && installed(name));
+  return specNames().filter((name) => !RESERVED.has(name) && matchScore(name, prefix) >= OTHER_CASE && installed(name));
 }
 
 async function complete({ buffer, cursor, cwd, history, now, aliases, stale, installed }: Request): Promise<Result> {

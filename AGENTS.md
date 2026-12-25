@@ -61,7 +61,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `aliases/` (one file per shell pid);
   - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit status`;
   - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
-  - `specs` (the signed file with our specs) and `specs.json` (when it was last checked);
+  - `specs` (the signed file with our specs), `specs-aws`, `specs-az` and `specs-gcloud` (the ones downloaded on their own) and `specs.json` (when it was last checked);
   - `updates.json` and `update.log`;
   - `changelog-seen` (the newest version `figxit changelog` showed);
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
@@ -84,9 +84,9 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `CHANGELOG.md`, `engine/src/changelog.ts` | What changed per version, newest first. Built into the engine for `figxit changelog`, and rendered to the site's `changelog.html` |
 | `engine/src/registry/` | Our own specs: the format and its checks, merging edits, live values, the signed file and its daily download, and the readers of a tool's help. `readers/container.ts` downloads and runs a tool: only there, never on the host. `origin.ts` has the repository and the public key; with no key our specs are off. Design: `docs/design/specs.md` |
 | `engine/src/specs-command.ts`, `specs-test.ts` | `figxit specs`: draft, test, update, report and build specs |
-| `engine/scripts/compare-specs.ts` | Compares our spec of a tool with Fig's: what is gained and lost |
-| `engine/scripts/convert-fig.ts`, `compare-fig.ts`, `read-converted.ts` | Converts Fig's specs to our format, compares every row of both, and updates a converted spec from the tool's current version |
-| `engine/src/extras.ts` | Downloadable extra specs (`figxit extras`) |
+| `engine/scripts/read-converted.ts` | Updates a spec that came from Fig's collection from the tool's current version |
+| `engine/scripts/fetch-specs.ts` | Puts the newest signed specs file in a build, or the one `FIGXIT_SPECS_FILE` names |
+| `engine/src/extras.ts` | The specs downloaded on their own, `aws`, `az` and `gcloud` (`figxit extras`) |
 | `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing |
 | `engine/src/notices.ts` | The notices printed at the next prompt |
@@ -102,7 +102,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `docs/design/modules.md` | The modules of `engine/src` and what each may import. `engine/test/modules.test.ts` checks it |
 | `engine/src/popup/` | IDE-style only: `index.ts` (the one entry the daemon imports: placing and showing the popup), `geometry.ts` (tmux, herdr, terminal reports), `helper.ts` (the helper client), `launch.ts` (launching the helper). The helper never starts an engine: `figxit start` and the shell do |
 | `engine/src/paths.ts`, `socket.ts`, `libc.ts` | Paths, file trust and ACL checks, socket clients, libc FFI |
-| `engine/src/figxit/` | Figxit's own specs (figxit, kubectl, gh, bat, z) |
+| `engine/src/figxit/` | Figxit's own specs (figxit, z, omarchy) |
 | `engine/src/figxit/omarchy.ts`, `omarchy-args.ts`, `omarchy-values.ts` | The Omarchy spec, built from the installed `omarchy-*` scripts: their headers and usage text, the argument grammar, and the lists of themes, fonts, packages and other values |
 | `engine/test/` | Bun tests. `e2e.ts`, `inline-e2e.ts` and `bundle.ts` are scripts, not `bun test` files |
 | `shell/<shell>/figxit.<shell>` | Entry file each shell sources. It loads `connect`, `cursor` (zsh and bash), `keys`, `bind` and `hooks` |
@@ -196,7 +196,7 @@ Environment variables for tests and development: `FIGXIT_SOCK`, `FIGXIT_HELPER_S
 
 ## Platforms
 
-- Install layout, the same on both: `~/.local/lib/figxit/` holds `bin/figxit-engine` and `share/` (specs, shell scripts, `extras.json`, `install.sh`), and `~/.local/bin/figxit` links to the engine. Shells get `FIGXIT_ROOT` from `figxit init`. A checkout builds the same layout in `dist/figxit`.
+- Install layout, the same on both: `~/.local/lib/figxit/` holds `bin/figxit-engine` and `share/` (the signed specs file, shell scripts, `install.sh`), and `~/.local/bin/figxit` links to the engine. Shells get `FIGXIT_ROOT` from `figxit init`. A checkout builds the same layout in `dist/figxit`.
 - macOS: the popup is `helper/`, built as `FigxitHelper.app` inside the install folder (bundle id `dev.figxit.helper`, so the Accessibility permission of the old app still applies). It needs Accessibility access for split panes and editor terminals, and carries the Zed input method. `make test` runs the Swift tests.
 - Linux gets no app bundle: `bin/figxit-helper`, with Qt in `lib` and `plugins`.
 - In tests on the Mac, never run the helper or `figxit-helper uninstall`: AppKit ignores `$HOME`, so they change the real login item, input method and settings. Set `FIGXIT_OLD_APPS` so `install.sh` and `migrate` leave `/Applications/Figxit.app` alone.

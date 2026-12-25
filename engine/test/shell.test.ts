@@ -5,6 +5,7 @@ import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
 import { QUERY } from "../src/bridge";
 import { pinnedEnv, SOME_DISPLAY } from "./env";
+import { writeSpecs } from "./specs";
 import { temp } from "./temp";
 import { until } from "./wait";
 
@@ -358,7 +359,7 @@ describe("focus reports", () => {
     helperSock = join(dir, "h.sock");
     mkdirSync(proj);
     mkdirSync(zdot);
-    mkdirSync(join(dir, "specs"));
+    writeSpecs(join(dir, "specs"));
     for (const name of ["alpha/one", "alpha/two", "beta"]) mkdirSync(join(proj, name), { recursive: true });
     mkdirSync(many);
     for (let i = 1; i <= 120; i++) writeFileSync(join(many, `file${String(i).padStart(3, "0")}`), "");
@@ -4403,6 +4404,7 @@ describe("zsh with the engine", () => {
         })
       : null;
     const sock = join(state, "e.sock");
+    writeSpecs(join(state, "user-specs"));
     const env = { ...pinnedEnv(state), FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") };
     const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env, stdout: "ignore", stderr: "ignore" });
     let screen = "";
@@ -4705,6 +4707,7 @@ describe("bash and fish with the engine", () => {
       },
     });
     const sock = join(state, "e.sock");
+    writeSpecs(join(state, "user-specs"));
     const daemon = Bun.spawn([process.execPath, join(root, "engine/src/main.ts"), "daemon"], { env: { ...pinnedEnv(state), FIGXIT_UI: "popup", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", ...SOME_DISPLAY, FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(state, "h.sock") }, stdout: "ignore", stderr: "ignore" });
     let screen = "";
     let scanned = 0;

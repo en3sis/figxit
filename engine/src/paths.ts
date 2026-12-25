@@ -308,16 +308,6 @@ export function privateGroup(gid: number, user: { username: string; gid: number 
   return !rows(passwd).some((fields) => id(fields[3]) === gid && fields[0] !== user.username);
 }
 
-export function specsDir(): string | null {
-  if (process.env.FIGXIT_SPECS === "off") return null;
-  const candidates = [
-    process.env.FIGXIT_SPECS,
-    join(dirname(selfPath()), "../share/specs"),
-    join(import.meta.dir, "../node_modules/@withfig/autocomplete/build"),
-  ];
-  return candidates.find((path) => path && existsSync(join(path, "index.js"))) ?? null;
-}
-
 export const SPEC_NAME = /^(?!\.+(\/|$))[\w@.+-]+(\/(?!\.+(\/|$))[\w@.+-]+)*$/;
 
 const DB_PATH = /^[ \t]*db_path[ \t]*=[ \t]*["']([^"'\n]+)["']/m;

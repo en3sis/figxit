@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
+import { writeSpecs } from "./specs";
 
 const root = join(import.meta.dir, "../..");
 const work = mkdtempSync("/tmp/fx-");
@@ -12,6 +13,7 @@ const helperCalls: string[] = [];
 const failures: string[] = [];
 
 await Bun.$`mkdir -p ${project}`;
+writeSpecs(join(work, "user-specs"));
 writeFileSync(join(project, "Makefile"), "admin-url:\nbuild:\ndeploy:\ndev: ## Start the stack\n");
 writeFileSync(join(work, ".zshrc"), `PS1='> '\nsource ${root}/shell/zsh/figxit.zsh\n`);
 writeFileSync(join(work, ".bashrc"), `HISTFILE=${work}/history\nPS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);

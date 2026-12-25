@@ -44,14 +44,13 @@ build() {
     echo "Figxit installs without IDE-style. $note"
   fi
   (cd "$root/engine" && bun build --compile src/main.ts --outfile "$out/bin/figxit-engine" >/dev/null)
-  rsync -a --delete "$root/engine/node_modules/@withfig/autocomplete/build/" "$out/share/specs/"
+  bun run "$root/engine/scripts/fetch-specs.ts" "$out/share/specs-registry"
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
     "$root/shell/" "$out/share/shell/"
   rsync -a --delete "$root/helper/Resources/icons/" "$out/share/icons/"
   rsync -a "$root/helper-linux/icons/" "$out/share/icons/"
   rsync -a --delete "$root/helper-linux/gnome/" "$out/share/gnome/"
   cp "$root/install/install.sh" "$out/share/install.sh"
-  if [ -n "${FIGXIT_SPECS_FILE:-}" ]; then cp "$FIGXIT_SPECS_FILE" "$out/share/specs-registry"; fi
   echo "built ${out#$root/}"
 }
 

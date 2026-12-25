@@ -11,7 +11,7 @@ const MODULES: Record<string, { files: string[]; may: string[] }> = {
   bridge: { files: ["bridge"], may: ["core"] },
   updates: { files: ["update"], may: ["core"] },
   history: { files: ["history/index", "history/store", "history/import", "history/secrets"], may: ["core"] },
-  specs: { files: ["specs", "versioned", "generators", "extras", "figxit/", "registry/"], may: ["core", "rows"] },
+  specs: { files: ["specs", "generators", "extras", "figxit/", "registry/"], may: ["core", "rows"] },
   render: { files: ["inline", "palette", "logo", "fonts", "ui"], may: ["core", "rows"] },
   popup: { files: ["popup/"], may: ["core", "rows"] },
   completion: { files: ["suggest", "match", "secret-args", "sources", "aliases"], may: ["core", "rows", "specs", "history"] },

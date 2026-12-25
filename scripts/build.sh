@@ -2,7 +2,6 @@
 source "$(dirname "$0")/lib.sh"
 
 contents=$HELPER/Contents
-specs=engine/node_modules/@withfig/autocomplete/build
 
 helper() {
   (cd helper && xcrun swift build -c release)
@@ -26,19 +25,12 @@ engine() {
   (cd engine && bun build --compile src/main.ts --outfile "../$ROOT/bin/figxit-engine")
 }
 
-extras() {
-  (cd engine && bun run scripts/extras.ts "../$ROOT/share/extras.json" ../dist/specs)
-}
-
 resources() {
-  mkdir -p "$ROOT/share/specs"
-  extras
-  rsync -a --delete --exclude=aws --exclude=aws.js --exclude=az --exclude=az.js --exclude=gcloud --exclude=gcloud.js \
-    "$specs/" "$ROOT/share/specs/"
+  rm -rf "$ROOT/share/specs" "$ROOT/share/extras.json"
+  bun run engine/scripts/fetch-specs.ts "$ROOT/share/specs-registry"
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
     shell/ "$ROOT/share/shell/"
   cp install/install.sh "$ROOT/share/install.sh"
-  if [ -n "${FIGXIT_SPECS_FILE:-}" ]; then cp "$FIGXIT_SPECS_FILE" "$ROOT/share/specs-registry"; fi
 }
 
 case "${1:-all}" in

@@ -123,9 +123,8 @@ export interface Folder {
 
 export const ENGINE_VALUE = "engine:";
 export const FILES_VALUE = "files:";
-export const FIG_VALUE = "fig";
 export const HISTORY_VALUE = "history";
-export const BUILT_IN_VALUES = ["files", "folders", FIG_VALUE, HISTORY_VALUE];
+export const BUILT_IN_VALUES = ["files", "folders", HISTORY_VALUE];
 
 export function namesOf(key: string): string[] {
   return key.split(",").map((name) => name.trim()).filter(Boolean);

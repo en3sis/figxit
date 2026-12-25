@@ -69,6 +69,13 @@ async function owners(tokens: string[], place: Place): Promise<Row[]> {
   return (await accounts(place, "Groups")).map((row) => ({ ...row, name: typed.slice(0, at + 1) + row.name }));
 }
 
+async function directoryPaths(tokens: string[], { run }: Place): Promise<Row[]> {
+  const typed = tokens.at(-1) ?? "";
+  const folder = typed.slice(0, typed.lastIndexOf("/") + 1) || "/";
+  const source = tokens[1] && !tokens[1].startsWith("-") ? tokens[1] : ".";
+  return (await lines(run, "dscl", source, "-list", folder)).map((name) => ({ name: folder + name, description: "Directory record" }));
+}
+
 const variableNames = ({ env }: Place) => Object.keys(env ?? {}).sort();
 
 async function variables(_tokens: string[], place: Place): Promise<Row[]> {
@@ -97,9 +104,10 @@ export const SYSTEM_VALUES: Record<string, EngineValue> = {
   users: (_tokens, place) => accounts(place, "Users"),
   groups: (_tokens, place) => accounts(place, "Groups"),
   owners,
+  "directory-paths": directoryPaths,
   variables,
   "variable-references": variableReferences,
   commands,
 };
 
-export const VALUE_TRIGGERS: Record<string, string> = { owners: ":", "ssh-hosts": "@" };
+export const VALUE_TRIGGERS: Record<string, string> = { owners: ":", "directory-paths": "/", "ssh-hosts": "@", "kubectl-types": "/", "kubectl-pods": "/" };

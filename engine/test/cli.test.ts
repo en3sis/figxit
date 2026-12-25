@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { SIGNING_KEY } from "../src/registry/origin";
 import { pack } from "../src/registry/file";
 import { poll } from "./wait";
 import { expect, test } from "bun:test";
@@ -556,7 +557,7 @@ test("status shows how many tools have specs, and the version of the downloaded 
       const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], { env, stdout: "pipe", stderr: "pipe" });
       return JSON.parse(result.stdout.toString()).find((row: { name: string }) => row.name === "specs").detail;
     };
-    expect(specs()).toMatch(/^\d+ tools$/);
+    expect(specs()).toBe("not found");
     writeFileSync(join(work, "specs"), pack(Date.UTC(2026, 0, 5) / 1000, { fxtool: { name: "fxtool", checked: "1.0.0" } }, privateKey));
     expect(specs()).toMatch(/^\d+ tools · figxit-specs v2026\.01\.05$/);
   } finally {
@@ -616,8 +617,7 @@ test("extras add refuses a name that only Object.prototype has, and downloads no
     },
   });
   try {
-    writeFileSync(join(work, "extras.json"), JSON.stringify({ aws: { file: "aws.tar.gz", sha256: "0".repeat(64), bytes: 1, size: 1 } }));
-    const env = { ...pinnedEnv(work), FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"), FIGXIT_EXTRAS_URL: server.url.href };
+    const env = { ...pinnedEnv(work), FIGXIT_SPECS_URL: `${server.url.href}specs`, FIGXIT_SPECS_KEY: SIGNING_KEY };
     for (const name of Object.getOwnPropertyNames(Object.prototype)) {
       expect(await runCli(env, "extras", "add", name)).toEqual({ args: ["extras", "add", name], code: 1, stderr: `figxit extras: ${name} is not an extra. Run figxit extras to see the list\n` });
     }

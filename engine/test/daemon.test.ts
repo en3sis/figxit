@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
+import { pack, packSeparate, type Separate } from "../src/registry/file";
 import { utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
+import { writeSpecs } from "./specs";
 import { drain, send } from "./send";
 import { temp } from "./temp";
 import { readState } from "../src/update";
@@ -119,7 +122,6 @@ describe("daemon", () => {
     writeFileSync(join(work, "extra-prompts"), "null\n");
     const specs = join(work, "user-specs");
     mkdirSync(specs);
-    chmodSync(specs, 0o755);
     writeFileSync(
       join(specs, "slowcmd.js"),
       'export default { name: "slowcmd", args: { name: "thing", generators: { script: ["/bin/sh", "-c", "until [ -e gate ]; do sleep 0.01; done"], scriptTimeout: 10000, postProcess: () => [{ name: "one" }, { name: "two" }] } } };\n',
@@ -130,10 +132,7 @@ describe("daemon", () => {
       'export default { name: "slowmix", subcommands: [{ name: "zeta" }], args: { name: "thing", generators: { script: ["/bin/sh", "-c", "until [ -e gate ]; do sleep 0.01; done"], scriptTimeout: 10000, postProcess: () => [{ name: "alpha" }] } } };\n',
     );
     chmodSync(join(specs, "slowmix.js"), 0o644);
-    for (const [name, body] of Object.entries(SPECS)) {
-      writeFileSync(join(specs, `${name}.js`), `export default ${body};\n`);
-      chmodSync(join(specs, `${name}.js`), 0o644);
-    }
+    writeSpecs(specs, SPECS);
     const path = (name: string) => JSON.stringify(join(work, name));
     const wait = (name: string) =>
       `writeFileSync(${path(`${name}-started`)}, "");\nwhile (!existsSync(${path(`${name}-go`)})) await Bun.sleep(10);\nwriteFileSync(${path(`${name}-done`)}, "");`;
@@ -145,16 +144,14 @@ describe("daemon", () => {
       writeFileSync(join(specs, `${name}.js`), `import { existsSync, writeFileSync } from "node:fs";\n${body}\n`);
       chmodSync(join(specs, `${name}.js`), 0o644);
     }
-    const manifest: Record<string, object> = {};
+    const keys = generateKeyPairSync("ed25519");
+    const separate: Record<string, Separate> = {};
     for (const name of ["aws", "az", "gcloud"]) {
-      const source = join(work, "extras-source", name);
-      mkdirSync(source, { recursive: true });
-      writeFileSync(join(source, `${name}.js`), `export default { name: "${name}", subcommands: [{ name: "from-download" }] };\n`);
-      Bun.spawnSync(["/usr/bin/tar", "-czf", join(work, `${name}.tar.gz`), "-C", source, `${name}.js`]);
-      const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(join(work, `${name}.tar.gz`)).bytes()).digest("hex");
-      manifest[name] = { file: `${name}.tar.gz`, sha256, bytes: 1, size: 1 };
+      const alone = packSeparate(1, { name, commands: { "from-download": {} } }, keys.privateKey);
+      writeFileSync(join(work, `served-${name}`), alone.data);
+      separate[name] = alone.separate;
     }
-    writeFileSync(join(work, "extras.json"), JSON.stringify(manifest));
+    writeFileSync(join(work, "specs"), pack(1, {}, keys.privateKey, { separate }));
     extras = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -168,8 +165,8 @@ describe("daemon", () => {
       ...pinnedEnv(work),
       FIGXIT_SOCK: join(work, "e.sock"),
       FIGXIT_HELPER_SOCK: join(work, "h.sock"),
-      FIGXIT_EXTRAS_MANIFEST: join(work, "extras.json"),
-      FIGXIT_EXTRAS_URL: `http://127.0.0.1:${extras.port}/`,
+      FIGXIT_SPECS_URL: `http://127.0.0.1:${extras.port}/served`,
+      FIGXIT_SPECS_KEY: keys.publicKey.export({ format: "der", type: "spki" }).toString("base64"),
     };
     daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });
     const toShell = lines((reply) => {

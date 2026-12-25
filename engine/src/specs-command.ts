@@ -8,11 +8,11 @@ import { SPEC_NAME, tilde, userSpecsDir } from "./paths";
 import { apply } from "./registry/apply";
 import { audit, isNote, sharedNames, type Finding } from "./registry/audit";
 import { checkFile, checkFolder } from "./registry/check";
-import { pack } from "./registry/file";
+import { pack, packSeparate, type Separate } from "./registry/file";
 import { readFolder, readJson } from "./registry/folder";
 import { versionIn, type Built, type Command, type Generated, type Source, type Tests } from "./registry/format";
 import { merge } from "./registry/merge";
-import { SPECS_REPO } from "./registry/origin";
+import { separateName, SPECS_REPO } from "./registry/origin";
 import { draft, read } from "./registry/readers";
 import { forThisSystem, specsFile } from "./registry/store";
 import * as say from "./say";
@@ -163,15 +163,25 @@ function auditAll(names: string[]): number {
 function build(out: string, released: number): number {
   const secret = process.env.FIGXIT_SPECS_SIGNING_KEY;
   if (!secret) throw new Error("FIGXIT_SPECS_SIGNING_KEY is not set");
+  const key = createPrivateKey(secret);
   const home = specsHome();
   const specs: Record<string, Built> = {};
+  const separate: Record<string, Separate> = {};
   for (const name of foldersIn(home)) {
     const folder = readFolder(join(home, name));
     const problems = checkFolder(folder);
     if (problems.length) return report(name, problems);
-    if (!folder.source.separate) specs[name] = merge(folder.generated, folder.edits, folder.source).spec;
+    const { spec } = merge(folder.generated, folder.edits, folder.source);
+    if (!folder.source.separate) {
+      specs[name] = spec;
+      continue;
+    }
+    const alone = packSeparate(released, spec, key);
+    writeFileSync(separateName(out, name), alone.data);
+    separate[name] = alone.separate;
+    say.done(`${separateName(out, name)}: ${Math.ceil(alone.data.length / 1024)} KB`);
   }
-  const data = pack(released, specs, createPrivateKey(secret));
+  const data = pack(released, specs, key, { separate });
   writeFileSync(out, data);
   say.done(`${out}: ${Object.keys(specs).length} specs, ${Math.ceil(data.length / 1024)} KB`);
   return 0;
@@ -183,7 +193,7 @@ export async function issueUrl(tool: string): Promise<string> {
   const ours = forThisSystem(file?.read(tool) ?? [])[0];
   const lines = [
     `Tool: ${tool} ${versionIn((await execute([tool, ...(ours?.ask ?? ["--version"])], homedir(), VERSION_MS, false)).stdout) ?? "(version unknown)"}`,
-    ours ? `Spec: ${ours.checked ? `checked for ${ours.checked}` : "converted from Fig's"}, released ${new Date(file!.released * 1000).toISOString().slice(0, 10)}` : "Spec: Fig's",
+    ours ? `Spec: ${ours.checked ? `checked for ${ours.checked}` : "not read from the tool yet"}, released ${new Date(file!.released * 1000).toISOString().slice(0, 10)}` : "Spec: none",
     ...(own ? ["A spec in ~/.config/figxit/specs is used instead"] : []),
     `Figxit: ${version}, ${process.platform} ${process.arch}`,
     "",

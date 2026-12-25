@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SIGNING_KEY } from "../src/registry/origin";
 import { pinnedEnv } from "./env";
 
 const root = join(import.meta.dir, "../../dist/figxit");
@@ -9,6 +10,7 @@ const env = {
   ...pinnedEnv(work),
   FIGXIT_SOCK: join(work, "e.sock"),
   FIGXIT_HELPER_SOCK: join(work, "h.sock"),
+  FIGXIT_SPECS_KEY: process.env.FIGXIT_SPECS_KEY ?? SIGNING_KEY,
 } as Record<string, string>;
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {

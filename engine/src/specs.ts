@@ -2,13 +2,11 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brandIcon, ICONS, type Icon } from "./brands";
 import { expandAlias } from "./generators";
-import { FIGXIT_ICONS, FIGXIT_SPECS, installedSpec, PATCHES } from "./figxit";
-import { extraSource } from "./extras";
+import { FIGXIT_ICONS, FIGXIT_SPECS, installedSpec } from "./figxit";
 import { folderStamp, readUserFolder } from "./registry/folder";
 import type { Built } from "./registry/format";
 import { pickSpec, registrySpec, specsFile } from "./registry/store";
-import { SPEC_NAME, specsDir, trusted, trustedPath, userSpecsDir } from "./paths";
-import { loadVersioned } from "./versioned";
+import { SPEC_NAME, trusted, trustedPath, userSpecsDir } from "./paths";
 import type { Candidate } from "./row";
 import { verbIcon } from "./verbs";
 
@@ -42,25 +40,10 @@ const MAX_FLAGS = 64;
 const modules = new Map<string, Promise<Spec | null>>(
   Object.entries(FIGXIT_SPECS).map(([name, spec]) => [name, Promise.resolve(spec)]),
 );
-let directory: string | null | undefined;
-let catalog: Promise<{ names: Set<string>; versioned: Set<string> }> | null = null;
 
-async function specCatalog(dir: string): Promise<{ names: Set<string>; versioned: Set<string> }> {
-  catalog ??= import(join(dir, "index.js")).then(
-    (mod) => ({ names: new Set<string>(mod.default), versioned: new Set<string>(mod.diffVersionedCompletions ?? []) }),
-    () => ({ names: new Set<string>(), versioned: new Set<string>() }),
-  );
-  return catalog;
-}
-
-export async function specNames(): Promise<string[]> {
-  if (directory === undefined) directory = specsDir();
-  const bundled = directory ? (await specCatalog(directory)).names : [];
-  return [...new Set([...modules.keys(), ...(specsFile()?.names ?? []), ...bundled])].filter((name) => !name.includes("/"));
-}
-
-function fixSpec(name: string, spec: Spec | null): Spec | null {
-  return spec && Object.hasOwn(PATCHES, name) ? PATCHES[name]!(spec) : spec;
+export function specNames(): string[] {
+  const file = specsFile();
+  return [...new Set([...modules.keys(), ...(file?.names ?? []), ...Object.keys(file?.separate ?? {})])];
 }
 
 export function commandIcon(command: string | undefined): Icon | null {
@@ -73,7 +56,7 @@ export function argumentIcon(command: string | undefined): Icon {
 }
 
 export function registerSpec(name: string, spec: Spec | null) {
-  modules.set(name, Promise.resolve(fixSpec(name, spec)));
+  modules.set(name, Promise.resolve(spec));
 }
 
 const tried = new Map<string, Promise<Spec | null>>();
@@ -85,15 +68,7 @@ export function trySpec(name: string, spec: Spec) {
 async function importSpec(name: string, file: string): Promise<Spec | null> {
   try {
     const spec = (await import(file)).default;
-    return spec && typeof spec === "object" ? fixSpec(name, spec as Spec) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function versionedSpec(name: string, dir: string): Promise<Spec | null> {
-  try {
-    return fixSpec(name, await loadVersioned(name, dir, () => modules.delete(name)));
+    return spec && typeof spec === "object" ? (spec as Spec) : null;
   } catch {
     return null;
   }
@@ -117,7 +92,7 @@ function userSpec(name: string): { file: string; stamp: string } | null {
 const userModules = new Map<string, { stamp: string; spec: Promise<Spec | null> }>();
 
 async function ourSpec(name: string): Promise<Spec | null> {
-  return ((await registrySpec(name).catch(() => null)) as Spec | null) ?? bundledSpec(name);
+  return ((await registrySpec(name).catch(() => null)) as Spec | null) ?? builtIn(name);
 }
 
 const userFolders = new Map<string, { stamp: string; specs: Built[] }>();
@@ -159,30 +134,8 @@ export function loadSpec(name: string): Promise<Spec | null> {
   return entry.spec.then((spec) => spec ?? ourSpec(name));
 }
 
-export function bundledSpec(name: string): Promise<Spec | null> {
-  if (!SPEC_NAME.test(name)) return Promise.resolve(null);
-  const hit = modules.get(name) ?? installedSpec(name);
-  if (hit) return hit;
-  const loading = (async () => {
-    const extra = extraSource(name);
-    if (extra?.file) return importSpec(name, extra.file);
-    if (extra?.versioned) return versionedSpec(name, extra.versioned);
-    if (directory === undefined) directory = specsDir();
-    if (!directory) return null;
-    const { names, versioned } = await specCatalog(directory);
-    if (!names.has(name)) return null;
-    if (versioned.has(name)) return versionedSpec(name, directory);
-    return importSpec(name, join(directory, `${name}.js`));
-  })();
-  modules.set(name, loading);
-  loading.then((spec) => {
-    if (!spec && modules.get(name) === loading) modules.delete(name);
-  });
-  return loading;
-}
-
-export function specCacheSize(): number {
-  return modules.size;
+function builtIn(name: string): Promise<Spec | null> {
+  return modules.get(name) ?? installedSpec(name) ?? Promise.resolve(null);
 }
 
 export function list<T>(value: T | T[] | undefined | null): T[] {
@@ -222,19 +175,8 @@ function splitFlags(path: Spec[], word: string): string[] | null {
   return flags;
 }
 
-async function figPosition(words: string[], cwd: string, joined: boolean): Promise<Position | null> {
-  const spec = await bundledSpec(words[0]!);
-  return spec && locate(spec, words, cwd, joined, bundledSpec);
-}
-
-function withFig(arg: Spec, fig: Spec | null | undefined): Spec {
-  const live = fig?.debounce ? [] : nodes(fig?.generators).filter((generator) => !generator.template);
-  return { ...arg, generators: [...nodes(arg.generators), ...live] };
-}
-
-export async function locate(spec: Spec, words: string[], cwd = "/", joined = false, load = loadSpec): Promise<Position> {
+export async function locate(spec: Spec, words: string[], cwd = "/", joined = false): Promise<Position> {
   let node = spec;
-  let seen = [words[0]!];
   const path = [spec];
   const used = new Set<string>();
   let argIndex = 0;
@@ -248,7 +190,6 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
 
   while (queue.length) {
     const word = queue.shift()!;
-    seen.push(word);
     const dashed = !afterDashes && word.startsWith("-") && word !== "-";
     if (pending.length) {
       const arg = pending[0]!;
@@ -270,7 +211,6 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
       const option = findOption(path, name);
       const flags = option || equals >= 0 ? null : splitFlags(path, word);
       if (flags) {
-        seen.pop();
         queue.unshift(...flags);
         continue;
       }
@@ -288,24 +228,19 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
       let sub = command;
       if (sub) {
         if (typeof sub.loadSpec === "string") {
-          const loaded = await load(sub.loadSpec);
-          if (loaded) {
-            sub = { ...sub, ...loaded, name: sub.name };
-            seen = [sub.loadSpec];
-          }
+          const loaded = await loadSpec(sub.loadSpec);
+          if (loaded) sub = { ...sub, ...loaded, name: sub.name };
         }
         node = sub;
         path.push(sub);
         argIndex = 0;
         continue;
       }
-      const taking = list<Spec>(node.args)[argIndex];
-      const directive = (taking?.fig ? (await figPosition(seen.slice(0, -1), cwd, false))?.arg : taking)?.parserDirectives?.alias;
+      const directive = list<Spec>(node.args)[argIndex]?.parserDirectives?.alias;
       if (directive && aliasDepth < MAX_ALIAS_DEPTH && ALIAS.test(word)) {
         const expanded = await expandAlias(directive, word, cwd);
         if (expanded && expanded[0] !== word) {
           aliasDepth++;
-          seen.pop();
           queue.unshift(...expanded);
           continue;
         }
@@ -317,13 +252,8 @@ export async function locate(spec: Spec, words: string[], cwd = "/", joined = fa
     else if (arg) repeated = true;
   }
 
-  let optionArg = pending[0] ?? null;
-  let arg = list<Spec>(node.args)[argIndex] ?? null;
-  if (optionArg?.fig || arg?.fig) {
-    const fig = await figPosition(seen, cwd, joined);
-    if (optionArg?.fig) optionArg = withFig(optionArg, fig?.optionArg);
-    if (arg?.fig) arg = withFig(arg, fig?.arg);
-  }
+  const optionArg = pending[0] ?? null;
+  const arg = list<Spec>(node.args)[argIndex] ?? null;
 
   return {
     command: words[0]!,

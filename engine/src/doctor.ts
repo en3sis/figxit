@@ -5,10 +5,10 @@ import { fontCommand, nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
 import { storeSummary } from "./history/command";
-import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, specsDir, tilde, userAliasesFile, userSpecsDir } from "./paths";
+import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, tilde, userAliasesFile, userSpecsDir } from "./paths";
 import { findShell, loginShell, MINIMUM, runnable, setupIn, SHELLS } from "./shells";
 import { readUserFolder } from "./registry/folder";
-import { specsVersion } from "./registry/store";
+import { specsFile, specsVersion } from "./registry/store";
 import { specNames } from "./specs";
 import { version } from "../package.json";
 import { groupedRows, type State } from "./say";
@@ -140,8 +140,7 @@ function engineRow(running: boolean, stopped: boolean, shells: number): Check {
 
 export async function doctor(fromApp: boolean, json: boolean, afterSetup = false): Promise<number> {
   const root = installRoot();
-  const specs = specsDir();
-  const tools = specs ? (await specNames()).length : 0;
+  const tools = specsFile() ? specNames().length : 0;
   const running = await reachable(ENGINE_SOCK);
   const stopped = existsSync(join(dirname(ENGINE_SOCK), "stopped"));
   let shells = 0;

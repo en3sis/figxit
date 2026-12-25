@@ -1,8 +1,8 @@
 # Specs
 
-The format, the readers, the signed file and the `figxit specs` commands are built. 719 tools have a spec in [figxit-specs](https://github.com/en3sis/figxit-specs), and users get them from 1.0.0-preview.3 on. 426 are read at their current version. The others are converted from Fig's collection and still list what Fig knew. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
+The format, the readers, the signed file and the `figxit specs` commands are built. 719 tools have a spec in [figxit-specs](https://github.com/en3sis/figxit-specs), and they are the only specs Figxit uses, besides the few it has of its own (`figxit`, `z` and `omarchy`). 426 are read at their current version. The others came from Fig's collection and still list what Fig knew. The engine accepts only files signed with the key in `engine/src/registry/origin.ts`.
 
-A spec lists a tool's commands and options. Ours come from Fig's collection, which stopped updating in May 2025. We will keep our own collection and send changes to users without a Figxit release.
+A spec lists a tool's commands and options. Ours started from Fig's collection, which stopped updating in May 2025. We keep our own and send changes to users without a Figxit release.
 
 It has to:
 
@@ -137,7 +137,7 @@ These words in `run` are replaced:
 
 A name with spaces or shell signs is escaped when it goes on the line.
 
-Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `variables`, `variable-references` (`$HOME`) and `commands`. An older engine without it skips those values and uses the rest of the spec.
+Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `directory-paths` (for `dscl`), `variables`, `variable-references` (`$HOME`) and `commands`. `kubectl` has five of its own, such as `kubectl-names`, because the type and the namespace can be anywhere on the line. An older engine without it skips those values and uses the rest of the spec.
 
 Two tools can share a name: `atlas` is a MongoDB tool and also a database schema tool. `source.json` can say how to tell them apart, so nobody gets the wrong spec.
 
@@ -225,9 +225,11 @@ CI joins all specs into one signed file. The first line is an Ed25519 signature 
 
 Figxit looks for a new one every day and loads it without a restart. It refuses a file that is unsigned or older than the one it has. `updates = off` stops this too.
 
-Everyone downloads the same file, so we never learn which tools you use. `aws`, `az` and `gcloud` are large and stay separate downloads. A Figxit release includes the latest file when `FIGXIT_SPECS_FILE` names it for `make mac` and `make linux`, so a new install works offline and an update has the new specs right away.
+Everyone downloads the same file, so we never learn which tools you use. Every build of Figxit includes the newest file, or the one `FIGXIT_SPECS_FILE` names, so a new install works offline and an update has the new specs right away.
 
-Figxit uses your own spec from `~/.config/figxit/specs` first, then ours, then Fig's. A file in a newer format is refused and the one in use stays.
+`aws`, `az` and `gcloud` are large. They have `separate` in `source.json`, and each is a signed file of its own in the same release, such as `figxit-specs-aws`. The main file lists them with their size and a hash of what they contain, so Figxit downloads one again only when that tool changed. In such a file each service is a part of its own, and the engine reads only the service you type: all of `aws` takes 8 seconds to prepare, `aws ec2` 9 ms.
+
+Figxit uses your own spec from `~/.config/figxit/specs` first, then ours. A file in a newer format is refused and the one in use stays.
 
 ## Keeping it safe
 
@@ -239,11 +241,11 @@ Specs arrive without a Figxit release, so we limit what they can do:
 
 CI and the engine both check the first two.
 
-## Moving Fig's tools
+## Fig's tools
 
-`engine/scripts/convert-fig.ts <tools folder>` converted all of them but `z`, which has its own spec in the engine. A converted tool has no `checked` until we read the tool itself.
+Every tool Fig had is in our collection, except `z`, which has its own spec in the engine. We converted them with a script and wrote the lists that Fig made with code again in our format. In 572,000 rows compared, the ones lost were names that could never match, such as `–-watch` with a wrong dash, or were replaced by a better one. The scripts are in the git history before Fig's package was removed.
 
-Our format has no code, so a list that Fig makes with code has the value `fig`. For those the engine takes the list, and only the list, from the Fig spec it ships. No tool takes one from Fig any more: we wrote the lists ourselves, and compared each with Fig's on the same sample output. Only `kubectl` and `bat` still use `fig`, for the specs Figxit has of its own. So Fig's specs can go.
+A converted tool has no `checked` until we read the tool itself.
 
 A list goes online only when it completes the value being typed, with a command of the tool itself that reads and changes nothing, under the user's own sign-in. It has a `cache`, and passes on the options that pick the account, such as `--profile` and `--region`. `aws`, `gh`, `flyctl`, `firebase` and `pulumi` have such lists. A call that fails or takes over 1.5 seconds gives no list.
 
@@ -253,28 +255,9 @@ A list never reads the clipboard, opens a sign-in page or starts a program in th
 
 `man` in place of `brew` reads the macOS manual page. There, an old option that the page leaves out stays when the command's own file has its name. `FOLDER=ls-linux` writes the Linux spec of `ls` to its own folder.
 
-`engine/scripts/compare-fig.ts <tools folder>` asks the engine for the rows of both specs, for every command, option and argument, and prints what differs. In 572,000 rows, the ones lost were names that could never match, such as `–-watch` with a wrong dash, or were replaced by a better one: Fig had `--output-document=FILE` as the name of an option.
+## What is left
 
-`aws`, `az` and `gcloud` have `separate` in `source.json`, which keeps them out of the file everyone downloads.
-
-How much code the specs had:
-
-| Functions in the spec | Tools | How we move it |
-|---|---|---|
-| none | 455 | script |
-| 1 or 2 | 159 | mostly script, then review |
-| 3 to 10 | 99 | partly by hand |
-| 11 or more | 15 | by hand |
-
-Fig has 466 different functions that read a command's output. 346 of them only parse JSON or split lines, which our format can do. Another 251 generate values in their own way, and we go through those one by one.
-
-## Order of work
-
-Done: the format on five tools, the comparison (`engine/scripts/compare-specs.ts`), the signed file, the daily run, the `figxit specs` commands, and the repository online with its signing key.
-
-1. Reading the current version of the converted tools that are left. They have no Homebrew or npm package for Linux, or need a project, a plugin or an account to list their commands.
-2. Downloading `aws`, `az` and `gcloud` on their own.
-3. Removing Fig's specs.
+Reading the current version of the converted tools that are left. They have no Homebrew or npm package for Linux, or need a project, a plugin or an account to list their commands.
 
 ## Decided while building
 

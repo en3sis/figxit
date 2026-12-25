@@ -54,7 +54,7 @@ async function extrasCommand(args: string[]): Promise<number> {
   const list = extras();
   if (action === "--json") {
     const { brandIcon } = await import("./brands");
-    const rows = list.map(({ name, title, state, bytes, size }) => ({ name, title, state, bytes, size, ...(brandIcon(name) ?? { icon: "sf:cloud.fill", tint: name === "az" ? "0078D4" : "FF9900" }) }));
+    const rows = list.map(({ name, title, state, bytes }) => ({ name, title, state, bytes, ...(brandIcon(name) ?? { icon: "sf:cloud.fill", tint: name === "az" ? "0078D4" : "FF9900" }) }));
     console.log(JSON.stringify(rows));
     return 0;
   }
@@ -65,7 +65,7 @@ async function extrasCommand(args: string[]): Promise<number> {
   say.rows(
     list.map((extra) =>
       extra.state === "installed"
-        ? { state: "ok", name: extra.name, value: `${extra.title} · ${megabytes(extra.size)}` }
+        ? { state: "ok", name: extra.name, value: extra.title }
         : { state: "off", name: extra.name, value: `${extra.title} · ${extra.state === "outdated" ? "outdated" : `${megabytes(extra.bytes)} download`}`, fix: `figxit extras add ${extra.name}` },
     ),
   );

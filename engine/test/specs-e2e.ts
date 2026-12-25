@@ -29,7 +29,11 @@ const launch: Record<string, string[]> = {
 const mine = generateKeyPairSync("ed25519");
 const other = generateKeyPairSync("ed25519");
 let served: Uint8Array | null = null;
-const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => (served ? new Response(new Uint8Array(served)) : new Response("", { status: 503 })) });
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => {
+  const tool = /^\/specs-(\w+)$/.exec(new URL(request.url).pathname)?.[1];
+  if (tool) return new Response(Bun.file(join(work, `signed-${tool}`)));
+  return served ? new Response(new Uint8Array(served)) : new Response("", { status: 503 });
+} });
 const env: Record<string, string | undefined> = {
   ...pinnedEnv(work),
   FIGXIT_UI: "inline",
@@ -41,7 +45,7 @@ const env: Record<string, string | undefined> = {
   FIGXIT_ENGINE: `${engine} daemon ${work}`,
   FIGXIT_BRIDGE: `${engine} bridge ${work}`,
   FIGXIT_SPECS_KEY: mine.publicKey.export({ format: "der", type: "spki" }).toString("base64"),
-  FIGXIT_SPECS_URL: `http://127.0.0.1:${server.port}`,
+  FIGXIT_SPECS_URL: `http://127.0.0.1:${server.port}/specs`,
   TERM: "xterm-256color",
 };
 delete env.TMUX;
@@ -98,13 +102,19 @@ try {
   await Bun.sleep(1500);
   for (let tries = 0; tries < 20 && !(await Bun.file(join(work, "shells")).text().catch(() => "")).trim().startsWith("1"); tries++) await keys("", "Enter");
 
-  check("gh lists a command Fig's spec does not have", await shows("gh disc", /discussion\s+\S/));
-  check("git lists a command Fig's spec does not have", await shows("git maint", /maintenance\s+\S/));
-  check("docker compose lists a command Fig's spec does not have", await shows("docker compose publ", /publish\s+\S/));
-  check("npm lists a command Fig's spec does not have", await shows("npm sb", /sbom\s+\S/));
-  check("cargo lists a command Fig's spec does not have", await shows("cargo inf", /info\s+\S/));
+  check("gh lists its current commands", await shows("gh disc", /discussion\s+\S/));
+  check("git lists its current commands", await shows("git maint", /maintenance\s+\S/));
+  check("docker compose lists its current commands", await shows("docker compose publ", /publish\s+\S/));
+  check("npm lists its current commands", await shows("npm sb", /sbom\s+\S/));
+  check("cargo lists its current commands", await shows("cargo inf", /info\s+\S/));
   check("curl lists its options", await shows("curl --compr", /--compressed\s+\S/));
   check("ssh lists the hosts of ~/.ssh/config", await shows("ssh rehearsal", /rehearsal-host\s+SSH host/));
+
+  for (const [tool, line, wanted] of [["aws", "aws ec2 describe-instances --instance-i", /--instance-ids\s+\S/], ["az", "az storage acc", /account\s+\S/], ["gcloud", "gcloud compute inst", /instances\s+\S/]] as const) {
+    check(`${tool} offers its download`, await shows(`${tool} `, new RegExp(`Download ${tool} completions`)));
+    await keys("Tab");
+    check(`${tool} lists its commands once downloaded`, (await until(() => existsSync(join(work, `specs-${tool}`)))) && (await shows(line, wanted)));
+  }
 
   addCommand("gh", "rehearse", "Added by the rehearsal");
   served = build();

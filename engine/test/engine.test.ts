@@ -18,9 +18,9 @@ import { suggest as suggestAsync, sameCommand } from "../src/suggest";
 import { execute, expandAlias, fileCandidates, lookup, shellEnv, type GenContext } from "../src/generators";
 import { parseEnv } from "../src/protocol";
 import { aliasesFor, expandCommandWords, parseAliasFile, parseAliases, type Aliases } from "../src/aliases";
-import { loadSpec, registerSpec, specCacheSize, toCandidate } from "../src/specs";
+import { compile } from "../src/registry/compile";
+import { loadSpec, registerSpec, toCandidate, trySpec } from "../src/specs";
 import { commandWords, historySegments, scan } from "../src/tokenize";
-import { loadVersioned } from "../src/versioned";
 import { CAUTION, verbOf } from "../src/verbs";
 import { grouped } from "../src/inline";
 import { pinnedEnv } from "./env";
@@ -1186,38 +1186,6 @@ console.log(JSON.stringify([${code}, Date.now()]));
     expect((await suggest("fetchpkg alpha b", 16, cwd, history, NOW))?.items.map((i) => i.label)).toEqual(["beta"]);
     expect(runs).toBe(0);
   });
-
-  test("yarn create, degit, deno upgrade and mgnl search reach only hosts the README names", async () => {
-    const work = mkdtempSync(join(tmpdir(), "figxit-net-"));
-    const root = join(import.meta.dir, "..");
-    try {
-      writeFileSync(join(work, "curl"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FX_CALLS"\n');
-      chmodSync(join(work, "curl"), 0o755);
-      writeFileSync(
-        join(work, "run.ts"),
-        `
-import { History } from "${root}/src/history";
-import { suggest } from "${root}/src/suggest";
-for (const line of ["yarn create acme", "degit acme/", "deno upgrade --version ", "mgnl search acme@"]) await (await suggest(line, line.length, "${work}", new History())).more;
-`,
-      );
-      const proxy = "http://127.0.0.1:9";
-      const env = { ...pinnedEnv(work), PATH: `${work}:${process.env.PATH}`, FX_CALLS: join(work, "calls"), ALL_PROXY: proxy, HTTPS_PROXY: proxy, HTTP_PROXY: proxy };
-      await Bun.spawn([process.execPath, join(work, "run.ts")], { env, stdout: "ignore", stderr: "ignore" }).exited;
-      const calls = existsSync(join(work, "calls")) ? readFileSync(join(work, "calls"), "utf8") : "";
-      const urls = (calls.match(/https:\/\/\S+/g) ?? []).sort();
-      expect(urls).toEqual([
-        "https://api.github.com/users/acme/repos",
-        "https://api.npms.io/v2/search?q=create-acme&size=20",
-        "https://cdn.deno.land/deno/meta/versions.json",
-        "https://registry.npmjs.org/acme",
-      ]);
-      const privacy = readFileSync(join(root, "../README.md"), "utf8").split("\n## Privacy\n")[1]!.split("\n## ")[0]!;
-      for (const url of urls) expect(privacy).toContain(new URL(url).host);
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
-  }, 20000);
 });
 
 describe("aliases", () => {
@@ -1332,30 +1300,6 @@ describe("aliases", () => {
     await expandAlias(counted, "a", "/", NOW + 4000);
     expect(calls).toBe(1);
   });
-
-  test("gh aliases are read from the YAML that gh alias list prints", async () => {
-    registerSpec("gh", {
-      name: "gh",
-      args: {
-        name: "alias",
-        isOptional: true,
-        parserDirectives: {
-          alias: async (token: string, run: (input: unknown) => Promise<{ stdout: string }>) => {
-            const { stdout } = await run({ command: "gh", args: ["alias", "list"] });
-            const line = stdout.split("\n").find((row) => row.startsWith(`${token}:\t`));
-            if (!line) throw new Error("Failed to parse alias");
-            return line.slice(token.length + 1).trim();
-          },
-        },
-      },
-    });
-    const alias = (await loadSpec("gh"))!.args.parserDirectives.alias;
-    const run = async () => ({ stdout: "co: pr checkout\nold:\tpr view\nprs: '!gh pr list'\n" });
-    expect(await alias("co", run)).toBe("pr checkout");
-    expect(await alias("old", run)).toBe("pr view");
-    expect(await alias("prs", run)).toBe("'!gh pr list'");
-    await expect(alias("nope", run)).rejects.toThrow();
-  });
 });
 
 describe("the repository around a folder", () => {
@@ -1379,75 +1323,6 @@ console.log(JSON.stringify(seen));`;
     expect(JSON.parse(run.stdout.toString())).toEqual([null, null, join(home, "a"), null]);
     rmSync(dir, { recursive: true, force: true });
   }, 15000);
-});
-
-describe("kubectl patch", () => {
-  const patchedKubectl = async () => {
-    registerSpec("kubectl", {
-      name: "kubectl",
-      options: [{ name: ["-n", "--namespace"], args: { name: "namespace" } }],
-      subcommands: [
-        { name: "get", args: [{ name: "TYPE" }, { name: "Resource" }] },
-        { name: "logs", args: [{ name: "TYPE" }] },
-      ],
-    });
-    return (await loadSpec("kubectl"))!;
-  };
-
-  test("namespaces, contexts and resources follow the -n and connection flags", async () => {
-    const patched = await patchedKubectl();
-    expect(patched.options.find((o: any) => o.name.includes("-n")).isPersistent).toBe(true);
-    expect(patched.options.some((o: any) => o.name === "--context")).toBe(true);
-    expect(patched.options.some((o: any) => o.name === "--kubeconfig")).toBe(true);
-
-    const getSub = patched.subcommands.find((s: any) => s.name === "get");
-    expect(getSub.args[0].suggestions.find((s: any) => [s.name].flat().includes("po")).name).toEqual(["pods", "po"]);
-    expect(getSub.args[1].isVariadic).toBe(true);
-
-    const nsCmd = patched.options.find((o: any) => o.name.includes("-n")).args.generators.script(["kubectl", "-n", ""]);
-    expect(nsCmd).toEqual(["kubectl", "get", "namespaces", "-o", "name"]);
-
-    const resCmd = getSub.args[1].generators.script(["kubectl", "-n", "kube-system", "get", "pods", ""]);
-    expect(resCmd).toEqual(["kubectl", "-n", "kube-system", "get", "pods", "-o", "name"]);
-
-    const resCmdAfter = getSub.args[1].generators.script(["kubectl", "get", "pods", "-n", "staging", ""]);
-    expect(resCmdAfter).toEqual(["kubectl", "-n", "staging", "get", "pods", "-o", "name"]);
-
-    const slashCmd = getSub.args[0].generators.script(["kubectl", "get", "pod/"]);
-    expect(slashCmd).toEqual(["kubectl", "get", "pod", "-o", "name"]);
-
-    const logsSub = patched.subcommands.find((s: any) => s.name === "logs");
-    const logsCmd = logsSub.args[0].generators.script(["kubectl", "-n", "kube-system", "logs", ""]);
-    expect(logsCmd).toEqual(["kubectl", "-n", "kube-system", "get", "pods", "-o", "name"]);
-  });
-
-  test("the value of a logs option is not read as a resource type", async () => {
-    const logs = (await patchedKubectl()).subcommands.find((s: any) => s.name === "logs").args[0].generators;
-    for (const flag of ["--tail", "--since", "--since-time", "--limit-bytes"]) {
-      expect(logs.script(["kubectl", "logs", flag, "10", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
-    }
-  });
-
-  test("-n in a group of short flags, or with the namespace attached, is read like -n NAME", async () => {
-    const patched = await patchedKubectl();
-    const pods = patched.subcommands.find((s: any) => s.name === "logs").args[0].generators;
-    const resources = patched.subcommands.find((s: any) => s.name === "get").args[1].generators;
-    expect(pods.script(["kubectl", "logs", "-fn", "kube-system", ""])).toEqual(["kubectl", "-n", "kube-system", "get", "pods", "-o", "name"]);
-    expect(pods.script(["kubectl", "logs", "-nkube-system", ""])).toEqual(["kubectl", "-nkube-system", "get", "pods", "-o", "name"]);
-    expect(pods.script(["kubectl", "logs", "-pfnkube-system", ""])).toEqual(["kubectl", "-nkube-system", "get", "pods", "-o", "name"]);
-    expect(resources.script(["kubectl", "get", "pods", "-wn", "staging", ""])).toEqual(["kubectl", "-n", "staging", "get", "pods", "-o", "name"]);
-    expect(resources.script(["kubectl", "get", "pods", "-lapp=web", ""])).toEqual(["kubectl", "-lapp=web", "get", "pods", "-o", "name"]);
-  });
-
-  test("the letters or the word after a flag that takes a value are its value, not a namespace or a resource type", async () => {
-    const patched = await patchedKubectl();
-    const pods = patched.subcommands.find((s: any) => s.name === "logs").args[0].generators;
-    const resources = patched.subcommands.find((s: any) => s.name === "get").args[1].generators;
-    expect(resources.script(["kubectl", "get", "pods", "-oname", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
-    expect(resources.script(["kubectl", "get", "-fn", "pods", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
-    expect(pods.script(["kubectl", "logs", "-cnginx", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
-    expect(pods.script(["kubectl", "logs", "-fc", "nginx", ""])).toEqual(["kubectl", "get", "pods", "-o", "name"]);
-  });
 });
 
 describe("shell command aliases", () => {
@@ -1585,7 +1460,6 @@ describe("shell command aliases", () => {
     const labels = (await suggest("k get ", 6, "/", historyOf([]), NOW, aliases))?.items.map((i) => i.label) ?? [];
     expect(labels).toContain("pods");
     expect(labels).toContain("services");
-    expect(labels).toContain("deployments");
   });
 
   test("an alias to a wrapper with no spec still completes like the name typed", async () => {
@@ -2171,34 +2045,21 @@ describe("specs", () => {
     expect((await labels("tool ", "/here", history))[0]).toBe("checkout");
   });
 
-  test("command words without a spec are not kept in memory", async () => {
-    const before = specCacheSize();
-    await Promise.all(Array.from({ length: 10_000 }, (_, i) => loadSpec(`nosuch${i}`)));
-    await Promise.all(Array.from({ length: 1_000 }, (_, i) => loadSpec(`V${i}=x`)));
-    expect(specCacheSize()).toBeLessThanOrEqual(before);
-  });
-
-  test("a spec name or versioned spec path with a . or .. segment loads nothing", async () => {
-    const extras = temp(mkdtempSync(join(tmpdir(), "figxit-extras-")));
-    mkdirSync(join(extras, "aws"));
-    writeFileSync(join(extras, "aws/sha256"), "0".repeat(64));
-    mkdirSync(join(extras, "outside"));
-    writeFileSync(join(extras, "outside/marker.js"), 'export default { name: "marker" };\n');
-    const saved = process.env.FIGXIT_EXTRAS_DIR;
-    process.env.FIGXIT_EXTRAS_DIR = extras;
+  test("a spec name with a . or .. segment loads nothing", async () => {
+    const specs = temp(mkdtempSync(join(tmpdir(), "figxit-specs-")));
+    mkdirSync(join(specs, "aws"));
+    mkdirSync(join(specs, "outside"));
+    writeFileSync(join(specs, "outside/marker.js"), 'export default { name: "marker" };\n', { mode: 0o644 });
+    const saved = process.env.FIGXIT_USER_SPECS;
+    process.env.FIGXIT_USER_SPECS = specs;
     try {
-      expect(await loadSpec("aws/../../outside/marker")).toBeNull();
-      expect(await loadSpec("aws/./../../outside/marker")).toBeNull();
+      expect(await loadSpec("outside/marker")).not.toBeNull();
+      expect(await loadSpec("aws/../outside/marker")).toBeNull();
+      expect(await loadSpec("aws/./../outside/marker")).toBeNull();
     } finally {
-      if (saved === undefined) delete process.env.FIGXIT_EXTRAS_DIR;
-      else process.env.FIGXIT_EXTRAS_DIR = saved;
+      if (saved === undefined) delete process.env.FIGXIT_USER_SPECS;
+      else process.env.FIGXIT_USER_SPECS = saved;
     }
-    const specs = temp(mkdtempSync(join(tmpdir(), "figxit-versioned-")));
-    mkdirSync(join(specs, "climb"));
-    mkdirSync(join(specs, "other"));
-    writeFileSync(join(specs, "climb/index.js"), 'export default async () => ({ versionedSpecPath: "climb/../other/1.0.0" });\n');
-    writeFileSync(join(specs, "other/1.0.0.js"), 'export default { name: "other" };\n');
-    expect(await loadVersioned("climb", specs, () => {})).toBeNull();
   });
 });
 
@@ -2752,17 +2613,15 @@ describe("option values after =", () => {
     expect(await labels("eqtool --quiet=")).toBeUndefined();
   });
 
-  test("bat --style= lists the style components, one comma-separated part at a time", async () => {
-    registerSpec("bat", { name: "bat", options: [{ name: "--style", description: "Display a list of supported themes" }] });
-    const styles = await labels("bat --style=");
-    expect(styles).toContain("--style=numbers");
-    expect(styles).toContain("--style=header-filesize");
-    expect(styles).toHaveLength(12);
-    expect(await labels("bat --style=gr")).toEqual(["--style=grid"]);
-    const listed = await labels("bat --style=numbers,");
+  test("a list with split completes after =, one comma-separated part at a time", async () => {
+    const part = ["numbers", "grid", "header"];
+    trySpec("fxbat", compile({ name: "fxbat", values: { parts: { choices: part, split: "," } }, options: { "--style": { args: [{ values: "parts" }] } } }));
+    expect(await labels("fxbat --style=")).toEqual(expect.arrayContaining(part.map((name) => `--style=${name}`)));
+    expect(await labels("fxbat --style=gr")).toEqual(["--style=grid"]);
+    const listed = await labels("fxbat --style=numbers,");
     expect(listed).toContain("--style=numbers,grid");
     expect(listed).not.toContain("--style=numbers,numbers");
-    expect(await labels("bat --style ")).toContain("numbers");
+    expect(await labels("fxbat --style ")).toContain("numbers");
   });
 });
 

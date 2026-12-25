@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { escapePath } from "../generators";
 import type { Spec } from "../specs";
-import { compareVersions, ENGINE_VALUE, FIG_VALUE, FILES_VALUE, HISTORY_VALUE, namesOf, valueNames, type Arg, type Built, type Choice, type Command, type Option, type Value } from "./format";
+import { compareVersions, ENGINE_VALUE, FILES_VALUE, HISTORY_VALUE, namesOf, valueNames, type Arg, type Built, type Choice, type Command, type Option, type Value } from "./format";
 import { changesWithTyping, ENGINE_VALUES, isGiven, outputOf, readRows, scopeOf, type Place, type Row } from "./values";
 import { runnable } from "./check";
 import { VALUE_TRIGGERS } from "./system-values";
@@ -118,7 +118,6 @@ function choice(item: string | Choice): Spec {
 function compileArg(arg: Arg, context: Context, owner = ""): Spec {
   const templates: string[] = [];
   const generators: Spec[] = [];
-  let fig = false;
   const suggestions = (arg.choices ?? []).map(choice);
   let names = valueNames(arg);
   if (arg.values === undefined && !arg.choices?.length) {
@@ -131,7 +130,6 @@ function compileArg(arg: Arg, context: Context, owner = ""): Spec {
     if (name === "files") templates.push("filepaths");
     else if (name === "folders") templates.push("folders");
     else if (name === HISTORY_VALUE) templates.push("history");
-    else if (name === FIG_VALUE) fig = true;
     else if (choices) suggestions.push(...choices.map(choice));
     else {
       const key = `${name}\0${arg.many ?? false}`;
@@ -147,7 +145,6 @@ function compileArg(arg: Arg, context: Context, owner = ""): Spec {
     ...(suggestions.length ? { suggestions } : {}),
     ...(templates.length ? { template: templates } : {}),
     ...(generators.length ? { generators } : {}),
-    ...(fig && !context.outputs ? { fig } : {}),
   };
 }
 

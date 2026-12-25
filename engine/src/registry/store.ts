@@ -8,10 +8,11 @@ import { compile } from "./compile";
 import { publicKey, unpack, type SpecsFile } from "./file";
 import { versionIn, type Built, type System } from "./format";
 import { macosVersion } from "./system";
-import { downloadUrl, SIGNING_KEY, SPECS_FILE } from "./origin";
+import { downloadUrl, separateName, SIGNING_KEY, SPECS_FILE } from "./origin";
 
 const DAY = 24 * 60 * 60 * 1000;
 const TIMEOUT_MS = 60_000;
+const EXTRA_TIMEOUT_MS = 120_000;
 const VERSION_MS = 5000;
 const MAX_BYTES = 64_000_000;
 const RESOLVE_MS = 5000;
@@ -63,6 +64,42 @@ export function specsFile(): SpecsFile | null {
   }
   looked = { at: now, stamp };
   return current;
+}
+
+export function extraFile(name: string): string {
+  return separateName(FILE, name);
+}
+
+const extraFiles = new Map<string, { at: number; stamp: string; file: SpecsFile | null }>();
+
+export function extraSpecs(name: string): SpecsFile | null {
+  const now = Date.now();
+  const known = extraFiles.get(name);
+  if (known && Math.abs(now - known.at) < LOOK_MS) return known.file;
+  const stat = statSync(extraFile(name), { throwIfNoEntry: false });
+  const stamp = stat ? `${stat.mtimeMs}:${stat.size}` : "none";
+  const file = known?.stamp === stamp ? known.file : open(extraFile(name));
+  extraFiles.set(name, { at: now, stamp, file });
+  return file;
+}
+
+export async function downloadExtra(name: string, url = downloadUrl(name)): Promise<string | null> {
+  if (!key()) return "this Figxit has no key to check specs with";
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(EXTRA_TIMEOUT_MS) });
+    if (!response.ok) return `HTTP ${response.status}`;
+    if (Number(response.headers.get("content-length")) > MAX_BYTES) return "the file is too large";
+    const data = await response.bytes();
+    const next = unpack(data, publicKey(key()));
+    if (!next.names.has(name)) return `the file has no spec for ${name}`;
+    if (next.released < (extraSpecs(name)?.released ?? 0)) return "the file is older than the one in use";
+    mkdirSync(STATE, { recursive: true });
+    save(extraFile(name), data);
+    extraFiles.delete(name);
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
 }
 
 export function specsVersion(): string {
@@ -166,16 +203,19 @@ export async function pickSpec(specs: Built[], id: string): Promise<Spec | null>
 }
 
 const built = new Map<string, Built[]>();
-let builtFrom: SpecsFile | null = null;
+const builtFrom = new Map<string, SpecsFile>();
 
 export async function registrySpec(name: string): Promise<Spec | null> {
-  const file = specsFile();
+  const shared = specsFile();
+  const root = name.split("/")[0]!;
+  const file = shared?.names.has(name) ? shared : shared && Object.hasOwn(shared.separate, root) ? extraSpecs(root) : null;
   if (!file?.names.has(name)) return null;
-  if (builtFrom !== file) {
+  const source = file === shared ? "" : root;
+  if (builtFrom.get(source) !== file) {
     built.clear();
     versioned.clear();
     compiled.clear();
-    builtFrom = file;
+    builtFrom.set(source, file);
   }
   let specs = built.get(name);
   if (!specs) built.set(name, (specs = file.read(name)));

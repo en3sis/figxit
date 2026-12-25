@@ -10,7 +10,7 @@ All imports follow the rules today. The files still have to move into a folder p
 |---|---|---|
 | `core` | Paths, file trust, settings, key names, sockets, the shell protocol, splitting a shell line, finding a folder's repository | Print, draw, or know what a completion is |
 | `rows` | What a row is: its fields, icons, verb icons, caution color, and which letters match | Decide which rows show |
-| `specs` | Find, load, merge and patch specs, run their generators, download extras. Has the built-in specs | Rank, or read the history |
+| `specs` | Find, load and merge specs, run their generators, download extras. Has the built-in specs | Rank, or read the history |
 | `history` | Store, import, filter and rank the commands you ran | Print or draw |
 | `completion` | Turn a line, a cursor and a folder into ranked rows | Know about sessions, terminals or drawing |
 | `render` | Draw the inline list: frames, colors, themes, fonts, choosing inline or IDE-style | Decide which rows show, or write to a socket |
@@ -42,7 +42,7 @@ Type imports count too. Files in the same module can import each other, as `menu
 |---|---|
 | `core` | `paths`, `libc`, `socket`, `protocol`, `keys`, `config`, `tokenize`, `repo` |
 | `rows` | `brands`, `verbs`, `row` |
-| `specs` | `specs`, `versioned`, `generators`, `extras`, `figxit/`, `registry/` |
+| `specs` | `specs`, `generators`, `extras`, `figxit/`, `registry/` |
 | `history` | `history/index`, `store`, `import`, `secrets` |
 | `completion` | `suggest`, `match`, `secret-args`, `sources`, `aliases` |
 | `render` | `inline`, `palette`, `logo`, `fonts`, `ui`, `themes/` |

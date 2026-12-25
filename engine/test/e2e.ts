@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
+import { writeSpecs } from "./specs";
 import { until } from "./wait";
 
 const root = join(import.meta.dir, "../..");
@@ -13,6 +14,7 @@ const messages: any[] = [];
 const failures: string[] = [];
 
 await Bun.$`mkdir -p ${project}`;
+writeSpecs(join(work, "user-specs"));
 writeFileSync(join(project, "Makefile"), "admin-url:\nbuild:\ndeploy:\ndev: ## Start the stack\n");
 Bun.spawnSync(["sh", "-c", "git init -q -b main && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init && git branch feature-x"], { cwd: project, env: pinnedEnv(work) });
 writeFileSync(join(project, "a.txt"), "");

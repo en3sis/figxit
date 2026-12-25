@@ -17,7 +17,7 @@ import { emit, locate, registerSpec, trySpec } from "../src/specs";
 import { History } from "../src/history";
 import { suggest } from "../src/suggest";
 import { hostsIn } from "../src/registry/system-values";
-import { fillCommand } from "../src/registry/values";
+import { ENGINE_VALUES, fillCommand } from "../src/registry/values";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -440,7 +440,7 @@ describe("getting specs", () => {
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { pack } from "${root}/src/registry/file";
-import { refreshSpecs, specsFile } from "${root}/src/registry/store";
+import { refreshSpecs } from "${root}/src/registry/store";
 import { loadSpec } from "${root}/src/specs";
 const mine = generateKeyPairSync("ed25519");
 const other = generateKeyPairSync("ed25519");
@@ -458,7 +458,6 @@ const step = async (name: string, data: Uint8Array) => {
   out[name] = { error, names: (await names()).filter((name: string) => name !== "later") };
 };
 await step("first", served);
-out.fig = ((await loadSpec("make"))?.name ?? "") + ":" + specsFile()!.names.has("make");
 await step("changed", file(200, "second"));
 await step("forged", file(300, "forged", other.privateKey));
 await step("truncated", file(300, "short").slice(0, -20));
@@ -499,9 +498,8 @@ console.log(JSON.stringify(out));
     expect(result.old).toEqual(["second"]);
   });
 
-  test("your own spec comes first, and a tool without ours keeps Fig's", () => {
+  test("your own spec comes first", () => {
     expect(result.own).toEqual(["own"]);
-    expect(result.fig).toBe("make:false");
   });
 });
 
@@ -722,39 +720,55 @@ globalThis.fetch = (async (from: string) => from.endsWith("/gadget.json") ? Resp
   });
 });
 
-describe("a spec converted from Fig's", () => {
-  const pods = { custom: async () => [{ name: "web" }] };
-  const aliases = { alias: async () => "get" };
-  const fig = { name: "figtool", args: { parserDirectives: aliases }, subcommands: [{ name: "get", args: { name: "pod", generators: pods }, options: [{ name: "-n", args: { name: "space", generators: pods } }] }] };
-  const own: Generated = {
-    name: "figtool",
-    args: [{ values: ["fig"] }],
-    commands: { get: { args: [{ name: "pod", values: ["fig"], choices: ["all"] }], options: { "-n": { args: [{ name: "space", values: ["fig"] }] } } }, run: { like: "figother" } },
+test("lists another tool's commands where it works like that tool", async () => {
+  registerSpec("othertool", { name: "othertool", subcommands: [{ name: "start", args: { suggestions: ["web"] } }] });
+  const at = async (words: string[]) => emit(await locate(compile({ name: "tool", commands: { run: { like: "othertool" } } }), words), "").statics.map((row) => row.label);
+  expect(await at(["tool", "run"])).toEqual(["start"]);
+  expect(await at(["tool", "run", "start"])).toEqual(["web"]);
+});
+
+describe("kubectl lists", () => {
+  const asked = async (name: string, line: string, stdout = "", status = 0) => {
+    const commands: string[] = [];
+    const run = async ({ command, args }: { command: string; args: string[] }) => (commands.push([command, ...args].join(" ")), { stdout, status });
+    const rows = await ENGINE_VALUES[`kubectl-${name}`]!(line.split(" "), { run, cwd: "/" });
+    return { command: commands[0], rows: rows.map((row) => row.name) };
   };
-  const at = async (words: string[]) => emit(await locate(compile(own), words), "");
+  const command = async (name: string, line: string) => (await asked(name, line)).command;
 
-  beforeAll(() => {
-    registerSpec("figtool", fig);
-    registerSpec("figother", { name: "figother", subcommands: [{ name: "start", args: { generators: pods } }] });
+  test("names come from the type on the line, without the ones already given", async () => {
+    expect(await asked("names", "kubectl get pods web ", "pod/web\npod/api\n")).toEqual({ command: "kubectl get pods -o name", rows: ["api"] });
+    expect(await asked("types", "kubectl get pod/", "pod/web\n")).toEqual({ command: "kubectl get pod -o name", rows: ["pod/web"] });
+    expect(await command("names", "kubectl set image deployment ")).toBe("kubectl get deployment -o name");
+    expect(await command("names", "kubectl auth can-i get pods ")).toBe("kubectl get pods -o name");
   });
 
-  test("keeps the live lists of Fig's spec next to its own choices", async () => {
-    const found = await at(["figtool", "get"]);
-    expect(found.statics.map((row) => row.label)).toEqual(["all"]);
-    expect(found.generators).toEqual([pods]);
+  test("the namespace and connection on the line are used, wherever they are", async () => {
+    expect(await command("names", "kubectl -n kube-system get pods ")).toBe("kubectl -n kube-system get pods -o name");
+    expect(await command("names", "kubectl get pods --namespace=staging ")).toBe("kubectl --namespace=staging get pods -o name");
+    expect(await command("types", "kubectl --context prod -n web get ")).toBe("kubectl --context prod api-resources -o name");
+    expect(await command("names", "kubectl get pods -wn staging ")).toBe("kubectl -n staging get pods -o name");
+    expect(await command("names", "kubectl get pods -lapp=web ")).toBe("kubectl -lapp=web get pods -o name");
+    expect(await command("pods", "kubectl logs -pfnkube-system ")).toBe("kubectl -nkube-system get pods -o name");
+    expect(await command("pods", "kubectl logs -fn kube-system ")).toBe("kubectl -n kube-system get pods -o name");
   });
 
-  test("keeps the live list of an option", async () => {
-    expect((await at(["figtool", "get", "-n"])).generators).toEqual([pods]);
+  test("the value of another option is not read as a namespace or a type", async () => {
+    expect(await command("names", "kubectl get pods -oname ")).toBe("kubectl get pods -o name");
+    expect(await command("names", "kubectl get -fn pods ")).toBe("kubectl get pods -o name");
+    expect(await command("pods", "kubectl logs -fc nginx ")).toBe("kubectl get pods -o name");
+    expect(await command("pods", "kubectl logs --tail 10 ")).toBe("kubectl get pods -o name");
   });
 
-  test("follows the tool's own aliases", async () => {
-    expect((await at(["figtool", "g"])).generators).toEqual([pods]);
+  test("exec lists running pods, and -c the containers of the pod", async () => {
+    expect(await command("pods", "kubectl exec -it ")).toBe("kubectl get pods --field-selector=status.phase=Running -o name");
+    const found = await asked("containers", "kubectl logs web -n shop -c ", "app\nproxy\n");
+    expect(found.command).toStartWith("kubectl -n shop get pod/web -o jsonpath=");
+    expect(found.rows).toEqual(["app", "proxy"]);
   });
 
-  test("lists another tool's commands where it works like that tool", async () => {
-    expect((await at(["figtool", "run"])).statics.map((row) => row.label)).toEqual(["start"]);
-    expect((await at(["figtool", "run", "start"])).generators).toEqual([pods]);
+  test("a failed call lists nothing", async () => {
+    expect((await asked("names", "kubectl get pods ", "The connection to the server was refused\n", 1)).rows).toEqual([]);
   });
 });
 
