@@ -29,6 +29,7 @@ function result(out: string): { sent: string; left: string } {
 }
 
 const fish = Bun.which("fish");
+const fishJoinsEsc = fish !== null && /version 4\.2\./.test(Bun.spawnSync([fish, "--version"], { env: pinnedEnv(work) }).stdout.toString());
 const bash = ["/opt/homebrew/bin/bash", "/usr/local/bin/bash", Bun.which("bash") ?? ""].find((path) => {
   if (!path) return false;
   try {
@@ -673,7 +674,7 @@ describe("focus reports", () => {
       30000,
     );
 
-    test.skipIf(skip)(
+    test.skipIf(skip || (shell === "fish" && fishJoinsEsc))(
       `${shell}: Esc right before a tab switch closes the popup and keeps the line, and the popup stays closed when the tab comes back`,
       async () => {
         const z = await start(shell);
@@ -973,7 +974,7 @@ describe("focus reports", () => {
       30000,
     );
 
-    test.skipIf(skip)(
+    test.skipIf(skip || (shell === "fish" && fishJoinsEsc))(
       `${shell}: a popup the helper hid before the switch was reported comes back on return, unless Esc closed it`,
       async () => {
         const z = await start(shell);

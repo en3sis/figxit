@@ -9,7 +9,7 @@ import { temp } from "./temp";
 
 const cli = join(import.meta.dir, "../src/main.ts");
 const fish = Bun.which("fish");
-const writtenIn = (home: string) => readdirSync(home).filter((name) => name !== "Library");
+const writtenIn = (home: string) => readdirSync(home).filter((name) => name !== "Library" && name !== ".bun");
 
 function run(work: string, args: string[], onPath = true, extra: Record<string, string> = {}) {
   const bin = temp(mkdtempSync(join(tmpdir(), "figxit-bin-")));

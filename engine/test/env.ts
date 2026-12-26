@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 const dropped = (name: string) => /^(FIGXIT|GIT)_/.test(name) || ["HISTFILE", "BASH_ENV", "ENV", "XDG_DATA_DIRS", "MAKEFILES"].includes(name);
 
-export const SOME_DISPLAY: Record<string, string> = process.env.WAYLAND_DISPLAY || process.env.DISPLAY ? {} : { WAYLAND_DISPLAY: "figxit-test" };
+export const SOME_DISPLAY = { WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY || "figxit-test" };
 
 export function pinnedEnv(work: string): Record<string, string | undefined> {
   return {

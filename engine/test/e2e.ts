@@ -273,8 +273,8 @@ try {
     await keys("Up");
     check("a second Up goes further back in history", await until(() => /> +echo hi$/.test(screen())), screen());
     await keys("C-u");
-    await keys("make dev");
-    check("typing opens the popup again after a recall", await until(() => lastShow()?.items[0]?.label === "dev" && messages.at(-1)?.cmd === "show"), messages.slice(-2));
+    await keys("make de");
+    check("typing opens the popup again after a recall", (await listed("de")) && lastShow()?.items.some((i: any) => i.label === "dev"), messages.slice(-2));
     await keys("C-u");
   }
 

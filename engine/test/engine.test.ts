@@ -301,7 +301,7 @@ test("history commands whose names differ only in case and run the same file sho
     const labels = ((await suggest("qt", 2, "/", history, NOW))?.items ?? []).map((i) => i.label).sort();
     expect(labels.filter((label) => label.toLowerCase() === "qtool")).toHaveLength(1);
     expect(labels.filter((label) => label.toLowerCase() === "qtoolx").length).toBe(existsSync(join(bin, "qtoolx")) ? 1 : 2);
-    expect(sameCommand("ls", "cat", "/bin")).toBe(false);
+    expect(sameCommand("qtool", "QTOOLX")).toBe(false);
   } finally {
     process.env.PATH = saved;
     rmSync(bin, { recursive: true, force: true });
