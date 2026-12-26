@@ -6,6 +6,8 @@ import type { EngineValue, Place, Row } from "./values";
 const MAX_READ = 1_000_000;
 const HASHED = /^\|/;
 const NOT_A_HOST = /[*?!]/;
+const SHORTEST_PACKAGE = 2;
+const MOST_PACKAGES = 500;
 
 function readHome(name: string): string {
   try {
@@ -35,15 +37,19 @@ async function sshHosts(tokens: string[]): Promise<Row[]> {
   return hostsIn(readHome(".ssh/config"), readHome(".ssh/known_hosts")).map((name) => ({ name: user + name, description: "SSH host" }));
 }
 
+export function programName(command: string): string {
+  return command.startsWith("/") ? command.slice(command.lastIndexOf("/") + 1) : command;
+}
+
 async function processes(_tokens: string[], { run }: Place): Promise<Row[]> {
   return (await lines(run, "ps", "-axo", "pid=,comm=")).flatMap((line) => {
     const [, pid, path] = /^(\d+)\s+(.+)$/.exec(line) ?? [];
-    return pid ? [{ name: pid, displayName: `${pid} (${path!.split("/").at(-1)})`, description: path }] : [];
+    return pid ? [{ name: pid, displayName: `${pid} (${programName(path!)})`, description: path }] : [];
   });
 }
 
 async function processNames(_tokens: string[], { run }: Place): Promise<Row[]> {
-  const names = (await lines(run, "ps", "-axo", "comm=")).map((path) => path.split("/").at(-1)!);
+  const names = (await lines(run, "ps", "-axo", "comm=")).map(programName);
   return [...new Set(names)].filter((name) => name && !/^[([-]/.test(name)).map((name) => ({ name, description: "Running process" }));
 }
 
@@ -96,6 +102,19 @@ async function commands(_tokens: string[], { env }: Place): Promise<Row[]> {
   return [...names].map((name) => ({ name, description: "Command" }));
 }
 
+async function aptPackages(tokens: string[], { run }: Place): Promise<Row[]> {
+  const typed = tokens.at(-1) ?? "";
+  if (typed.length < SHORTEST_PACKAGE || typed.startsWith("-")) return [];
+  return (await lines(run, "apt-cache", "pkgnames", typed)).slice(0, MOST_PACKAGES).map((name) => ({ name, description: "Package" }));
+}
+
+async function installedAptPackages(_tokens: string[], { run }: Place): Promise<Row[]> {
+  return (await lines(run, "dpkg-query", "--show", "--showformat", "${Package} ${binary:Summary}\n")).map((line) => {
+    const at = line.indexOf(" ");
+    return at < 0 ? { name: line, description: "Installed package" } : { name: line.slice(0, at), description: line.slice(at + 1) };
+  });
+}
+
 export const SYSTEM_VALUES: Record<string, EngineValue> = {
   "ssh-hosts": sshHosts,
   processes,
@@ -108,6 +127,8 @@ export const SYSTEM_VALUES: Record<string, EngineValue> = {
   variables,
   "variable-references": variableReferences,
   commands,
+  "apt-packages": aptPackages,
+  "apt-installed": installedAptPackages,
 };
 
-export const VALUE_TRIGGERS: Record<string, string> = { owners: ":", "directory-paths": "/", "ssh-hosts": "@", "kubectl-types": "/", "kubectl-pods": "/" };
+export const VALUE_TRIGGERS: Record<string, string | { on: "change" }> = { "apt-packages": { on: "change" }, owners: ":", "directory-paths": "/", "ssh-hosts": "@", "kubectl-types": "/", "kubectl-pods": "/" };

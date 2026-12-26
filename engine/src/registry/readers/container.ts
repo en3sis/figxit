@@ -1,6 +1,7 @@
 import type { Source } from "../format";
+import { downloadOf, installersOf, packagesFor, UNPACK, type Tag } from "./download";
 
-const IMAGE = "figxit-specs-reader:2";
+const IMAGE = "figxit-specs-reader:3";
 const PREFIX = "/home/linuxbrew/.linuxbrew";
 const HOME = "/home/reader";
 const API = "https://formulae.brew.sh/api/formula";
@@ -8,6 +9,7 @@ const BOTTLE = /^https:\/\/ghcr\.io\/v2\/homebrew\/core\/[\w./-]+\/blobs\/sha256
 const SHA256 = /^[0-9a-f]{64}$/;
 const NAME = /^[\w@.+-]+$/;
 const NPM_NAME = /^(@[\w.-]+\/)?[\w.-]+$/;
+const APT_NAME = /^[a-z0-9][a-z0-9+.-]*$/;
 const MINUTE = 60_000;
 const ASK_SECONDS = 10;
 const SLOW_SECONDS = 60;
@@ -19,16 +21,28 @@ const REMOVE_TRIES = 25;
 const MAX_THREADS = 2048;
 
 const DOCKERFILE = `FROM ubuntu:26.04
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 patchelf && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends bzip2 ca-certificates curl libgomp1 patchelf unzip xz-utils && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 1001 --create-home reader && mkdir -p ${PREFIX} /usr/local/lib && chown -R reader:reader /home/linuxbrew && ln -s ${PREFIX}/lib/docker /usr/local/lib/docker
 USER reader
 `;
+
+const withPackages = (image: string, packages: string[]) => `FROM ${image}
+USER root
+RUN rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${packages.join(" ")} && rm -rf /var/lib/apt/lists/*
+USER reader
+`;
+
+export function debianVersion(text: string): string | undefined {
+  return /^(?:\d+:)?(\d+(?:\.\d+)*)/.exec(text.trim())?.[1];
+}
 
 const FETCH = `set -eu
 cd ${PREFIX}
 mkdir -p Cellar bin lib share
 package=$1
-shift
+lines=$2
+export PREFIX=${PREFIX} VERSION=$3 ARCH=$4
+shift 4
 for item; do
   url=\${item%=*}
   sum=\${item##*=}
@@ -59,9 +73,20 @@ for keg in Cellar/*/*; do
   if [ -d "$keg/libexec/gnubin" ]; then cp -rsf "${PREFIX}/$keg/libexec/gnubin/." bin/; fi
 done
 if [ -n "$package" ]; then SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt npm install --global --force --ignore-scripts --no-audit --no-fund --cache ${PREFIX}/.npm-cache --prefix ${PREFIX} "$package@latest" >&2; rm -rf ${PREFIX}/.npm-cache; fi
+if [ -n "$lines" ]; then
+  export HOME=$PREFIX/.home TMPDIR=$PREFIX/.tmp SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+  export UV_TOOL_DIR=$PREFIX/uv UV_TOOL_BIN_DIR=$PREFIX/bin UV_PYTHON_INSTALL_DIR=$PREFIX/python UV_CACHE_DIR=$TMPDIR/uv UV_LINK_MODE=copy UV_PYTHON=3.13 UV_PYTHON_PREFERENCE=managed
+  export GEM_HOME=$PREFIX/gems GOBIN=$PREFIX/bin GOPATH=$TMPDIR/go GOCACHE=$TMPDIR/go-build CGO_ENABLED=0
+  mkdir -p "$HOME" "$TMPDIR"
+  bash -euo pipefail -c "$lines" >&2
+  chmod -R u+w "$TMPDIR"
+  rm -rf "$TMPDIR"
+fi
 `;
 
-const PAGE = `for file in ${PREFIX}/share/man/man1/$1.1 ${PREFIX}/lib/node_modules/*/man/man1/$1.1; do
+const PROJECT = `if [ -d ${PREFIX}/project ]; then find ${PREFIX}/project -mindepth 1 -maxdepth 1 -exec ln -s {} . ";"; fi`;
+
+const PAGE = `for file in ${PREFIX}/share/man/man1/$1.1 ${PREFIX}/lib/node_modules/*/man/man1/$1.1 /usr/share/man/man1/$1.1 /usr/share/man/man8/$1.8; do
   if [ -f "$file" ]; then exec cat "$file"; fi
   if [ -f "$file.gz" ]; then exec zcat "$file.gz"; fi
 done`;
@@ -113,7 +138,7 @@ async function must(what: string, args: string[], options?: { input?: string; ti
   return out.trim();
 }
 
-async function architecture(): Promise<string> {
+async function architecture(): Promise<Tag> {
   const { code, out } = Bun.which("docker") ? await docker(["info", "--format", "{{.OSType}}/{{.Architecture}}"]) : { code: 1, out: "" };
   if (code !== 0) throw new Error("tools are read only inside a container. Start Docker and try again");
   return /arm64|aarch64/.test(out) ? "arm64_linux" : "x86_64_linux";
@@ -147,17 +172,20 @@ async function bottles(names: string[], without: string[], tag: string): Promise
 export function limits(volume: string, access: "rw" | "ro"): string[] {
   const environment = {
     HOME,
-    PATH: `${PREFIX}/bin:/usr/bin:/bin`,
+    PATH: `${PREFIX}/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
+    GEM_PATH: `${PREFIX}/gems`,
     LC_ALL: "C.UTF-8",
     TERM: "dumb",
     NO_COLOR: "1",
+    npm_config_user_agent: "npm/11.0.0 node/v24.0.0 linux arm64 workspaces/false",
     PAGER: "cat",
+    THOR_COLUMNS: "400",
     JAVA_HOME: `${PREFIX}/opt/openjdk/libexec`,
     ...Object.fromEntries(["HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY"].flatMap((name) => [[name, ""], [name.toLowerCase(), ""]])),
   };
   return [
     ...["--rm", "--user", "1001:1001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--hostname", "localhost"],
-    ...["--memory", "2g", "--memory-swap", "2g", "--cpus", "1", "--pids-limit", String(MAX_THREADS)],
+    ...["--memory", access === "rw" ? "4g" : "2g", "--memory-swap", access === "rw" ? "4g" : "2g", "--cpus", "1", "--pids-limit", String(MAX_THREADS)],
     ...["--tmpfs", "/tmp:nosuid,nodev,size=256m", "--tmpfs", `${HOME}:nosuid,nodev,uid=1001,gid=1001,size=256m`],
     ...["--mount", `type=volume,src=${volume},dst=/home/linuxbrew${access === "ro" ? ",readonly" : ""}`],
     ...Object.entries(environment).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
@@ -165,19 +193,34 @@ export function limits(volume: string, access: "rw" | "ro"): string[] {
   ];
 }
 
+async function imageFor(source: Source, platform: string[], machine: string): Promise<string> {
+  const packages = packagesFor(source);
+  const wrong = packages.find((name) => !APT_NAME.test(name));
+  if (wrong) throw new Error(`${wrong} is not an Ubuntu package`);
+  const base = platform.length ? `${IMAGE}-${machine}` : IMAGE;
+  await must("building the reader image", ["build", "--quiet", ...platform, "--tag", base, "-"], { input: DOCKERFILE, timeout: 10 * MINUTE });
+  if (packages.length === 0) return base;
+  const image = `${base}-${Bun.hash(packages.join(" ")).toString(36)}`;
+  await must("installing Ubuntu packages", ["build", "--quiet", ...platform, "--tag", image, "-"], { input: withPackages(base, packages), timeout: 15 * MINUTE });
+  return image;
+}
+
 export async function inContainer<T>(tool: string, source: Source, use: (box: Box) => Promise<T>): Promise<T> {
-  const tag = await architecture();
-  const { brew, npm } = source.version;
-  const names = source.install ?? (brew ? [brew] : npm ? ["node"] : []);
-  if (names.length === 0) throw new Error(`${tool} needs a Homebrew or npm package under version in source.json`);
+  const own = await architecture();
+  const tag: Tag = source.arch ? `${source.arch}_linux` : own;
+  const platform = tag === own ? [] : ["--platform", "linux/amd64"];
+  const { apt, brew, npm } = source.version;
   if (npm && !NPM_NAME.test(npm)) throw new Error(`${npm} is not an npm package`);
-  const { version, packages } = await bottles(names, source.without ?? [], tag);
-  await must("building the reader image", ["build", "--quiet", "--tag", IMAGE, "-"], { input: DOCKERFILE, timeout: 10 * MINUTE });
+  const download = await downloadOf(tool, source, tag);
+  const names = source.install ?? [...(brew ? [brew] : npm ? ["node"] : []), ...installersOf(source)];
+  if (names.length === 0 && !apt && download.lines.length === 0) throw new Error(`${tool} needs a package under version in source.json`);
+  const { version, packages } = names.length ? await bottles(names, source.without ?? [], tag) : { version: undefined, packages: [] };
+  const image = await imageFor(source, platform, tag);
   const volume = await must("creating a volume", ["volume", "create", "--label", "figxit-specs"]);
   let container = "";
   try {
-    await must("fetching the tool", ["run", "--interactive", ...limits(volume, "rw"), IMAGE, "bash", "-s", "--", npm ?? "", ...packages], { input: FETCH, timeout: 20 * MINUTE });
-    container = await must("starting the reader", ["run", "--detach", "--network", "none", ...limits(volume, "ro"), IMAGE, "sleep", String(LIFE_SECONDS)]);
+    await must("fetching the tool", ["run", "--interactive", ...platform, ...limits(volume, "rw"), image, "bash", "-s", "--", npm ?? "", download.lines.length ? [UNPACK, ...download.lines].join("\n") : "", download.version ?? "", tag === "arm64_linux" ? "arm64" : "amd64", ...packages], { input: FETCH, timeout: 20 * MINUTE });
+    container = await must("starting the reader", ["run", "--detach", "--network", "none", ...platform, ...limits(volume, "ro"), image, "sleep", String(LIFE_SECONDS)]);
     const within = (seconds: number, args: string[]) => docker(["exec", container, "timeout", "--signal", "KILL", String(seconds), ...args], { timeout: 3 * seconds * 1000 });
     let alone: Promise<unknown> = Promise.resolve();
     const unanswered = (answer: { code: number; out: string }) => TIMED_OUT.includes(answer.code) && !answer.out.trim();
@@ -188,9 +231,11 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
       alone = slow.catch(() => undefined);
       return slow;
     };
+    if (download.lines.length) await inside(["sh", "-c", PROJECT]);
+    const packaged = apt ? debianVersion((await inside(["dpkg-query", "--show", "--showformat", "${Version}", apt])).out) : undefined;
     const installed = npm ? /"version": "([^"]+)"/.exec((await inside(["cat", `${PREFIX}/lib/node_modules/${npm}/package.json`])).out)?.[1] : undefined;
     const result = await use({
-      version: npm ? undefined : version,
+      version: packaged ?? download.version ?? (brew ? version : undefined),
       installed,
       ask: async (args) => {
         const { code, out, error } = await inside([tool, ...args]);

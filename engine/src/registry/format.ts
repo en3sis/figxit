@@ -79,9 +79,13 @@ export type Reader = "cobra" | "clap" | "help" | "man" | "manual";
 export type System = "macos" | "linux";
 
 export interface Source {
-  version: { brew?: string; npm?: string; pypi?: string; crate?: string; github?: string };
+  version: { brew?: string; npm?: string; pypi?: string; crate?: string; gem?: string; github?: string; apt?: string };
   read: Reader;
   install?: string[];
+  packages?: string[];
+  fetch?: string[];
+  asset?: string;
+  arch?: "x86_64";
   without?: string[];
   ask?: string[];
   match?: string;

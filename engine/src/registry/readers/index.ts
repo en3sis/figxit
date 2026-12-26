@@ -16,6 +16,11 @@ const HELP_FLAG = { cobra: ["--help"], clap: ["-h"], help: ["--help"] };
 
 type Ask = Box["ask"];
 
+interface Written {
+  names: string[];
+  command: Command;
+}
+
 function limited(ask: Ask): Ask {
   let active = 0;
   const waiting: (() => void)[] = [];
@@ -29,6 +34,16 @@ function limited(ask: Ask): Ask {
       waiting.shift()?.();
     }
   };
+}
+
+const separate = (usage: string) => usage.replace(/\[-(\w{2,})\]/g, (_, letters: string) => [...letters].map((letter) => `[-${letter}]`).join(" "));
+
+function usageLines(text: string, tool: string): [string, Written][] {
+  const found = text.split("\n").flatMap((line): [string, Written][] => {
+    const [, name, alias, usage] = /^([a-z][\w-]*)(?: \(([\w-]+)\))?( .*)?$/.exec(line) ?? [];
+    return name ? [[name, { names: alias ? [name, alias] : [name], command: commandFrom(parseHelp(`Usage: ${tool} ${name}${separate(usage ?? "")}`, [tool, name])) }]] : [];
+  });
+  return found.filter(([, { command }]) => command.options).length > found.length / 2 ? found : [];
 }
 
 async function cobraCommands(ask: Ask, path: string[]): Promise<[string, string][]> {
@@ -73,6 +88,7 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
   const flag = source.help ?? HELP_FLAG[source.read as keyof typeof HELP_FLAG];
   const skip = new Set(source.skip ?? []);
   const joined = new Map<string, HelpCommand>();
+  const written = new Map<string, Written>();
   let count = 0;
 
   const visit = async (path: string[], parentText: string): Promise<{ command: Command; help: Help; same: boolean }> => {
@@ -80,7 +96,14 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
     const help = parseHelp(text, [tool, ...path]);
     const same = path.length > 0 && text.trim() === parentText.trim();
     if (path.length === 0 && source.list) {
-      for (const [name, entry] of parseHelp(await ask(source.list), [tool]).commands) {
+      const listed = await ask(source.list);
+      const names = listed.split("\n").filter((line) => line.trim());
+      if (names.every((name) => /^-{0,2}[a-z][\w-]*$/.test(name))) for (const name of names) if (!name.startsWith("-") && !help.commands.has(name)) help.commands.set(name, { names: [name] });
+      for (const [name, entry] of usageLines(listed, tool)) {
+        written.set(name, entry);
+        help.commands.set(name, { names: entry.names });
+      }
+      for (const [name, entry] of written.size ? [] : parseHelp(listed, [tool]).commands) {
         const known = help.commands.get(name);
         if (known) Object.assign(known, { names: [...new Set([...known.names, ...entry.names])], ...(entry.rare ? { rare: true } : {}) });
         else if (![...help.commands.values()].some((other) => other.names.includes(name))) help.commands.set(name, entry);
@@ -118,7 +141,8 @@ export async function readFrom(box: Box, tool: string, source: Source): Promise<
       const seen = await Promise.all(
         children.map(async ([name, entry]) => {
           const bare = { command: {} as Command, help: null, same: false };
-          const child = name === "help" || skip.has([...path, name].join(" ")) ? bare : await visit([...path, name], text);
+          const own = path.length === 0 ? written.get(name) : undefined;
+          const child = own ? { ...bare, command: own.command } : name === "help" || skip.has([...path, name].join(" ")) ? bare : await visit([...path, name], text);
           const names = [...new Set([...entry.names, ...(child.help?.aliases ?? [])])].filter((alias) => /^[\w.:+-]+$/.test(alias) && (alias === name || !help.commands.has(alias)));
           return { key: names.join(", "), child, command: { ...child.command, ...(entry.about ?? child.command.about ? { about: entry.about ?? child.command.about } : {}), ...(entry.rare ? { rare: true } : {}) } };
         }),
