@@ -177,7 +177,10 @@ _figxit_paint() {
 }
 
 _figxit_draw() {
+  local before=$_figxit_post
   _figxit_apply $1
+  [[ -n $before && -z $_figxit_post ]] && zle -R
+  return 0
 }
 
 _figxit_preview() {
