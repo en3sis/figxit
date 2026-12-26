@@ -79,6 +79,14 @@ The versions and options here are made up.
 }
 ```
 
+`version` says where the tool comes from: `brew`, `npm`, `pypi`, `crate`, `gem`, `apt` (an Ubuntu package) or `github` (`owner/repository`, from its latest release). These fields help with tools that need more:
+
+- `packages` are Ubuntu packages the tool needs in its container.
+- `asset` is a pattern for the file of a GitHub release, when more than one fits.
+- `fetch` has the lines that install the tool, in place of the usual ones. They run in the first container, with `$PREFIX`, `$VERSION`, `$ARCH` and `unpack <url> <name> [<sha256>]`. What they put in `project/` is in the folder the tool runs in.
+- `arch` is `x86_64` for a tool without an arm64 build.
+- `list` is a command that prints all commands: one name a line, or one usage a line, as `tmux list-commands` does.
+
 An edit changes only the fields it names. If its command no longer exists, the build fails.
 
 `since` is the first version that has an option, `until` the first that doesn't. The bot adds them when it sees a change, so the first import has none. If we don't know which version is installed, we hide everything with an `until` and show the rest.
@@ -137,7 +145,7 @@ These words in `run` are replaced:
 
 A name with spaces or shell signs is escaped when it goes on the line.
 
-Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `directory-paths` (for `dscl`), `variables`, `variable-references` (`$HOME`) and `commands`. `kubectl` has five of its own, such as `kubectl-names`, because the type and the namespace can be anywhere on the line. An older engine without it skips those values and uses the rest of the spec.
+Some values need code. That code is part of the engine, and the spec calls it by name, as in `engine:git-changes`. The engine also has lists that many tools share: `ssh-hosts`, `processes`, `process-names`, `signals`, `users`, `groups`, `owners` (`user:group`), `directory-paths` (for `dscl`), `variables`, `variable-references` (`$HOME`), `commands`, `apt-packages` (from two letters on) and `apt-installed`. `kubectl` has five of its own, such as `kubectl-names`, because the type and the namespace can be anywhere on the line. An older engine without it skips those values and uses the rest of the spec.
 
 Two tools can share a name: `atlas` is a MongoDB tool and also a database schema tool. `source.json` can say how to tell them apart, so nobody gets the wrong spec.
 
@@ -158,7 +166,7 @@ To remove a tool, delete its folder. The next update removes it for users.
 
 CI runs once a day for all tools:
 
-1. One job compares the latest version of each tool with `checked`. Homebrew has most versions in one file. The others come from npm, PyPI, crates.io or GitHub.
+1. One job compares the latest version of each tool with `checked`. Homebrew has most versions in one file. The others come from npm, PyPI, crates.io, RubyGems, Ubuntu or GitHub.
 2. A few jobs read the tools that have a new version, each in its own container.
 3. One job opens the pull requests.
 
@@ -182,7 +190,7 @@ A reader is the code that gets the commands out of a tool. Many tools are built 
 A tool we read is someone else's program, so it is never downloaded or run on your machine itself, only in Docker containers made from `ubuntu:26.04`. This holds for `figxit specs new` and `update` as much as for CI. Without Docker they stop and say so.
 
 1. Figxit asks Homebrew's JSON API which packages the tool needs. This is data only.
-2. A first container downloads them, checks each one against its published SHA-256 and unpacks it. npm packages install without their scripts.
+2. A first container downloads them, checks each one against its published SHA-256 and unpacks it. npm packages install without their scripts. PyPI, crates.io, RubyGems and Ubuntu packages are checked by their own installers. A file of a GitHub release is checked if GitHub publishes its SHA-256. A download in `fetch` is checked only if the line names a SHA-256.
 3. A second container, with no network, runs the tool. Figxit asks it for one help text at a time and parses the text outside.
 
 Both containers have no access to your files, environment, credentials or the Docker socket. They run as a normal user with no capabilities, a read-only system, and limits on memory, processor and processes. A question has 10 seconds and 4 MB. One that gets no answer is asked again with 60 seconds. If the tool runs out of processes, the reading is refused, because some of its help would be missing. The result must fit the schema. Both containers and their volume are deleted at the end.
