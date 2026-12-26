@@ -19,6 +19,8 @@ if [ "$ui" = ide ]; then
   else
     cmake -S helper-linux -B "$build" >/dev/null
     cmake --build "$build" -j 2
+    mkdir -p "$build/icons"
+    cp -R helper/Resources/icons/. helper-linux/icons/. "$build/icons/"
   fi
 fi
 
@@ -48,7 +50,7 @@ if [ "$ui" = ide ]; then
     done
     open -g -n ${env[@]+"${env[@]}"} "$HELPER"
   else
-    FIGXIT_DEBUG=1 "$build/figxit-helper" 2>"$state/helper.log" &
+    FIGXIT_DEBUG=1 FIGXIT_ICONS="$build/icons" "$build/figxit-helper" 2>"$state/helper.log" &
     helper=$!
     echo "helper log: $state/helper.log"
   fi
