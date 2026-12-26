@@ -16,7 +16,9 @@ import { failuresOf } from "../src/specs-test";
 import { emit, locate, registerSpec, trySpec } from "../src/specs";
 import { History } from "../src/history";
 import { suggest } from "../src/suggest";
-import { hostsIn } from "../src/registry/system-values";
+import { hostsIn, programName, SYSTEM_VALUES } from "../src/registry/system-values";
+import { assetFor } from "../src/registry/readers/download";
+import { debianVersion } from "../src/registry/readers/container";
 import { ENGINE_VALUES, fillCommand } from "../src/registry/values";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
@@ -413,6 +415,94 @@ test("reads values with brackets inside brackets", () => {
   ]);
 });
 
+describe("lists of commands", () => {
+  const read = (listed: string) => readFrom({ version: "1", ask: async (args) => (args[0] === "list" ? listed : ""), page: async () => "", contains: async () => false }, "tool", { version: {}, read: "help", list: ["list"] });
+
+  test("lines that are usages give options and values", async () => {
+    const { commands } = await read("attach-session (attach) [-dErx] [-c working-directory]\nkill-pane [-a] [-t target-pane]\n");
+    expect(Object.keys(commands!)).toEqual(["attach-session, attach", "kill-pane"]);
+    expect(Object.keys(commands!["kill-pane"]!.options!)).toEqual(["-a", "-t"]);
+  });
+
+  test("lines of one word give names", async () => {
+    expect(Object.keys((await read("audit\nautoremove\nbundle\n")).commands!)).toEqual(["audit", "autoremove", "bundle"]);
+  });
+});
+
+describe("layouts of help", () => {
+  const rows = (text: string, path = ["tool"]) => {
+    const { commands, options } = parseHelp(text, path);
+    return [...[...commands].map(([, { names, about }]) => [names.join(", "), about]), ...[...options].map(([key, { about }]) => [key, about])];
+  };
+
+  test("a value attached to a short option", () => {
+    const { options } = parseHelp("Options:\n  -i[SUFFIX], --in-place[=SUFFIX]\n                 edit files in place\n  -l[MAX-LINES]  similar to -L\n", ["sed"]);
+    expect([...options]).toEqual([["--in-place, -i", { equals: true, args: [{ optional: true, name: "SUFFIX" }], about: "Edit files in place" }], ["-l", { about: "Similar to -L" }]]);
+  });
+
+  test("two options on one line", () => {
+    expect(rows("Usage:\n  -f   freshen: only changed files  -u   update: only changed or new files\n  -F   fix zipfile (-FF try harder) -D   do not add directory entries\n", ["zip"])).toEqual([["-f", "Freshen: only changed files"], ["-u", "Update: only changed or new files"], ["-F", "Fix zipfile (-FF try harder)"], ["-D", "Do not add directory entries"]]);
+  });
+
+  test("descriptions in brackets", () => {
+    expect(rows("Usage: dig [domain] {q-opt}\nWhere:  domain  is in the Domain Name System\n        q-opt    is one of:\n                 -4                  (use IPv4 only)\n                 -p port             (specify port number)\n", ["dig"])).toEqual([["-4", "Use IPv4 only"], ["-p", "Specify port number"]]);
+  });
+
+  test("indented headings, and names aligned to the right", () => {
+    expect(rows("\n   tool  v1.0.0 Build sites.\n\n   Commands\n                add  Add an integration.\n         create-key  Create a key\n                dev  Start the server.\n\n   Global Flags\n     --config <path>  Config file.\n")).toEqual([["add", "Add an integration"], ["create-key", "Create a key"], ["dev", "Start the server"], ["--config", "Config file"]]);
+  });
+
+  test("commands with their values in capitals, also when they fill the column", () => {
+    expect(rows("Session Commands:\n  list-sessions            List sessions\n  kill-session ID...       Send a signal\n  disable-linger [USER...] Disable linger state\n  ntp-servers INTERFACE SERVER…\n                           Set the servers\n  set-ntp BOOL             Turn it on\n")).toEqual([["list-sessions", "List sessions"], ["kill-session", "Send a signal"], ["disable-linger", "Disable linger state"], ["ntp-servers", "Set the servers"], ["set-ntp", "Turn it on"]]);
+  });
+
+  test("commands in groups, bullets and brackets", () => {
+    expect(rows("Usage: tool GROUP_OR_COMMAND ...\n\nPositional Arguments:\n  GROUP_OR_COMMAND\n\n    Groups\n      assets            Manage assets\n\n    Commands:\n      info              Show information\n")).toEqual([["assets", "Manage assets"], ["info", "Show information"]]);
+    expect(rows("Commands:\n  + add      Add a row\n  + remove   Remove a row\n")).toEqual([["add", "Add a row"], ["remove", "Remove a row"]]);
+    expect(rows("Commands:\n  g[eneral]    General settings\n  r[adio]      Radio switches\n")).toEqual([["general", "General settings"], ["radio", "Radio switches"]]);
+  });
+
+  test("names with a bare letter between them", () => {
+    expect(rows("Selection:\n -p, p, --pid <PID>   process id\n -t, t, --tty <tty>   terminal\n")).toEqual([["--pid, -p", "Process id"], ["--tty, -t", "Terminal"]]);
+  });
+
+  test("a leading Optional or Description is left out", () => {
+    expect(rows("Flags:\n  --region string   Optional. The region to use.\n  --app string      Description: The app\n")).toEqual([["--region", "The region to use"], ["--app", "The app"]]);
+  });
+
+  test("a heading is not a description", () => {
+    expect(parseHelp("Options\n    -i, --ios   Open in a simulator\n\nExamples\n    $ npx tool start\n", ["tool", "start"]).about).toBeUndefined();
+  });
+
+  test("an error is not a description", () => {
+    for (const text of ["Did you mean one of these perhaps?", "tool: invalid plugin: '--help'", '"tool has --help" is an invalid command', "Symfony CLI version 5.23.0 (c) 2021"]) expect(parseHelp(`${text}\n`, ["tool", "x"]).about).toBeUndefined();
+  });
+
+  test("a version or a hint is not a description", () => {
+    expect(parseHelp("tool 3.2.2 (arm64)\nUsage: tool [options]\n\nOptions:\n  -v  Version\n\nFor more details see tool(1).\n", ["tool"]).about).toBeUndefined();
+  });
+
+  test("descriptions after a hash", () => {
+    expect(rows("Commands:\n  tool docs [SECTION]  # Show the docs\n  tool init            # Create a config\n\nOptions:\n  -q, [--quiet], [--no-quiet], [--skip-quiet]  # Minimal logging\n      [--version=VERSION]                      # Use a version\n                                               # Default: latest\n")).toEqual([["docs", "Show the docs"], ["init", "Create a config"], ["--quiet, --no-quiet, -q", "Minimal logging"], ["--version", "Use a version Default: latest"]]);
+  });
+
+  test("options at the margin with their text on the next line", () => {
+    expect(rows("Usage: tool [OPTION]... [FILE]...\n-clean\n    \tClean the folder and exit\n-config-dir dir\n    \tUse another folder\n")).toEqual([["-clean", "Clean the folder and exit"], ["-config-dir", "Use another folder"]]);
+  });
+
+  test("tagged entries of a manual page", () => {
+    expect([...manOptions(".SH OPTIONS\n.TP\n.B \\-\\-allow\\-all\\-names\nAllow any name.\nMore text.\n.TP\n\\fB\\-g\\fR, \\fB\\-\\-gid\\fR \\fIID\\fR\nUse this group.\n.SH FILES\n")]).toEqual([["--allow-all-names", { about: "Allow any name" }], ["--gid, -g", { args: [{ name: "ID" }], about: "Use this group" }]]);
+  });
+
+  test("a table with a frame", () => {
+    expect(rows("Options:\n┌─────┬──────┬──────┐\n│short│ long │ text │\n├─────┼──────┼──────┤\n│  -d │--dates│Show the last date │\n│     │      │of files │\n│     │--color <color>│Colors. Possible values: [auto, yes]│\n└─────┴──────┴──────┘\n")).toEqual([["--dates, -d", "Show the last date of files"], ["--color", "Colors"]]);
+  });
+
+  test("groups in a list of commands", () => {
+    expect(rows("Available subcommands:\n\n[django]\n    check\n    migrate\n[auth]\n    createsuperuser\n").map(([name]) => name)).toEqual(["check", "migrate", "createsuperuser"]);
+  });
+});
+
 test("reads a command whose name fills its column", () => {
   const { commands } = parseHelp(["Commands:", "  db                   Manage databases", "  network-restrictions Manage restrictions"].join("\n"), ["tool"]);
   expect([...commands].map(([name, { about }]) => [name, about])).toEqual([["db", "Manage databases"], ["network-restrictions", "Manage restrictions"]]);
@@ -599,6 +689,32 @@ describe("lists from folders, files and the system", () => {
     const known = "|1|abc=|def= ssh-ed25519 AAAA\n[git.example.com]:2222,10.0.0.9 ssh-ed25519 AAAA\n@cert-authority *.corp ssh-rsa AAAA\nweb ssh-rsa AAAA\n";
     expect(hostsIn(config, known)).toEqual(["web", "db", "mail", "git.example.com", "10.0.0.9"]);
   });
+});
+
+test("a process is named by its file, and a kernel thread by its whole name", () => {
+  expect(["/usr/lib/systemd/systemd-journald", "zsh", "kworker/R-mld", "/Applications/Zed.app/Contents/MacOS/zed"].map(programName)).toEqual(["systemd-journald", "zsh", "kworker/R-mld", "zed"]);
+});
+
+test("packages come from the system's own commands", async () => {
+  const run = async ({ command, args }: { command: string; args: string[] }) => {
+    if (command === "apt-cache") return { stdout: args[1] === "gi" ? "git\ngimp\n" : "", status: 0 };
+    return { stdout: "bash GNU Bourne Again SHell\nvim-common\n", status: 0 };
+  };
+  const rows = async (name: string, typed: string) => (await SYSTEM_VALUES[name]!(["apt-get", "install", typed], { run, cwd: "/" })).map(({ name, description }) => [name, description]);
+  expect(await rows("apt-packages", "gi")).toEqual([["git", "Package"], ["gimp", "Package"]]);
+  expect(await rows("apt-packages", "g")).toEqual([]);
+  expect(await rows("apt-installed", "")).toEqual([["bash", "GNU Bourne Again SHell"], ["vim-common", "Installed package"]]);
+});
+
+test("a release download is picked for the machine, without checksums and other systems", () => {
+  const assets = ["tool-darwin-arm64.tar.gz", "tool-linux-arm64.deb", "tool-linux-arm64.tar.gz", "tool-linux-arm64-musl.tar.gz", "tool-linux-arm64.tar.gz.sha256", "tool-linux-x64.tar.gz"].map((name) => ({ name, browser_download_url: "" }));
+  expect(assetFor(assets, "arm64_linux")?.name).toBe("tool-linux-arm64-musl.tar.gz");
+  expect(assetFor(assets, "x86_64_linux")?.name).toBe("tool-linux-x64.tar.gz");
+  expect(assetFor(assets.slice(0, 5), "x86_64_linux")).toBeUndefined();
+});
+
+test("the version of an Ubuntu package is the tool's own", () => {
+  expect(["1:9.18.30-0ubuntu1", "259.9-0ubuntu2", "3.2.2", "4.17.4+dfsg-1", ""].map(debianVersion)).toEqual(["9.18.30", "259.9", "3.2.2", "4.17.4", undefined]);
 });
 
 describe("figxit specs", () => {

@@ -70,7 +70,7 @@ function nodeFindings(node: Command, at: string, parent?: Command): Finding[] {
   for (const name of repeated(commandNames)) found.push({ kind: "listed twice", at, what: `command ${name}` });
   for (const name of commandNames) if (optionNames.includes(name)) found.push({ kind: "listed twice", at, what: `${name} is an option and a command` });
   for (const name of optionNames) if (!OPTION.test(name)) found.push({ kind: "odd name", at, what: `option ${JSON.stringify(name)}` });
-  for (const name of commandNames) if (!COMMAND.test(name) || /[.,:;]$/.test(name)) found.push({ kind: "odd name", at, what: `command ${JSON.stringify(name)}` });
+  for (const name of commandNames) if (name !== "." && (!COMMAND.test(name) || /[.,:;]$/.test(name))) found.push({ kind: "odd name", at, what: `command ${JSON.stringify(name)}` });
   found.push(...argFindings(at, node.args));
 
   const texts = new Map<string, string[]>();

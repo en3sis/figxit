@@ -12,7 +12,7 @@ export interface Help {
 const MAX_ABOUT = 140;
 const FLAG = /^(?:--\[no-?\][\w-]+|--?[A-Za-z0-9?#@][\w-]*(?:\.[\w-]+)*)/;
 const COMMAND_LINE = /^\s{1,20}([a-z0-9][\w.+-]*)\*?((?:, [\w.+-]+)*)(?::\s+|\s+-\s+|\s{2,}|\s*$)(.*)$/i;
-const SYNOPSIS = /^\s{1,8}([a-z0-9][\w.+-]*(?::[\w.+-]+)*)((?:[|,] ?[\w.:+-]+)*)(?: (?:[[<(]\S*|\S*[\])>]|\.{3}|\|))*(?:\s+-\s+|\s{2,}|\s*$)(.*)$/i;
+const SYNOPSIS = /^\s{1,8}([A-Za-z0-9][\w.+-]*(?::[\w.+-]+)*)((?:[|,] ?[\w.:+-]+)*)(?: (?:[[<(]\S*|\S*[\])>]|\.{3}|\||[A-Z][A-Z_]+(?:[^\w\s]\S*)?(?=\s|$)))*(?:\s+-\s+|\s{2,}|\s*$)(.*)$/;
 const HEADING = /^(?:[a-z ]*\b(?:commands|verbs)|examples?|notes?):$/i;
 const DESCRIBED = /^ {1,8}([a-z][\w.+-]*(?::[\w.+-]+)*)(?:(?:,? [\w[<(|.\])>-]\S*)*? {2,}(\S.*))?$/;
 const TAKES_COMMAND = /[<[{(](?:sub-?)?(?:command|verb)|\b(?:SUB)?COMMAND\b|(?:^|\s)command(?:\s|$)/;
@@ -26,12 +26,19 @@ const PROSE = /^(?:and|or|the|to|is|with)$/;
 const PLACE = /-(?:names?|ids?|paths?|directory|dir|keys?|files?|wf)$|^(?:sub)?command$/;
 const PACKED = /^-[a-z][\w-]{2,}(?: \S+)*? -[a-z][\w-]{2,}/;
 const WRAPPED = 10;
-const FULL_COLUMN = /^ {1,8}[a-z][\w:.-]*(?:, [\w:.-]+)* $/;
-const WORD_LIST = /^[a-z][\w-]*(?:, ?[\w-]+)*,?$/;
+const FULL_COLUMN = /^ {1,8}[a-z][\w:.-]*(?:, [\w:.-]+)*(?: (?:[[<(]\S*|\S*[\])>]|[A-Z][A-Z_.|…]+))* $/;
+const WORD_LIST = /^[a-z][\w:-]*(?:, ?[\w:-]+)*,?$/;
 const CHOICE = /^[\w.:+-]+$/;
 const LITERAL = /^[a-z][a-z0-9-]*$/;
 const COMPLAINT = /^(?:\/\S+: ?(?:line )?\d+:.*(?:\n[ \t]+\S.*)?|[\w./-]+: (?:.*: )?(?:(?:un(?:recognized|known)|illegal|invalid) (?:option|argument|command|flag)\b.*|(?:cannot|can't) (?:stat|open|read|access|find)\b.*|.*: (?:No such file or directory|Permission denied|command not found)|created directory .*|-\S+ .*)|\d{4}-\d\d-\d\dT\S+ (?:ERR|FTL|WRN) .*)$\n?/gim;
 const PROGRAM = /^\/[\w.-]+(?:\/[\w.@+-]+){2,} |^\w+="/;
+const INDENTED_HEADING = /^(?:(?:available|global|common|other|core|main|additional) )?(?:(?:sub)?commands|options|flags|groups|usage|examples?|arguments):?$/i;
+const POSSIBLE = /\[possible values: ([^\]]+)\]|Possible values: \[([^\]]+)\]/;
+const NOT_ABOUT = /<\S+@\S+>|^see \S+\(\d\)|^for (?:more )?(?:details|information|help)\b|^\S+(?: \S+)?(?: \S+)? v?\d+\.\d+\.\d|^\S+(?: \S+)?(?: version)? v?\d+\.\d+|^(?:cli )?version: |^did you mean\b|^(?:to see|for example)\b|^(?:documentation|docs|homepage|website):? https?:|\bis an invalid command\b|: invalid |^\W*unknown (?:option|command)\b|^error ~ |^©/i;
+const GROUP = /^\[[\w.-]+\]$/;
+const ATTACHED = /^\[[A-Z][\w-]*\](?=[,\s]|$)/;
+const TWO_COLUMNS = /^(\s{1,4}-{1,2}[\w@?#][\w-]*(?: [A-Z]+)? {1,4}[^\s-].*?)(?: {2,}|(?<=\)) )(-{1,2}[\w@?#][\w-]* {1,4}[^\s-].*)$/;
+const IN_BRACKETS = /^\(([a-z][^()]* [^()]*)\)$/;
 const TYPE = /^(string|bool|u?int\d*|float\d*|decimal|list|strings|stringArray|stringSlice|stringToString|map|value|bytes)$/;
 const LISTED = /: ([a-z][\w-]*(?:, (?:or )?[a-z][\w-]*)+)\.?$/;
 const PLACEHOLDER = /(^|[-\s_])(options?|opts|flags)$/i;
@@ -40,12 +47,15 @@ const REPEATED = /^(list|strings|stringArray|stringSlice|stringToString|map)$/;
 
 export function brief(text: string): string | undefined {
   const flat = text
+    .trim()
+    .replace(IN_BRACKETS, "$1")
+    .replace(/^(?:Optional|Required|Description)[.:]\s+(?=\S)/, "")
     .replace(MARK, "")
     .replace(TRAILING, "")
     .replace(/\s+/g, " ")
     .replace(/^\]\S*\s+/, "")
     .replace(/^(?:[:=|*]|--?)\s+|^[\])]+(?=\s|$|\.)/, "")
-    .replace(/\s*\[possible values: [^\]]*\]/g, "")
+    .replace(/\s*(?:\[possible values: |Possible values: \[)[^\]]*\]/g, "")
     .replace(/\s+'[\w ]+': .*$/, "")
     .replace(/\s*(?:[:.]\s*|\s)(?:\{[^{}\s]*\|[^{}\s]*\}|\([^()\s]*\|[^()\s]*\)|"[^"\s]*"(?:\|"[^"\s]*")+)/g, "")
     .trim();
@@ -57,7 +67,7 @@ export function brief(text: string): string | undefined {
 }
 
 export function choicesIn(text: string): string[] | undefined {
-  const clap = /\[possible values: ([^\]]+)\]/.exec(text)?.[1]?.split(/,\s*/);
+  const clap = POSSIBLE.exec(text)?.slice(1).find(Boolean)?.split(/,\s*/);
   const group = clap ?? /(?:^|[\s(<{[=])["']?([\w.:+-]+["']?(?:\|["']?[\w.:+-]+["']?)+)(?=$|[\s)>}\]])/.exec(text)?.[1]?.split("|").map((name) => name.replace(/["']/g, ""));
   return group && group.length > 1 && group.every((name) => CHOICE.test(name)) ? group : undefined;
 }
@@ -65,7 +75,7 @@ export function choicesIn(text: string): string[] | undefined {
 function argOf(value: string, about: string): Arg {
   const braced = /^\{([\w.-]+(?:,[\w.-]+)+)\}$/.exec(value)?.[1]?.split(",");
   const listed = braced ?? LISTED.exec(about.replace(/\.?\s*\(default[^)]*\)$/i, ""))?.[1]?.replace(/ or /g, " ").split(/, ?/);
-  const choices = listed ?? (value.includes("=") ? undefined : choicesIn(value)) ?? choicesIn(/\[possible values|\{[^}\s]*\|/.test(about) ? about : (/\(([^()\s]*\|[^()\s]*)\)/.exec(about)?.[0] ?? ""));
+  const choices = listed ?? (value.includes("=") ? undefined : choicesIn(value)) ?? choicesIn(/\[?possible values|\{[^}\s]*\|/i.test(about) ? about : (/\(([^()\s]*\|[^()\s]*)\)/.exec(about)?.[0] ?? ""));
   const name = bare(value.replace(/\.{3}$/, "").replace(/^\[[-+]\](?=\w)/, "")).replace(/[<>]/g, "").trim();
   return { ...(name && name !== "..." && !choices && !TYPE.test(name) ? { name } : {}), ...(choices ? { choices } : {}) };
 }
@@ -116,6 +126,7 @@ export function scanOption(line: string): Scanned | null {
       option.repeat = true;
       rest = rest.slice(3);
     }
+    if (!flag.startsWith("--")) rest = rest.replace(ATTACHED, "");
     const joined = /^ ?\[=([^\]]+)\]|^ ?=(<[^>]+>[^\s,|\]]*|\{[^}\s]+\}|\([^)]+\)|(?:\[[^\]\s]*\]+|[^\s,|\]]|\|(?=\w))+)/.exec(rest);
     const loose = /^,? (\[?<[^>]+>\]?(?:\.{3}|[=,:[]\S+)?|\[[^-\]\s][^\]\s]*\]\S*|\([^)\s]+\)\S*)|^ ([A-Za-z][^\s,]*|\[[^-\s]\S*)(?=\s{2,}|\s*$|\]|,\s+-|\s+\|\s+-)/.exec(rest);
     const found = joined ?? loose ?? /^ (<[^>]+>(?=: )|\{[\w.-]+(?:,[\w.-]+)+\}(?=\s|$))/.exec(rest);
@@ -135,7 +146,7 @@ export function scanOption(line: string): Scanned | null {
         option.args = [{ optional: true }];
       }
     }
-    const next = /^\s*[,|/]\s*(?=-)/.exec(rest) ?? (names.some((name) => name.startsWith("--")) ? /^ (?=--[A-Za-z][\w-]*(?: [[<]\S+)?(?: {2,}|$))/.exec(rest) : /^\s+(?=--[a-z[])/.exec(rest));
+    const next = /^\s*[,|/]\s*(?:[A-Za-z], )?(?=-)/.exec(rest) ?? (names.some((name) => name.startsWith("--")) ? /^ (?=--[A-Za-z][\w-]*(?: [[<]\S+)?(?: {2,}|$))/.exec(rest) : /^\s+(?=--[a-z[])/.exec(rest));
     if (!next) break;
     rest = rest.slice(next[0].length);
   }
@@ -155,6 +166,10 @@ export function addOption(options: Map<string, Option>, names: string[], option:
   const [negated, plain] = [names.filter((name) => /^--\[no-?\]/.test(name)), names.map((name) => name.replace(/\[no-?\]/, ""))];
   const long = plain.filter((name) => name.startsWith("--"));
   const short = plain.filter((name) => !name.startsWith("--"));
+  if (long.length === 0 && short.length > 3 && short.every((name) => name.length === 2)) {
+    for (const name of short) if (!hasName(options, [name])) options.set(name, option);
+    return;
+  }
   for (const name of long) if (plain.length > 1 && Object.keys(options.get(name) ?? { known: true }).length === 0) options.delete(name);
   const key = [...long, ...short].filter((name) => !hasName(options, [name])).join(", ");
   if (key) options.set(key, option);
@@ -287,7 +302,7 @@ function usageOf(text: string): string[] {
     else if (/^\s*[[(<-]/.test(line) && out.length) out[out.length - 1] += ` ${line.trim()}`;
     else out.push(line.trim());
   }
-  return out;
+  return out.map((line) => line.replace(/…/g, "...").replace(/([\w\]>.)]) +[-–] [A-Z][a-z].*$/, "$1"));
 }
 
 function alternatives(group: string): string[] {
@@ -348,13 +363,30 @@ export function readUsage(lines: string[], path: string[], help: Help) {
   if (help.args.length === 0) help.args = candidates.find((args) => args.length > 0) ?? [];
 }
 
+function hashed(text: string, tool: string): string {
+  const lines = text.split("\n");
+  if (!lines.some((line) => /^ +(?:-\w, +)?\[?--[^#]* # /.test(line) || (line.startsWith(`  ${tool} `) && / {2}# /.test(line)))) return text;
+  return lines
+    .map((line) => {
+      const [, names, about] = /^(.*?) +# (.*)$/.exec(line) ?? [];
+      if (names === undefined) return line;
+      if (!names.trim()) return `${" ".repeat(line.indexOf("#"))}${about}`;
+      return `${names.replace(/\[(--[^\]]+)\]/g, "$1").replace(/(, --no-([\w-]+)), --skip-\2/g, "$1")}  ${about}`;
+    })
+    .join("\n");
+}
+
 export function parseHelp(text: string, path: string[]): Help {
   const help: Help = { args: [], aliases: [], commands: new Map(), options: new Map(), inherited: new Map() };
-  const clean = text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(COMPLAINT, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/(\[--?[\w-]+) *\n(?=\{)/g, "$1 ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
-  const own = new RegExp(`^(\\s+)${path.join(" ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (?=[a-z0-9])`, "i");
+  const clean = hashed(framed(text.replace(/\x1b(?:\[[?\d;]*[A-Za-z]|\([A-Z])/g, "").replace(/.\x08/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "")), path[0]!).replace(/\t/g, "    ").replace(/^#+ (?=[A-Z])/gm, "").replace(/^│ (?= ?[a-z])/gm, "  ").replace(/^(--?[\w?][\w-]*(?:, --?[\w?][\w-]*)*)\n(?=[A-Z])/gm, "$1    ").replace(/^( +)([a-z]+)\[([a-z]+)\](?= {2,}\S)/gm, "$1$2$3").replace(/^( +)\+ (?=[a-z][\w-]* {2,}\S)/gm, "$1  ").replace(COMPLAINT, "").replace(/^▲ (?=[a-z])/m, "Usage: ").replace(/(\[--?[\w-]+) *\n(?=\{)/g, "$1 ").replace(/^( +)\$ (?=[a-z][\w:-]* {2,}\S)/gm, "$1").replace(/ (?:\.{4,}|·{2,}) /g, "  ").replace(/^-{3,}$\n?/gm, "").replace(/^\| `(-[^`]+|[\w-]+)`\s*\| (.*?)\s*\|$/gm, "  $1  $2").replace(/^\|.*\n?/gm, "").replace(/^`(.*)`$/gm, "$1").replace(/(?<=[>\]])…/g, "...");
+  const escaped = path.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const own = new RegExp(`^(\\s+)(?:${escaped[0]} )${path.length > 1 ? `?${escaped.slice(1).join(" ")} ` : ""}(?=[a-z0-9])`, "i");
   const loose: Help["commands"] = new Map();
   const start = `${path.join(" ")} `;
-  const lines = clean.split("\n");
+  const lines = clean.split("\n").flatMap((line) => {
+    const columns = TWO_COLUMNS.exec(line);
+    return columns ? [columns[1]!, `  ${columns[2]}`] : [line];
+  });
   let listed = false;
   let column = 0;
   let section = "";
@@ -369,8 +401,14 @@ export function parseHelp(text: string, path: string[]): Help {
       if (section.startsWith("usage")) section = "";
       continue;
     }
-    const indent = line.length - line.trimStart().length;
     const body = line.trim();
+    const depth = line.length - line.trimStart().length;
+    const indent = depth <= 8 && !lines[at - 1]?.trim() && INDENTED_HEADING.test(body) && /^\s*\S/.test(lines[at + 1] || lines[at + 2] || "") ? 0 : depth;
+    const margin = indent === 0 && /^--?\w[\w-]*(?: \S+)?$/.test(body) && /^ {4,}\S/.test(lines[at + 1] ?? "");
+    if (indent === 0 && GROUP.test(body) && /commands:?$/.test(section)) {
+      last = null;
+      continue;
+    }
     if (indent === 0 && last && lines[at - 1]?.trim() && /^[a-z][^:]*$/.test(body) && !flush && !listing) {
       last.add(body);
       continue;
@@ -382,13 +420,13 @@ export function parseHelp(text: string, path: string[]): Help {
       last = null;
       continue;
     }
-    if ((indent === 0 && !(/^--?[\w?]/.test(body) && / {2,}\S/.test(body))) || (indent <= 4 && HEADING.test(body)) || (indent <= 2 && /^examples?/.test(section) && /^[A-Z].*:$/.test(body))) {
+    if ((indent === 0 && !(/^--?[\w?]/.test(body) && (/ {2,}\S/.test(body) || margin))) || (indent <= 4 && HEADING.test(body)) || (indent <= 2 && /^examples?/.test(section) && /^[A-Z].*:$/.test(body))) {
       last = null;
       listed = false;
       column = 0;
       section = body.toLowerCase();
       if (/^alias(es)?:\s*\S/.test(section)) help.aliases.push(...section.replace(/^alias(es)?:\s*/, "").split(/,\s*/));
-      if (!help.about && !/^usage|^-|:$|^(fatal|error|warning):|\bdoes not exist\b/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !PROGRAM.test(body) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
+      if (!help.about && help.options.size === 0 && ![...help.commands.values()].some((entry) => !entry.fromUsage) && !/^usage|^-|:$|^(fatal|error|warning):|\bdoes not exist\b/i.test(body) && !/^[^a-z]+$|^\[/.test(body) && !PROGRAM.test(body) && !NOT_ABOUT.test(body) && !/^(?:info|description|options|usage|commands|arguments|flags|examples?)$/i.test(body) && !(/^[a-z]/.test(body) && lines[at - 1]?.trim()) && !body.startsWith(`${path[0]} `)) help.about = brief(body);
       continue;
     }
     const packed = PACKED.test(body) && !/ {2,}|, /.test(body) && !/^(?:usage|examples?)/.test(section) ? body.split(/\s+(?=-[a-z])/) : [];
@@ -401,8 +439,8 @@ export function parseHelp(text: string, path: string[]): Help {
       continue;
     }
     const options = /inherited|global (flags|options)/.test(section) && path.length > 1 ? help.inherited : help.options;
-    const scanned = body.startsWith("-") && (!/^usage/.test(section) || / {2,}\S/.test(body) || /^ {9,}[^\s[(<-]/.test(lines[at + 1] ?? "")) && !/examples?/.test(section) ? scanOption(body) : null;
-    if (scanned && !(/^usage/.test(section) && /^[\])|[({<]/.test(scanned.rest)) && (!last || indent < last.indent || indent <= 8 || last.bare)) {
+    const scanned = body.startsWith("-") && (!/^usage/.test(section) || margin || / {2,}\S/.test(body) || /^ {9,}[^\s[(<-]/.test(lines[at + 1] ?? "")) && !/examples?/.test(section) ? scanOption(body) : null;
+    if (scanned && !(/^usage/.test(section) && /^[\])|[({<]/.test(scanned.rest) && !IN_BRACKETS.test(scanned.rest)) && (!last || indent < last.indent || indent <= 8 || last.bare)) {
       const { names, option } = scanned;
       let about = scanned.rest;
       const valued = option.args !== undefined;
@@ -428,7 +466,8 @@ export function parseHelp(text: string, path: string[]): Help {
       };
       continue;
     }
-    if (last && indent >= last.indent) {
+    const aligned = column > 0 && /^ +[a-z][\w:.-]*(?:, \S+)* {2,}(?=\S)/i.exec(line)?.[0].length === column;
+    if (last && indent >= last.indent && !aligned) {
       last.add(body);
       continue;
     }
@@ -436,6 +475,10 @@ export function parseHelp(text: string, path: string[]): Help {
     if (braces && !/^usage/.test(section)) {
       for (const name of braces.split(",")) if (!help.commands.has(name)) help.commands.set(name, { names: [name] });
       listed = true;
+      continue;
+    }
+    if (/arguments/.test(section) && /^<(?:sub-?)?command>$/.test(body)) {
+      section = "commands:";
       continue;
     }
     if (/^arguments/.test(section)) {
@@ -455,7 +498,7 @@ export function parseHelp(text: string, path: string[]): Help {
       }
       continue;
     }
-    if (!listed && ((!/^(?:.*\b(?:(?:sub)?commands|verbs)\b.*:|(?:\S+ ){0,4}(?:(?:sub)?commands|verbs)\b.{0,40})$|^command is one of/.test(section) && !/^topics$/.test(section)) || /alias|external|topics.|interfaces/.test(section))) {
+    if (!listed && ((!/^(?:.*\b(?:(?:sub)?commands|verbs)\b.*:|(?:\S+ ){0,4}(?:(?:sub)?commands|verbs)\b.{0,40})$|^command is one of/.test(section) && !/^(?:topics|groups|objects?|actions)$/.test(section)) || /alias|external|topics.|interfaces/.test(section))) {
       last = null;
       const found = UNLISTED.test(section) || body.startsWith("-") ? null : DESCRIBED.exec(line);
       if (found && !loose.has(found[1]!)) {
@@ -463,7 +506,7 @@ export function parseHelp(text: string, path: string[]): Help {
         const entry: { names: string[]; about?: string } = { names: [found[1]!], ...(about ? { about } : {}) };
         loose.set(found[1]!, entry);
         let text = found[2] ?? "";
-        if (about) last = { indent: WRAPPED, add: (more) => void (entry.about = brief((text += ` ${more}`)) ?? about) };
+        if (about) last = { indent: WRAPPED, bare: true, add: (more) => void (entry.about = brief((text += ` ${more}`)) ?? about) };
       }
       continue;
     }
@@ -503,10 +546,21 @@ export function parseHelp(text: string, path: string[]): Help {
     };
   }
   const usage = usageOf(clean);
-  if (help.commands.size === 0 && loose.size > 1 && [...loose.values()].filter((command) => command.about).length * 2 >= loose.size && (usage.length === 0 || usage.some((line) => TAKES_COMMAND.test(line)))) for (const [name, command] of loose) help.commands.set(name, command);
+  if (help.commands.size === 0 && loose.size > 1 && [...loose.values()].filter((command) => command.about).length * 2 >= loose.size && (usage.length === 0 || usage.some((line) => TAKES_COMMAND.test(line)) || [...loose.keys()].filter((name) => usage.some((line) => line.includes(`[${name}]`))).length > 1)) for (const [name, command] of loose) help.commands.set(name, command);
   readUsage(usage, path, help);
+  const named = /\b(?:OBJECT|COMMAND) :?= \{([^{}]+)\}/.exec(clean)?.[1]?.split("|").map((word) => word.trim()) ?? [];
+  if (help.commands.size === 0) for (const name of named.filter((word) => LITERAL.test(word))) help.commands.set(name, { names: [name] });
   for (const group of clean.matchAll(/^\[-.*(?:\n\[?-.*)*/gm)) for (const part of groups(group[0])) mergeBracket(part, help.options);
   return help;
+}
+
+function framed(text: string): string {
+  return text.replace(/^│(.*)│ *$/gm, (_, inner: string) => {
+    const cells = inner.split("│").map((cell) => cell.trim());
+    const about = cells.pop()!;
+    const names = cells.filter(Boolean).join(", ");
+    return names ? `  ${names}  ${about}` : `          ${about}`;
+  }).replace(/^[┌├└][─┬┼┴]+[┐┤┘] *$\n?/gm, "");
 }
 
 function mergeBracket(part: string, options: Map<string, Option>) {
@@ -530,10 +584,13 @@ export function commandFrom(help: Help): Command {
   };
 }
 
+const TAGGED_ENTRY = /^\.TP(?: .*)?\n(.*\\-.*)\n([\s\S]*?)(?=\n\.(?:TP|SH|SS|PP|IP|P)\b)/gm;
 const MAN_ENTRY = /^\.PP\n(.*)\n\.RS 4\n([\s\S]*?)(?=\n\.(?:RE|sp|PP|RS))/gm;
 
 function plain(roff: string): string {
   return roff
+    .replace(/^\.(?:RS|RE|PP|nf|fi|sp|br|in|ad|na)\b.*$/gm, "")
+    .replace(/^\.(?:B|I|BR|BI|IR|RB|RI|IB) /gm, "")
     .replace(/\\f[BIRP]|\\&|\\:/g, "")
     .replace(/\\-/g, "-")
     .replace(/\\\(cq|\\\(aq|\\\*\(Aq/g, "'")
@@ -544,11 +601,11 @@ function plain(roff: string): string {
 
 export function manOptions(page: string): Map<string, Option> {
   const options = new Map<string, Option>();
-  for (const [, heading, text] of page.matchAll(MAN_ENTRY)) {
+  for (const [, heading, text] of [...page.matchAll(MAN_ENTRY), ...page.replace(/\n\.TQ\n(?:\.[A-Z]+ )?/g, ", ").matchAll(TAGGED_ENTRY)]) {
     const about = brief(plain(text!));
     let short: string[] = [];
     let value: Option = {};
-    for (const part of plain(heading!).split(/,\s+(?=-)/)) {
+    for (const part of plain(heading!).replace(/"/g, "").replace(/ {2,}/g, " ").split(/,\s+(?=-)/)) {
       const scanned = part.startsWith("-") ? scanOption(part) : null;
       if (!scanned) continue;
       if (scanned.names.every((name) => !name.startsWith("--"))) {
