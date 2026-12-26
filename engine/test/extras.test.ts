@@ -17,7 +17,7 @@ beforeAll(async () => {
     join(work, "run.ts"),
     `
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { addExtra, downloadable, extras, removeExtra, updateExtras } from "${root}/src/extras";
 import { History } from "${root}/src/history";
 import { pack, packSeparate, unpack } from "${root}/src/registry/file";
@@ -80,6 +80,13 @@ await publish(300, "second");
 out.outdated = states();
 await updateExtras();
 out.changed = await labels("aws s3 ls ");
+writeFileSync("${work}/state/specs-aws", "");
+await Bun.sleep(1100);
+out.noted = [states()[0], downloadable("aws ", 4)?.name ?? null];
+requests = [];
+await Promise.all([updateExtras(), updateExtras()]);
+out.fetched = [...requests];
+out.afterNote = await labels("aws s3 ls ");
 out.removed = removeExtra("aws");
 out.afterRemoval = await labels("aws ");
 out.files = readdirSync("${work}/state").sort();
@@ -123,6 +130,12 @@ describe("extra completions", () => {
     expect(result.unchanged).toEqual([]);
     expect(result.outdated).toEqual(["aws:outdated", "gcloud:installed"]);
     expect(result.changed).toEqual(["second"]);
+  });
+
+  test("an extra the installer noted is downloaded once, and offered until then", () => {
+    expect(result.noted).toEqual(["aws:missing", "aws"]);
+    expect(result.fetched).toEqual(["/specs-aws"]);
+    expect(result.afterNote).toEqual(["second"]);
   });
 
   test("a removed extra lists nothing and leaves no file", () => {

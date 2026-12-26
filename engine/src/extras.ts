@@ -53,9 +53,19 @@ export function removeExtra(name: string): string | null {
   return null;
 }
 
-export async function updateExtras(): Promise<void> {
+let updating: Promise<void> | null = null;
+
+export function updateExtras(): Promise<void> {
+  return (updating ??= bringUpToDate().finally(() => (updating = null)));
+}
+
+function waiting(name: string): boolean {
+  return existsSync(join(earlierExtrasDir(), name, "sha256")) || (existsSync(extraFile(name)) && !extraSpecs(name));
+}
+
+async function bringUpToDate(): Promise<void> {
   const outdated = new Set(extras().filter(({ state }) => state === "outdated").map(({ name }) => name));
   for (const name of Object.keys(EXTRAS)) {
-    if (outdated.has(name) || existsSync(join(earlierExtrasDir(), name, "sha256"))) await addExtra(name).catch(() => null);
+    if (outdated.has(name) || waiting(name)) await addExtra(name).catch(() => null);
   }
 }

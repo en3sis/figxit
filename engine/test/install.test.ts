@@ -45,6 +45,18 @@ test("install puts Figxit in its folder, links the figxit command and moves earl
   expect(result.out).toContain("setup to turn on Figxit in your shells");
 });
 
+test("installing over a version that included aws, az and gcloud notes the ones you have, and leaves a downloaded one alone", () => {
+  const { work, from, run } = setup();
+  for (const name of ["aws", "az", "gcloud"]) mkdirSync(join(work, "lib/figxit/share/specs", name), { recursive: true });
+  for (const name of ["aws", "gcloud"]) writeFileSync(join(work, "tools", name), "#!/bin/sh\n", { mode: 0o755 });
+  mkdirSync(join(work, "state"));
+  writeFileSync(join(work, "state/specs-gcloud"), "downloaded");
+  expect(run("--from", from).code).toBe(0);
+  expect(readFileSync(join(work, "state/specs-aws"), "utf8")).toBe("");
+  expect(existsSync(join(work, "state/specs-az"))).toBe(false);
+  expect(readFileSync(join(work, "state/specs-gcloud"), "utf8")).toBe("downloaded");
+});
+
 test("installing over the old app layout says to open a new terminal, and installing over this layout does not", () => {
   const { work, from, run } = setup();
   mkdirSync(join(work, "lib/figxit/Figxit.app"), { recursive: true });

@@ -48,6 +48,16 @@ place() {
   echo "• Installed $(short "$prefix")"
 }
 
+keep_extras() {
+  local name
+  for name in aws az gcloud; do
+    if [ ! -e "$prefix/share/specs/$name" ] || [ -e "$state/specs-$name" ]; then continue; fi
+    command -v "$name" >/dev/null || continue
+    mkdir -p "$state"
+    : >"$state/specs-$name"
+  done
+}
+
 link_command() {
   mkdir -p "$bin"
   if [ -e "$bin/figxit" ] && [ ! -L "$bin/figxit" ]; then
@@ -149,6 +159,7 @@ install() {
   [ -e "$state/stopped" ] && stopped=1
   earlier && replaced=1
   stop
+  keep_extras
   place "$from"
   link_command
   "$engine" migrate
