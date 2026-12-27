@@ -6,7 +6,10 @@ Autocomplete for the terminal on macOS and Linux. As you type in zsh, bash, or f
 
 Free and open source. No account, no AI chat, no telemetry.
 
-<img src="assets/hero.png" width="880" alt="A terminal window on a Mac desktop with make typed, and the list of Makefile targets with their help text and red icons on the production ones">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/make-dark.png">
+  <img src="assets/make.png" width="714" alt="Terminal window with make typed and the inline list of Makefile targets under the prompt, grouped by section, with their help text">
+</picture>
 
 ## Two list styles
 
@@ -14,6 +17,11 @@ The installer asks which one you want. Change it later in `figxit config`, or wi
 
 - **Inline** (the default): the shell draws the list under the prompt. It works over SSH, in tmux, in any terminal, and on the Linux console, and needs no permission. zsh and bash.
 - **IDE-style**: a floating list at the cursor, drawn by a small helper. On macOS it uses Accessibility for split panes and editor terminals. On Linux it runs on KDE Plasma 6.6 or later, GNOME 50, and Hyprland, on Wayland. fish always uses this style.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ide-make-dark.png">
+  <img src="assets/ide-make.png" width="760" alt="Terminal window with make typed and the IDE-style list of Makefile targets floating at the cursor">
+</picture>
 
 ## Features
 
@@ -49,7 +57,7 @@ Figxit has specs for 800+ tools. About 660 of them, such as `git`, `docker`, `np
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/git-dark.png">
-  <img src="assets/git.png" width="640" alt="Terminal window with git ch typed and the list of matching git subcommands">
+  <img src="assets/git.png" width="714" alt="Terminal window with git ch typed and the inline list of matching git subcommands">
 </picture>
 
 Specs also fill in live values: git branches after `git checkout `, hosts after `ssh `, files and folders where a command takes a path. Your git and gh aliases work too: `git co ` completes like `git checkout `. So do your shell aliases and fish abbreviations: with `alias k=kubectl`, `k get ` completes like `kubectl get `. For a shell function or anything else your shell doesn't list as an alias, add a line like `k=kubectl` to `~/.config/figxit/aliases`. The file takes the lines `alias` prints, its lines win over your shell's aliases, and edits apply right away.
@@ -60,7 +68,7 @@ Specs also fill in live values: git branches after `git checkout `, hosts after 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/scripts-dark.png">
-  <img src="assets/scripts.png" width="640" alt="Terminal window with npm run typed and the list of package.json scripts with the command each one runs">
+  <img src="assets/scripts.png" width="606" alt="Terminal window with npm run typed and the inline list of package.json scripts with the command each one runs">
 </picture>
 
 ### Ranking from your history
@@ -114,19 +122,13 @@ A verb in a target, script or subcommand name picks the icon: `dev`, `start`, an
 
 ## Install
 
-To try the 1.0 preview, on macOS and Linux:
-
-```bash
-curl -fsSL https://github.com/en3sis/figxit/releases/download/preview/get.sh | sh
-```
-
-From 1.0.0 on, the stable install is:
+On macOS and Linux:
 
 ```bash
 curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
 ```
 
-Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit config`.
+Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit setup`.
 
 The script checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and opens the setup, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
 
