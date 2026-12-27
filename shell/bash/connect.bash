@@ -67,7 +67,10 @@ _figxit_command() {
 }
 
 _figxit_open() {
-  [[ -n $_figxit_out ]] && return 0
+  if [[ -n $_figxit_out ]]; then
+    builtin kill -0 "$_figxit_pid" 2>/dev/null && return 0
+    _figxit_close
+  fi
   (( EPOCHSECONDS < _figxit_retry )) && return 1
   _figxit_retry=$(( EPOCHSECONDS + 3 ))
   (( ${#_figxit_run[@]} )) || _figxit_command

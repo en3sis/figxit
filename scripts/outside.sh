@@ -169,6 +169,11 @@ flow() {
   check "figxit update offers and installs the newer version" on_screen "Updating Figxit v$current to v$newer"
   wait_for "See what changed" 30
   sleep 2
+  tmux -L "$socket" send-keys -t main -l "make "
+  wait_for "test +make target"
+  echo "✓ the inline list opens at the first prompt after an update"
+  type_keys C-u
+  sleep 0.5
 
   say "Install over it"
   run_line "clear; $install"
