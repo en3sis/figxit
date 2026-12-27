@@ -412,7 +412,7 @@ export function windowed(items: Row[], selected: number, top: number, rows: numb
   return { top: first, lines, selected: lines.indexOf(items[selected]!) };
 }
 
-export function body(lines: Row[], selected: number, place: Place, look: Look, spare = 0): string[] {
+export function body(lines: Row[], selected: number, place: Place, look: Look): string[] {
   const count = Math.min(lines.length, capacity(look));
   if (count === 0) return [];
   const width = Math.min(look.cols, WIDEST);
@@ -421,10 +421,9 @@ export function body(lines: Row[], selected: number, place: Place, look: Look, s
   const column = Math.min(Math.floor(width * COLUMN_SHARE), Bun.stringWidth(place.longest ?? longestName(visible)));
   const rows = visible.map((row, at) => (row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, column, width, place.typed)));
   if (place.note) rows.push(textLine(place.note, look, width));
-  if (look.style === "card") return [cardTop(look, place, width), ...rows, ...Array<string>(spare).fill(textLine("", look, width)), cardBottom(look, place, caution, width)];
+  if (look.style === "card") return [cardTop(look, place, width), ...rows, cardBottom(look, place, caution, width)];
   const blank = fill(sgr(look.palette.panel), look.cols);
   const air = airy(look);
-  rows.push(...Array<string>(spare).fill(blank));
   if (air && place.note) rows.splice(-1, 0, blank);
   if (air && look.hints && !place.note) rows.push(blank);
   if (look.hints) rows.push(footer(look, place, caution, width));

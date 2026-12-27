@@ -815,14 +815,13 @@ describe("daemon", () => {
     a.end();
   });
 
-  test("the list keeps its height while you type, and fits its rows after a pause", async () => {
+  test("the list fits its rows as soon as fewer match", async () => {
     const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
     const heights = (edit: number, text: string) => a.got.filter((reply) => reply.startsWith(line("P", edit, text, ""))).map((reply) => reply.split("\x1b[1B\r").length - 1);
     a.send("L", line("E", 5, cwd, "make ", "120 30"));
     const [full] = (await poll(() => (heights(5, "make ").length ? heights(5, "make ") : undefined)))!;
     a.send(line("E", 6, cwd, "make b", "120 30"));
-    const [held, fitted] = (await poll(() => (heights(6, "make b").length > 1 ? heights(6, "make b") : undefined)))!;
-    expect(held).toBe(full);
+    const [fitted] = (await poll(() => (heights(6, "make b").length ? heights(6, "make b") : undefined)))!;
     expect(fitted).toBeLessThan(full!);
     a.end();
   });

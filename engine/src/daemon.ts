@@ -36,7 +36,7 @@ const TALLEST = 50;
 const FOCUS_MS = 250;
 const FOCUS_MAX_MS = 4000;
 const LOADING_MS = 300;
-const SETTLE_MS = 180;
+const LEAVE_MS = 180;
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const INPUT = new Set(["E", "K", "A", "R", "F", "N", "X"]);
 
@@ -88,9 +88,8 @@ interface Session {
   rows: number;
   edit: string;
   left: boolean;
-  held: { rows: number; size: string };
   drawn: string;
-  settle: ReturnType<typeof setTimeout> | undefined;
+  leaving: ReturnType<typeof setTimeout> | undefined;
   ran: { command: string; cwd: string; shell: string; ts: number } | null;
 }
 
@@ -175,7 +174,7 @@ function close(s: Session) {
   s.items = [];
   s.anchorKey = null;
   if (!s.inline && (s.visible || active === s)) helper.send({ cmd: "hide" });
-  clearTimeout(s.settle);
+  clearTimeout(s.leaving);
   if (s.left) s.socket.write(`S${SEP}0\n`);
   s.left = false;
   setVisible(s, false);
@@ -190,8 +189,8 @@ function leave(s: Session) {
   s.left = true;
   if (active === s) active = null;
   s.socket.write(`S${SEP}0${SEP}1\n`);
-  clearTimeout(s.settle);
-  s.settle = setTimeout(() => s.left && close(s), SETTLE_MS);
+  clearTimeout(s.leaving);
+  s.leaving = setTimeout(() => s.left && close(s), LEAVE_MS);
 }
 
 function hide(s: Session) {
@@ -267,14 +266,11 @@ function drawInline(s: Session) {
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
-  const open = s.visible || s.left;
-  if (!open) s.update = markForOpen();
+  if (!s.visible && !s.left) s.update = markForOpen();
   const place = { index: selected < 0 ? -1 : s.selected, total: s.items.length, title: s.title, longest: s.longest, note: s.note, typed: s.typed, update: s.update };
   const rows = body(view.lines, selected, place, shape);
   if (rows.length === 0) return hide(s);
-  const spare = open && s.held.size === s.size ? Math.max(0, s.held.rows - rows.length) : 0;
-  s.held = { rows: rows.length + spare, size: s.size };
-  const text = draw(spare ? body(view.lines, selected, place, shape, spare) : rows);
+  const text = draw(rows);
   const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
   const line = `P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`;
   const sent = `${s.seq}${SEP}${line}`;
@@ -282,16 +278,8 @@ function drawInline(s: Session) {
   s.drawn = sent;
   s.left = false;
   setVisible(s, true);
-  clearTimeout(s.settle);
-  const seq = s.seq;
-  if (spare) s.settle = setTimeout(() => settle(s, seq), SETTLE_MS);
+  clearTimeout(s.leaving);
   s.fresh = s.showSeq === s.seq;
-}
-
-function settle(s: Session, seq: number) {
-  if (seq !== s.seq || !s.visible) return;
-  s.held.rows = 0;
-  drawInline(s);
 }
 
 function render(s: Session, scrolled = false) {
@@ -662,9 +650,8 @@ function newSession(socket: Writer): Session {
     rows: VISIBLE,
     edit: "",
     left: false,
-    held: { rows: 0, size: "" },
     drawn: "",
-    settle: undefined,
+    leaving: undefined,
     ran: null,
     noticeShown: null,
   };
@@ -695,7 +682,7 @@ function serve() {
       close(socket) {
         const s = socket.data;
         s.seq++;
-        clearTimeout(s.settle);
+        clearTimeout(s.leaving);
         s.cursor?.(null);
         if (s.counted) count(-1);
         record(s, -1);

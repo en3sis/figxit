@@ -687,19 +687,6 @@ describe("the design", () => {
     expect(strip(lines.at(-2)!)).toContain("1/4");
   });
 
-  test("spare rows go above the footer, and inside the card", () => {
-    for (const style of ["plain", "card"] as const) {
-      const all = { ...LOOK, palette: LIGHT, cols: 80, style };
-      const place = { index: 0, total: 1 };
-      const usual = body(ROWS.slice(0, 1), 0, place, all).map(strip);
-      const held = body(ROWS.slice(0, 1), 0, place, all, 3).map(strip);
-      expect(held).toHaveLength(usual.length + 3);
-      const footer = held.findIndex((row) => row.includes("1/1"));
-      const spare = style === "card" ? held.slice(2, 5) : held.slice(footer - 3, footer);
-      expect(spare.every((row) => /^[│\s]*$/.test(row))).toBe(true);
-    }
-  });
-
   test("with an unknown background there is no panel or band, and a caret and bold mark the selection", () => {
     const colors = brand("true");
     const lines = listOf(GROUPED, 1, { palette: colors, cols: 80 });

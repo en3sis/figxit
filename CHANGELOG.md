@@ -24,7 +24,7 @@
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - Names in the inline list are always bold, and only the bar marks the selected row. On red rows and folders, the letters you typed are underlined.
-- The inline list is steadier while you type: it keeps its height until you pause, and no longer closes and reopens between a command and its space.
+- The inline list is steadier while you type: it no longer closes and reopens between a command and its space.
 - After an update, the list opens again at the first prompt of an open bash.
 - Installing, updating and uninstalling show each step on one line, in your theme's colors, with the download's progress. Setup, `figxit uninstall` and `figxit history clear` ask with buttons, and Enter alone deletes nothing.
 - When a new version is out, `ctrl-o` in the open list starts `figxit update`, and after an automatic update it shows the changelog. The line you typed comes back in zsh, and is in the history in bash. Change the key with `keys-update`. When an update ends, `c` shows what changed.

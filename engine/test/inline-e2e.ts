@@ -76,6 +76,7 @@ try {
   await keys("C-u");
   await keys("make d");
   check("typing filters the list", await until(() => /deploy/.test(screen()) && /esc close/.test(screen()) && !/admin-url/.test(screen())));
+  check("the footer is right under the last row", await until(() => lines().findIndex((line) => /esc close/.test(line)) === lines().findLastIndex((line) => /make target|Start the stack/.test(line)) + 2));
   await keys("e");
   await until(() => /esc close/.test(screen()));
   await keys("Enter");
