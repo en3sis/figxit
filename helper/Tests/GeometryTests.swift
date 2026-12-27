@@ -266,6 +266,15 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(locates, [moved])
     }
 
+    func testResizedWindowClosesThePopupBecauseTheCursorRowIsNoLongerKnown() {
+        var locates: [CGRect?] = []
+        let placement = Placement(source: "cg", surface: Rect(window), cellW: 8, cellH: 21, x: 188, yTop: 164, yBelow: 185)
+        let taller = CGRect(x: window.minX, y: window.minY, width: window.width, height: window.height + 226)
+        guard case .hidden = follow((30, taller), placement: placement, locates: &locates) else { return XCTFail("the popup stayed") }
+        XCTAssertEqual(locates, [])
+        guard case .caret = follow((30, taller), caret: true, placement: placement, locates: &locates) else { return XCTFail("not at the caret") }
+    }
+
     func testUnchangedOrReplacedWindowIsDecidedWithoutLocatingThePopup() {
         var locates: [CGRect?] = []
         guard case .kept = follow((30, window), locates: &locates) else { return XCTFail("not kept") }

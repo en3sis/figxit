@@ -200,6 +200,7 @@ enum Geometry {
         if current?.id != window { return .hidden }
         guard current?.frame != frame else { return .kept }
         if caret(terminal) { return .caret }
+        if current?.frame.size != frame?.size { return .hidden }
         guard let placement = locate(grid, terminal, current?.frame).placement else { return .hidden }
         return .placed(placement)
     }
