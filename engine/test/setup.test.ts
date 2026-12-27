@@ -38,9 +38,9 @@ test("--yes adds the init line to each chosen shell, writes ui to the config, an
   expect(result.out).toContain("• Added figxit to ~/.zshrc\n");
   expect(result.out).toContain("• Set ui to ide\n");
   expect(result.out).toContain("Open a new terminal or run exec zsh");
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\n');
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^alias g=git\neval "\$\(\/\S+\/figxit init zsh\)"\n$/);
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = ide\n");
-  if (fish) expect(readFileSync(join(work, "config/fish/conf.d/figxit.fish"), "utf8")).toBe("status is-interactive; and figxit init fish | source\n");
+  if (fish) expect(readFileSync(join(work, "config/fish/conf.d/figxit.fish"), "utf8")).toMatch(/^status is-interactive; and \/\S+\/figxit init fish \| source\n$/);
 });
 
 test.skipIf(process.platform !== "darwin")("--yes keeps IDE-style for someone who used the Figxit app before, and moves its settings into the config", async () => {
@@ -64,7 +64,7 @@ test("a second run keeps the lines that are already there", () => {
   expect(again.code).toBe(0);
   expect(again.out).toContain("· ~/.zshrc already loads figxit");
   expect(again.out).not.toContain("• Set ui");
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^eval "\$\(\/\S+\/figxit init zsh\)"\n$/);
   expect(readFileSync(join(work, "figxit-config"), "utf8")).toBe("ui = inline\n");
 });
 
@@ -82,7 +82,7 @@ test("a line that points to a missing figxit is replaced in place", () => {
   const result = run(work, ["--shell", "zsh", "--yes"]);
   expect(result.code).toBe(0);
   expect(result.out).toContain("• Fixed figxit in ~/.zshrc");
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\neval "$(figxit init zsh)"\nalias h=history\n');
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^alias g=git\neval "\$\(\/\S+\/figxit init zsh\)"\nalias h=history\n$/);
 });
 
 test("with no figxit on PATH, setup writes the absolute command it runs from, and keeps it on a second run", () => {
@@ -100,8 +100,8 @@ test("with no figxit on PATH, setup writes the absolute command it runs from, an
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe(line);
 });
 
-test("the command for the init line is figxit only when it is on PATH", () => {
-  expect(figxitCommand("/usr/local/bin/figxit", "/src/engine/src/main.ts", "/opt/bun")).toEqual(["figxit"]);
+test("the init line has the path of the figxit on PATH, or else of the engine that runs", () => {
+  expect(figxitCommand("/usr/local/bin/figxit", "/src/engine/src/main.ts", "/opt/bun")).toEqual(["/usr/local/bin/figxit"]);
   expect(figxitCommand(null, "/src/engine/src/main.ts", "/opt/bun")).toEqual(["/opt/bun", "/src/engine/src/main.ts"]);
   expect(figxitCommand(null, "/$bunfs/root/figxit", "/usr/lib/figxit/figxit-engine")).toEqual(["/usr/lib/figxit/figxit-engine"]);
   expect(unresolved(["/gone/bun", cli], { executable: () => false })).toBe("/gone/bun");
@@ -198,7 +198,7 @@ test("the first run shows what it will set up, and Set up writes the login shell
   expect(typed.screen()).toMatch(/FIGXIT.*Set up/);
   expect(typed.screen()).toContain("Settings");
   expect(typed.last()).toMatch(/Shells\s+zsh\s+Adds one line to /);
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^eval "\$\(\/\S+\/figxit init zsh\)"\n$/);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
   expect(found.doctors).toBe(1);
 });
@@ -213,7 +213,7 @@ test("Cancel, Esc and Ctrl-C on the first run write nothing", async () => {
 test("Esc in Settings on the first run goes back to what setup will do", async () => {
   const typed = keys("down", "enter", "cancel", "enter");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^eval "\$\(\/\S+\/figxit init zsh\)"\n$/);
 });
 
 test("leaving setup with no shell set up says how to run it again", async () => {
@@ -293,7 +293,7 @@ test("Look opens its settings with a preview of the list, and Esc goes back to t
 test("space adds and removes a shell's line at once", async () => {
   writeFileSync(join(work, ".zshrc"), 'alias g=git\neval "$(figxit init zsh)"\n');
   expect(await setup([], deps(), keys("enter", "down", "space", "cancel", "cancel").io)).toBe(0);
-  expect(readFileSync(join(work, ".bashrc"), "utf8")).toBe('eval "$(figxit init bash)"\n');
+  expect(readFileSync(join(work, ".bashrc"), "utf8")).toMatch(/^eval "\$\(\/\S+\/figxit init bash\)"\n$/);
   const typed = keys("enter", "space");
   expect(await setup([], deps(), typed.io)).toBe(0);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");

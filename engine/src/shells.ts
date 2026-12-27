@@ -104,6 +104,10 @@ export function shellQuote(value: string, shell?: string): string {
   return shell === "fish" ? `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'` : `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+export function commandPath(command: string): string {
+  return command.replace(/^\$HOME(?=\/)/, () => homedir());
+}
+
 export const MINIMUM: Record<string, number> = { bash: 5, fish: 4 };
 
 function loginPath(): string {

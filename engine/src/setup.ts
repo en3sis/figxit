@@ -1,10 +1,11 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { adoptEarlier, settings, setSetting, uiName, userConfig, valid, type Key } from "./config";
 import { fontHint } from "./fonts";
 import * as say from "./say";
 import { selfCommand, tilde } from "./paths";
-import { shellQuote, SHELLS } from "./shells";
+import { shellQuote, SHELLS, commandPath } from "./shells";
 import { firstRun, menu, themeNote, type MenuDeps } from "./menu";
 import { terminal, type Io } from "./prompt";
 import { iconSet } from "./ui";
@@ -65,7 +66,8 @@ export function detect(deps: Deps): Shell[] {
     const shell = deps.findShell(name);
     if (!shell) return [];
     const found = deps.setupIn(name);
-    const stale = found && found.command.startsWith("/") && !runs(found.command, deps) ? found.command : null;
+    const path = found && commandPath(found.command);
+    const stale = path?.startsWith("/") && !runs(path, deps) ? found!.command : null;
     return [{ name, version: shell.version, file: found?.file ?? deps.setupFile(name), found: found !== null, stale, old: shell.old, login: name === login }];
   });
 }
@@ -75,17 +77,22 @@ function runs(path: string, deps: Pick<Deps, "executable">): boolean {
 }
 
 export function figxitCommand(onPath: string | null, main = Bun.main, runtime = process.execPath): string[] {
-  if (onPath) return ["figxit"];
+  if (onPath) return [onPath];
   return selfCommand(main, runtime);
 }
 
 export function unresolved(command: string[], deps: Pick<Deps, "executable">): string | null {
-  if (command[0] === "figxit") return null;
   return command.find((path) => !path.startsWith("/") || !runs(path, deps)) ?? null;
 }
 
+function lineWord(word: string, shell: string): string {
+  const inHome = word.startsWith(`${homedir()}/`) ? word.slice(homedir().length) : null;
+  if (inHome && /^[\w./+ -]+$/.test(inHome)) return `"$HOME${inHome}"`;
+  return /^[\w./+-]+$/.test(word) ? word : shellQuote(word, shell);
+}
+
 export function initLine(shell: string, command: string[]): string {
-  const quoted = command.map((word) => (/^[\w./+-]+$/.test(word) ? word : shellQuote(word, shell))).join(" ");
+  const quoted = command.map((word) => lineWord(word, shell)).join(" ");
   return shell === "fish" ? `status is-interactive; and ${quoted} init fish | source` : `eval "$(${quoted} init ${shell})"`;
 }
 
@@ -303,7 +310,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
         if (choice === "cancel" || choice === "interrupt") {
           own?.restore();
           console.log("Nothing changed");
-          comeBack(command);
+          comeBack(deps, command);
           return choice === "interrupt" ? 130 : 1;
         }
         if (choice === "setup") {
@@ -327,12 +334,12 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
   if (result.done.includes("icons = nerd") && !deps.nerdFont()) await fontLine(deps, true);
   if (result.done.some((line) => line.startsWith("zed-terminals = "))) await deps.applyInput?.();
   if (result.done.length === 0) console.log("Nothing changed");
-  if (detect(deps).every((shell) => !shell.found)) comeBack(command);
+  if (detect(deps).every((shell) => !shell.found)) comeBack(deps, command);
   return result.code;
 }
 
-function comeBack(command: string[]): void {
-  const run = command.map((word) => tilde(word)).join(" ");
+function comeBack(deps: Deps, command: string[]): void {
+  const run = deps.which("figxit") ? "figxit" : command.map((word) => tilde(word)).join(" ");
   console.log(`No shell loads Figxit yet. Run ${run} setup to add it.`);
 }
 

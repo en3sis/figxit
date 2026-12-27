@@ -87,3 +87,15 @@ test("in a terminal, Enter on the first question keeps Figxit", async () => {
   expect(screen).toContain("Nothing removed");
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toContain("figxit init zsh");
 }, 15000);
+
+test("uninstall removes a line with the path of figxit in every shell", () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-uninstall-")));
+  mkdirSync(join(work, "config/fish/conf.d"), { recursive: true });
+  writeFileSync(join(work, ".zshrc"), 'alias g=git\neval "$("$HOME/.local/bin/figxit" init zsh)"\n');
+  writeFileSync(join(work, ".profile"), 'export A=1\neval "$(/opt/homebrew/bin/figxit init bash)"\n');
+  writeFileSync(join(work, "config/fish/conf.d/figxit.fish"), 'status is-interactive; and "$HOME/.local/bin/figxit" init fish | source\n');
+  expect(run(work, ["--yes"]).code).toBe(0);
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe("alias g=git\n");
+  expect(readFileSync(join(work, ".profile"), "utf8")).toBe("export A=1\n");
+  expect(existsSync(join(work, "config/fish/conf.d/figxit.fish"))).toBe(false);
+});

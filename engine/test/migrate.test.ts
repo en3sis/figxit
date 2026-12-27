@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
@@ -50,4 +50,55 @@ test("an engine inside the old app hands off to the installed one only once", ()
   const run = (env: Record<string, string>) => Bun.spawnSync([process.execPath, "-e", script], { env: { PATH: "/usr/bin:/bin", HOME: work, ...env }, stdout: "pipe", stderr: "pipe" });
   expect(run({ FIGXIT_HANDED_OFF: "1" }).stdout.toString()).toBe("kept\n");
   expect(run({}).stdout.toString()).toBe("");
+});
+
+const START: Record<string, string[]> = { bash: ["-l", "-i", "-c", ":"], fish: ["-i", "-c", ":"] };
+
+function installedAt(work: string) {
+  const bin = join(work, ".local/bin");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(join(work, "config/fish/conf.d"), { recursive: true });
+  symlinkSync(realpathSync(process.execPath), join(bin, "figxit"));
+  const env = { ...pinnedEnv(work), PATH: `${bin}:/usr/bin:/bin` };
+  const files: Record<string, string> = { bash: join(work, ".bash_profile"), fish: join(work, "config/fish/conf.d/figxit.fish") };
+  return {
+    files,
+    migrate: () => Bun.spawnSync([process.execPath, cli, "migrate"], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" }),
+    start: (shell: string) => {
+      rmSync(join(bin, "figxit"));
+      writeFileSync(join(bin, "figxit"), `#!/bin/sh\necho "echo loaded-$2"\n`, { mode: 0o755 });
+      const alone = { HOME: work, XDG_CONFIG_HOME: join(work, "config"), PATH: "/usr/bin:/bin", TERM: "dumb" };
+      return Bun.spawnSync([Bun.which(shell)!, ...START[shell]!], { env: alone, stdin: "ignore", stdout: "pipe", stderr: "ignore" }).stdout.toString();
+    },
+  };
+}
+
+for (const shell of ["bash", "fish"]) {
+  const loads = shell === "fish" ? "status is-interactive; and FIGXIT init fish | source" : `eval "$(FIGXIT init bash)"`;
+
+  test.skipIf(!Bun.which(shell))(`${shell} started without ~/.local/bin on its PATH loads Figxit after a move from the old app`, () => {
+    const work = temp(mkdtempSync(join(tmpdir(), "figxit-migrate-")));
+    const { files, migrate, start } = installedAt(work);
+    writeFileSync(files[shell]!, `${loads.replace("FIGXIT", "'/Applications/Figxit.app/Contents/MacOS/figxit-engine'")}\n`);
+    expect(migrate().exitCode).toBe(0);
+    expect(start(shell)).toContain(`loaded-${shell}`);
+  });
+
+  test.skipIf(!Bun.which(shell))(`an update repairs a ${shell} line that only names figxit, once`, () => {
+    const work = temp(mkdtempSync(join(tmpdir(), "figxit-migrate-")));
+    const { files, migrate, start } = installedAt(work);
+    writeFileSync(files[shell]!, `${loads.replace("FIGXIT", "figxit")}\n`);
+    expect(migrate().stdout.toString()).toContain("Updated the figxit line");
+    expect(migrate().stdout.toString()).toBe("");
+    expect(start(shell)).toContain(`loaded-${shell}`);
+  });
+}
+
+test("an update leaves a figxit line you changed yourself alone", () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-migrate-")));
+  const { files, migrate } = installedAt(work);
+  const own = `command -v figxit >/dev/null && eval "$(figxit init bash)"\n`;
+  writeFileSync(files.bash!, own);
+  expect(migrate().exitCode).toBe(0);
+  expect(readFileSync(files.bash!, "utf8")).toBe(own);
 });

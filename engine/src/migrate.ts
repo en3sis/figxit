@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import * as say from "./say";
@@ -30,8 +30,10 @@ export function moveShellLines(command = figxitCommand(onPath())): string[] {
   const moved: string[] = [];
   for (const name of Object.keys(SHELLS)) {
     for (const found of setupsIn(name)) {
-      if (!OLD_ENGINE.test(found.command)) continue;
-      const problem = apply({ action: "fix", file: found.file, text: initLine(name, command), shell: name, from: found.command });
+      const bare = initLine(name, ["figxit"]);
+      const from = OLD_ENGINE.test(found.command) ? found.command : readFileSync(found.file, "utf8").split("\n").includes(bare) ? bare : null;
+      if (!from) continue;
+      const problem = apply({ action: "fix", file: found.file, text: initLine(name, command), shell: name, from });
       if (problem) say.fail("figxit migrate", problem);
       else moved.push(found.file);
     }

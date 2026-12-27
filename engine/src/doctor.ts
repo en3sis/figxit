@@ -6,7 +6,7 @@ import { sessionUi } from "./lifecycle";
 import { basicTerminal, iconSet } from "./ui";
 import { storeSummary } from "./history/command";
 import { ENGINE_ERROR, ENGINE_SOCK, fileProblem, HELPER_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, SOCKET_PATH_MAX, installRoot, tilde, userAliasesFile, userSpecsDir } from "./paths";
-import { findShell, loginShell, MINIMUM, runnable, setupIn, SHELLS } from "./shells";
+import { findShell, loginShell, MINIMUM, runnable, setupIn, SHELLS, commandPath } from "./shells";
 import { readUserFolder } from "./registry/folder";
 import { specsFile, specsVersion } from "./registry/store";
 import { specNames } from "./specs";
@@ -40,8 +40,9 @@ function shellRows(): Check[] {
       continue;
     }
     const found = setupIn(name);
-    if (found && found.command.startsWith("/") && !runnable(found.command)) {
-      rows.push([null, name, `${version} · ${tilde(found.file)} points to a missing ${found.command}`, "figxit config"]);
+    const path = found && commandPath(found.command);
+    if (found && path?.startsWith("/") && !runnable(path)) {
+      rows.push([null, name, `${version} · ${tilde(found.file)} points to a missing ${path}`, "figxit config"]);
       continue;
     }
     rows.push(found ? [true, name, `${version} · ${tilde(found.file)}`] : [false, name, `${version} · not set up`, "figxit config"]);

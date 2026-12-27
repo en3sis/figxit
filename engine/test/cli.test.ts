@@ -217,7 +217,7 @@ test("doctor says when zsh's line points to a missing Figxit", () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-rc-"));
   try {
     const engine = join(work, "gone/figxit/bin/figxit-engine");
-    writeFileSync(join(work, ".zshrc"), `eval "$('${engine}' init zsh)"\n`);
+    writeFileSync(join(work, ".zshrc"), `eval "$("$HOME/gone/figxit/bin/figxit-engine" init zsh)"\n`);
     const result = Bun.spawnSync([process.execPath, cli, "doctor", "--app", "--json"], {
       env: { HOME: work, PATH: process.env.PATH ?? "/usr/bin:/bin", FIGXIT_SOCK: join(work, "e.sock"), FIGXIT_HELPER_SOCK: join(work, "h.sock") },
       stdout: "pipe", stderr: "pipe",
