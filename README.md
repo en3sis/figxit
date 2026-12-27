@@ -18,7 +18,7 @@ The installer asks which one you want. Change it later in `figxit config`, or wi
 ## Features
 
 - **Commands you run, with their icons**: type `p` for `python3`, `pnpm`, `psql`
-- **Subcommands and options** for 700+ tools: `git ch`, `docker run --`
+- **Subcommands and options** for 800+ tools: `git ch`, `docker run --`
 - **Live values**: git branches, SSH hosts, files and folders
 - **Makefile targets and `package.json` scripts**, with their help text
 - **Ranked by your history** in the current folder and repository
@@ -39,13 +39,13 @@ The open alternatives each miss a part:
 - Tools that draw the list inside the terminal have to wrap your shell.
 - History search finds past commands, but does not show what a command can do.
 
-Figxit does all three: the list opens as you type, it knows 700+ tools, and your history sets the order.
+Figxit does all three: the list opens as you type, it knows 800+ tools, and your history sets the order.
 
 ## What it does
 
 ### Subcommands and options
 
-Figxit has specs for 700+ tools: `gh`, `git`, `docker`, `npm` and `cargo` are read from their current versions, and the rest are converted from the open source Fig specs. Type a command and a space for its subcommands, or a dash for its options.
+Figxit has specs for 800+ tools. About 660 of them, such as `git`, `docker`, `npm` and `kubectl`, are read from the tool's current version. The rest are converted from the open source Fig specs or written by hand. Type a command and a space for its subcommands, or a dash for its options.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/git-dark.png">
@@ -233,7 +233,7 @@ flowchart LR
 - **Engine** (`engine/`): one process for all your shells. It keeps the specs and your history in memory, builds the list, ranks it, and draws the inline list. Values that need a command, like git branches, arrive a moment later, so the first rows are never slow. The same program is the `figxit` command.
 - **Helper**, for IDE-style only: on macOS `helper/`, a Swift app with no window that draws the list at the cursor without taking focus. On Linux, `helper-linux/` does the same with Qt.
 
-Specs maintained by Figxit, for tools Fig does not cover well, live in `engine/src/figxit/`.
+The specs live in [figxit-specs](https://github.com/en3sis/figxit-specs). Only those of `figxit`, `z` and `omarchy` are here, in `engine/src/figxit/`.
 
 ## Limits
 
