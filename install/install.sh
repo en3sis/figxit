@@ -130,11 +130,19 @@ earlier() {
   return 1
 }
 
+stopped_by_user() { [ -e "$state/stopped" ] && [ "$(cat "$state/stopped")" != installing ]; }
+
+start_again() {
+  if [ ! -e "$prefix" ] && [ -e "$prefix.old" ]; then mv "$prefix.old" "$prefix" || true; fi
+  rm -f "$state/stopped"
+  if [ -x "$engine" ]; then "$engine" start >/dev/null 2>&1 || true; fi
+}
+
 finish() {
   local stopped=$1 replaced=$2
   if [ -z "$stopped" ]; then
-    rm -f "$state/stopped"
-    "$engine" start >/dev/null 2>&1 || true
+    trap - EXIT
+    start_again
   fi
   if [ -n "${FIGXIT_UPDATING:-}" ]; then return; fi
   [ -n "${FIGXIT_STEPS:-}" ] || open_setup
@@ -162,9 +170,11 @@ install() {
     exit 1
   }
   local stopped= replaced=
-  [ -e "$state/stopped" ] && stopped=1
+  stopped_by_user && stopped=1
   earlier && replaced=1
+  [ -n "$stopped" ] || trap start_again EXIT
   stop
+  if [ -z "$stopped" ] && [ -e "$state/stopped" ]; then echo installing >"$state/stopped"; fi
   keep_extras
   place "$from"
   link_command

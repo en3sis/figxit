@@ -57,7 +57,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 - **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `access`, `apply` (re-read the config), `quit`. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked. The helper cuts a `show` to the rows that fit, and its `shown` says how many it kept (`rows`) and how many it cut from the top (`dropped`).
 - **State folder** `~/.local/state/figxit/`:
   - the sockets, plus `engine.sock.lock`, which the engine holds while it starts;
-  - `stopped` (set by `figxit stop`, so nothing autostarts);
+  - `stopped` (set by `figxit stop`, so nothing autostarts; it holds `installing` while an install runs);
   - `shells` (count of connected shells);
   - `aliases/` (one file per shell pid);
   - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit status`;

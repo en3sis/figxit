@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pinnedEnv } from "./env";
@@ -104,6 +104,94 @@ test("installing again after an uninstall starts the engine", () => {
   writeFileSync(join(work, "engine.log"), "");
   run("--from", from);
   expect(readFileSync(join(work, "engine.log"), "utf8").split("\n")).toContain("start");
+});
+
+function running() {
+  const made = setup();
+  const { work, from, run } = made;
+  const state = join(work, "state");
+  const engine = `#!/bin/sh
+echo "$@" >>"${work}/engine.log"
+case $1 in
+  stop) mkdir -p "${state}"; : >"${state}/stopped"; rm -f "${state}/running" ;;
+  start) mkdir -p "${state}"; rm -f "${state}/stopped"; : >"${state}/running" ;;
+esac
+`;
+  writeFileSync(join(from, "bin/figxit-engine"), engine, { mode: 0o755 });
+  expect(run("--from", from).code).toBe(0);
+  writeFileSync(join(from, "share/release"), "newer");
+  const copy = (script: string) => {
+    for (const tool of ["cp", "ditto"]) writeFileSync(join(work, "tools", tool), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  };
+  return {
+    ...made,
+    copy,
+    copyWorks: () => ["cp", "ditto"].forEach((tool) => rmSync(join(work, "tools", tool))),
+    stop: () => Bun.spawnSync([join(work, "lib/figxit/bin/figxit-engine"), "stop"]),
+    on: () => existsSync(join(state, "running")) && !existsSync(join(state, "stopped")),
+    release: () => readFileSync(join(work, "lib/figxit/share/release"), "utf8"),
+  };
+}
+
+test("a failed update leaves the earlier version running, and the next one installs", () => {
+  const { from, run, copy, copyWorks, on, release } = running();
+  copy("exit 1");
+  expect(run("--from", from).code).toBe(1);
+  expect(on()).toBe(true);
+  expect(release()).toBe("new");
+  copyWorks();
+  expect(run("--from", from).code).toBe(0);
+  expect(on()).toBe(true);
+  expect(release()).toBe("newer");
+});
+
+test("an update that fails while it swaps the folders puts the earlier version back", () => {
+  const { work, from, run, on, release } = running();
+  writeFileSync(join(work, "tools/mv"), `#!/bin/sh\ncase $1 in *.new) exit 1 ;; esac\nexec /bin/mv "$@"\n`, { mode: 0o755 });
+  expect(run("--from", from).code).toBe(1);
+  expect(on()).toBe(true);
+  expect(release()).toBe("new");
+});
+
+test("a first install that fails does not keep a later one from starting", () => {
+  const { work, from, run, copy, copyWorks, on } = running();
+  mkdirSync(join(work, "old/Figxit.app/Contents/MacOS"), { recursive: true });
+  renameSync(join(work, "lib/figxit/bin/figxit-engine"), join(work, "old/Figxit.app/Contents/MacOS/figxit-engine"));
+  rmSync(join(work, "lib"), { recursive: true });
+  copy("exit 1");
+  expect(run("--from", from).code).toBe(1);
+  expect(existsSync(join(work, "state/stopped"))).toBe(false);
+  copyWorks();
+  expect(run("--from", from).code).toBe(0);
+  expect(on()).toBe(true);
+});
+
+test("an update that is ended halfway leaves Figxit running", () => {
+  const { from, run, copy, on } = running();
+  copy("kill -TERM $PPID");
+  expect(run("--from", from).code).not.toBe(0);
+  expect(on()).toBe(true);
+});
+
+test("the install after one that was killed starts Figxit again", () => {
+  const { from, run, copy, copyWorks, on } = running();
+  copy("kill -KILL $PPID");
+  expect(run("--from", from).code).not.toBe(0);
+  copyWorks();
+  expect(run("--from", from).code).toBe(0);
+  expect(on()).toBe(true);
+});
+
+test("Figxit stopped with figxit stop stays stopped through failed and finished updates", () => {
+  const { from, run, copy, copyWorks, stop, on, release } = running();
+  stop();
+  copy("exit 1");
+  expect(run("--from", from).code).toBe(1);
+  expect(on()).toBe(false);
+  copyWorks();
+  expect(run("--from", from).code).toBe(0);
+  expect(on()).toBe(false);
+  expect(release()).toBe("newer");
 });
 
 test("get.sh installs nothing from an archive that does not match SHA256SUMS", () => {
