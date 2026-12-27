@@ -8309,6 +8309,7 @@ describe("terminal name in the shell's hello", () => {
         "zsocket() { REPLY=9 }",
         "zle() { : }",
         '_figxit_send() { print -r -- "$1" }',
+        body("shell/zsh/connect.zsh", "_figxit_hello"),
         body("shell/zsh/connect.zsh", "_figxit_connect"),
         "_figxit_connect",
       ],
@@ -8573,15 +8574,15 @@ describe("terminal background", () => {
       },
     });
     try {
-      for (const stop = performance.now() + 10000 * SCALE; !received.includes("\n"); await Bun.sleep(10)) {
-        if (performance.now() > stop) throw new Error(`no hello: ${JSON.stringify(out.slice(-300))}`);
+      for (const stop = performance.now() + 10000 * SCALE; !received.includes("rgb:"); await Bun.sleep(10)) {
+        if (performance.now() > stop) throw new Error(`no color: ${JSON.stringify(out.slice(-300))}`);
       }
       proc.terminal!.write("ls");
       for (const stop = performance.now() + 10000 * SCALE; !received.includes(`${SEP}ls${SEP}`); await Bun.sleep(10)) {
         if (performance.now() > stop) throw new Error(`no line: ${JSON.stringify(received.slice(-300))}`);
       }
       const lines = received.split("\n");
-      return { fields: lines[0]!.split(SEP), asked: out.includes(`${ESC}]11;?`), line: lines.find((l) => l.startsWith("E"))!.split(SEP)[3] };
+      return { fields: lines.findLast((l) => l.startsWith("H"))!.split(SEP), asked: out.includes(`${ESC}]11;?`), line: lines.findLast((l) => l.startsWith("E"))!.split(SEP)[3] };
     } finally {
       proc.kill(9);
       proc.terminal!.close();
@@ -8602,6 +8603,131 @@ describe("terminal background", () => {
     expect(asked).toBe(true);
     expect(fields.slice(-3, -1)).toEqual(["0;15", "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424"]);
   });
+
+  const COLORS = `${ESC}]11;rgb:f3f3/f4f4/f8f8\x07${ESC}]10;rgb:2020/2121/2424\x07${END}`;
+
+  async function early(name: string, answer: (terminal: Bun.Terminal, asked: string) => void, engine: (line: string) => string = () => "") {
+    const home = mkdtempSync(join(work, `${name}-`));
+    const ran = join(home, "ran");
+    const sock = join(home, "e.sock");
+    writeFileSync(ran, "");
+    let received = "";
+    let screen = "";
+    const server = Bun.listen({
+      unix: sock,
+      socket: {
+        data(socket, chunk) {
+          const text = Buffer.from(chunk).toString();
+          received += text;
+          for (const line of text.split("\n")) socket.write(engine(line));
+        },
+      },
+    });
+    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+      cwd: home,
+      env: { PATH: "/usr/bin:/bin", HOME: home, ZDOTDIR: zdot, FIGXIT_HOME: root, FIGXIT_UI: "inline", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", FX_RAN: ran },
+      terminal: {
+        cols: 120,
+        rows: 24,
+        data(terminal, data) {
+          const text = Buffer.from(data).toString();
+          screen += text;
+          answer(terminal, text);
+        },
+      },
+    });
+    return {
+      type: (keys: string) => proc.terminal!.write(keys),
+      ran: () => readFileSync(ran, "utf8"),
+      screen: () => screen,
+      received: () => received.split("\n"),
+      color: () => received.split("\n").findLast((line) => line.startsWith("H"))?.split(SEP).at(-2),
+      async until(what: string, ok: () => boolean) {
+        if (!(await until(ok, 10000 * SCALE))) throw new Error(`no ${what}: ran ${JSON.stringify(readFileSync(ran, "utf8"))}, screen ${JSON.stringify(screen.slice(-300))}`);
+      },
+      stop() {
+        proc.kill(9);
+        proc.terminal!.close();
+        server.stop(true);
+      },
+    };
+  }
+
+  for (const when of ["at once", "late", "in pieces", "never"]) {
+    test(`zsh runs what you typed before its first prompt, in order, when the terminal answers the color question ${when}`, async () => {
+      let pieces = Promise.resolve();
+      let release = () => {};
+      const z = await early("early", (terminal, asked) => {
+        if (!asked.includes(`${ESC}]11;?`)) return;
+        if (when === "at once") terminal.write(COLORS);
+        if (when === "late") release = () => terminal.write(COLORS);
+        if (when === "in pieces")
+          pieces = (async () => {
+            for (const key of COLORS) {
+              terminal.write(key);
+              await Bun.sleep(5);
+            }
+          })();
+      });
+      try {
+        z.type("echo one >> $FX_RAN\rhead -1 >> $FX_RAN\rñ 日本\recho three >> $FX_RAN\r");
+        await z.until("typed lines", () => z.ran().includes("three"));
+        await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+        release();
+        await pieces;
+        if (when !== "never") await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
+        z.type(`${ESC}[200~echo four >> $FX_RAN\necho five >> $FX_RAN${ESC}[201~\r`);
+        await z.until("pasted lines", () => z.ran().includes("five"));
+        expect(z.ran()).toBe("one\nñ 日本\nthree\nfour\nfive\n");
+        expect(z.screen()).not.toContain("rgb:");
+      } finally {
+        z.stop();
+      }
+    }, 40000);
+  }
+
+  test("zsh: a list closed with Ctrl-L stays closed when a slow color answer arrives", async () => {
+    let release = () => {};
+    const z = await early("closed", (terminal, asked) => {
+      if (asked.includes(`${ESC}]11;?`)) release = () => terminal.write(COLORS);
+    });
+    try {
+      await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+      z.type("ls");
+      const edits = () => z.received().filter((line) => line.startsWith(`E${SEP}`));
+      await z.until("line", () => edits().at(-1)?.split(SEP)[3] === "ls");
+      z.type("\x0c");
+      await z.until("close", () => z.received().at(-2) === "N");
+      const before = edits().length;
+      release();
+      await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
+      await Bun.sleep(200);
+      expect(edits().length).toBe(before);
+      z.type("x");
+      await z.until("next line", () => edits().at(-1)?.split(SEP)[3] === "lsx");
+    } finally {
+      z.stop();
+    }
+  }, 40000);
+
+  test("zsh tells a slow color answer from the cursor answer right behind it", async () => {
+    const z = await early(
+      "slow",
+      (terminal, asked) => {
+        if (asked.includes(`${ESC}[6n`)) terminal.write(`${COLORS}${ESC}[?62;22c${ESC}[5;12R${END}`);
+      },
+      (line) => (line.startsWith(`E${SEP}`) ? `Q${SEP}7\n` : ""),
+    );
+    try {
+      await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+      z.type("ls");
+      await z.until("cursor", () => z.received().some((line) => line.startsWith(`C${SEP}7${SEP}5${SEP}12${SEP}`)));
+      await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
+      expect(z.screen()).not.toContain("rgb:");
+    } finally {
+      z.stop();
+    }
+  }, 40000);
 
   test.skipIf(!bash)("bash asks the terminal for its background and text colors and sends them in the hello", async () => {
     const log = join(dir, "bridge.log");

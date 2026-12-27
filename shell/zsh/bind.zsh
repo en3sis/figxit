@@ -68,6 +68,7 @@ _figxit_bind() {
   for map in main vicmd visual viopp; do
     bindkey -M $map '^[[?' figxit-report
     bindkey -M $map '^[[0n' figxit-report-end
+    bindkey -M $map '^[]1' figxit-shade
   done
   bindkey -M isearch '^[[?' redisplay '^[[0n' redisplay
   for map in $keymaps; do

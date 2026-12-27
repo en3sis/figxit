@@ -13,12 +13,15 @@ _figxit_line_init() {
   _figxit_bind
   _figxit_watch 1
   _figxit_send L && _figxit_stalled=0
+  _figxit_typed=$_figxit_early _figxit_early=
+  _figxit_release || _figxit_shade
 }
 
 _figxit_redraw() {
   _figxit_relight
   (( $funcstack[(I)_figxit_recv] )) || _figxit_isearch=$(( _figxit_isearch > 1 ))
   _figxit_release && return 0
+  _figxit_shading
   (( _figxit_drawn )) && _figxit_moved && _figxit_erase
   if ! _figxit_editing; then
     { [[ -n $_figxit_last ]] || (( _figxit_visible )) } && _figxit_send N
@@ -46,7 +49,7 @@ _figxit_redraw() {
   _figxit_follow
   (( PENDING )) && return 0
   (( $#_figxit_deferred )) && _figxit_paint "${_figxit_deferred[@]}"
-  [[ $LASTWIDGET == figxit-focus && $_figxit_cleared == "$CURSOR$_figxit_sep$BUFFER" ]] && return 0
+  [[ $LASTWIDGET == (figxit-focus|figxit-shade|figxit-report-end) && $_figxit_cleared == "$CURSOR$_figxit_sep$BUFFER" ]] && return 0
   if [[ $LASTWIDGET == clear-screen ]]; then
     _figxit_send N
     _figxit_last= _figxit_shown=0 _figxit_cleared="$CURSOR$_figxit_sep$BUFFER" _figxit_drawn=0
@@ -110,11 +113,12 @@ _figxit_preexec() {
   local REPLY tty
   _figxit_visible=0
   (( $#1 < 1000 )) && _figxit_send "G${_figxit_sep}zsh${_figxit_sep}${PWD}${_figxit_sep}${1//$'\n'/$'\x1e'}" && _figxit_ran=1
-  if (( _figxit_asked_at )); then
+  if (( _figxit_asked_at )) || _figxit_shading; then
     tty=$(stty -g 2>/dev/null) && stty -echo -icanon 2>/dev/null
-    _figxit_report drain
+    _figxit_report drain || _figxit_early+=$REPLY
     [[ -n $tty ]] && stty $tty 2>/dev/null
     _figxit_asked_at=0
+    _figxit_answered
   fi
   return 0
 }

@@ -58,12 +58,20 @@ _figxit_report() {
       (( EPOCHREALTIME < stop )) || [[ -n $int && $#int -lt 2 ]] || { [[ $1 == ask && -z $int ]] && { _figxit_inside || _figxit_holding } } || break
       continue
     fi
+    if [[ -n $done && -z $cpr ]] && (( _figxit_shaded_at && _figxit_asked_at )); then
+      done= got=${got%$'\e[0n'}
+      _figxit_patient
+    fi
     [[ -n $done || $1 != drain && -n $cpr ]] && break
   done
   at=$EPOCHREALTIME
   got=${got%$'\e[0n'}
   [[ -z $1 ]] && got=${got#[0-9:;<=>?]##[ -/]#[@-~]}
   got=${got//$'\e[?'[0-9\;]#c}
+  while [[ $got == (#b)(*)$'\e]1'([01]\;[^$'\a\e']#)($'\a'|$'\e\\')(*) ]]; do
+    _figxit_color $match[2]
+    got=$match[1]$match[4]
+  done
   [[ -n $done ]] || got=${got%%$'\e['[0-9\;\?]#}
   if [[ $got == (#b)(*)$'\e['(<->)';'(<->)R(*) ]]; then
     row=$match[2] col=$match[3] got=$match[1]$match[4]
@@ -113,6 +121,7 @@ _figxit_report() {
     _figxit_send "C${_figxit_sep}${seq}"
   fi
   [[ -n $row$done ]] && _figxit_asked_at=0
+  (( _figxit_colored && ! _figxit_shaded_at )) && _figxit_answered
   if [[ $1 == ask ]]; then
     for c in ${(s::)REPLY}; do
       _figxit_plain $c || break
@@ -121,7 +130,9 @@ _figxit_report() {
     _figxit_typed+=${REPLY:$n} REPLY=${REPLY:0:$n}
     [[ -n $done && -n $_figxit_typed$int ]] && print -n -- $'\e[5n' >/dev/tty
   fi
-  [[ $1 == drain && -n $done && -n $REPLY ]] && _figxit_retype $REPLY
+  if [[ $1 == drain && -n $REPLY ]] && ! { [[ -n $done ]] && _figxit_retype $REPLY } && (( _figxit_shaded_at )); then
+    return 1
+  fi
   [[ -z $int ]]
 }
 
@@ -189,7 +200,60 @@ figxit-report() {
 
 figxit-report-end() {
   _figxit_ends=1
+  _figxit_answered
   _figxit_release
   [[ -n $_figxit_next && -z $_figxit_asked ]] && _figxit_ask $_figxit_next
   return 0
+}
+
+_figxit_shade() {
+  [[ -z $_figxit_shaded$_figxit_asked && -n $_figxit_fd ]] && (( ! PENDING && ! _figxit_isearch )) || return 0
+  _figxit_shaded=1
+  [[ $TERM != (dumb|linux|vt[0-9]*|ansi|cons[0-9]*) ]] || return 0
+  _figxit_shaded_at=$EPOCHREALTIME _figxit_patience=$KEYTIMEOUT
+  (( KEYTIMEOUT < 50 )) && KEYTIMEOUT=50
+  print -n -- $'\e]11;?\a\e]10;?\a\e[5n' 2>/dev/null >/dev/tty
+}
+
+_figxit_shading() {
+  (( _figxit_shaded_at )) || return 1
+  (( EPOCHREALTIME - _figxit_shaded_at < 4 * _figxit_wait )) && return 0
+  _figxit_answered
+  return 1
+}
+
+_figxit_answered() {
+  _figxit_patient
+  (( _figxit_colored )) || return 0
+  _figxit_colored=0
+  _figxit_hello
+  _figxit_env_state=
+  _figxit_env
+  (( _figxit_visible )) && _figxit_last=
+  return 0
+}
+
+_figxit_patient() {
+  (( _figxit_shaded_at )) && _figxit_shaded_at=0 KEYTIMEOUT=$_figxit_patience
+  return 0
+}
+
+_figxit_color() {
+  case $1 in
+    ('1;'*) _figxit_bg=${1#1;} ;;
+    ('0;'*) _figxit_fg=${1#0;} ;;
+    (*) return 0 ;;
+  esac
+  _figxit_colored=1
+}
+
+figxit-shade() {
+  emulate -L zsh
+  setopt extendedglob
+  local got= c
+  local -F stop=$(( EPOCHREALTIME + 4 * _figxit_wait ))
+  while [[ $got != *($'\a'|$'\e\\') ]] && (( EPOCHREALTIME < stop )); do
+    read -s -k 1 -t 0.02 c && got+=$c
+  done
+  _figxit_color ${got%($'\a'|$'\e\\')}
 }
