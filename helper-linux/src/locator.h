@@ -43,6 +43,7 @@ public:
 
     virtual bool start() = 0;
     virtual std::optional<WindowInfo> active() const = 0;
+    virtual void follow(bool) {}
 
 Q_SIGNALS:
     void changed();

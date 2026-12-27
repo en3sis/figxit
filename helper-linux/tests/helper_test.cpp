@@ -52,6 +52,7 @@ class FakeLocator : public WindowLocator
 public:
     bool start() override { return true; }
     std::optional<WindowInfo> active() const override { return current; }
+    void follow(bool on) override { following = on; }
 
     void activate(std::optional<WindowInfo> window)
     {
@@ -60,6 +61,7 @@ public:
     }
 
     std::optional<WindowInfo> current;
+    bool following = false;
 };
 
 class FakeFocus : public FocusTracker
@@ -291,6 +293,35 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.size(), 2);
         QCOMPARE(rig.surface->places.at(1).topLeft(), QPoint(90, 146));
         QCOMPARE(rig.hidden->count(), 0);
+    }
+
+    void theWindowIsFollowedOnlyWhileTheListIsOpen()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        QVERIFY(rig.locator->following);
+        QVERIFY(ok(rig.send(R"({"cmd":"hide"})")));
+        QVERIFY(!rig.locator->following);
+        QVERIFY(ok(rig.send(showRequest)));
+        rig.locator->activate(std::nullopt);
+        QVERIFY(!rig.locator->following);
+    }
+
+    void aResizedWindowClosesTheListUntilTheNextKey()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(ok(rig.send(showRequest)));
+        WindowInfo taller = konsole;
+        taller.client.setHeight(640);
+        rig.locator->activate(taller);
+        QVERIFY(!rig.window.isVisible());
+        QCOMPARE(rig.hidden->count(), 1);
+        QByteArray next = showRequest;
+        next.replace(R"("rows":30)", R"("rows":32)");
+        QVERIFY(ok(rig.send(next)));
+        QVERIFY(rig.window.isVisible());
     }
 
     void listStaysOpenWhenItsWindowMovesToAnotherScreen()

@@ -1,10 +1,86 @@
 #include "../src/hyprland.h"
+#include "../src/locator/hyprland.h"
 #include "../src/terminals.h"
 #include "../src/theme.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QMutex>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <QWaitCondition>
+
+namespace
+{
+
+class SilentHyprland : public QThread
+{
+public:
+    explicit SilentHyprland(const QString &folder)
+        : m_folder(folder)
+    {
+        start();
+        m_ready.lock();
+        while (!m_listening) m_change.wait(&m_ready);
+        m_ready.unlock();
+    }
+
+    ~SilentHyprland() override
+    {
+        quit();
+        wait();
+    }
+
+    void moveWindowTo(int x, int y)
+    {
+        QMutexLocker lock(&m_ready);
+        m_at = QByteArray::number(x) + ',' + QByteArray::number(y);
+    }
+
+protected:
+    void run() override
+    {
+        QLocalServer events;
+        QLocalServer requests;
+        events.listen(m_folder + QStringLiteral("/.socket2.sock"));
+        requests.listen(m_folder + QStringLiteral("/.socket.sock"));
+        connect(&requests, &QLocalServer::newConnection, &requests, [&] {
+            QLocalSocket *client = requests.nextPendingConnection();
+            connect(client, &QLocalSocket::readyRead, client, [this, client] {
+                client->write(answer(client->readAll()));
+                client->disconnectFromServer();
+            });
+            connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+        });
+        m_ready.lock();
+        m_listening = true;
+        m_ready.unlock();
+        m_change.wakeAll();
+        exec();
+    }
+
+private:
+    QByteArray answer(const QByteArray &request)
+    {
+        if (request == "j/monitors") return R"([{"id": 0, "name": "HEADLESS-1", "scale": 1}])";
+        if (request != "j/activewindow") return "ok";
+        QMutexLocker lock(&m_ready);
+        return R"({"address": "0x1", "mapped": true, "hidden": false, "at": [)" + m_at + R"(], "size": [800, 600], "monitor": 0, "class": "foot", "pid": 7})";
+    }
+
+    QString m_folder;
+    QMutex m_ready;
+    QWaitCondition m_change;
+    bool m_listening = false;
+    QByteArray m_at = "10,20";
+};
+
+}
 
 class HyprlandTest : public QObject
 {
@@ -43,6 +119,30 @@ private Q_SLOTS:
     {
         QVERIFY(!Hyprland::windowFrom("{}", "[]"));
         QVERIFY(!Hyprland::windowFrom("", "[]"));
+    }
+
+    void aWindowMovedWithoutAnEventIsNoticedWhileTheListIsOpen()
+    {
+        QTemporaryDir runtime(QStringLiteral("/tmp/fxh-XXXXXX"));
+        const QString folder = runtime.filePath(QStringLiteral("hypr/test"));
+        QVERIFY(QDir().mkpath(folder));
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+        SilentHyprland hyprland(folder);
+        HyprlandLocator locator({});
+        QVERIFY(locator.start());
+        QCOMPARE(locator.active()->client.topLeft(), QPoint(10, 20));
+        QSignalSpy changed(&locator, &WindowLocator::changed);
+
+        locator.follow(true);
+        hyprland.moveWindowTo(300, 200);
+        QVERIFY(changed.wait(2000));
+        QCOMPARE(locator.active()->client.topLeft(), QPoint(300, 200));
+
+        locator.follow(false);
+        changed.clear();
+        hyprland.moveWindowTo(400, 200);
+        QVERIFY(!changed.wait(400));
     }
 
     void titleChangesDoNotMoveWindows()

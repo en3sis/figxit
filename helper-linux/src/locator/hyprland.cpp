@@ -4,6 +4,7 @@
 #include <cstdio>
 
 static constexpr int timeoutMs = 200;
+static constexpr int followMs = 100;
 
 static QByteArray request(const QByteArray &command)
 {
@@ -25,6 +26,8 @@ HyprlandLocator::HyprlandLocator(const QString &, QObject *parent)
     m_refresh.setSingleShot(true);
     m_refresh.setInterval(0);
     connect(&m_refresh, &QTimer::timeout, this, &HyprlandLocator::refresh);
+    m_follow.setInterval(followMs);
+    connect(&m_follow, &QTimer::timeout, this, &HyprlandLocator::refresh);
     connect(&m_events, &QLocalSocket::readyRead, this, &HyprlandLocator::read);
 }
 
@@ -47,6 +50,12 @@ std::optional<WindowInfo> HyprlandLocator::active() const
 {
     m_active = query();
     return m_active;
+}
+
+void HyprlandLocator::follow(bool on)
+{
+    if (on) m_follow.start();
+    else m_follow.stop();
 }
 
 std::optional<WindowInfo> HyprlandLocator::query() const

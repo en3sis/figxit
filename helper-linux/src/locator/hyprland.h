@@ -17,6 +17,7 @@ public:
 
     bool start() override;
     std::optional<WindowInfo> active() const override;
+    void follow(bool on) override;
 
 private:
     void read();
@@ -29,5 +30,6 @@ private:
     QByteArray m_pending;
     QByteArray m_monitors;
     QTimer m_refresh;
+    QTimer m_follow;
     mutable std::optional<WindowInfo> m_active;
 };

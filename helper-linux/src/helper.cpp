@@ -76,6 +76,7 @@ QByteArray Helper::handle(const QByteArray &line, qintptr client)
         m_shown = Shown{active, *request->grid, Rows{*request->items, request->note, request->selected, request->first, request->total.value_or(int(request->items->size())), request->longest, request->fixed}, {}, request->id, client};
         const QString why = place(true);
         if (why.isEmpty()) {
+            if (m_locator) m_locator->follow(true);
             Q_EMIT shown(request->id, m_shown->rows.first - request->first, int(m_shown->rows.items.size()));
             return statusReply(true);
         }
@@ -182,6 +183,7 @@ void Helper::windowChanged()
     if (!m_shown || !m_shown->window) return;
     if (!active || active->id != m_shown->window->id) return forget(true);
     if (*active == *m_shown->window) return;
+    if (active->client.size() != m_shown->window->client.size()) return forget(true);
     m_shown->window = active;
     if (!place().isEmpty()) forget(true);
 }
@@ -195,6 +197,7 @@ void Helper::forget(bool tellEngine)
 {
     const int id = m_shown ? m_shown->id : 0;
     m_shown.reset();
+    if (m_locator) m_locator->follow(false);
     m_popup.hide();
     if (tellEngine) Q_EMIT hidden(id);
 }

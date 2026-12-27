@@ -57,6 +57,8 @@
 - On Linux, IDE-style follows `popup-theme` and `compact` from `figxit config`.
 - After `brew upgrade figxit` with IDE-style on, Figxit starts again on its own.
 - On Linux, an IDE-style list that fits neither above nor below the line keeps its top on the screen.
+- On Hyprland, the IDE-style list follows a floating window while you move it.
+- On Linux, the IDE-style list closes when its window changes size, and opens in the right place at the next key.
 - On Linux, the IDE-style list stays open when its window moves to another screen, and closes when the engine stops.
 - On Linux, the IDE-style list opens at the cursor in terminals opened under another window name, as Omarchy does.
 - On Linux, the letters you typed stay marked in a shortened name.
