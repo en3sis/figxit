@@ -10,14 +10,38 @@ body:
     attributes:
       label: What went wrong?
       description: Tell us what you typed, what you saw, and what you expected.
-      placeholder: I typed `git checkout ` and the popup listed files, not branches.
+      placeholder: I typed `git checkout ` and the list showed files, not branches.
     validations:
       required: true
   - type: textarea
     id: media
     attributes:
       label: Screenshot or recording
-      description: Drag a file here if you can. Shift-Cmd-5 takes a screenshot or records the screen. Check that no secrets are visible.
+      description: Drag a file here if you can. On macOS, Shift-Cmd-5 takes a screenshot or records the screen. Check that no secrets are visible.
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - macOS
+        - Linux with KDE Plasma
+        - Linux with GNOME
+        - Linux with Hyprland or Omarchy
+        - Linux without a desktop, or over SSH
+        - Other Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: style
+    attributes:
+      label: List style
+      description: Inline opens under the prompt. IDE-style floats at the cursor.
+      options:
+        - Inline
+        - IDE-style
+        - Both, or not sure
+    validations:
+      required: true
   - type: dropdown
     id: shell
     attributes:
@@ -42,6 +66,9 @@ body:
         - VS Code or Cursor
         - Zed
         - herdr
+        - Konsole
+        - Ptyxis
+        - foot
         - Other
     validations:
       required: true
@@ -61,10 +88,10 @@ body:
       description: Run `figxit --version`.
       placeholder: 1.0.0
   - type: textarea
-    id: doctor
+    id: status
     attributes:
-      label: Doctor output
-      description: Optional, but it often shows the cause. Run `figxit doctor` and paste the output.
+      label: Status output
+      description: Optional, but it often shows the cause. Run `figxit status` and paste the output.
       render: shell
   - type: checkboxes
     id: contribute
