@@ -258,8 +258,9 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const nameWidth = Math.max(column, Bun.stringWidth(name));
   const detail = describe(nameWidth);
   const folder = isFolder(row.icon) && !caution;
-  const tone = join(selected ? "1" : "", caution ? colors.danger : folder ? colors.folder : colors.text);
-  const hit = folder ? join("1;4", colors.folder) : join("1", caution ? colors.danger : colors.accent);
+  const color = caution ? colors.danger : folder ? colors.folder : colors.text;
+  const tone = join("1", color);
+  const hit = caution || folder || colors.accent === color ? join("1;4", color) : join("1", colors.accent);
   const hits = typedAt(name, typed);
   const runs: [string, boolean][] = [];
   [...name].forEach((char, at) => {

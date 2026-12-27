@@ -23,6 +23,7 @@
 - A command typed in full with nothing else to suggest, such as `git status`, no longer opens a list with only `Run`.
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
+- Names in the inline list are always bold, and only the bar marks the selected row. On red rows and folders, the letters you typed are underlined.
 - The inline list is steadier while you type: it keeps its height until you pause, and no longer closes and reopens between a command and its space.
 - After an update, the list opens again at the first prompt of an open bash.
 - Installing, updating and uninstalling show each step on one line, in your theme's colors, with the download's progress. Setup, `figxit uninstall` and `figxit history clear` ask with buttons, and Enter alone deletes nothing.

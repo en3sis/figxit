@@ -342,7 +342,7 @@ describe("file and folder icons", () => {
     const lines = listOf(ITEMS, -1, { palette: LIGHT, cols: 60 });
     expect(LIGHT.folder).toBe("38;2;23;100;255");
     expect(lines[1]).toContain(`\x1b[${LIGHT.folder}m/`);
-    expect(lines[1]).toContain(`\x1b[${LIGHT.folder}md`);
+    expect(lines[1]).toContain(`\x1b[1;${LIGHT.folder}md`);
     expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m•`);
   });
 
@@ -360,7 +360,7 @@ describe("file and folder icons", () => {
     expect(lines[1]).toContain("\x1b[1;34m/");
     expect(lines[2]).toContain("\x1b[33m•");
     expect(lines[3]).toContain("\x1b[38;5;184m•");
-    expect(lines[3]).toContain("\x1b[48;5;255mn");
+    expect(lines[3]).toContain("\x1b[48;5;255m\x1b[1mn");
   });
 
   test("typed letters on a folder name stay in the folder color, bold and underlined", () => {
@@ -645,12 +645,13 @@ describe("the design", () => {
     expect(text[1]).toMatch(/^   ◊  .*…\/.*@withfig\/autocomplete {3}$/);
   });
 
-  test("the selected row has a band, an accent icon, a bold name and its description in ink", () => {
+  test("names are bold on every row, and the selected one has a band, an accent icon and its description in ink", () => {
     const lines = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 });
     const back = `\x1b[0m\x1b[${LIGHT.band}m`;
     expect(lines[3]).toContain(`${back}\x1b[${LIGHT.accent}m+`);
     expect(lines[3]).toContain(`${back}\x1b[1mt`);
     expect(lines[3]).toContain(`${back}Run the tests`);
+    expect(lines[2]).toContain("\x1b[1mdev");
     expect(lines[2]).toContain(`\x1b[${LIGHT.dim}m>`);
     expect(lines[2]).toContain(`\x1b[${LIGHT.dim}mStart the dev server`);
     expect(lines[2]).not.toContain(LIGHT.band);
@@ -672,9 +673,9 @@ describe("the design", () => {
     expect(lines[4]).toContain(`\x1b[0m\x1b[${LIGHT.panel}m\x1b[1;${LIGHT.accent}mt`);
   });
 
-  test("typed letters on a production row are red and bold", () => {
+  test("typed letters on a production row stay red and are underlined", () => {
     const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }, "re").find((line) => strip(line).includes("release"))!;
-    expect(row).toContain(`\x1b[1;${LIGHT.danger}mre\x1b`);
+    expect(row).toContain(`\x1b[1;4;${LIGHT.danger}mre\x1b`);
     expect(row).not.toContain(`\x1b[1;${LIGHT.accent}m`);
   });
 
@@ -748,7 +749,7 @@ describe("every theme and mode", () => {
       const row = other.find((line) => strip(line).includes("release"))!;
       expect(strip(row)).not.toContain("[prod]");
       expect(row).toContain(`\x1b[${red}m^`);
-      expect(row).toContain(`\x1b[${red}mr`);
+      expect(row).toContain(`\x1b[1;${red}mr`);
       expect(text.some((line) => line.includes("enter insert"))).toBe(false);
       const chosen = listOf(items, release, look);
       const selected = chosen.find((line) => strip(line).includes("release"))!;
@@ -766,7 +767,7 @@ describe("the same at every width", () => {
   const modes = [brand("true", "light", true), palette({ theme: "auto", depth: "true", tint: true }, () => parseColors(TOKYO_FULL)), palette({ theme: "terminal", depth: "256", background: "dark", tint: true }, () => null), brand("basic")];
 
   for (const cols of [40, 60, 80, 120]) {
-    test(`${cols} columns: descriptions end in … 3 columns before the edge, the selected name is bold`, () => {
+    test(`${cols} columns: descriptions end in … 3 columns before the edge, and names are bold`, () => {
       for (const colors of modes) {
         const lines = listOf(items, release, { palette: colors, cols, rows: 10 });
         const text = lines.map(strip);

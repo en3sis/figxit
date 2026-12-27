@@ -110,13 +110,15 @@ In Ghostty and kitty it is a picture, 2 cells wide, sent with the kitty graphics
 | Element | Other rows | Selected row | Production row |
 | --- | --- | --- | --- |
 | Icon | muted | accent | red |
-| Name | ink | ink, always bold | red, bold when selected |
+| Name | ink, bold | ink, bold | red, bold |
 | Description | muted | ink | muted, ink when selected |
 | Background | none, or the panel | band | as its state |
 
 Without a band (an unknown background or 8 colors), a caret in the 2nd column marks the selected row: `❯` Nerd, `›` Symbols, `>` ASCII.
 
-The letters you typed are bold and in the accent, or red on production rows. On a folder they keep the folder's color and are bold and underlined, because the name already has a color and may be bold.
+Every name is bold, so only the band or caret marks the selected row.
+
+The letters you typed are in the accent. On a folder and on a production row they keep the name's color and are underlined.
 
 On a selected production row, Enter inserts without running, and the footer says `enter insert`. The tags `[prod]`, `[production]`, `[danger]` and `[caution]` are hidden.
 
