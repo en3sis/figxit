@@ -15,7 +15,7 @@ All imports follow the rules today. The files still have to move into a folder p
 | `completion` | Turn a line, a cursor and a folder into ranked rows | Know about sessions, terminals or drawing |
 | `render` | Draw the inline list: frames, colors, themes, fonts, choosing inline or IDE-style | Decide which rows show, or write to a socket |
 | `popup` | Place the IDE-style list and talk to its helper | Know how rows were found |
-| `updates` | Know the installed and latest version, check once a day, start an update in the background | Print |
+| `updates` | Know the installed and latest version, check every 4 hours, start an update in the background | Print |
 | `daemon` | Sessions and the protocol. Connects completion, render, popup, history and updates | Do work another module could do |
 | `bridge` | The process between bash or fish and the engine | Import anything but `core` |
 | `cli` | Every `figxit` command, its messages and screens | Be imported by another module |

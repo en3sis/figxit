@@ -257,11 +257,11 @@ Figxit runs on your computer. It stores the commands you run in `~/.local/state/
 
 Figxit makes three kinds of network requests of its own:
 
-- The daily update check, which reads one file from the latest release on GitHub.
+- The update check, every 4 hours, which reads one file from the latest release on GitHub.
 - The daily specs download, one signed file from [figxit-specs](https://github.com/en3sis/figxit-specs) on GitHub. It is the same file for everyone, so it doesn't show which tools you use.
 - Extra completions, also from figxit-specs, only the ones you download. When one of them changes, the engine downloads the new version.
 
-`figxit config set updates off` turns off the daily check and the daily specs download.
+`figxit config set updates off` turns off the update check and the daily specs download.
 
 To fill in live values, Figxit runs the commands the specs name, usually the tool on the line itself, such as `git branch` for `git checkout `. Tools like `kubectl`, `gh` and `docker` can then contact their servers with your settings.
 

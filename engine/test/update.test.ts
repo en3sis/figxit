@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { autoInstalls, availableUpdate, startAutoUpdate, check, DAY, due, install, missingHelper, newer, readState, releaseBases, updateDetail, upgradeCommand } from "../src/update";
+import { autoInstalls, availableUpdate, startAutoUpdate, check, CHECK_EVERY, due, install, missingHelper, newer, readState, releaseBases, updateDetail, upgradeCommand } from "../src/update";
 import { whatChanged } from "../src/update-command";
 import { linkedRoot, replaced } from "../src/paths";
 import { updateMark } from "../src/update-mark";
@@ -104,13 +104,13 @@ describe("update checks", () => {
   });
   afterAll(() => server.stop(true));
 
-  test("a check runs at most once in 24 hours and stores the latest version", async () => {
+  test("a check runs at most once in 4 hours and stores the latest version", async () => {
     const now = 1_000_000_000_000;
     expect((await check(now, [base], state)).latest).toBe("99.0.0");
     expect(readState(state)).toEqual({ latest: "99.0.0", checked: now });
-    await check(now + DAY - 1, [base], state);
+    await check(now + CHECK_EVERY - 1, [base], state);
     expect(asked).toBe(1);
-    await check(now + DAY, [base], state);
+    await check(now + CHECK_EVERY, [base], state);
     expect(asked).toBe(2);
     expect(due({ checked: now }, now - 1)).toBe(true);
   });

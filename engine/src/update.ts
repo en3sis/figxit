@@ -7,6 +7,7 @@ import { CHANGELOG_SEEN, ENGINE_SOCK, ownRoot, selfPath } from "./paths";
 const RELEASES = "https://github.com/en3sis/figxit/releases/latest/download";
 const PREVIEWS = "https://github.com/en3sis/figxit/releases/download/preview";
 export const DAY = 24 * 60 * 60 * 1000;
+export const CHECK_EVERY = 4 * 60 * 60 * 1000;
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$/;
 
 export type Install = "own" | "source" | "brew" | "package";
@@ -137,7 +138,7 @@ export function writeState(state: UpdateState, file = stateFile()) {
 }
 
 export function due(state: UpdateState, now: number): boolean {
-  return state.checked === undefined || now - state.checked >= DAY || now < state.checked;
+  return state.checked === undefined || now - state.checked >= CHECK_EVERY || now < state.checked;
 }
 
 export function autoInstalls(kind: Install): boolean {

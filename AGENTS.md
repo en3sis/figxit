@@ -81,7 +81,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/steps.ts` | The steps, buttons and questions of update, setup, uninstall and `history clear` |
 | `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit config` in a terminal, and `figxit setup`, the installer's name for it: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
 | `engine/src/config.ts`, `config-command.ts` | Config keys and files, and `figxit config` |
-| `engine/src/update.ts`, `update-command.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
+| `engine/src/update.ts`, `update-command.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the check for a new version, every 4 hours |
 | `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |
 | `CHANGELOG.md`, `engine/src/changelog.ts` | What changed per version, newest first. Built into the engine for `figxit changelog`, and rendered to the site's `changelog.html` |
 | `engine/src/registry/` | Our own specs: the format and its checks, merging edits, live values, the signed file and its daily download, and the readers of a tool's help. `readers/container.ts` downloads and runs a tool: only there, never on the host. `origin.ts` has the repository and the public key; with no key our specs are off. Design: `docs/design/specs.md` |
