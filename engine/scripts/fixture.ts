@@ -8,7 +8,6 @@ export const project = join(work, "shop");
 process.env.FIGXIT_ATUIN_DB = join(work, "none.db");
 
 const { History } = await import("../src/history");
-const { registerSpec } = await import("../src/specs");
 
 mkdirSync(project);
 writeFileSync(
@@ -85,18 +84,6 @@ writeFileSync(
     "",
   ].join("\n"),
 );
-registerSpec("ssh", {
-  name: "ssh",
-  args: {
-    name: "host",
-    generators: [
-      {
-        custom: async () =>
-          ["PROD", "PROD-DB", "staging", "kara", "backup"].map((name) => ({ name, description: "SSH host", priority: 50 })),
-      },
-    ],
-  },
-});
 
 export const history = new History();
 export const now = Date.now();

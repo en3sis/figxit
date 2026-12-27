@@ -4,11 +4,12 @@ import type { Candidate } from "../src/row";
 import { history, now, project, root, work } from "./fixture";
 
 const { suggest } = await import("../src/suggest");
+const { grouped } = await import("../src/inline");
 
 const VISIBLE = 8;
 const scripts: string[][] = [
   [..."mak", "Tab", "Down", "Down"],
-  [..."npm r", "Tab", "Down", "Down"],
+  [..."npm ru", "Tab", "Down", "Down"],
   [..."g", "Tab", ..."ch", "Tab", "Down"],
   [..."d", "Tab", ..."r", "Tab", ..."--"],
   [..."p", "Down", "Down"],
@@ -31,7 +32,7 @@ for (const keys of scripts) {
   const edit = async () => {
     const result = await suggest(buffer, buffer.length, project, history, now);
     const full = (result.more ? await result.more : null) ?? result.now;
-    items = full?.items ?? [];
+    items = grouped(full?.items ?? []);
     remove = full?.remove ?? 0;
     col = buffer.length - remove + (full?.lead ?? 0);
     selected = 0;
@@ -55,7 +56,7 @@ for (const keys of scripts) {
     }
     if (selected < scroll) scroll = selected;
     if (selected >= scroll + VISIBLE) scroll = selected - VISIBLE + 1;
-    const shown = items.slice(scroll, scroll + VISIBLE).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
+    const shown = items.slice(scroll, scroll + VISIBLE).map(({ label, detail, icon, tint, group }) => ({ label, detail, icon, tint, group }));
     for (const { icon } of shown) {
       if (!icon?.startsWith("brand:") || icons[icon]) continue;
       const svg = readFileSync(join(root, "helper/Resources/icons", `${icon.slice(6)}.svg`), "utf8");

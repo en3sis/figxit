@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { history, now, ops, project, root, work } from "./fixture";
 
 const { suggest } = await import("../src/suggest");
+const { grouped } = await import("../src/inline");
 
 const out = join(root, "internal/docs/img");
 const helper = join(root, "dist/figxit/FigxitHelper.app/Contents/MacOS/figxit-helper");
@@ -21,7 +22,7 @@ const shots: [string, string, number, string?][] = [
 for (const [name, buffer, count, cwd] of shots) {
   const result = await suggest(buffer, buffer.length, cwd ?? project, history, now);
   const full = result.more ? await result.more : result.now;
-  const items = (full?.items ?? []).slice(0, count).map(({ label, detail, icon, tint }) => ({ label, detail, icon, tint }));
+  const items = grouped(full?.items ?? []).slice(0, count).map(({ label, detail, icon, tint, group }) => ({ label, detail, icon, tint, group }));
   const file = join(work, `${name}.json`);
   writeFileSync(file, JSON.stringify(items));
   for (const mode of ["light", "dark"]) {
