@@ -235,7 +235,7 @@ describe("the inline list", () => {
   });
 
   test("the footer names the keys you bound, and leaves out an action with no key", () => {
-    const keys = { next: ["tab", "down"], previous: ["shift-tab", "up"], insert: [], run: ["enter"], close: ["escape"] } as Look["keys"];
+    const keys = { next: ["tab", "down"], previous: ["shift-tab", "up"], insert: [], run: ["enter"], close: ["escape"], update: ["ctrl-o"] } as Look["keys"];
     expect(footOf({ keys })).toBe("tab next   shift-tab previous   enter run   esc close | 1/4");
   });
 
@@ -292,7 +292,7 @@ describe("the inline list", () => {
     const everyFont = new Set([..."‹›«»•×·…◊─│┌┐└┘"]);
     const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:info.circle.fill", "sf:bookmark.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
     const rows: Row[] = [...kinds.map((icon, at) => ({ label: `row${at}`, detail: "kind", icon })), { label: "~/a/very/long/path/that/does/not/fit/in/the/row/at/all/anymore/really", detail: "folder", icon: "sf:folder.fill" }];
-    const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"] } as Look["keys"];
+    const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"], update: ["ctrl-o"] } as Look["keys"];
     const drawn = (["plain", "card"] as const).flatMap((style) => [false, true].flatMap((moved) =>
       [{ state: "available" as const, version: "2.1.0" }, undefined].map((update) =>
         frame(rows, 0, { index: 0, total: rows.length, update }, { ...LOOK, lines: 60, rows: 40, cols: 48, style, keys: moved ? { ...keys!, next: ["right"], previous: ["left"] } : keys }),
@@ -925,7 +925,7 @@ describe("the update in the footer", () => {
 
   test("an available update shows a box, the version and 'available' before the count, in the accent", () => {
     const line = at(110, AVAILABLE);
-    expect(text(line)).toBe("enter run   tab insert   esc close | v2.1.0 available  1/5");
+    expect(text(line)).toBe("enter run   tab insert   esc close   ctrl-o update | v2.1.0 available  1/5");
     expect(line).toContain(`\x1b[${LIGHT.accent}mv2.1.0 available`);
     expect(text(at(110, AVAILABLE, false, "nerd"))).toContain("\ued75 v2.1.0 available");
     expect(text(at(110, AVAILABLE, false, "ascii"))).toContain("v2.1.0 available  1/5");
@@ -933,12 +933,13 @@ describe("the update in the footer", () => {
 
   test("after an automatic update the footer says 'updated to' the version, muted", () => {
     const line = at(110, UPDATED);
-    expect(text(line)).toContain("updated to v2.1.0  1/5");
+    expect(text(line)).toBe("enter run   tab insert   esc close   ctrl-o changelog | updated to v2.1.0  1/5");
     expect(line).toContain(`\x1b[${LIGHT.dim}mupdated to v2.1.0`);
   });
 
   test("on narrow terminals the hints shorten first, then the box and version stay alone", () => {
-    expect(text(at(50, AVAILABLE))).toBe("enter   tab   esc | v2.1.0 available  1/5");
+    expect(text(at(70, AVAILABLE))).toBe("enter run   tab insert   esc close   ctrl-o update   v2.1.0  1/5");
+    expect(text(at(54, AVAILABLE))).toBe("enter   tab   esc   ctrl-o update | v2.1.0  1/5");
     expect(text(at(30, AVAILABLE))).toBe("v2.1.0  1/5");
     expect(text(at(30, UPDATED))).toBe("v2.1.0  1/5");
   });

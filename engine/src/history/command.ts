@@ -7,6 +7,7 @@ import { browse, groupText, headings, ignorePattern, matching, runsText } from "
 import { Store, type Group } from "./store";
 import { nerdAvailable, overSsh, shellTerminals } from "../fonts";
 import { terminal } from "../prompt";
+import { confirm } from "../steps";
 
 const USAGE = `Usage:  figxit history [list [n] | search <text> | forget <pattern> | ignore <pattern> | import | stats | clear [--yes]]`;
 
@@ -135,7 +136,7 @@ export async function historyCommand(args: string[], path = HISTORY_DB): Promise
             say.fail("figxit history clear", "input is not a terminal", "figxit history clear --yes");
             return 2;
           }
-          if (!/^y(es)?$/i.test((prompt(`Delete all ${count.toLocaleString("en-US")} stored commands? [y/N]`) ?? "").trim())) {
+          if (!(await confirm(`Delete all ${count.toLocaleString("en-US")} stored commands?`, { label: "Delete", danger: true }, "Keep"))) {
             console.log("Nothing deleted");
             return 1;
           }

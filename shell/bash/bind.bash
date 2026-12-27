@@ -95,6 +95,7 @@ _figxit_bind() {
 
   id=0
   for key in "${!nav[@]}"; do
+    [[ ${nav[$key]} == offer && $key == '\C-o' && ( -n ${command[$key]+x}${macro[$key]+x} || ${function[$key]:-operate-and-get-next} != operate-and-get-next ) ]] && continue
     name=$tag$(( id++ ))
     if [[ -n ${command[$key]+x} ]]; then
       value=${command[$key]}

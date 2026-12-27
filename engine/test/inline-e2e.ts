@@ -110,6 +110,16 @@ try {
   await Bun.sleep(600);
   check("Enter right after the last match leaves no old rows", /No rule to make target .dz'/.test(screen()) && !/esc close|Start the stack/.test(screen()));
 
+  writeFileSync(join(work, "updates.json"), JSON.stringify({ latest: "99.0.0", checked: Date.now() }));
+  await keys("make d");
+  check("the footer offers the new version with its key", await until(() => /ctrl-o update/.test(screen())));
+  await keys("C-o");
+  check("ctrl-o starts the update", await until(() => promptRow("figxit update") >= 0));
+  if (name === "bash") await keys("Up", "Up");
+  check("the line typed before the update comes back", await until(() => lines().findLastIndex((line) => /^> make d(eploy)?$/.test(line)) > promptRow("figxit update")));
+  rmSync(join(work, "updates.json"));
+  await keys("C-c");
+
   await keys("make d");
   await until(() => /esc close/.test(screen()));
   await keys("Escape");

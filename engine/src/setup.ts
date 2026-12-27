@@ -290,7 +290,7 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
     say.fail("figxit setup", "no zsh, bash or fish found");
     return 1;
   }
-  const own = io ? null : await terminal();
+  const own = io ? null : await terminal(false);
   const screenIo = io ?? own!.io;
   const color = io !== undefined || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
   let result: { done: string[]; code: number };
@@ -311,7 +311,9 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
           return finish(plan(chosen, settings().ui.value, command, process.platform), chosen.map((shell) => shell.name), deps, command, true);
         }
       }
+      screenIo.full?.(true);
       result = await menu(screenIo, deps, command, color);
+      screenIo.full?.(false);
       if (!first || result.done.length > 0 || result.code !== 0) break;
     }
   } finally {

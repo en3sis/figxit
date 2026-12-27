@@ -31,6 +31,8 @@ _figxit_to() {
   _figxit_route[$1]=$2
   if [[ $2 == pass ]]; then
     eval "${_figxit_pass[$1]}"
+  elif [[ $2 == run ]]; then
+    bind -m "${_figxit_keymap[$1]}" "\"\\C-x\\C-_2$1\": accept-line"
   else
     bind -m "${_figxit_keymap[$1]}" "\"\\C-x\\C-_2$1\": \"\""
   fi
@@ -56,6 +58,20 @@ _figxit_enter() {
     return
   fi
   _figxit_to "$1" pass
+  _figxit_done
+}
+
+_figxit_offer() {
+  local typed=$READLINE_LINE size
+  if ! _figxit_accept F; then
+    _figxit_to "$1" pass
+    return
+  fi
+  size=$(( ${#READLINE_LINE} - ${#typed} ))
+  READLINE_LINE=${READLINE_LINE:READLINE_POINT-size:size}
+  READLINE_POINT=$size
+  [[ -z $typed ]] || history -s -- "$typed"
+  _figxit_to "$1" run
   _figxit_done
 }
 

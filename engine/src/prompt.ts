@@ -5,6 +5,7 @@ export interface Io {
   write(text: string): void;
   width(): number;
   height(): number;
+  full?(on: boolean): void;
   background?: Background;
   ink?: string;
 }
@@ -40,7 +41,7 @@ export function colorReplies(text: string): string {
   return [reply(11), reply(10)].filter(Boolean).join(" ");
 }
 
-export async function terminal(): Promise<{ io: Io; restore(): void }> {
+export async function terminal(whole = true): Promise<{ io: Io; restore(): void }> {
   process.stdin.setRawMode(true);
   const queue: string[] = [];
   let wake: (() => void) | null = null;
@@ -72,12 +73,18 @@ export async function terminal(): Promise<{ io: Io; restore(): void }> {
   }
   const ink = colorReplies(asking);
   const shade = background(process.env.COLORFGBG ?? "", ink);
-  process.stdout.write("\x1b[?1049h\x1b[?25l");
+  let filled = false;
+  const full = (on: boolean) => {
+    if (on !== filled) process.stdout.write(on ? "\x1b[?1049h" : "\x1b[?1049l");
+    filled = on;
+    process.stdout.write("\x1b[?25l");
+  };
+  full(whole);
   let restored = false;
   const restore = () => {
     if (restored) return;
     restored = true;
-    process.stdout.write("\x1b[0m\x1b[?25h\x1b[?1049l");
+    process.stdout.write(`\x1b[0m\x1b[?25h${filled ? "\x1b[?1049l" : ""}`);
     process.stdin.off("data", take);
     try {
       process.stdin.setRawMode(false);
@@ -93,7 +100,7 @@ export async function terminal(): Promise<{ io: Io; restore(): void }> {
     }
   }
   return {
-    io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80, height: () => process.stdout.rows || 24, background: shade, ink },
+    io: { keys: keys(), write: (text) => process.stdout.write(text), width: () => process.stdout.columns || 80, height: () => process.stdout.rows || 24, full, background: shade, ink },
     restore,
   };
 }

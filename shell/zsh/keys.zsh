@@ -52,6 +52,19 @@ figxit-enter() {
   _figxit_fallback ${1:-accept-line} "${@:2}"
 }
 
+figxit-update() {
+  local typed=$BUFFER chosen
+  if (( _figxit_visible && ! _figxit_depth )) && _figxit_accept F; then
+    chosen=${LBUFFER[$#LBUFFER-$#BUFFER+$#typed+1,-1]}
+    BUFFER=$typed
+    zle .push-line
+    BUFFER=$chosen CURSOR=$#chosen
+    _figxit_fallback accept-line
+    return
+  fi
+  _figxit_fallback ${1:-undefined-key} "${@:2}"
+}
+
 _figxit_recalled() {
   _figxit_last="$CURSOR$_figxit_sep$BUFFER" _figxit_shown=0
   _figxit_send N

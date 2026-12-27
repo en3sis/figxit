@@ -40,6 +40,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `L` new prompt;
     - `K` key (up, down, esc);
     - `A` accept with Tab, `R` accept with Enter;
+    - `F` run what the footer offers, an update or the changelog;
     - `X` line ran, `N` hide;
     - `G` command started (shell, cwd, line), `D` command done (exit status), for the history;
     - `C` cursor reply;
@@ -77,6 +78,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/lifecycle.ts` | `figxit start`, `stop`, `access`, and the steps setup runs for the popup |
 | `engine/src/doctor.ts` | `figxit status`: what is running and in use. `figxit doctor` still works |
 | `engine/src/screen.ts` | What the settings and history screens share: title, footer, scrolling, colors |
+| `engine/src/steps.ts` | The steps, buttons and questions of update, setup, uninstall and `history clear` |
 | `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit config` in a terminal, and `figxit setup`, the installer's name for it: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
 | `engine/src/config.ts`, `config-command.ts` | Config keys and files, and `figxit config` |
 | `engine/src/update.ts`, `update-command.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the daily check |
@@ -144,7 +146,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `ui` | `inline`, `ide` | Style of the list. `popup`, the earlier name, still reads as `ide`. `FIGXIT_UI` overrides it. A Mac that ran the old Figxit app keeps `ide` until `figxit config` writes a choice, and the prompt says once a day to run it. On Linux, popup falls back to inline over SSH, on the console and with no display |
 | `rows` | `auto`, 1 to 50 | Height of the list, in both styles. `auto` is up to half the terminal, a number is fixed. Settings calls it Height |
 | `enter` | `run`, `insert` | What Enter does with a selected row. Production rows always insert. An `enter-inserts` flag from the old app counts as `insert` until it is moved into the config |
-| `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close` | `down`, `up`, `tab`, `enter`, `escape` | Keys for the open list, separated by commas: `tab`, `shift-tab`, `enter`, `up`, `down`, `left`, `right`, `escape`, or `ctrl-` and a letter (not c, i, m, q, s, x or z). A key you set leaves the action that has it by default. Esc always closes. In bash and fish, Ctrl-J acts as Enter unless an action has it. New shells pick up a change |
+| `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close`, `keys-update` | `down`, `up`, `tab`, `enter`, `escape`, `ctrl-o` | Keys for the open list, separated by commas: `tab`, `shift-tab`, `enter`, `up`, `down`, `left`, `right`, `escape`, or `ctrl-` and a letter (not c, i, m, q, s, x or z). A key you set leaves the action that has it by default. Esc always closes. `keys-update` starts an available update, or shows the changelog after an automatic one, and works in zsh and bash. In bash and fish, Ctrl-J acts as Enter unless an action has it. New shells pick up a change |
 | `look` | `plain`, `card` | Design of the inline list: no frame, or a frame around it. Settings calls it Design |
 | `icons` | `auto`, `nerd`, `unicode`, `none`, `ascii` | Row icons and footer keys. `none` leaves out the row icons. Settings offers Nerd, Symbols and None. `auto` is `nerd` when a Nerd Font is available (Ghostty, kitty or WezTerm, also as the tmux client, or a Nerd Font installed on this machine; over SSH only the terminal counts), `ascii` on basic terminals, else `unicode`. `figxit setup` asks, and `--icons` sets it. Setting `nerd` with no font found prints how to install one |
 | `hints` | `on`, `off` | The footer under the inline list: key hints, count and updates. `off` leaves no footer; the card keeps its title and count. Settings calls it Footer |

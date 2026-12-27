@@ -80,12 +80,13 @@ Keys are on the left, 3 spaces apart, in ink with muted actions. The count is on
 Updates show here and never at the prompt, 2 spaces before the count, not bold. In Card they start the bottom edge.
 
 - Available: `▣ v1.1.0 available`, in the accent. It shows with `updates = notify`, for a Homebrew install, and with `auto` until the update is installed.
+- Its key comes after the other hints: `ctrl-o update`, or `ctrl-o changelog` after an automatic update. `keys-update` changes it.
 - Updated: `▣ updated to v1.1.0`, muted, after `auto` installed it. It shows the first 3 times the list opens within a day.
 - With `updates = off` or `hints = off`, nothing.
 
 The box is `U+ED75` and only Nerd has it. Symbols and ASCII show `v1.1.0 available`.
 
-When space runs out, the hints get shorter first, then the update becomes the box and version, then the hints go. On a selected production row, `enter insert` stays before the update.
+When space runs out, the update becomes the box and version first, then the hints lose their words except `update`, then its key goes, then the hints. On a selected production row, `enter insert` stays before the update.
 
 The engine picks the update once each time the list opens, and reads `updates.json` again only when the file has changed. It never uses the network while you type.
 

@@ -154,18 +154,7 @@ async function setupCommand(args: string[]): Promise<number> {
     },
     doctor: () => doctor(false, false, true),
     nerdFont: () => nerdAvailable(shellTerminals(), overSsh()),
-    ask: (question: string) =>
-      new Promise<boolean>((resolve) => {
-        if (!process.stdin.isTTY) return resolve(false);
-        process.stdout.write(`${question} [y/N] `);
-        const take = (chunk: Buffer) => {
-          process.stdin.off("data", take);
-          process.stdin.pause();
-          resolve(/^y(es)?$/i.test(chunk.toString().trim()));
-        };
-        process.stdin.on("data", take);
-        process.stdin.resume();
-      }),
+    ask: async (question: string) => (await import("./steps")).confirm(question, { label: "Install" }, "Not now", "not now"),
     install: async (command: string) => (await Bun.spawn(["/bin/sh", "-c", command], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0,
     prepare,
     status: statusLine,

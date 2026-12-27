@@ -9,6 +9,7 @@ import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
 import { fontCommand } from "./fonts";
 import { frame, pad, screenGraphics } from "./screen";
+import { choose } from "./steps";
 import { depth, iconSet } from "./ui";
 import { ACTIONS, DEFAULT_KEYS, type Action } from "./keys";
 import { withoutInit } from "./uninstall";
@@ -56,6 +57,7 @@ const ACTION_NAMES: Record<Action, { label: string; note: string; intro: string 
   insert: { label: "Insert", note: "Puts the row on the line", intro: "Keys that put the row on the line" },
   run: { label: "Run", note: "", intro: "Keys that insert the row, then do what Run does says" },
   close: { label: "Close", note: "Closes the list", intro: "Keys that close the list. Esc always does" },
+  update: { label: "Update", note: "Starts an available update, or shows what changed", intro: "Keys that start an available update" },
 };
 
 const KEY_NAMES = ["down", "up", "tab", "shift-tab", "enter", "right", "left", ...[..."abdefghjklnoprtuvwy"].map((letter) => `ctrl-${letter}`)];
@@ -561,33 +563,15 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
   }
 }
 
-export function firstRunLines(rows: [string, string, string][], cursor: number, color: boolean, brand = "FIGXIT"): string[] {
+export function firstRunLines(rows: [string, string, string][], color: boolean, brand: string): string[] {
   const p = (code: string, text: string) => (color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
-  const choices = ["Set up", "Settings", "Cancel"];
-  return [
-    `${brand}\x1b[0m  ${p("1", "Setup")}`,
-    "",
-    "Setup will:",
-    "",
-    ...rows.map(([label, value, note]) => `  ${p("2", pad(label, 9))} ${p("1", pad(value, 18))} ${p("2", note)}`),
-    "",
-    ...choices.map((choice, at) => (at === cursor ? `${p("1;34", "›")} ${p("1", choice)}` : `  ${choice}`)),
-    "",
-    p("2", "Up/Down move · enter choose · esc cancel"),
-  ].map((line) => `${line}\x1b[K`);
+  return ["", `${brand}${p("0", "")}  ${p("1", "Set up")}`, "", ...rows.map(([label, value, note]) => `  ${p("2", pad(label, 9))} ${p("1", pad(value, 18))} ${p("2", note)}`), "", ""];
 }
 
 export async function firstRun(io: Io, rows: [string, string, string][], color: boolean): Promise<"setup" | "settings" | "cancel" | "interrupt"> {
-  let cursor = 0;
   const colors = palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: false, ink: io.ink });
   const brand = color ? badge({ icons: "unicode", palette: colors, graphics: screenGraphics() })[0] : "FIGXIT";
-  for (;;) {
-    io.write(`\x1b[H${firstRunLines(rows, cursor, color, brand).join("\r\n")}\x1b[J`);
-    const { value: key, done } = await io.keys.next();
-    if (done || key === "cancel" || key === "q") return "cancel";
-    if (key === "interrupt") return "interrupt";
-    if (key === "up" || key === "k") cursor = (cursor + 2) % 3;
-    if (key === "down" || key === "j") cursor = (cursor + 1) % 3;
-    if (key === "enter") return (["setup", "settings", "cancel"] as const)[cursor]!;
-  }
+  io.write(firstRunLines(rows, color, brand).join("\r\n"));
+  const chosen = await choose(io, [{ label: "Set up" }, { label: "Settings" }, { label: "Cancel" }], 0, "cancel", color ? colors : null);
+  return typeof chosen === "string" ? chosen : (["setup", "settings", "cancel"] as const)[chosen]!;
 }

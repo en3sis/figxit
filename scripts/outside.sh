@@ -123,14 +123,15 @@ flow() {
 
   say "Install"
   run_line "clear; $install"
-  wait_for "Setup will:" 60
+  wait_for "left/right choose" 60
   check "setup shows what it will do" on_screen "Shells +$shell +Adds one line to ~/$rc"
-  type_keys Down
+  check "the installer names each step" on_screen "• Install +~/.local/lib/figxit"
+  type_keys Right
   type_keys Enter
   wait_for "Changes save as you make them"
   echo "✓ setup reads keys, and Settings opens"
   type_keys Escape
-  wait_for "› Set up"
+  wait_for "left/right choose"
   echo "✓ Esc in Settings goes back to what setup will do"
   type_keys Enter
   wait_for "Open a new terminal or run" 30
@@ -165,9 +166,13 @@ flow() {
   newer=$(next_version "$current")
   echo "$newer" >"$srv/version"
   run_line "clear; figxit update"
-  wait_for "Installed ~/.local/lib/figxit" 60
-  check "figxit update offers and installs the newer version" on_screen "Updating Figxit v$current to v$newer"
-  wait_for "See what changed" 30
+  wait_for "• Install +~/.local/lib/figxit" 60
+  check "figxit update offers and installs the newer version" on_screen "v$current → v$newer"
+  wait_for "c see what changed" 30
+  rm -f "$home/.local/state/figxit/changelog-seen"
+  type_keys c
+  sleep 2
+  check "c shows the changelog after an update" test -s "$home/.local/state/figxit/changelog-seen"
   sleep 2
   tmux -L "$socket" send-keys -t main -l "make "
   wait_for "test +make target"
@@ -189,10 +194,15 @@ flow() {
   local helper=$home/.local/lib/figxit/FigxitHelper.app/Contents/MacOS/figxit-helper
   if [ -e "$helper" ]; then printf '#!/bin/sh\nexit 0\n' >"$helper"; fi
   run_line "clear; figxit uninstall"
-  wait_for "Remove Figxit\? \[y/N\]"
-  type_keys y
+  wait_for "left/right choose"
   type_keys Enter
-  wait_for "^Open a new terminal" 30
+  wait_for "Nothing removed"
+  check "Enter alone keeps Figxit" test -e "$home/.local/bin/figxit"
+  run_line "clear; figxit uninstall"
+  wait_for "left/right choose"
+  type_keys Left
+  type_keys Enter
+  wait_for "^ *Open a new terminal" 30
   check "uninstall keeps the history" test -f "$home/.local/state/figxit/history.db"
   check "uninstall removes the install folder" missing "$home/.local/lib/figxit"
   check "uninstall removes the figxit link" missing "$home/.local/bin/figxit"
@@ -203,7 +213,7 @@ flow() {
   run_line "exec $shell"
   sleep 2
   run_line "clear; $install"
-  wait_for "Setup will:" 60
+  wait_for "left/right choose" 60
   type_keys Escape
   wait_for "No shell loads Figxit yet. Run .* setup to add it." 20
   echo "✓ leaving setup says how to come back"

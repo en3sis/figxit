@@ -44,6 +44,7 @@ typeset -gA _figxit_keys=(
   $'\eOB' figxit-down
   $'\e' figxit-esc
   $'\e\e' figxit-esc-esc
+  $'\x0f' figxit-update
 )
 
 typeset -g _figxit_scripts=${${(%):-%x}:A:h}
@@ -65,6 +66,7 @@ zle -N figxit-tab
 zle -N figxit-report
 zle -N figxit-report-end
 zle -N figxit-enter
+zle -N figxit-update
 zle -N figxit-up
 zle -N figxit-down
 zle -N figxit-esc

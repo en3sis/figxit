@@ -6,9 +6,10 @@ import { earlierExtrasDir } from "./extras";
 import { restart } from "./lifecycle";
 import { configDir, ENGINE_SOCK, helperPath, HISTORY_DB, ownRoot, tilde } from "./paths";
 import { setupsIn } from "./shells";
+import { confirm, drawn, header, spin, stepLine } from "./steps";
 import { install } from "./update";
 
-type Step = { text: string; run: () => Promise<string | null> | string | null };
+type Step = { name: string; value: string; text: string; run: () => Promise<string | null> | string | null };
 
 const USAGE = "Usage:  figxit uninstall [--yes] [--purge]";
 const FLAGS = ["--yes", "--purge"];
@@ -23,6 +24,8 @@ export function withoutInit(file: string, command: string, shell: string): strin
 function shellSteps(): Step[] {
   return ["zsh", "bash", "fish"].flatMap((shell) =>
     setupsIn(shell).map(({ file, command }): Step => ({
+      name: "Shells",
+      value: `the line in ${tilde(file)}`,
       text: `Remove figxit from ${tilde(file)}`,
       run: () => {
         const rest = withoutInit(file, command, shell);
@@ -40,7 +43,7 @@ function linuxSteps(): Step[] {
   const config = process.env.XDG_CONFIG_HOME?.startsWith("/") ? process.env.XDG_CONFIG_HOME : join(homedir(), ".config");
   return [join(config, "autostart/figxit.desktop"), join(data, "gnome-shell/extensions/figxit@figxit.com")]
     .filter((path) => existsSync(path))
-    .map((path) => ({ text: `Delete ${tilde(path)}`, run: () => (rmSync(path, { recursive: true, force: true }), null) }));
+    .map((path) => ({ name: "IDE-style", value: tilde(path), text: `Delete ${tilde(path)}`, run: () => (rmSync(path, { recursive: true, force: true }), null) }));
 }
 
 export function steps(root = ownRoot(), kind = install(), platform = process.platform, purge = false): Step[] {
@@ -48,23 +51,25 @@ export function steps(root = ownRoot(), kind = install(), platform = process.pla
   const helper = root && platform === "darwin" ? join(helperPath(root, platform), "Contents/MacOS/figxit-helper") : null;
   if (helper && existsSync(helper)) {
     all.push({
+      name: "IDE-style",
+      value: "input method, login item and settings",
       text: "Clear the IDE-style helper's input method, login item and settings",
       run: async () => ((await Bun.spawn([helper, "uninstall"], { stdio: ["ignore", "ignore", "ignore"] }).exited) === 0 ? null : "the helper could not clear its settings"),
     });
   }
-  all.push({ text: "Stop the engine and the IDE-style helper", run: restart });
+  all.push({ name: "Engine", value: "stopped", text: "Stop the engine and the IDE-style helper", run: restart });
   all.push(...shellSteps());
   const state = dirname(ENGINE_SOCK);
   if (existsSync(state)) {
     const kept = purge ? [] : [HISTORY_DB, `${HISTORY_DB}-wal`, `${HISTORY_DB}-shm`].filter((path) => dirname(path) === state && existsSync(path));
     const text = kept.length > 0 ? `Delete ${tilde(state)}, except ${basename(HISTORY_DB)}` : `Delete ${tilde(state)}`;
-    all.push({ text, run: () => (kept.length > 0 ? clearExcept(state, kept) : rmSync(state, { recursive: true, force: true }), null) });
+    all.push({ name: "State", value: tilde(state), text, run: () => (kept.length > 0 ? clearExcept(state, kept) : rmSync(state, { recursive: true, force: true }), null) });
   }
   const extras = earlierExtrasDir();
-  if (existsSync(extras)) all.push({ text: `Delete ${tilde(extras)}`, run: () => (rmSync(extras, { recursive: true, force: true }), null) });
+  if (existsSync(extras)) all.push({ name: "Specs", value: tilde(extras), text: `Delete ${tilde(extras)}`, run: () => (rmSync(extras, { recursive: true, force: true }), null) });
   const installer = root && kind === "own" ? join(root, "share/install.sh") : null;
   if (installer && existsSync(installer)) {
-    all.push({ text: `Delete ${tilde(root!)} and the figxit link`, run: async () => ((await Bun.spawn(["bash", installer, "--uninstall"], { stdio: ["ignore", "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
+    all.push({ name: "Figxit", value: tilde(root!), text: `Delete ${tilde(root!)} and the figxit link`, run: async () => ((await Bun.spawn(["bash", installer, "--uninstall"], { stdio: ["ignore", drawn() ? "ignore" : "inherit", "inherit"] }).exited) === 0 ? null : "install.sh --uninstall failed") });
     return all;
   }
   if (platform !== "darwin") all.push(...linuxSteps());
@@ -84,15 +89,17 @@ export async function uninstall(args: string[]): Promise<number> {
   const purge = args.includes("--purge");
   const plan = steps(undefined, undefined, undefined, purge);
   const settings = configDir();
-  if (purge && existsSync(settings)) plan.push({ text: `Delete your settings in ${tilde(settings)}`, run: () => (rmSync(settings, { recursive: true, force: true }), null) });
+  if (purge && existsSync(settings)) plan.push({ name: "Settings", value: tilde(settings), text: `Delete your settings in ${tilde(settings)}`, run: () => (rmSync(settings, { recursive: true, force: true }), null) });
+  const ask = !args.includes("--yes");
+  if (ask && process.stdin.isTTY && drawn()) return uninstallDrawn(plan, purge, settings);
   console.log("Uninstall will:");
   for (const step of plan) console.log(`  ${step.text}`);
-  if (!args.includes("--yes")) {
+  if (ask) {
     if (!process.stdin.isTTY) {
       say.fail("figxit uninstall", "input is not a terminal", "figxit uninstall --yes");
       return 2;
     }
-    if (!/^y(es)?$/i.test((prompt("Remove Figxit? [y/N]") ?? "").trim())) {
+    if (!(await confirm("Remove Figxit?", { label: "Remove", danger: true }, "Keep"))) {
       console.log("Nothing removed");
       return 1;
     }
@@ -105,10 +112,35 @@ export async function uninstall(args: string[]): Promise<number> {
       say.fail("figxit uninstall", problem);
     }
   }
-  const history = existsSync(HISTORY_DB) ? ` and ${tilde(HISTORY_DB)}` : "";
   if (!failed) say.done("Removed Figxit");
-  if (!purge) console.log(`Kept ${tilde(settings)}${history}. Run ${say.command("figxit uninstall --purge")} to delete ${history ? "them" : "it"}`);
+  if (!purge) console.log(`Kept ${kept(settings)}`);
   if (!failed) console.log("Open a new terminal");
+  return failed ? 1 : 0;
+}
+
+function kept(settings: string): string {
+  return [settings, HISTORY_DB].filter((path) => existsSync(path)).map((path) => tilde(path)).join(" and ") || "nothing";
+}
+
+async function uninstallDrawn(plan: Step[], purge: boolean, settings: string): Promise<number> {
+  const row = (label: string, value: string) => console.log(`  ${say.dim(label.padEnd(11))}${value}`);
+  header("Remove Figxit?");
+  plan.filter((step) => step.name !== "Engine").forEach((step, at) => row(at === 0 ? "Removes" : "", step.value));
+  if (!purge) row("Keeps", `your settings${existsSync(HISTORY_DB) ? " and history" : ""}`);
+  console.log("");
+  if (!(await confirm("", { label: "Remove", danger: true }, "Keep"))) {
+    console.log("  Nothing removed");
+    return 1;
+  }
+  let failed = false;
+  for (const step of plan) {
+    const problem = await spin(step.name, Promise.resolve(step.run()));
+    if (problem) failed = true;
+    console.log(stepLine(problem ? "problem" : "done", step.name, problem ?? step.value));
+  }
+  console.log(failed ? "" : "\n  Removed Figxit");
+  if (!purge) console.log(`  ${say.dim(`Kept ${kept(settings)}`)}`);
+  if (!failed) console.log(`  ${say.dim("Open a new terminal")}`);
   return failed ? 1 : 0;
 }
 

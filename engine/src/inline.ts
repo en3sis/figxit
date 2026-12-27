@@ -323,18 +323,24 @@ export function keyName(icons: Look["icons"], key: "move" | "tab" | "enter" | "e
   return KEYS[icons][["move", "tab", "enter", "esc"].indexOf(key)]!;
 }
 
+function offer(look: Look, update: Update | null | undefined): Hint[] {
+  const key = (look.keys ?? DEFAULT_KEYS).update[0];
+  return update && key ? [[NAMES[look.icons][key] ?? key, update.state === "available" ? "update" : "changelog", "update"]] : [];
+}
+
 function footerParts(look: Look, place: Place, caution: boolean, fits: (hints: number, mark: number) => boolean): { hints: Part; mark: Part } {
   const groups = keyGroups(look, caution);
   const pairs = (list: Hint[], word: (hint: Hint) => string) => hintText(look, list.map((hint): [string, string] => [hint[0], word(hint)]));
   const runs = groups.filter(([, , action]) => action === "run");
-  const full = pairs(groups, ([, word]) => word);
-  const brief = pairs(groups.filter(([, , action]) => action !== "next" && action !== "previous"), ([, word, action]) => (action === "run" && caution ? word : ""));
+  const full = (list: Hint[]) => pairs(list, ([, word]) => word);
+  const brief = (list: Hint[]) => pairs(list.filter(([, , action]) => action !== "next" && action !== "previous"), ([, word, action]) => (action === "update" || (action === "run" && caution) ? word : ""));
   const last = runs.length ? pairs(runs, ([, word]) => word) : NOTHING;
   const tone = place.update?.state === "available" ? look.palette.accent : look.palette.dim;
   const marks = place.update ? updateMarks(look.icons, place.update).map((text): Part => [seg(text, tone, look.palette.panel), Bun.stringWidth(text)]) : null;
+  const offered = [...groups, ...offer(look, place.update)];
   const forms: [Part, Part][] = marks
-    ? [[full, marks[0]!], [brief, marks[0]!], [brief, marks[1]!], ...(caution ? ([[last, marks[1]!], [brief, NOTHING], [last, NOTHING]] as [Part, Part][]) : ([[NOTHING, marks[1]!]] as [Part, Part][]))]
-    : [[full, NOTHING], [brief, NOTHING], ...(caution ? ([[last, NOTHING]] as [Part, Part][]) : [])];
+    ? [[full(offered), marks[0]!], [full(offered), marks[1]!], [brief(offered), marks[1]!], [brief(groups), marks[1]!], ...(caution ? ([[last, marks[1]!], [brief(groups), NOTHING], [last, NOTHING]] as [Part, Part][]) : ([[NOTHING, marks[1]!]] as [Part, Part][]))]
+    : [[full(groups), NOTHING], [brief(groups), NOTHING], ...(caution ? ([[last, NOTHING]] as [Part, Part][]) : [])];
   const [hints, mark] = forms.find(([hints, mark]) => fits(hints[1], mark[1])) ?? [NOTHING, NOTHING];
   return { hints, mark };
 }

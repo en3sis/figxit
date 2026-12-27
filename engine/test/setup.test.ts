@@ -195,7 +195,7 @@ test("the first run shows what it will set up, and Set up writes the login shell
   const found = deps();
   const typed = keys("enter");
   expect(await setup([], found, typed.io)).toBe(0);
-  expect(typed.screen()).toContain("Setup will:");
+  expect(typed.screen()).toMatch(/FIGXIT.*Set up/);
   expect(typed.screen()).toContain("Settings");
   expect(typed.last()).toMatch(/Shells\s+zsh\s+Adds one line to /);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('eval "$(figxit init zsh)"\n');
@@ -232,7 +232,7 @@ test("once a shell loads figxit, setup opens on a list of sections, each with a 
   writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
   const typed = keys("cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
-  expect(typed.screen()).not.toContain("Setup will:");
+  expect(typed.screen()).not.toContain("Set up");
   expect(typed.last()).toMatch(/› Shells\s+zsh\r?\n/);
   expect(typed.last()).toMatch(/Look\s+Inline · Plain · en3sis · Nerd/);
   expect(typed.last()).toMatch(/Keys\s+Default keys · Run runs the line/);

@@ -16,6 +16,8 @@ short() {
   esac
 }
 
+told() { [ -n "${FIGXIT_STEPS:-}" ] || echo "$1"; }
+
 stop() {
   local old app
   local -a places=("$prefix")
@@ -45,7 +47,7 @@ place() {
   mv "$prefix.new" "$prefix"
   rm -rf "$prefix.old"
   find "$prefix/share/shell" -type f -exec touch {} + 2>/dev/null || true
-  echo "• Installed $(short "$prefix")"
+  told "• Installed $(short "$prefix")"
 }
 
 keep_extras() {
@@ -65,7 +67,7 @@ link_command() {
     return
   fi
   ln -sfn "$engine" "$bin/figxit"
-  echo "• Linked $(short "$bin/figxit")"
+  told "• Linked $(short "$bin/figxit")"
 }
 
 unlink_command() {
@@ -135,6 +137,14 @@ finish() {
     "$engine" start >/dev/null 2>&1 || true
   fi
   if [ -n "${FIGXIT_UPDATING:-}" ]; then return; fi
+  [ -n "${FIGXIT_STEPS:-}" ] || open_setup
+  if [ -n "$replaced" ]; then
+    [ -n "${FIGXIT_STEPS:-}" ] || echo
+    echo "Open a new terminal to use the new version. Terminals that were already open still run the earlier one."
+  fi
+}
+
+open_setup() {
   local command=figxit
   case ":$PATH:" in *":$bin:"*) ;; *) command=$engine ;; esac
   [ -L "$bin/figxit" ] || command=$engine
@@ -142,10 +152,6 @@ finish() {
     "$engine" setup || true
   else
     echo "Run $command setup to turn on Figxit in your shells."
-  fi
-  if [ -n "$replaced" ]; then
-    echo
-    echo "Open a new terminal to use the new version. Terminals that were already open still run the earlier one."
   fi
 }
 
@@ -183,6 +189,7 @@ uninstall() {
 
 case "${1:-}" in
   --from) install "${2:-}" ;;
+  --setup) open_setup ;;
   --uninstall) uninstall ;;
   *)
     echo "Usage: install.sh --from figxit-folder | --uninstall" >&2

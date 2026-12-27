@@ -13,6 +13,7 @@ export const SETTINGS = {
   "keys-insert": { values: [] },
   "keys-run": { values: [] },
   "keys-close": { values: [] },
+  "keys-update": { values: [] },
   look: { values: ["plain", "card"] },
   icons: { values: ["auto", "nerd", "unicode", "none", "ascii"] },
   hints: { values: ["on", "off"] },

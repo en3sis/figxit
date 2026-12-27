@@ -148,8 +148,9 @@ The inline list is tested in zsh and bash on macOS and Ubuntu 26.04. IDE-style o
 | Tab | Insert the row |
 | Enter | Insert the row and run the line. `figxit config set enter insert` makes it only insert |
 | Esc | Close the list |
+| Ctrl-O | Start an available update, or show the changelog after an automatic one. In zsh and bash |
 
-Change them with the `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, and `keys-close` settings, or in the Keys section of `figxit config`. `figxit init zsh` prints the current table.
+Change them with the `keys-next`, `keys-previous`, `keys-insert`, `keys-run`, `keys-close`, and `keys-update` settings, or in the Keys section of `figxit config`. `figxit init zsh` prints the current table.
 
 When the list is closed, your keys work as before. In zsh and bash emacs mode, that includes Esc as the Meta key: Esc then `b` moves back a word, however long you wait between the two.
 

@@ -1,5 +1,5 @@
 import { settings } from "./config";
-import { background, palette } from "./palette";
+import { background, palette, type Palette } from "./palette";
 import { depth } from "./ui";
 
 export type State = "ok" | "off" | "bad";
@@ -23,10 +23,15 @@ function colored(stream: NodeJS.WriteStream): boolean {
   return process.env.TERM !== "dumb";
 }
 
-function tones(stream: NodeJS.WriteStream): Tones | null {
+export function shades(stream: NodeJS.WriteStream): Palette | null {
   if (!colored(stream)) return null;
   const level = depth(process.env.TERM ?? "", process.env.COLORTERM ?? "");
-  const colors = palette({ theme: settings().theme.value, depth: level, background: background(process.env.COLORFGBG ?? "") });
+  return palette({ theme: settings().theme.value, depth: level, background: background(process.env.COLORFGBG ?? "") });
+}
+
+function tones(stream: NodeJS.WriteStream): Tones | null {
+  const colors = shades(stream);
+  if (!colors) return null;
   return { accent: colors.accent || "34", danger: colors.danger || "31", faint: colors.faint || "2", dim: colors.dim || "2" };
 }
 
@@ -40,6 +45,10 @@ function width(text: string): number {
 
 export function command(text: string, stream: NodeJS.WriteStream = process.stdout): string {
   return paint(tones(stream)?.accent, text);
+}
+
+export function dim(text: string): string {
+  return paint(tones(process.stdout)?.dim, text);
 }
 
 export function doneLine(text: string, stream: NodeJS.WriteStream = process.stdout): string {

@@ -1,8 +1,8 @@
-export const ACTIONS = ["next", "previous", "insert", "run", "close"] as const;
+export const ACTIONS = ["next", "previous", "insert", "run", "close", "update"] as const;
 export type Action = (typeof ACTIONS)[number];
 export type KeyTable = Record<Action, string[]>;
 
-export const DEFAULT_KEYS: KeyTable = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"] };
+export const DEFAULT_KEYS: KeyTable = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"], update: ["ctrl-o"] };
 
 const NAMED = ["tab", "shift-tab", "enter", "escape", "up", "down", "left", "right"];
 const TAKEN = "cimqsxz";
@@ -71,9 +71,9 @@ const BASH: Record<string, string[]> = {
 const FISH: Record<string, string[]> = { tab: ["tab", "ctrl-i"], enter: ["enter", "ctrl-m", "ctrl-j"] };
 
 const ROLES: Record<"zsh" | "bash" | "fish", Record<Action, string>> = {
-  zsh: { next: "figxit-down", previous: "figxit-up", insert: "figxit-tab", run: "figxit-enter", close: "figxit-close" },
-  bash: { next: "move down", previous: "move up", insert: "tab", run: "enter", close: "move esc" },
-  fish: { next: "move down", previous: "move up", insert: "tab", run: "enter", close: "move esc" },
+  zsh: { next: "figxit-down", previous: "figxit-up", insert: "figxit-tab", run: "figxit-enter", close: "figxit-close", update: "figxit-update" },
+  bash: { next: "move down", previous: "move up", insert: "tab", run: "enter", close: "move esc", update: "offer" },
+  fish: { next: "move down", previous: "move up", insert: "tab", run: "enter", close: "move esc", update: "" },
 };
 
 function sequences(shell: "zsh" | "bash" | "fish", name: string): string[] {
@@ -87,6 +87,7 @@ export function shellKeys(shell: "zsh" | "bash" | "fish", table: KeyTable): stri
   const pairs: [string, string][] = [];
   const lent = ACTIONS.some((action) => table[action].includes("ctrl-j")) ? sequences(shell, "ctrl-j") : [];
   for (const action of ACTIONS) {
+    if (!ROLES[shell][action]) continue;
     for (const name of table[action]) {
       if (name === "escape") {
         if (shell === "zsh") pairs.push(["\\e", "figxit-esc"], ["\\e\\e", "figxit-esc-esc"]);

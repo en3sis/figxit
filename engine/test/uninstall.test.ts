@@ -31,7 +31,7 @@ test("uninstall --yes removes only the lines setup wrote, the fish file and the 
   expect(result.err).toBe("");
   expect(result.code).toBe(0);
   expect(result.out).toContain("Remove figxit from ~/.zshrc");
-  expect(result.out).toMatch(/^Kept ~\/config\/figxit.*\. Run figxit uninstall --purge to delete (it|them)$/m);
+  expect(result.out).toMatch(/^Kept ~\/config\/figxit$/m);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toBe('alias g=git\n# eval "$(figxit init zsh)"\nexport EDITOR=vim\n');
   expect(existsSync(join(work, "config/fish/conf.d/figxit.fish"))).toBe(false);
   expect(existsSync(join(work, "state"))).toBe(false);
@@ -75,3 +75,15 @@ test("uninstall keeps the command history, and --purge deletes it", () => {
     if (!purge) expect(result.out).toContain("Kept ~/config/figxit and ~/state/history.db");
   }
 });
+
+test("in a terminal, Enter on the first question keeps Figxit", async () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-uninstall-")));
+  writeFileSync(join(work, ".zshrc"), 'eval "$(figxit init zsh)"\n');
+  let screen = "";
+  const child = Bun.spawn([process.execPath, cli, "uninstall"], { env: { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "state/e.sock"), TERM: "xterm-256color" }, terminal: { cols: 100, rows: 40, data: (_terminal, chunk) => void (screen += new TextDecoder().decode(chunk)) } });
+  for (let wait = 0; wait < 100 && !screen.includes("confirm"); wait++) await Bun.sleep(50);
+  child.terminal!.write("\r");
+  expect(await child.exited).toBe(1);
+  expect(screen).toContain("Nothing removed");
+  expect(readFileSync(join(work, ".zshrc"), "utf8")).toContain("figxit init zsh");
+}, 15000);

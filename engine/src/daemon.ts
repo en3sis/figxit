@@ -38,7 +38,7 @@ const FOCUS_MAX_MS = 4000;
 const LOADING_MS = 300;
 const SETTLE_MS = 180;
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
-const INPUT = new Set(["E", "K", "A", "R", "N", "X"]);
+const INPUT = new Set(["E", "K", "A", "R", "F", "N", "X"]);
 
 interface Session {
   socket: Writer;
@@ -453,6 +453,12 @@ function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = f
   hide(s);
 }
 
+function runOffer(s: Session, id: string | undefined) {
+  const command = s.visible && s.update ? (s.update.state === "available" ? "figxit update" : "figxit changelog") : null;
+  s.socket.write(command ? `A${SEP}${id}${SEP}0${SEP}${command}${SEP}1\n` : `A${SEP}${id}${SEP}-1${SEP}\n`);
+  if (command) hide(s);
+}
+
 function onLine(s: Session, line: string, latest: boolean) {
   const f = line.split(SEP);
   if (INPUT.has(f[0]!) && line !== `N${SEP}blur`) {
@@ -520,6 +526,9 @@ function onLine(s: Session, line: string, latest: boolean) {
       break;
     case "R":
       accept(s, f[2], true, f[1] === "1");
+      break;
+    case "F":
+      runOffer(s, f[1]);
       break;
     case "X":
       s.anchorKey = null;

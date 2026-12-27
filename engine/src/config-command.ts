@@ -6,7 +6,7 @@ import * as say from "./say";
 
 const GROUPS: Record<string, Key[]> = {
   Look: ["ui", "look", "icons", "theme", "panel", "hints", "preview", "rows"],
-  Keys: ["enter", "keys-next", "keys-previous", "keys-insert", "keys-run", "keys-close"],
+  Keys: ["enter", "keys-next", "keys-previous", "keys-insert", "keys-run", "keys-close", "keys-update"],
   History: ["history", "history-ignore"],
   Files: ["files-first", "folders-first"],
   Updates: ["updates"],

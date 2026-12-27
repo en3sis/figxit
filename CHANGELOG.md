@@ -25,6 +25,8 @@
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.
 - The inline list is steadier while you type: it keeps its height until you pause, and no longer closes and reopens between a command and its space.
 - After an update, the list opens again at the first prompt of an open bash.
+- Installing, updating and uninstalling show each step on one line, in your theme's colors, with the download's progress. Setup, `figxit uninstall` and `figxit history clear` ask with buttons, and Enter alone deletes nothing.
+- When a new version is out, `ctrl-o` in the open list starts `figxit update`, and after an automatic update it shows the changelog. The line you typed comes back in zsh, and is in the history in bash. Change the key with `keys-update`. When an update ends, `c` shows what changed.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
 - `aws` lists what your account has, such as buckets, instances, roles and functions, while you type that value. It uses your sign-in and the `--profile` and `--region` on the line, and only reads.
 - A listed name with spaces or shell signs, such as a subscription called `Pay As You Go`, is escaped when you insert it.

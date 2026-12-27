@@ -49,7 +49,7 @@ describe("figxit config keys", () => {
     expect(run("set", "keys-next", "escape")).toMatchObject({ code: 2, err: "figxit config: keys-next must be keys separated by commas: tab, shift-tab, enter, up, down, left, right, or ctrl- and a letter other than c, i, m, q, s, x, z" });
     expect(run("list").out).toMatch(/^keys-insert +tab +default$/m);
     const init = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/main.ts"), "init", "zsh"], { env }).stdout.toString();
-    expect(init).toContain("typeset -gA _figxit_keys=($'\\t' figxit-down $'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[Z' figxit-up $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\n");
+    expect(init).toContain("typeset -gA _figxit_keys=($'\\t' figxit-down $'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[Z' figxit-up $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc $'\\x0f' figxit-update)\n");
   });
 
   test("files-first takes command names separated by commas", () => {

@@ -1834,6 +1834,8 @@ describe("a daemon that knows of a newer version", () => {
       started.shell!.write(`${hello}\nL\n${line("E", 6, work, "make d", "120 30")}\n`);
       const painted = await poll(() => got.find((reply) => reply.startsWith(line("P", 6, "make d", ""))));
       expect(plain(painted)).toMatch(/(\S )?v99\.0\.0 available {2}\d+\/\d+/);
+      started.shell!.write(`${line("F", 7)}\n`);
+      expect(await poll(() => got.find((reply) => reply.startsWith(line("A", 7, ""))))).toBe(line("A", 7, 0, "figxit update", 1));
       await Bun.sleep(300);
       expect(got.some((reply) => reply.startsWith(`M${SEP}`))).toBe(false);
     } finally {

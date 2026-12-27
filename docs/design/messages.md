@@ -32,6 +32,26 @@ Messages use the active theme, like the inline list.
 
 Color nothing else: no words inside a sentence, no green for "on". The message must also make sense without color (`NO_COLOR`, a pipe, a basic terminal).
 
+## Steps and questions
+
+Install, update and uninstall draw their steps. The code is `engine/src/steps.ts` and, before Figxit is there, `install/get.sh`.
+
+```
+ ›= FIGXIT   v1.0.0 → v1.1.0
+
+  • Specs      v2026.12.26
+  • Download   107 MB
+  ⠹ Install
+
+  ctrl-c cancel
+```
+
+- The badge and the version come first, then one line per step: mark, name, value. The line is redrawn in place, and a finished step stays.
+- The spinner is in the accent. Without UTF-8 and on the Linux console it is `| / - \`.
+- A failed step turns its mark into a red `!`, with the error under it. Output of other programs shows only then.
+- A question has buttons, with the selected one filled in the accent, or in red when it deletes. When something is deleted, the button that keeps it is selected first. Keys are under the buttons, in words.
+- Without color or a terminal, and in the background, steps print as Done lines and questions as `[y/N]`.
+
 ## Rules
 
 - One fact per line. If you need "since", "because", "so", "only", "which" or "yet", cut that part or start a new line.

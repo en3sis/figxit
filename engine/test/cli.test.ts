@@ -639,7 +639,7 @@ test("init with no shell name opens setup in a terminal, and prints nothing for 
     opened.kill();
     await opened.exited;
     expect(screen).not.toContain("missing shell");
-    expect(screen).toContain("Setup will:");
+    expect(screen).toContain("FIGXIT  Set up");
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -783,7 +783,7 @@ test("doctor names the desktop the helper reports", async () => {
 test("init from a source checkout loads that checkout's shell scripts, not a build", () => {
   const env = { ...process.env, FIGXIT_ROOT: join(import.meta.dir, "../../dist/figxit"), FIGXIT_CONFIG: "/dev/null", FIGXIT_SYSTEM_CONFIG: "/dev/null" };
   const child = Bun.spawnSync([process.execPath, cli, "init", "zsh"], { env, stdout: "pipe" });
-  expect(child.stdout.toString()).toBe(`unset FIGXIT_ROOT\ntypeset -gA _figxit_keys=($'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\t' figxit-tab $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc)\nsource '${join(import.meta.dir, "../../shell/zsh/figxit.zsh")}'\n`);
+  expect(child.stdout.toString()).toBe(`unset FIGXIT_ROOT\ntypeset -gA _figxit_keys=($'\\e[B' figxit-down $'\\eOB' figxit-down $'\\e[A' figxit-up $'\\eOA' figxit-up $'\\t' figxit-tab $'\\r' figxit-enter $'\\e' figxit-esc $'\\e\\e' figxit-esc-esc $'\\x0f' figxit-update)\nsource '${join(import.meta.dir, "../../shell/zsh/figxit.zsh")}'\n`);
 });
 
 test("a folder that holds only the IDE-style helper counts as the install, as make dev builds it", () => {
