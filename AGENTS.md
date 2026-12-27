@@ -53,7 +53,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `M` notice printed at the next prompt;
     - `Q` cursor question;
     - `A` accept reply.
-  - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`) run only between bash or fish and its bridge.
+  - Lowercase letters (`a`, `p`, `r`, `c`, `t`, `s`, `q`, `k`, `w`) run only between bash or fish and its bridge.
 - **Socket protocol, engine and helper.** One JSON object per line: `show`, `select`, `hide`, `probe`, `access`, `apply` (re-read the config), `quit`. The helper replies with one JSON line, and sends `{"event":"shown"|"hidden","id":…}` lines unasked. The helper cuts a `show` to the rows that fit, and its `shown` says how many it kept (`rows`) and how many it cut from the top (`dropped`).
 - **State folder** `~/.local/state/figxit/`:
   - the sockets, plus `engine.sock.lock`, which the engine holds while it starts;

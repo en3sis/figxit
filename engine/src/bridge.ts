@@ -15,6 +15,9 @@ const LOCATE_MS = 60;
 const REPLY_MS = 500;
 const HOLD_MS = 250;
 const TYPING_MS = 20;
+const QUIET_MS = 10;
+const QUIET_TURNS = 3;
+const COLOR_MS = 2000;
 const PASTE_MS = 2000;
 const PASTE_LIMIT = 1 << 22;
 const ROTATE = 65536;
@@ -26,6 +29,8 @@ const MAX_INPUT = 1024;
 const ITERM = process.env.TERM_PROGRAM === "iTerm.app";
 const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
+export const SHADE = "\x1b]11;?\x07\x1b]10;?\x07\x1b[5n";
+const END = "\x1b[5n";
 export const ERASE = "\x1b7\x1b[1B\r\x1b[J\x1b8";
 const KEYS: Record<string, string> = {
   "\r": "enter",
@@ -65,7 +70,8 @@ interface Wires {
   delay: (run: () => void, ms: number) => () => void;
   locate?: (cols: string, lines: string, hold: () => void) => Located;
   resume?: () => void;
-  retype?: (keys: Buffer, until: number) => void;
+  retype?: (keys: Buffer, until: number) => boolean;
+  quiet?: () => boolean;
   draw?: (text: string) => boolean;
   typing?: () => boolean;
 }
@@ -176,20 +182,45 @@ export class Bridge {
   private inline = false;
   private shownSent = false;
   private left = false;
+  private line = "";
+  private wanted = "";
+  private askedColor: (() => void) | null = null;
+  private lookout: (() => void) | null = null;
+  private turns = 0;
 
   constructor(private wires: Wires) {}
 
   fromShell(line: string) {
     const f = line.split(SEP);
+    this.turns = 0;
     switch (f[0]) {
       case "V":
         this.env = line;
         break;
-      case "H":
+      case "H": {
+        const again = this.hello !== "";
         this.hello = line;
         this.plain = parseHello(f).plain;
-        break;
+        if (!again) break;
+        this.wires.engine(line);
+        if (this.env) this.wires.engine(this.env);
+        if (this.drawn && this.edit !== null) this.wires.engine(this.line);
+        return;
+      }
+      case "q":
+        if (this.wanted !== SHADE) this.wanted = f[1] ? END : SHADE;
+        this.watchQuiet();
+        return;
+      case "w":
+        this.unwatch();
+        return;
+      case "k":
+        this.askedColor?.();
+        this.askedColor = null;
+        return;
       case "E":
+        this.line = line;
+        if (!this.lookout) this.watchQuiet();
         this.edit = `${f[1] ?? ""}${SEP}${f[3] ?? ""}`;
         this.typing = true;
         this.position = this.expected === null || f[1] === this.expected ? this.located : null;
@@ -219,6 +250,7 @@ export class Bridge {
         this.paused = false;
         this.wires.resume?.();
         if (f[1]) this.wires.shell(`s${SEP}${f[1]}`);
+        this.watchQuiet();
         break;
       case "N":
         this.edit = null;
@@ -229,15 +261,15 @@ export class Bridge {
       case "X":
         this.erase();
         this.idle();
+        this.unwatch();
         this.wires.engine(line);
-        if (this.plain && !this.wires.locate) this.wires.shell(`Z${SEP}${this.askedSeq === null ? 0 : 1}`);
+        if (this.plain && !this.wires.locate) this.wires.shell(`Z${SEP}${(this.askedSeq === null ? 0 : 1) + (this.askedColor ? 2 : 0)}`);
         return;
       case "c":
         this.report(f.slice(1));
         return;
       case "t":
-        this.wires.retype?.(Buffer.from(f[2] ?? "", "hex"), Number(f[1]) || 0);
-        this.wires.shell("t");
+        this.wires.shell(`t${SEP}${this.wires.retype?.(Buffer.from(f[2] ?? "", "hex"), Number(f[1]) || 0) ? 1 : 0}`);
         return;
     }
     this.wires.engine(line);
@@ -261,6 +293,30 @@ export class Bridge {
     this.idle();
     if (this.accepting !== null) this.answer(`${this.accepting}${SEP}-1${SEP}`);
     this.wires.shell(`S${SEP}0`);
+  }
+
+  private unwatch() {
+    this.lookout?.();
+    this.lookout = null;
+    this.turns = 0;
+  }
+
+  private watchQuiet() {
+    this.unwatch();
+    if (!this.wanted || !this.wires.quiet) return;
+    this.lookout = this.wires.delay(() => this.look(), QUIET_MS);
+  }
+
+  private look() {
+    this.turns = this.wires.quiet?.() ? this.turns + 1 : 0;
+    if (this.turns < QUIET_TURNS) {
+      this.lookout = this.wires.delay(() => this.look(), QUIET_MS);
+      return;
+    }
+    this.lookout = null;
+    if (!this.wires.tty(this.wanted)) return;
+    this.wanted = "";
+    this.askedColor = this.wires.delay(() => void (this.askedColor = null), COLOR_MS);
   }
 
   private paint(line: string) {
@@ -439,10 +495,15 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     return select(fd + 1, ptr(set), null, null, ptr(Int32Array.of(Math.floor(ms / 1000), 0, Math.ceil((ms % 1000) * 1000), 0))) > 0;
   }
 
-  function retype(keys: Buffer, until: number) {
-    if (!calls || keys.length > MAX_INPUT || Date.now() >= until) return;
+  function retype(keys: Buffer, until: number): boolean {
+    if (!calls || keys.length > MAX_INPUT || Date.now() >= until) return false;
     const fd = source();
-    if (fd !== null) handBack(calls.ioctl, fd, keys);
+    return fd !== null && handBack(calls.ioctl, fd, keys);
+  }
+
+  function quiet(): boolean {
+    const fd = source();
+    return fd !== null && owned(fd) && !canonical(fd) && !waiting();
   }
 
   function locate(cols: string, lines: string, hold: () => void): Located {
@@ -500,7 +561,7 @@ function terminal(owner: number, calls: ReturnType<typeof system>) {
     return { fields: parsed.fields, typed: pasted > PASTE_LIMIT ? "" : typed(raw + parsed.typed), busy };
   }
 
-  return { write, locate, retype, waiting, resume: () => void (reports = true) };
+  return { write, locate, retype, quiet, waiting, resume: () => void (reports = true) };
 }
 
 function files(dir: string, receive: (line: string) => void) {
@@ -624,7 +685,7 @@ export async function bridge(args: string[]) {
     },
     draw: (text) => calls !== null && tty.write(text),
     typing: () => tty.waiting(),
-    ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype }),
+    ...(dir ? { locate: tty.locate, resume: tty.resume } : { retype: tty.retype, quiet: tty.quiet }),
   });
 
   async function connect() {

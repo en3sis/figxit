@@ -31,6 +31,8 @@ _figxit_to() {
   _figxit_route[$1]=$2
   if [[ $2 == pass ]]; then
     eval "${_figxit_pass[$1]}"
+  elif [[ $2 == replay ]]; then
+    bind -m "${_figxit_keymap[$1]}" "\"\\C-x\\C-_2$1\": \"\\C-x\\C-_p\""
   elif [[ $2 == run ]]; then
     bind -m "${_figxit_keymap[$1]}" "\"\\C-x\\C-_2$1\": accept-line"
   else
@@ -52,6 +54,10 @@ _figxit_tab() {
 }
 
 _figxit_enter() {
+  if _figxit_release "${_figxit_keymap[$1]}" $'\r'; then
+    _figxit_to "$1" replay
+    return
+  fi
   if _figxit_accept "R${_figxit_sep}1" && (( ! _figxit_go )); then
     _figxit_to "$1" eat
     _figxit_hook
@@ -87,7 +93,11 @@ _figxit_done() {
     [[ $line == Z"$_figxit_sep"* ]] && break
     _figxit_apply "$line"
   done
-  [[ $line == "Z${_figxit_sep}1" ]] && _figxit_read && [[ -n $REPLY ]] && _figxit_retype "$REPLY"
+  if [[ $line == "Z$_figxit_sep"[1-3] ]]; then
+    _figxit_read '' "${line#*"$_figxit_sep"}"
+    (( ${line#*"$_figxit_sep"} & 2 )) && _figxit_answered && _figxit_send k
+    [[ -z $REPLY ]] || _figxit_retype "$REPLY" || _figxit_early+=$REPLY
+  fi
   _figxit_visible=0
 }
 
@@ -100,9 +110,10 @@ _figxit_retype() {
   done
   _figxit_send "t${_figxit_sep}$(( ${EPOCHREALTIME//[!0-9]} / 1000 + 50 ))${_figxit_sep}${keys}" || return 0
   while IFS= read -r -t 0.1 -u "$_figxit_in" line; do
-    [[ $line == t ]] && return 0
+    [[ $line == t* ]] && break
     _figxit_apply "$line"
   done
+  [[ $line == t"$_figxit_sep"1 ]]
 }
 
 _figxit_move() {
@@ -128,6 +139,7 @@ _figxit_esc() {
   elif [[ -n ${1-} && $state != "$_figxit_meta" ]]; then
     bind -m emacs '"\C-x\C-_p": "\e"'
     _figxit_pushed=emacs _figxit_meta=$state
+    _figxit_shading && _figxit_send w
     return 0
   fi
   _figxit_meta=

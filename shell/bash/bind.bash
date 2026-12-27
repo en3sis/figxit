@@ -154,7 +154,10 @@ _figxit_bind() {
   bind -m "$map" '"\e[?": "\C-x\C-_r\C-x\C-_p"'
   bind -m "$map" -x '"\e[O": _figxit_blur "$_"'
   bind -m "$map" -x '"\e[I": _figxit_focus "$_"'
-  bind -m "$map" '"\e[0n": ""'
+  bind -m "$map" -x "\"\\C-x\\C-_z\": _figxit_report_end $map \"\$_\""
+  bind -m "$map" -x "\"\\C-x\\C-_l\": _figxit_released $map \"\$_\""
+  bind -m "$map" -x '"\e]1": _figxit_color "$_"'
+  bind -m "$map" '"\e[0n": "\C-x\C-_z\C-x\C-_p"'
 }
 
 _figxit_bind_command() {
@@ -176,7 +179,10 @@ _figxit_bind_command() {
   bind -m vi-command '"\e[?": "\C-x\C-_r\C-x\C-_p"'
   bind -m vi-command -x '"\e[O": _figxit_blur "$_"'
   bind -m vi-command -x '"\e[I": _figxit_focus "$_"'
-  bind -m vi-command '"\e[0n": ""'
+  bind -m vi-command -x '"\C-x\C-_z": _figxit_report_end "" "$_"'
+  bind -m vi-command -x '"\C-x\C-_l": _figxit_released "" "$_"'
+  bind -m vi-command -x '"\e]1": _figxit_color "$_"'
+  bind -m vi-command '"\e[0n": "\C-x\C-_z"'
 }
 
 _figxit_unwrap() {

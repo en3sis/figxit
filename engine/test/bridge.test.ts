@@ -157,7 +157,7 @@ function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; typi
       timers.push(timer);
       return () => void (timer.live = false);
     },
-    retype: (keys, until) => void retyped.push([keys.toString("latin1"), until]),
+    retype: (keys, until) => Boolean(retyped.push([keys.toString("latin1"), until])),
     draw: (text) => options.draw !== false && Boolean(drawn.push(text)),
     ...(options.typing ? { typing: options.typing } : {}),
     ...(options.locate ? { locate: options.locate } : {}),
@@ -909,7 +909,7 @@ describe("bash bridge", () => {
     const { bridge, engine, shell, retyped } = rig();
     bridge.fromShell(line("t", 1234, "61620d1b5b323030"));
     expect(retyped).toEqual([["ab\r\x1b[200", 1234]]);
-    expect(shell).toEqual(["t"]);
+    expect(shell).toEqual([line("t", 1)]);
     expect(engine).toEqual([]);
   });
 

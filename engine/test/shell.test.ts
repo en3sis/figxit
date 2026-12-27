@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, 
 import { dirname, join } from "node:path";
 import type { Socket } from "bun";
 import { parseAliases } from "../src/aliases";
-import { QUERY } from "../src/bridge";
+import { QUERY, SHADE } from "../src/bridge";
 import { pinnedEnv, SOME_DISPLAY } from "./env";
 import { writeSpecs } from "./specs";
 import { temp } from "./temp";
@@ -559,6 +559,10 @@ describe("focus reports", () => {
         proc.terminal!.write(`${ESC}[I`);
         if (shell === "bash") await until("redraw", () => (out.length > mark ? true : undefined));
         return true;
+      },
+      async answered() {
+        await until("color question", () => (out.includes(`${ESC}]11;?`) ? true : undefined));
+        await Bun.sleep(100);
       },
       async returnClosed(expected: string) {
         const before = edits();
@@ -1311,7 +1315,7 @@ describe("focus reports", () => {
   }
 
   test.skipIf(!bash)(
-    "bash: with the popup closed, Esc then a key is its Meta key however long the wait, and a letter without a Meta key is typed",
+    "bash: with the popup closed, Esc then a key is its Meta key however long the wait, and a letter without a Meta key is typed (bash 5.0 only once the terminal answered the color question)",
     async () => {
       const cases: [string, Record<string, string>, (string | number)[], string][] = [
         ["Esc, b", {}, ["echo one two", ESC, 300, "b", "X"], "visible=0 [echo one Xtwo] 10"],
@@ -1320,10 +1324,12 @@ describe("focus reports", () => {
         ["Esc, e", {}, [ESC, 300, "e", "cho"], "visible=0 [echo] 4"],
         ["Esc and e in one write", {}, [`${ESC}e`, "cho"], "visible=0 [echo] 4"],
       ];
+      const bash50 = Bun.spawnSync([bash!, "-c", "echo $BASH_VERSION"]).stdout.toString().startsWith("5.0.");
       const got: Record<string, string> = {};
       for (const [name, env, keys] of cases) {
         const z = await start("bash", env);
         try {
+          if (bash50) await z.answered();
           for (const key of keys) {
             if (typeof key === "number") await Bun.sleep(key);
             else z.type(key);
@@ -4912,7 +4918,9 @@ describe.skipIf(!bash)("bash with the bridge", () => {
           screen += Buffer.from(data).toString("latin1");
           for (let end: number; (end = screen.indexOf(last, answered)) >= 0; ) {
             const asked = screen.slice(screen.lastIndexOf(`${ESC}[c`, end), end + last.length);
+            const color = screen.slice(0, end + last.length).endsWith(SHADE);
             answered = end + last.length;
+            if (color) continue;
             const plan = plans[queries++] ?? ((reply) => [reply.da1 + reply.cell + reply.cpr + reply.end]);
             const chunks = plan({ da1: `${ESC}[?62;22c`, cell: asked.includes(`${ESC}[14t`) ? PLAIN : "", cpr: `${ESC}[5;12R`, end: asked.includes(`${ESC}[5n`) ? END : "" });
             late.push(
@@ -8323,6 +8331,7 @@ describe("terminal name in the shell's hello", () => {
       [
         "_figxit_sep=$'\\x1f' _figxit_out= _figxit_retry=0 _figxit_run=(cat)",
         "_figxit_send() { printf '%s\\n' \"$1\"; }",
+        body("shell/bash/connect.bash", "_figxit_hello"),
         body("shell/bash/connect.bash", "_figxit_open"),
         "_figxit_open",
       ],
@@ -8606,11 +8615,14 @@ describe("terminal background", () => {
 
   const COLORS = `${ESC}]11;rgb:f3f3/f4f4/f8f8\x07${ESC}]10;rgb:2020/2121/2424\x07${END}`;
 
-  async function early(name: string, answer: (terminal: Bun.Terminal, asked: string) => void, engine: (line: string) => string = () => "") {
-    const home = mkdtempSync(join(work, `${name}-`));
+  async function early(shell: string, answer: (terminal: Bun.Terminal, asked: string) => void, engine: (line: string) => string = () => "", setup = "") {
+    const home = mkdtempSync(join(work, "early-"));
     const ran = join(home, "ran");
     const sock = join(home, "e.sock");
+    const rc = join(home, "rc.bash");
     writeFileSync(ran, "");
+    writeFileSync(join(home, "stopped"), "");
+    writeFileSync(rc, `PS1='> '\nHISTFILE=\nsource ${root}/shell/bash/figxit.bash\n${setup}\n`);
     let received = "";
     let screen = "";
     const server = Bun.listen({
@@ -8623,9 +8635,9 @@ describe("terminal background", () => {
         },
       },
     });
-    const proc = Bun.spawn(["zsh", "-d", "-i"], {
+    const proc = Bun.spawn(shell === "zsh" ? ["zsh", "-d", "-i"] : [bash!, "--noprofile", "--rcfile", rc, "-i"], {
       cwd: home,
-      env: { PATH: "/usr/bin:/bin", HOME: home, ZDOTDIR: zdot, FIGXIT_HOME: root, FIGXIT_UI: "inline", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", FX_RAN: ran },
+      env: { PATH: "/usr/bin:/bin", HOME: home, ZDOTDIR: zdot, FIGXIT_HOME: root, FIGXIT_UI: "inline", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, FIGXIT_HELPER_SOCK: join(home, "h.sock"), FIGXIT_BRIDGE: `${process.execPath} ${root}/engine/src/main.ts bridge`, INPUTRC: "/dev/null", TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", FX_RAN: ran },
       terminal: {
         cols: 120,
         rows: 24,
@@ -8653,32 +8665,78 @@ describe("terminal background", () => {
     };
   }
 
-  for (const when of ["at once", "late", "in pieces", "never"]) {
-    test(`zsh runs what you typed before its first prompt, in order, when the terminal answers the color question ${when}`, async () => {
-      let pieces = Promise.resolve();
+  for (const shell of ["zsh", "bash"]) {
+    for (const when of ["at once", "late", "in pieces", "never"]) {
+      test.skipIf(shell === "bash" && !bash)(`${shell} runs what you typed before its first prompt, in order, when the terminal answers the color question ${when}`, async () => {
+        let pieces = Promise.resolve();
+        let release = () => {};
+        const z = await early(shell, (terminal, asked) => {
+          if (!asked.includes(`${ESC}]11;?`)) return;
+          if (when === "at once") terminal.write(COLORS);
+          if (when === "late") release = () => terminal.write(COLORS);
+          if (when === "in pieces")
+            pieces = (async () => {
+              for (const key of COLORS) {
+                terminal.write(key);
+                await Bun.sleep(5);
+              }
+            })();
+        });
+        const forProgram = shell === "zsh" || process.platform === "darwin";
+        try {
+          z.type(`echo one >> $FX_RAN\r${forProgram ? "head -1 >> $FX_RAN\rñ 日本\r" : ""}echo three >> $FX_RAN\r`);
+          await z.until("typed lines", () => z.ran().includes("three"));
+          await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+          release();
+          await pieces;
+          if (when !== "never") await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
+          z.type(`${ESC}[200~echo four >> $FX_RAN\necho five >> $FX_RAN${ESC}[201~\r`);
+          await z.until("pasted lines", () => z.ran().includes("five"));
+          expect(z.ran()).toBe(`one\n${forProgram ? "ñ 日本\n" : ""}three\nfour\nfive\n`);
+          expect(z.screen()).not.toContain("rgb:");
+        } finally {
+          z.stop();
+        }
+      }, 40000);
+    }
+
+    test.skipIf(shell === "bash" && !bash)(`${shell}: a list closed with Ctrl-L stays closed when a slow color answer arrives`, async () => {
       let release = () => {};
-      const z = await early("early", (terminal, asked) => {
-        if (!asked.includes(`${ESC}]11;?`)) return;
-        if (when === "at once") terminal.write(COLORS);
-        if (when === "late") release = () => terminal.write(COLORS);
-        if (when === "in pieces")
-          pieces = (async () => {
-            for (const key of COLORS) {
-              terminal.write(key);
-              await Bun.sleep(5);
-            }
-          })();
+      const z = await early(shell, (terminal, asked) => {
+        if (asked.includes(`${ESC}]11;?`)) release = () => terminal.write(COLORS);
       });
       try {
-        z.type("echo one >> $FX_RAN\rhead -1 >> $FX_RAN\rñ 日本\recho three >> $FX_RAN\r");
-        await z.until("typed lines", () => z.ran().includes("three"));
         await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+        z.type("ls");
+        const edits = () => z.received().filter((line) => line.startsWith(`E${SEP}`));
+        await z.until("line", () => edits().at(-1)?.split(SEP)[3] === "ls");
+        z.type("\x0c");
+        await z.until("close", () => z.received().at(-2) === "N");
+        const before = edits().length;
         release();
-        await pieces;
-        if (when !== "never") await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
-        z.type(`${ESC}[200~echo four >> $FX_RAN\necho five >> $FX_RAN${ESC}[201~\r`);
-        await z.until("pasted lines", () => z.ran().includes("five"));
-        expect(z.ran()).toBe("one\nñ 日本\nthree\nfour\nfive\n");
+        await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
+        await Bun.sleep(200);
+        expect(edits().length).toBe(before);
+        z.type("x");
+        await z.until("next line", () => edits().at(-1)?.split(SEP)[3] === "lsx");
+      } finally {
+        z.stop();
+      }
+    }, 40000);
+
+    test.skipIf(shell === "bash" && !bash)(`${shell} tells a slow color answer from the cursor answer right behind it`, async () => {
+      const z = await early(
+        shell,
+        (terminal, asked) => {
+          if (asked.includes(`${ESC}[6n`)) terminal.write(`${COLORS}${ESC}[?62;22c${ESC}[5;12R${END}`);
+        },
+        (line) => (line.startsWith(`E${SEP}`) ? `Q${SEP}7\n` : ""),
+      );
+      try {
+        await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+        z.type("ls");
+        await z.until("cursor", () => z.received().some((line) => line.startsWith(`C${SEP}7${SEP}5${SEP}12${SEP}`)));
+        await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
         expect(z.screen()).not.toContain("rgb:");
       } finally {
         z.stop();
@@ -8686,82 +8744,31 @@ describe("terminal background", () => {
     }, 40000);
   }
 
-  test("zsh: a list closed with Ctrl-L stays closed when a slow color answer arrives", async () => {
-    let release = () => {};
-    const z = await early("closed", (terminal, asked) => {
-      if (asked.includes(`${ESC}]11;?`)) release = () => terminal.write(COLORS);
-    });
+  test.skipIf(!bash)("bash keeps what you type during the color question, in order, where the system can't hand keys back", async () => {
+    const z = await early("bash", () => {}, () => "", "_figxit_retype() { return 1; }");
     try {
       await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
-      z.type("ls");
-      const edits = () => z.received().filter((line) => line.startsWith(`E${SEP}`));
-      await z.until("line", () => edits().at(-1)?.split(SEP)[3] === "ls");
-      z.type("\x0c");
-      await z.until("close", () => z.received().at(-2) === "N");
-      const before = edits().length;
-      release();
-      await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
-      await Bun.sleep(200);
-      expect(edits().length).toBe(before);
-      z.type("x");
-      await z.until("next line", () => edits().at(-1)?.split(SEP)[3] === "lsx");
-    } finally {
-      z.stop();
-    }
-  }, 40000);
-
-  test("zsh tells a slow color answer from the cursor answer right behind it", async () => {
-    const z = await early(
-      "slow",
-      (terminal, asked) => {
-        if (asked.includes(`${ESC}[6n`)) terminal.write(`${COLORS}${ESC}[?62;22c${ESC}[5;12R${END}`);
-      },
-      (line) => (line.startsWith(`E${SEP}`) ? `Q${SEP}7\n` : ""),
-    );
-    try {
-      await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
-      z.type("ls");
-      await z.until("cursor", () => z.received().some((line) => line.startsWith(`C${SEP}7${SEP}5${SEP}12${SEP}`)));
-      await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
-      expect(z.screen()).not.toContain("rgb:");
+      for (const key of "echo one >> $FX_RAN\recho two >> $FX_RAN\recho 'ñ' >> $FX_RAN\r") {
+        z.type(key);
+        await Bun.sleep(15);
+      }
+      await z.until("typed lines", () => z.ran().includes("ñ"));
+      expect(z.ran()).toBe("one\ntwo\nñ\n");
     } finally {
       z.stop();
     }
   }, 40000);
 
   test.skipIf(!bash)("bash asks the terminal for its background and text colors and sends them in the hello", async () => {
-    const log = join(dir, "bridge.log");
-    const bridge = join(dir, "bridge");
-    const rc = join(dir, "rc.bash");
-    writeFileSync(log, "");
-    writeFileSync(bridge, '#!/bin/sh\ncat >>"$FX_LOG"\n', { mode: 0o755 });
-    writeFileSync(rc, `PS1='> '\nsource ${root}/shell/bash/figxit.bash\n`);
-    let out = "";
-    const proc = Bun.spawn([bash!, "--noprofile", "--rcfile", rc, "-i"], {
-      cwd: dir,
-      env: { PATH: "/usr/bin:/bin", HOME: dir, FIGXIT_UI: "popup", FIGXIT_SOCK: join(dir, "b.sock"), FIGXIT_BRIDGE: bridge, FX_LOG: log, TERM: "xterm-256color" },
-      terminal: {
-        cols: 80,
-        rows: 24,
-        data(terminal, data) {
-          const text = Buffer.from(data).toString();
-          out += text;
-          if (text.includes(`${ESC}]11;?\x07`)) terminal.write(`${ESC}]11;rgb:1616/1818/1d1d${ESC}\\`);
-          if (text.includes(`${ESC}]10;?\x07`)) terminal.write(`${ESC}]10;rgb:eeee/eeee/eeee${ESC}\\`);
-          if (text.includes(`${ESC}[5n`)) terminal.write(`${ESC}[0n`);
-        },
-      },
+    const z = await early("bash", (terminal, asked) => {
+      if (asked.includes(`${ESC}]11;?`)) terminal.write(COLORS.replaceAll("\x07", `${ESC}\\`));
     });
     try {
-      for (const stop = performance.now() + 10000 * SCALE; !readFileSync(log, "utf8").includes("\nL\n"); await Bun.sleep(10)) {
-        if (performance.now() > stop) throw new Error(`no hello: ${JSON.stringify(out.slice(-300))}`);
-      }
-      expect(readFileSync(log, "utf8").split("\n")[0]!.split(SEP).at(-2)).toBe("rgb:1616/1818/1d1d rgb:eeee/eeee/eeee");
+      await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
     } finally {
-      proc.kill(9);
-      proc.terminal!.close();
+      z.stop();
     }
-  });
+  }, 40000);
 });
 
 describe("shell scripts from a source checkout", () => {

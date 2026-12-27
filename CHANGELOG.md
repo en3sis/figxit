@@ -29,6 +29,7 @@
 - Installing, updating and uninstalling show each step on one line, in your theme's colors, with the download's progress. Setup, `figxit uninstall` and `figxit history clear` ask with buttons, and Enter alone deletes nothing.
 - bash and fish find Figxit also when they are not started from zsh: the line in your shell files now has the path of `figxit`. Updates repair the lines that earlier previews wrote.
 - In zsh, what you type before the first prompt is no longer lost.
+- In bash, what you type before the first prompt is no longer lost.
 - If an install or update fails or is interrupted, Figxit keeps running. If you stopped it with `figxit stop`, it stays stopped.
 - When a new version is out, `ctrl-o` in the open list starts `figxit update`, and after an automatic update it shows the changelog. The line you typed comes back in zsh, and is in the history in bash. Change the key with `keys-update`. When an update ends, `c` shows what changed.
 - After a reinstall, shells that were already open keep completing their aliases and functions.
