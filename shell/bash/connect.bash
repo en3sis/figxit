@@ -48,6 +48,10 @@ _figxit_send() {
     _figxit_close
     return 1
   fi
+  if (( _figxit_left )) && [[ $1 == N* ]]; then
+    { printf '\e7\e[1B\r\e[J\e8' >/dev/tty; } 2>/dev/null
+    _figxit_left=0
+  fi
   (( _figxit_trap )) && trap '' PIPE
   printf '%s\n' "$1" >&"$_figxit_out" 2>/dev/null || _figxit_close
   (( _figxit_trap )) && trap - PIPE
@@ -119,7 +123,11 @@ _figxit_shade() {
 
 _figxit_apply() {
   [[ $1 == M"$_figxit_sep"* ]] && _figxit_notice=${1#*"$_figxit_sep"} && return
-  [[ $1 == S"$_figxit_sep"* ]] && _figxit_visible=${1#*"$_figxit_sep"}
+  if [[ $1 == S"$_figxit_sep"* ]]; then
+    _figxit_visible=${1#*"$_figxit_sep"}
+    _figxit_visible=${_figxit_visible%%"$_figxit_sep"*} _figxit_left=0
+    [[ $1 == S"$_figxit_sep"0"$_figxit_sep"1 ]] && _figxit_left=1
+  fi
   [[ $1 == S"$_figxit_sep"1 ]] && _figxit_shown=1
 }
 

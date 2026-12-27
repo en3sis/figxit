@@ -261,7 +261,13 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const tone = join(selected ? "1" : "", caution ? colors.danger : folder ? colors.folder : colors.text);
   const hit = folder ? join("1;4", colors.folder) : join("1", caution ? colors.danger : colors.accent);
   const hits = typedAt(name, typed);
-  const label = [...name].map((char, at) => seg(char, hits.has(at) ? hit : tone, back)).join("");
+  const runs: [string, boolean][] = [];
+  [...name].forEach((char, at) => {
+    const last = runs.at(-1);
+    if (last && last[1] === hits.has(at)) last[0] += char;
+    else runs.push([char, hits.has(at)]);
+  });
+  const label = runs.map(([text, matched]) => seg(text, matched ? hit : tone, back)).join("");
   const mark = glyph(row.icon, look.icons, row.label);
   const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : colors.dim);
   const start = `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${look.bare ? "" : seg(mark, iconTone, back) + seg("  ", "", back)}`;
@@ -399,7 +405,7 @@ export function windowed(items: Row[], selected: number, top: number, rows: numb
   return { top: first, lines, selected: lines.indexOf(items[selected]!) };
 }
 
-export function body(lines: Row[], selected: number, place: Place, look: Look): string[] {
+export function body(lines: Row[], selected: number, place: Place, look: Look, spare = 0): string[] {
   const count = Math.min(lines.length, capacity(look));
   if (count === 0) return [];
   const width = Math.min(look.cols, WIDEST);
@@ -408,9 +414,10 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const column = Math.min(Math.floor(width * COLUMN_SHARE), Bun.stringWidth(place.longest ?? longestName(visible)));
   const rows = visible.map((row, at) => (row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, column, width, place.typed)));
   if (place.note) rows.push(textLine(place.note, look, width));
-  if (look.style === "card") return [cardTop(look, place, width), ...rows, cardBottom(look, place, caution, width)];
+  if (look.style === "card") return [cardTop(look, place, width), ...rows, ...Array<string>(spare).fill(textLine("", look, width)), cardBottom(look, place, caution, width)];
   const blank = fill(sgr(look.palette.panel), look.cols);
   const air = airy(look);
+  rows.push(...Array<string>(spare).fill(blank));
   if (air && place.note) rows.splice(-1, 0, blank);
   if (air && look.hints && !place.note) rows.push(blank);
   if (look.hints) rows.push(footer(look, place, caution, width));
@@ -418,7 +425,10 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
 }
 
 export function frame(lines: Row[], selected: number, place: Place, look: Look): string {
-  const rows = body(lines, selected, place, look);
+  return draw(body(lines, selected, place, look));
+}
+
+export function draw(rows: string[]): string {
   if (rows.length === 0) return "";
   const drawn = rows.map((row, at) => `${ESC}[1B\r${at === rows.length - 1 ? `${ESC}[J` : ""}${row}`).join("");
   return `${SYNC_ON}${ESC}[?7l${`${ESC}D`.repeat(rows.length)}${ESC}[${rows.length}A${ESC}7${drawn}${ESC}8${ESC}[?7h${SYNC_OFF}`;

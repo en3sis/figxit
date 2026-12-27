@@ -9,7 +9,7 @@ import { updateExtras } from "./extras";
 import { refreshSpecs } from "./registry/store";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, settings, uiName } from "./config";
-import { capacity, frame, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
+import { body, capacity, draw, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
 import { announce, noteCrash } from "./notices";
@@ -36,6 +36,7 @@ const TALLEST = 50;
 const FOCUS_MS = 250;
 const FOCUS_MAX_MS = 4000;
 const LOADING_MS = 300;
+const SETTLE_MS = 180;
 const FOCUS_FORMAT = "#{window_active} #{pane_active} #{pane_in_mode}";
 const INPUT = new Set(["E", "K", "A", "R", "N", "X"]);
 
@@ -86,6 +87,10 @@ interface Session {
   forcedInline: boolean;
   rows: number;
   edit: string;
+  left: boolean;
+  held: { rows: number; size: string };
+  drawn: string;
+  settle: ReturnType<typeof setTimeout> | undefined;
   ran: { command: string; cwd: string; shell: string; ts: number } | null;
 }
 
@@ -170,7 +175,23 @@ function close(s: Session) {
   s.items = [];
   s.anchorKey = null;
   if (!s.inline && (s.visible || active === s)) helper.send({ cmd: "hide" });
+  clearTimeout(s.settle);
+  if (s.left) s.socket.write(`S${SEP}0\n`);
+  s.left = false;
   setVisible(s, false);
+}
+
+function leave(s: Session) {
+  if (s.left) return;
+  if (!s.inline || !s.visible || !s.line.trim()) return hide(s);
+  s.seq++;
+  s.items = [];
+  s.visible = false;
+  s.left = true;
+  if (active === s) active = null;
+  s.socket.write(`S${SEP}0${SEP}1\n`);
+  clearTimeout(s.settle);
+  s.settle = setTimeout(() => s.left && close(s), SETTLE_MS);
 }
 
 function hide(s: Session) {
@@ -246,13 +267,31 @@ function drawInline(s: Session) {
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;
   const selected = chosen(s, s.items[s.selected]) ? view.selected : -1;
-  if (!s.visible) s.update = markForOpen();
-  const text = frame(view.lines, selected, { index: selected < 0 ? -1 : s.selected, total: s.items.length, title: s.title, longest: s.longest, note: s.note, typed: s.typed, update: s.update }, shape);
-  if (!text) return hide(s);
+  const open = s.visible || s.left;
+  if (!open) s.update = markForOpen();
+  const place = { index: selected < 0 ? -1 : s.selected, total: s.items.length, title: s.title, longest: s.longest, note: s.note, typed: s.typed, update: s.update };
+  const rows = body(view.lines, selected, place, shape);
+  if (rows.length === 0) return hide(s);
+  const spare = open && s.held.size === s.size ? Math.max(0, s.held.rows - rows.length) : 0;
+  s.held = { rows: rows.length + spare, size: s.size };
+  const text = draw(spare ? body(view.lines, selected, place, shape, spare) : rows);
   const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
-  s.socket.write(`P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`);
+  const line = `P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`;
+  const sent = `${s.seq}${SEP}${line}`;
+  if (!s.visible || sent !== s.drawn) s.socket.write(line);
+  s.drawn = sent;
+  s.left = false;
   setVisible(s, true);
+  clearTimeout(s.settle);
+  const seq = s.seq;
+  if (spare) s.settle = setTimeout(() => settle(s, seq), SETTLE_MS);
   s.fresh = s.showSeq === s.seq;
+}
+
+function settle(s: Session, seq: number) {
+  if (seq !== s.seq || !s.visible) return;
+  s.held.rows = 0;
+  drawInline(s);
 }
 
 function render(s: Session, scrolled = false) {
@@ -313,7 +352,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   if (seq !== s.seq) return;
   const row = downloadRow(s, buffer, cursor);
   if (row) result.now = withRow(result.now, row, cursor);
-  if (!result.now && !result.more) return hide(s);
+  if (!result.now && !result.more) return leave(s);
 
   let loaded = false;
   if (result.now) {
@@ -329,7 +368,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   loaded = true;
   if (seq !== s.seq) return;
   if (!full) {
-    if (!result.now) hide(s);
+    if (!result.now) leave(s);
     return;
   }
   const held = s.navigated ? s.items[s.selected]?.label : undefined;
@@ -613,6 +652,10 @@ function newSession(socket: Writer): Session {
     forcedInline: false,
     rows: VISIBLE,
     edit: "",
+    left: false,
+    held: { rows: 0, size: "" },
+    drawn: "",
+    settle: undefined,
     ran: null,
     noticeShown: null,
   };
@@ -643,6 +686,7 @@ function serve() {
       close(socket) {
         const s = socket.data;
         s.seq++;
+        clearTimeout(s.settle);
         s.cursor?.(null);
         if (s.counted) count(-1);
         record(s, -1);

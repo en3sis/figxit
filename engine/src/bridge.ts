@@ -175,6 +175,7 @@ export class Bridge {
   private drawn = false;
   private inline = false;
   private shownSent = false;
+  private left = false;
 
   constructor(private wires: Wires) {}
 
@@ -221,6 +222,8 @@ export class Bridge {
         break;
       case "N":
         this.edit = null;
+        if (this.left) this.drawn = false;
+        this.left = false;
         this.idle();
         break;
       case "X":
@@ -244,6 +247,10 @@ export class Bridge {
     if (line.startsWith(`P${SEP}`)) return this.paint(line);
     if (line === `S${SEP}1` && this.inline) return;
     if (line === `S${SEP}0`) this.erase();
+    if (line === `S${SEP}0${SEP}1`) {
+      this.shownSent = false;
+      this.left = this.drawn;
+    }
     if (line.startsWith(`Q${SEP}`)) this.ask(line.slice(2));
     else if (line.startsWith(`A${SEP}`) && this.accepting !== null) this.answer(line.slice(2));
     else this.wires.shell(line);
@@ -268,6 +275,7 @@ export class Bridge {
     }
     if (!this.wires.draw?.(frame ?? "")) return;
     this.drawn = true;
+    this.left = false;
     if (!this.shownSent) this.wires.shell(`S${SEP}1`);
     this.shownSent = true;
   }
@@ -277,6 +285,7 @@ export class Bridge {
     this.shownSent = false;
     if (this.drawn) this.wires.draw?.(text);
     this.drawn = false;
+    this.left = false;
   }
 
   private answer(rest: string) {

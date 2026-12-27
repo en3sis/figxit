@@ -815,6 +815,43 @@ describe("daemon", () => {
     a.end();
   });
 
+  test("the list keeps its height while you type, and fits its rows after a pause", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    const heights = (edit: number, text: string) => a.got.filter((reply) => reply.startsWith(line("P", edit, text, ""))).map((reply) => reply.split("\x1b[1B\r").length - 1);
+    a.send("L", line("E", 5, cwd, "make ", "120 30"));
+    const [full] = (await poll(() => (heights(5, "make ").length ? heights(5, "make ") : undefined)))!;
+    a.send(line("E", 6, cwd, "make b", "120 30"));
+    const [held, fitted] = (await poll(() => (heights(6, "make b").length > 1 ? heights(6, "make b") : undefined)))!;
+    expect(held).toBe(full);
+    expect(fitted).toBeLessThan(full!);
+    a.end();
+  });
+
+  test("a line with nothing to list closes the list for the keys at once, and clears its rows after a pause", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    a.send("L", line("E", 6, cwd, "make d", "120 30"));
+    await poll(() => a.got.find((reply) => reply === line("S", 1)));
+    a.send(line("E", 8, cwd, "make dzz", "120 30"));
+    await poll(() => a.got.find((reply) => reply === line("S", 0, 1)));
+    expect(a.got.at(-1)).toBe(line("S", 0, 1));
+    expect(await a.accept()).toBe(line("A", -1, ""));
+    await poll(() => (a.got.at(-1) === line("S", 0) ? true : undefined));
+    a.end();
+  });
+
+  test("the rows left on screen clear at once when the line runs", async () => {
+    const a = await session(4, line(HELLO, "", "", "", "", "1", "inline", "", "", "xterm-256color"));
+    a.send("L", line("E", 6, cwd, "make d", "120 30"));
+    await poll(() => a.got.find((reply) => reply === line("S", 1)));
+    a.send(line("E", 8, cwd, "make dzz", "120 30"));
+    await poll(() => a.got.find((reply) => reply === line("S", 0, 1)));
+    const from = performance.now();
+    a.send("X");
+    await poll(() => (a.got.includes(line("S", 0)) ? true : undefined));
+    expect(performance.now() - from).toBeLessThan(120);
+    a.end();
+  });
+
   test("descriptions stay in their column while you type a word", async () => {
     const targets = join(work, "targets");
     mkdirSync(targets);

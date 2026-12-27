@@ -95,6 +95,21 @@ try {
   await keys("BSpace", "BSpace", "BSpace", "BSpace", "BSpace");
   check("an emptied line closes the list", await until(() => !/esc close/.test(screen())));
 
+  await keys("C-u");
+  await keys("C-l");
+  await keys("make d");
+  await until(() => /esc close/.test(screen()));
+  tmux("send-keys", "-t", "main", "z", "Tab");
+  await Bun.sleep(600);
+  check("Tab right after the last match leaves no old rows", !/esc close|deploy|Start the stack/.test(screen()) && promptRow("make dz") >= 0);
+
+  await keys("C-u");
+  await keys("make d");
+  await until(() => /esc close/.test(screen()));
+  tmux("send-keys", "-t", "main", "z", "Enter");
+  await Bun.sleep(600);
+  check("Enter right after the last match leaves no old rows", /No rule to make target .dz'/.test(screen()) && !/esc close|Start the stack/.test(screen()));
+
   await keys("make d");
   await until(() => /esc close/.test(screen()));
   await keys("Escape");

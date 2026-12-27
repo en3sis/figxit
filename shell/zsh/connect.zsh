@@ -129,6 +129,7 @@ _figxit_apply() {
     return
   fi
   [[ $1 == S${_figxit_sep}0 ]] && _figxit_erase restore
+  [[ $1 == S${_figxit_sep}0${_figxit_sep}1 ]] && _figxit_unpreview restore
   [[ $1 == S${_figxit_sep}1 ]] && (( _figxit_inline )) && return
   [[ $f[1] == S ]] && _figxit_visible=$f[2] && _figxit_lone $_figxit_visible
   [[ $1 == S${_figxit_sep}1 ]] && _figxit_shown=1
@@ -155,7 +156,7 @@ _figxit_recv() {
   (( _figxit_stalled )) && zle _figxit_redraw "${last[@]}"
   if [[ $line == Q$_figxit_sep* ]]; then
     zle _figxit_ask "${last[@]}" -- ${line#*$_figxit_sep}
-  elif [[ $line == P$_figxit_sep* || $line == S${_figxit_sep}0 ]]; then
+  elif [[ $line == P$_figxit_sep* || $line == S${_figxit_sep}0* ]]; then
     zle _figxit_draw "${last[@]}" -- $line
   else
     _figxit_apply $line

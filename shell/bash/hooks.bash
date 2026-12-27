@@ -94,7 +94,7 @@ _figxit_prompt() {
   [[ -z ${1-} && -n $_figxit_stamp ]] && _figxit_reload && { _figxit_prompt reloaded; return; }
   _figxit_watch 0
   _figxit_last=
-  _figxit_visible=0 _figxit_shown=0 _figxit_meta=
+  _figxit_visible=0 _figxit_left=0 _figxit_shown=0 _figxit_meta=
   [[ -n $_figxit_bound ]] || _figxit_keytimeout
   local mode=emacs
   shopt -q -o vi && mode=vi

@@ -366,8 +366,7 @@ describe("file and folder icons", () => {
   test("typed letters on a folder name stay in the folder color, bold and underlined", () => {
     const LIGHT = brand("true", "light", true);
     const line = listOf(ITEMS, 0, { palette: LIGHT, cols: 60 }, "do")[1]!;
-    expect(line).toContain(`\x1b[1;4;${LIGHT.folder}md`);
-    expect(line).toContain(`\x1b[1;4;${LIGHT.folder}mo`);
+    expect(line).toContain(`\x1b[1;4;${LIGHT.folder}mdo\x1b`);
     expect(line).toContain(`\x1b[1;${LIGHT.folder}mc`);
   });
 });
@@ -675,8 +674,7 @@ describe("the design", () => {
 
   test("typed letters on a production row are red and bold", () => {
     const row = listOf(GROUPED, 1, { palette: LIGHT, cols: 80 }, "re").find((line) => strip(line).includes("release"))!;
-    expect(row).toContain(`\x1b[1;${LIGHT.danger}mr`);
-    expect(row).toContain(`\x1b[1;${LIGHT.danger}me`);
+    expect(row).toContain(`\x1b[1;${LIGHT.danger}mre\x1b`);
     expect(row).not.toContain(`\x1b[1;${LIGHT.accent}m`);
   });
 
@@ -686,6 +684,19 @@ describe("the design", () => {
     const lines = body(view.lines, view.selected, { index: 0, total: 4, note: "m isn't installed. Options come from its spec." }, all);
     expect(lines.at(-3)).toContain(`\x1b[${LIGHT.dim}mm isn't installed. Options come from its spec.`);
     expect(strip(lines.at(-2)!)).toContain("1/4");
+  });
+
+  test("spare rows go above the footer, and inside the card", () => {
+    for (const style of ["plain", "card"] as const) {
+      const all = { ...LOOK, palette: LIGHT, cols: 80, style };
+      const place = { index: 0, total: 1 };
+      const usual = body(ROWS.slice(0, 1), 0, place, all).map(strip);
+      const held = body(ROWS.slice(0, 1), 0, place, all, 3).map(strip);
+      expect(held).toHaveLength(usual.length + 3);
+      const footer = held.findIndex((row) => row.includes("1/1"));
+      const spare = style === "card" ? held.slice(2, 5) : held.slice(footer - 3, footer);
+      expect(spare.every((row) => /^[│\s]*$/.test(row))).toBe(true);
+    }
   });
 
   test("with an unknown background there is no panel or band, and a caret and bold mark the selection", () => {
