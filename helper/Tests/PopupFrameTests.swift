@@ -99,8 +99,8 @@ final class PopupFrameTests: XCTestCase {
     }
 
     func testGridWithASizeThatIsNotAFiniteNumberIsInvalid() {
-        XCTAssertFalse(Grid.valid(Grid(cols: 80, rows: 24, col: 3, row: 3, cellPxW: 8, cellPxH: .nan, padX: 0, padY: 0, pane: true, right: nil)))
-        XCTAssertFalse(Grid.valid(Grid(cols: 80, rows: 24, col: 3, row: 3, cellPxW: 8, cellPxH: 17, padX: .infinity, padY: 0, pane: true, right: nil)))
-        XCTAssertTrue(Grid.valid(Grid(cols: 80, rows: 24, col: 3, row: 3, cellPxW: nil, cellPxH: nil, padX: nil, padY: nil, pane: nil, right: nil)))
+        XCTAssertFalse(Grid.valid(Grid(cols: 80, rows: 24, col: 3, row: 3, cellPxW: 8, cellPxH: .nan, padX: 0, padY: 0, balance: nil, pane: true, right: nil)))
+        XCTAssertFalse(Grid.valid(Grid(cols: 80, rows: 24, col: 3, row: 3, cellPxW: 8, cellPxH: 17, padX: .infinity, padY: 0, balance: nil, pane: true, right: nil)))
+        XCTAssertTrue(Grid.valid(Grid(cols: 80, rows: 24, col: 3, row: 3, cellPxW: nil, cellPxH: nil, padX: nil, padY: nil, balance: nil, pane: nil, right: nil)))
     }
 }

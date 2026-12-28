@@ -13,6 +13,7 @@
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.
 - Figxit.app in Applications goes away: its last update installs Figxit into `~/.local/lib/figxit`, points your shell lines at it, and moves Figxit.app to the Trash.
 - On macOS 26 and later, the IDE-style list follows the Liquid Glass slider in System Settings, in every popup theme.
+- In Ghostty with `window-padding-balance` on, the IDE-style list on macOS no longer covers the line you type.
 - IDE-style shows Makefile and script sections as headers, like the inline list.
 - `figxit config` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history. `figxit config set` still changes one setting.
 - Homebrew has one `figxit` package for macOS and Linux: `brew install en3sis/tap/figxit`, then `figxit setup`. It replaces the cask, and `brew upgrade figxit` updates it.

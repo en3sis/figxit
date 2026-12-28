@@ -4,6 +4,14 @@ import { join } from "node:path";
 import { resolveCommand } from "../paths";
 import type { HerdrTarget, TmuxTarget } from "../protocol";
 
+type Balance = "true" | "equal";
+
+export interface Padding {
+  x: number;
+  y: number;
+  balance?: Balance;
+}
+
 export interface Grid {
   cols: number;
   rows: number;
@@ -13,6 +21,7 @@ export interface Grid {
   cellPxH?: number;
   padX: number;
   padY: number;
+  balance?: Balance;
   pane?: boolean;
   right?: boolean;
 }
@@ -49,7 +58,7 @@ const FORMAT =
   "#{pane_left} #{pane_top} #{cursor_x} #{cursor_y} #{client_width} #{client_height} #{client_cell_width} #{client_cell_height} #{status} #{status-position} #{client_termname} #{pane_width} #{pane_height} #{client_pid}";
 const GHOSTTY = process.env.FIGXIT_GHOSTTY ?? "/Applications/Ghostty.app/Contents/MacOS/ghostty";
 
-let ghosttyPadding = { x: 2, y: 2 };
+let ghosttyPadding: Padding = { x: 2, y: 2 };
 let ghosttyRead: Promise<void> | null = null;
 
 async function readGhosttyPad() {
@@ -59,16 +68,18 @@ async function readGhosttyPad() {
     const timer = setTimeout(() => proc.kill(9), 1000);
     const out = await new Response(proc.stdout).text();
     clearTimeout(timer);
-    const pad = { x: 2, y: 2 };
+    const pad: Padding = { x: 2, y: 2 };
     for (const line of out.split("\n")) {
       const match = /^window-padding-([xy]) = (\d+)/.exec(line);
       if (match) pad[match[1] as "x" | "y"] = Number(match[2]);
+      const balance = /^window-padding-balance = (true|equal)$/.exec(line);
+      if (balance) pad.balance = balance[1] as Balance;
     }
     ghosttyPadding = pad;
   } catch {}
 }
 
-export function parseTmux(line: string, padFor: (term: string) => { x: number; y: number }): Grid | null {
+export function parseTmux(line: string, padFor: (term: string) => Padding): Grid | null {
   const f = line.replace(/\n$/, "").split(" ");
   if (f.length < 11) return null;
   const n = f.slice(0, 8).map(Number);
@@ -76,7 +87,7 @@ export function parseTmux(line: string, padFor: (term: string) => { x: number; y
   let row = n[1]! + n[3]!;
   if (f[9] === "top") row += f[8] === "on" ? 1 : f[8] === "off" ? 0 : Number(f[8]) || 0;
   const pad = padFor(f[10]!);
-  const grid: Grid = { cols: n[4]!, rows: n[5]!, col: n[0]! + n[2]!, row, padX: pad.x, padY: pad.y };
+  const grid: Grid = { cols: n[4]!, rows: n[5]!, col: n[0]! + n[2]!, row, padX: pad.x, padY: pad.y, balance: pad.balance };
   if (n[6]! > 0 && n[7]! > 0) {
     grid.cellPxW = n[6]!;
     grid.cellPxH = n[7]!;
@@ -84,7 +95,7 @@ export function parseTmux(line: string, padFor: (term: string) => { x: number; y
   return grid;
 }
 
-export function parseOrigin(line: string, padFor: (term: string) => { x: number; y: number }): Origin | null {
+export function parseOrigin(line: string, padFor: (term: string) => Padding): Origin | null {
   const grid = parseTmux(line, padFor);
   const f = line.replace(/\n$/, "").split(" ");
   const [x, y, cols, rows, client] = [f[2], f[3], f[11], f[12], f[13]].map(Number);
@@ -97,10 +108,10 @@ export function placeInPane(origin: Origin, cursor: Grid): Grid | null {
   return { ...origin.grid, col: origin.grid.col + cursor.col, row: origin.grid.row + cursor.row };
 }
 
-export function parseShell(f: string[], pad: { x: number; y: number }): Grid | null {
+export function parseShell(f: string[], pad: Padding): Grid | null {
   const n = f.slice(0, 4).map(Number);
   if (n.length < 4 || n.some((value) => !Number.isInteger(value) || value < 1)) return null;
-  const grid: Grid = { cols: n[2]!, rows: n[3]!, col: n[1]! - 1, row: n[0]! - 1, padX: pad.x, padY: pad.y, pane: true };
+  const grid: Grid = { cols: n[2]!, rows: n[3]!, col: n[1]! - 1, row: n[0]! - 1, padX: pad.x, padY: pad.y, balance: pad.balance, pane: true };
   const [cellH, cellW, areaH, areaW] = f.slice(4, 8).map(Number);
   if (cellH! > 0 && cellW! > 0) {
     grid.cellPxW = cellW;
@@ -112,7 +123,7 @@ export function parseShell(f: string[], pad: { x: number; y: number }): Grid | n
   return grid;
 }
 
-export function termPad(term: string): { x: number; y: number } {
+export function termPad(term: string): Padding {
   return /ghostty/i.test(term) ? ghosttyPadding : { x: 0, y: 0 };
 }
 

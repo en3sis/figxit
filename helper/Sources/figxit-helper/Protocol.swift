@@ -9,6 +9,7 @@ struct Grid: Decodable {
     let cellPxH: Double?
     let padX: Double?
     let padY: Double?
+    let balance: String?
     let pane: Bool?
     let right: Bool?
 
@@ -21,7 +22,7 @@ struct Grid: Decodable {
 
 extension Grid {
     private enum CodingKeys: CodingKey {
-        case cols, rows, col, row, cellPxW, cellPxH, padX, padY, pane, right
+        case cols, rows, col, row, cellPxW, cellPxH, padX, padY, balance, pane, right
     }
 
     init(from decoder: Decoder) throws {
@@ -34,6 +35,7 @@ extension Grid {
         cellPxH = try values.decodeIfPresent(Double.self, forKey: .cellPxH)
         padX = try values.decodeIfPresent(Double.self, forKey: .padX)
         padY = try values.decodeIfPresent(Double.self, forKey: .padY)
+        balance = try values.decodeIfPresent(String.self, forKey: .balance)
         pane = try values.decodeIfPresent(Bool.self, forKey: .pane)
         right = try values.decodeIfPresent(Bool.self, forKey: .right)
         guard Grid.valid(self) else {

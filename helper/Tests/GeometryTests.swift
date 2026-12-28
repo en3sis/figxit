@@ -62,6 +62,20 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(result.placement?.yTop, 80 + 42 + 42)
     }
 
+    func testBalancedPaddingPlacesTheListUnderTheTypedLine() {
+        func placed(_ balance: String, height: CGFloat = 1292, focused: Bool = true) -> Placement? {
+            fit(#"{"cols":91,"rows":66,"col":2,"row":3,"cellPxW":9,"cellPxH":19,"padX":16,"padY":10\#(balance)}"#,
+                base: CGRect(x: 1707, y: 62, width: 853, height: height), focused: focused).placement
+        }
+        let on = #","balance":"true""#
+        XCTAssertEqual(placed("")?.yBelow, 62 + 10 + 57 + 19)
+        XCTAssertEqual(placed(on)?.yBelow, 62 + 19 + 57 + 19)
+        XCTAssertEqual(placed(on)?.x, 1707 + 17 + 18)
+        XCTAssertEqual(placed(on, height: 1298)?.yTop, 62 + 20 + 57)
+        XCTAssertEqual(placed(#","balance":"equal""#, height: 1298)?.yTop, 62 + 22 + 57)
+        XCTAssertEqual(placed(on, height: 1324, focused: false)?.yTop, 62 + 28 + 20 + 57)
+    }
+
     func testHalfWidthPaneWithoutAccessibilityIsASplit() {
         let result = fit(#"{"cols":58,"rows":33,"col":6,"row":0,"cellPxW":8,"cellPxH":21,"pane":true}"#)
         XCTAssertNil(result.placement)

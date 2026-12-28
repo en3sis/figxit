@@ -423,8 +423,20 @@ enum Geometry {
             top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
         }
 
-        let x = base.minX + padX + (span(cellW) - cols + CGFloat(grid.col)) * cellW
-        let yTop = top + padY + CGFloat(grid.row) * cellH
+        var left = base.minX + padX
+        top += padY
+        if let balance = grid.balance {
+            func half(_ length: CGFloat) -> CGFloat { max(0, (length * scale / 2).rounded(.down) / scale) }
+            let titlebar = focused ? 0 : min(assumedTitlebar, max(0, base.height - rows * cellH - 2 * padY))
+            let height = base.height - titlebar
+            let lines = grid.right == true ? max(rows, ((height - 2 * padY) / cellH + 0.01).rounded(.down)) : rows
+            let above = half(height - lines * cellH)
+            left = base.minX + half(base.width - span(cellW) * cellW)
+            top = base.minY + titlebar + (balance == "equal" ? above : min(above, half(2 * padX + cellW))) + (lines - rows) * cellH
+        }
+
+        let x = left + (span(cellW) - cols + CGFloat(grid.col)) * cellW
+        let yTop = top + CGFloat(grid.row) * cellH
         return (Placement(
             source: source,
             surface: Rect(base),

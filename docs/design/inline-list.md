@@ -213,7 +213,7 @@ The floating list has the same rows, icons and groups. The helper draws it (`hel
 - **Names:** a long name loses its middle, never its start or end. It is cut at the column, or at the edge if the row has no description. The selected row shows it whole, then the description, fainter.
 - **Descriptions:** a cut one ends in `…`. With less than 80 pt left, it shows only if it fits whole.
 - **Typed letters:** bold and in the accent, or in the text color if the accent is too light to read. Only bold on the selected row.
-- **Position:** 6 pt above or below the line you type. It opens below the cursor if 8 rows fit there, else on the side with more room, and stays within that side.
+- **Position:** 6 pt above or below the line you type, measured from where the terminal draws it. In Ghostty that includes `window-padding-balance`. It opens below the cursor if 8 rows fit there, else on the side with more room, and stays within that side.
 - **Height:** the same `rows` setting. `auto` is up to half the terminal and at least 8 rows, titles included. A number is a fixed height, which can pass half the terminal but not the screen.
 - **Footer:** when there are more rows than fit, it shows the position, `2/40`, or the count when nothing is selected. A note goes there too.
 - **Icons:** a tool's own row has its logo on its own color, like `git`, `npm` and `docker`. Its commands, branches and values are on gray tiles, so a red one means production.

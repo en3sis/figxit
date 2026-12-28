@@ -1679,6 +1679,16 @@ describe("a daemon that reads Ghostty's padding", () => {
       },
     ), 30000);
 
+  test("Ghostty's balanced padding reaches the popup", () =>
+    withGhostty(
+      () => `${padding}echo "window-padding-balance = true"\n`,
+      async ({ work, shown, ghostty }) => {
+        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
+        const message = await poll(() => shown.find((message) => message.cmd === "show"));
+        expect(message?.grid.balance).toBe("true");
+      },
+    ), 30000);
+
   test("in tmux on Ghostty, the first popup waits for Ghostty's padding too", () =>
     withGhostty(
       () => `sleep 0.3\n${padding}`,
