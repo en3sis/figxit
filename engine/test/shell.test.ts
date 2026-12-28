@@ -5355,7 +5355,7 @@ describe.skipIf(!bash)("bash with the bridge", () => {
         await b.typed("echo a");
         await b.query(1);
         await b.answer(1);
-        await b.typed(" b c");
+        await b.typed(` ${"b".repeat(107)}`);
         await b.query(2);
         await b.answer(2);
         expect(b.sent()).toEqual([`C|1|${AT}`, `C|2|${AT}`]);

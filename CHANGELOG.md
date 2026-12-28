@@ -60,6 +60,7 @@
 - On Linux, an IDE-style list that fits neither above nor below the line keeps its top on the screen.
 - On macOS, the IDE-style list closes when its window changes size, instead of staying in the wrong place in Terminal. The next key opens it again.
 - On Hyprland, the IDE-style list follows a floating window while you move it.
+- In bash, the cursor no longer jumps a second time when you type a space and the IDE-style list moves.
 - When the inline list closes, the cursor stays in place in terminals with synchronized updates, such as Ghostty, foot and kitty.
 - On Linux, the IDE-style list closes when its window changes size, and opens in the right place at the next key.
 - On Linux, the IDE-style list stays open when its window moves to another screen, and closes when the engine stops.

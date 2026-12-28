@@ -832,6 +832,46 @@ describe("bash bridge", () => {
     expect(engine.at(-1)).toBe(line("C", 7, 2, 7, 120, 30, 20, 8, 600, 960));
   });
 
+  describe("after one answer from the terminal", () => {
+    const answered = (text: string, col: number, at = text.length) => {
+      const r = rig();
+      r.bridge.fromShell(line("H", 1, "", "", "/bin", ""));
+      const edit = (now: string, seq: number, point = [...now].length, size = "80 24") => {
+        r.bridge.fromShell(line("E", point, "/p", now, size));
+        r.bridge.fromEngine(line("Q", seq));
+        r.tick(10);
+        return r.tty.length;
+      };
+      edit(text, 1, at);
+      r.bridge.fromShell(line("c", 5, col, 80, 24, 20, 8));
+      return { ...r, edit };
+    };
+
+    test("a space or a deleted word moves the list without asking again, so bash doesn't redraw the line", () => {
+      const { edit, engine } = answered("c", 6);
+      expect(edit("cat ", 2)).toBe(1);
+      expect(engine.at(-1)).toBe(line("C", 2, 5, 9, 80, 24, 20, 8));
+      expect(edit("cat notes ", 3)).toBe(1);
+      expect(engine.at(-1)).toBe(line("C", 3, 5, 15, 80, 24, 20, 8));
+      expect(edit("ca", 4)).toBe(1);
+      expect(engine.at(-1)).toBe(line("C", 4, 5, 7, 80, 24, 20, 8));
+    });
+
+    test("asks again when the place can't be known from what was typed", () => {
+      expect(answered("c", 76).edit("cat a", 2)).toBe(2);
+      expect(answered("c", 6).edit("ls ", 2)).toBe(2);
+      expect(answered("c", 6).edit("cat é ", 2)).toBe(2);
+      expect(answered("c", 6).edit("cat ", 2, 1)).toBe(2);
+      expect(answered("cat", 6, 1).edit("cat ", 2)).toBe(2);
+      expect(answered("c", 6).edit("cat ", 2, 4, "100 24")).toBe(2);
+      for (const change of [line("N"), line("L"), line("X")]) {
+        const r = answered("c", 6);
+        r.bridge.fromShell(change);
+        expect(r.edit("cat ", 2)).toBe(2);
+      }
+    });
+  });
+
   test("in tmux, asks the terminal only for a shell that reads the report", () => {
     const tmux = rig();
     tmux.bridge.fromShell(line("H", 1, "/tmp/tmux", "%1", "/bin", ""));

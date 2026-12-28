@@ -169,6 +169,8 @@ export class Bridge {
   private paused = false;
   private retried = false;
   private askedSeq: string | null = null;
+  private askedLine = "";
+  private known: { text: string; fields: string[] } | null = null;
   private queuedSeq: string | null = null;
   private settle: (() => void) | null = null;
   private repaint: (() => void) | null = null;
@@ -351,6 +353,7 @@ export class Bridge {
 
   private idle() {
     this.typing = false;
+    this.known = null;
     this.queuedSeq = null;
     this.settle?.();
     this.settle = null;
@@ -367,6 +370,11 @@ export class Bridge {
       return;
     }
     if (!this.plain || !this.reports || this.paused || !this.typing) return this.empty(seq);
+    const place = this.askedSeq === null ? this.reckon() : null;
+    if (place) {
+      this.wires.engine(`C${SEP}${seq}${SEP}${place.join(SEP)}`);
+      return;
+    }
     this.queuedSeq = seq;
     if (this.askedSeq !== null) return;
     this.settle ??= this.wires.delay(() => {
@@ -376,8 +384,22 @@ export class Bridge {
       if (wanted === null) return;
       if (!this.wires.tty(QUERY)) return this.empty(wanted);
       this.askedSeq = wanted;
+      this.askedLine = this.line;
       this.expire = this.wires.delay(() => this.report([]), REPORT_MS);
     }, SETTLE_MS);
+  }
+
+  private reckon(): string[] | null {
+    if (!this.known) return null;
+    const [, point, , text = "", size] = this.line.split(SEP);
+    const { text: before, fields } = this.known;
+    const [row, col, cols, lines, ...cell] = fields;
+    const longer = text.length > before.length;
+    const [short, long] = longer ? [before, text] : [text, before];
+    const change = long.slice(short.length);
+    if (size !== `${cols} ${lines}` || Number(point) !== [...text].length || !long.startsWith(short) || !/^[ -~]*$/.test(change)) return null;
+    const next = Number(col) + (longer ? change.length : -change.length);
+    return next >= 1 && next < Number(cols) ? [row!, String(next), cols!, lines!, ...cell] : null;
   }
 
   private report(fields: string[]) {
@@ -393,7 +415,11 @@ export class Bridge {
       if (fields.length === 0) this.paused = true;
       if (fields[0] === "end") this.reports = false;
       this.empty(seq);
-    } else this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
+    } else {
+      const [, point, , text = ""] = this.line.split(SEP);
+      if (this.line === this.askedLine && Number(point) === [...text].length) this.known = { text, fields };
+      this.wires.engine(`C${SEP}${seq}${SEP}${fields.join(SEP)}`);
+    }
     if (this.queuedSeq !== null) this.ask(this.queuedSeq);
   }
 }
