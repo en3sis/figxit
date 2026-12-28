@@ -857,10 +857,32 @@ describe("matching", () => {
       return (found.now?.items ?? []).map((i) => [i.label, i.run === true]);
     };
     expect(await first("vs", ["vs", "vsh"])).toEqual([["vs", true], ["vsh", false]]);
-    expect(await first("vs", ["vsh"], new Map([["vs", "ls -la"]]))).toEqual([["vs", true], ["vsh", false]]);
+    expect(await first("vs", ["vsh", "ls"], new Map([["vs", "ls -la"]]))).toEqual([["vs", true], ["vsh", false]]);
     expect(await first("fi", ["fifi"])).toEqual([["fi", true], ["fifi", false]]);
     expect(await first("vs", ["vsh"])).toEqual([["vsh", false]]);
     expect(await first("vs", ["vs"])).toEqual([]);
+  });
+
+  test("an alias for a program that isn't installed gets no Run row, so Enter picks the best match", async () => {
+    for (const name of ["zcat", "zcal"]) registerSpec(name, { name });
+    const history = historyOf([["zca", cwd], ["zca", cwd], ["zcat a", cwd], ["zcat a", cwd]]);
+    const rows = async (target: string, more: Record<string, string> = {}, line = "zca") => {
+      const aliases = new Map(Object.entries({ zca: target, ...more }));
+      const found = await suggestAsync(line, line.length, cwd, history, NOW, aliases, undefined, (name) => ["zcat", "zcal", "git"].includes(name));
+      return (found.now?.items ?? []).map((i) => (i.run ? `Run ${i.label}` : i.label));
+    };
+    const best = ["zcat", "zcal"];
+    const run = ["Run zca", ...best];
+    expect(await rows("agy --fast")).toEqual(best);
+    expect(await rows("FAST=1 sudo agy")).toEqual(best);
+    expect(await rows("zcb", { zcb: "agy" })).toEqual(best);
+    expect(await rows("zca --fast")).toEqual(best);
+    expect(await rows("agy", {}, "zc")).toEqual(best);
+    expect(await rows("git status")).toEqual(run);
+    expect(await rows("zcb", { zcb: "git" })).toEqual(run);
+    expect(await rows("~/bin/agy")).toEqual(run);
+    expect(await rows("$EDITOR notes")).toEqual(run);
+    expect(await rows("cd /tmp; agy")).toEqual(run);
   });
 
   test("make lists no targets in a folder without a Makefile", async () => {

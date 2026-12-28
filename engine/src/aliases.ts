@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { SHELL_ALIASES, trusted, trustedPath, userAliasesFile } from "./paths";
-import { commandWords, scan, WRAPPERS } from "./tokenize";
+import { commandWords, keyword, scan, WRAPPERS } from "./tokenize";
 
 export interface Aliases {
   get(name: string): string | undefined;
@@ -12,6 +12,7 @@ export interface Commands {
   names: ReadonlySet<string>;
 }
 
+const PROGRAM = /^[A-Za-z0-9][\w.+-]*$/;
 const PID = /^[1-9]\d*$/;
 const MAX_BYTES = 1 << 20;
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -130,6 +131,21 @@ function userAliases(): ReadonlyMap<string, string> {
 export function aliasesFor(shell: ReadonlyMap<string, string>): Aliases {
   const mine = userAliases();
   return mine.size === 0 ? shell : { get: (name) => mine.get(name) ?? shell.get(name) };
+}
+
+export function aliasRuns(name: string, aliases: Aliases | undefined, installed: (command: string) => boolean): boolean {
+  const seen = new Set<string>();
+  let command = name;
+  let target = aliases?.get(command);
+  if (target === undefined) return false;
+  while (target !== undefined && !seen.has(command)) {
+    seen.add(command);
+    const next = commandWords(wordsOf(target) ?? [])[0];
+    if (!next || !PROGRAM.test(next) || WRAPPERS.has(next) || keyword(next)) return true;
+    command = next;
+    target = aliases?.get(command);
+  }
+  return installed(command);
 }
 
 export function sweepAliases(): void {

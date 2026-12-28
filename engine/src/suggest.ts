@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
-import { expandCommandWords, type Aliases } from "./aliases";
+import { aliasRuns, expandCommandWords, type Aliases } from "./aliases";
 import { commandList, settings } from "./config";
 import { ICONS, type Icon } from "./brands";
 import { installedPrograms } from "./figxit";
@@ -244,7 +244,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
   const known = depth === 0 && prefix !== "" && !prefix.includes("/") && !keyword(prefix) && (installed ?? onPath)(prefix) && (await loadSpec(prefix)) !== null;
   const programs = depth === 0 ? await installedPrograms(prefix) : [];
   const commands = depth === 0 && installed && !keyword(prefix) ? await knownCommands(prefix, installed) : [];
-  const runs = depth === 0 && (keyword(prefix) || aliases?.get(prefix) !== undefined || installed?.(prefix) === true);
+  const runs = depth === 0 && (keyword(prefix) || installed?.(prefix) === true || aliasRuns(prefix, aliases, installed ?? (() => true)));
   if (stale()) return EMPTY;
   const stats = depth === 0 ? firstWords(history, cwd, now) : history.nextTokens(words, cwd, repoRoot(cwd, now), now);
   const covered = project.authoritative || spec !== null;
@@ -333,7 +333,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
       if (token.startsWith("-") !== prefix.startsWith("-")) continue;
       if (pathLike(token) && stat.local === 0) continue;
       if (depth === 0 && (stat.count < 2 || RESERVED.has(token) || matchScore(token, prefix) < 0.9)) continue;
-      if (depth === 0 && installed && !installed(token) && !aliases?.get(token)) continue;
+      if (depth === 0 && installed && !installed(token) && !aliasRuns(token, aliases, installed)) continue;
       if (depth > 0 && stat.local > 0 && emitted && !token.endsWith("/") && statSync(resolve(cwd, token), { throwIfNoEntry: false })?.isDirectory()) {
         const label = `${token}/`;
         const row = merged.get(label);

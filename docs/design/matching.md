@@ -56,6 +56,7 @@ If the word is a command that runs in this shell and Figxit knows it, the first 
 - With subcommands, they follow: `cargo` shows `Run`, `add`, `build`, `new`. Options, files and folders wait for the space.
 - Without subcommands, other commands with the same start follow: `ls` shows `Run`, `lsof`.
 - Aliases, shell keywords and commands without a spec get `Run` only when there are longer names: `ss` shows `Run`, `ssh`.
+- An alias for a program that isn't installed gets no `Run`: if `ca` stands for a missing `agy`, `ca` lists `cat` and `cal`, with the best match selected. When Figxit can't tell what the alias starts, it keeps `Run`.
 - A command that has a spec but doesn't run in this shell gets no `Run` and no subcommands. If Commerce Layer isn't installed, `cl` lists `claude`, `cloudflared` and `clear`.
 
 A complete file or folder name also gets `Run` when longer names start the same way: `view docs` shows `Run`, `docs-old/`, `docs/`.
