@@ -47,6 +47,7 @@ public:
     static constexpr int shadow = 18;
     static constexpr int fadeMs = 80;
     static constexpr qreal detailMinimum = 80;
+    static constexpr qreal actionPadding = 10;
     static constexpr int fewest = 8;
     static constexpr qreal columnShare = 0.45;
 
@@ -73,6 +74,10 @@ private:
     void paintHeader(QPainter &painter, const QString &group, const QRectF &row, const QColor &color) const;
     void paintFooter(QPainter &painter, const QSizeF &size, const QColor &color) const;
     void paintName(QPainter &painter, const Item &item, const QRectF &area, const QColor &ink, const QColor &highlight) const;
+    void paintAction(QPainter &painter, const Item &item, const QRectF &row, const QPalette &palette) const;
+    QFont actionFont() const;
+    qreal actionWidth(const Item &item) const;
+    qreal ending(const Item &item, qreal room) const;
     qreal nameRoom() const;
     qreal nameWidth(const QString &label) const;
     std::optional<DetailSpan> detailSpan(const Item &item, qreal column, qreal room, bool whole = false) const;

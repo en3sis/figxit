@@ -129,7 +129,12 @@ export async function suggest(
 
 function unlessOnlyRun(list: Suggestion | null): Suggestion | null {
   const [first, second] = list?.items ?? [];
-  return first?.run && !second && first.tint !== CAUTION ? null : list;
+  return first?.run && !second && first.tint !== CAUTION && !first.group ? null : list;
+}
+
+function runRow(label: string, icon: Icon, typed?: Candidate): Candidate {
+  const path = typed?.icon === ICONS.folder.icon || typed?.icon === ICONS.file.icon;
+  return { ...icon, ...(typed?.icon && { icon: typed.icon, tint: typed.tint }), label, detail: (!path && typed?.detail) || "Run", score: 0, run: true };
 }
 
 async function ahead(request: Request): Promise<Result> {
@@ -145,7 +150,7 @@ async function ahead(request: Request): Promise<Result> {
       .filter((item) => item.icon !== ICONS.folder.icon && item.icon !== ICONS.file.icon)
       .map((item) => ({ ...item, insert: ` ${item.insert ?? `${item.label} `}` }));
     if (rows.length === 0) return null;
-    const run: Candidate = { label: head, detail: "Run", score: 0, icon: "sf:return", tint: "3A3A3C", run: true };
+    const run = runRow(head, iconFor(head, 0, undefined));
     return { items: [run, ...rows].slice(0, MAX_ITEMS), remove: 0, tokenStart: cursor, lead: 1 };
   };
   const first = join(next.now);
@@ -390,7 +395,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
     const exactCase = SHORT_OPTION.test(prefix);
     const matches = new Map<Candidate, number>();
     for (const candidate of merged.values()) {
-      const kept = candidate === exact && exact.group !== undefined;
+      const kept = candidate === exact && held && exact.group !== undefined;
       if (candidate === exact && !kept) continue;
       if (depth === 0 && candidate.label !== prefix && fold(candidate.label) === folded) continue;
       if (candidate.insert === undefined && ((candidate.label === prefix && !kept) || UNSAFE.test(candidate.label))) continue;
@@ -414,15 +419,7 @@ async function complete({ buffer, cursor, cwd, history, now, aliases, stale, ins
 
     const filesFirst = emitted !== null && emitted.templates.has("filepaths") && prefersFiles(command, emitted);
     items = rank(items, (item) => matches.get(item)!, depth === 0, filesFirst);
-    if (exact && !held)
-      items.unshift({
-        label: prefix,
-        detail: "Run",
-        score: 0,
-        icon: "sf:return",
-        tint: exact.tint === CAUTION ? CAUTION : "3A3A3C",
-        run: true,
-      });
+    if (exact && !held) items.unshift({ ...runRow(prefix, iconFor(prefix, depth, command), exact), group: items.every((item) => item.group) ? exact.group : undefined });
     return { items: items.slice(0, MAX_ITEMS), remove: cursor - parsed.tokenStart, tokenStart: parsed.tokenStart };
   };
 

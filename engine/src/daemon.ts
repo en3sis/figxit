@@ -8,8 +8,8 @@ import { download, downloadRow } from "./downloads";
 import { updateExtras } from "./extras";
 import { refreshSpecs } from "./registry/store";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
-import { adoptEarlier, settings, uiName } from "./config";
-import { body, capacity, draw, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
+import { adoptEarlier, keys, settings, uiName } from "./config";
+import { body, capacity, desktopAction, draw, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
 import { announce, noteCrash } from "./notices";
@@ -298,7 +298,10 @@ function render(s: Session, scrolled = false) {
   if (!scrolled) s.fresh = false;
   const height = settings().rows.value;
   const fixed = height !== "auto";
-  void show(s, s.items.slice(s.scroll, s.scroll + (fixed ? Number(height) : TALLEST)), chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1, fixed).then((sent) => {
+  const enter = settings().enter.value === "insert" ? "insert" : "run";
+  const table = keys();
+  const rows = s.items.slice(s.scroll, s.scroll + (fixed ? Number(height) : TALLEST)).map((item) => ({ ...item, action: desktopAction(item, enter, table) }));
+  void show(s, rows, chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1, fixed).then((sent) => {
     if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
   });
 }

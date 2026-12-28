@@ -12,6 +12,8 @@ export interface Palette {
   danger: string;
   panel: string;
   band: string;
+  act: string;
+  warn: string;
   accent: string;
   badge: string;
   logo: string;
@@ -26,7 +28,7 @@ export type Depth = "true" | "256" | "basic";
 const BLUE = "#1764ff";
 const WHITE = "#ffffff";
 const EN3SIS = { light: parseColors(EN3SIS_LIGHT), dark: parseColors(EN3SIS_DARK) };
-const GRAYS = { light: { panel: 255, band: 253 }, dark: { panel: 235, band: 237 } };
+const GRAYS = { light: { panel: 255, band: 253, act: 250 }, dark: { panel: 235, band: 237, act: 240 } };
 
 function rgb(hex: string): [number, number, number] | null {
   const found = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -93,14 +95,18 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
   const accent = colors.accent ?? colors.blue;
   const muted = colors.color8 ?? colors.dark_foreground ?? colors.muted;
   const dim = tint && surface && muted && colors.foreground ? readable(muted, colors.foreground, surface) : muted;
+  const band = surface && accent ? mix(surface, accent, luminance(surface) > 0.5 ? 0.12 : 0.2) : undefined;
+  const red = colors.color1 ?? colors.red;
   return {
     select: paint(colors.selection, 48, depth) ? join(paint(colors.selection, 48, depth), paint(colors.bright_foreground ?? colors.foreground, 38, depth)) : brand(depth).select,
     text: paint(colors.foreground, 38, depth),
     dim: paint(dim, 38, depth) || "2",
     faint: surface && dim ? paint(mix(surface, dim, 0.5), 38, depth) : paint(dim, 38, depth) || "2",
-    danger: paint(colors.color1 ?? colors.red, 38, depth) || "31",
+    danger: paint(red, 38, depth) || "31",
     panel: tint ? paint(surface, 48, depth) : "",
-    band: surface && accent ? paint(mix(surface, accent, luminance(surface) > 0.5 ? 0.12 : 0.2), 48, depth) : "",
+    band: paint(band, 48, depth),
+    act: band && accent ? paint(mix(band, accent, 0.3), 48, depth) : "",
+    warn: band && red ? paint(mix(band, red, 0.25), 48, depth) : "",
     accent: paint(accent, 38, depth) || brand(depth).accent,
     folder: paint(colors.color4 ?? colors.blue ?? accent, 38, depth) || "34",
     badge: paint(accent, 48, depth) ? join("1", paint(accent, 48, depth), paint(colors.background ?? "#000000", 38, depth)) : brand(depth).badge,
@@ -109,7 +115,7 @@ export function themed(colors: Record<string, string>, depth: Depth, tint = fals
 }
 
 function fallback(select: string): Palette {
-  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", accent: "34", badge: "1;7", logo: "", folder: "34" };
+  return { select, text: "", dim: "2", faint: "2", danger: "31", panel: "", band: "", act: "", warn: "", accent: "34", badge: "1;7", logo: "", folder: "34" };
 }
 
 export function brand(depth: Depth, background: Background = "", tint = true): Palette {
@@ -167,7 +173,7 @@ export function plainPalette(depth: Depth = "true", background: Background = "",
   const base = { ...fallback("7"), ...badge, folder: colors.folder || "34", ...(Object.keys(colors.files).length ? { files: colors.files } : {}) };
   if (depth === "basic" || !background) return base;
   const grays = GRAYS[background];
-  return { ...base, faint: "90", panel: tint ? `48;5;${grays.panel}` : "", band: `48;5;${grays.band}` };
+  return { ...base, faint: "90", panel: tint ? `48;5;${grays.panel}` : "", band: `48;5;${grays.band}`, act: `48;5;${grays.act}`, warn: `48;5;${grays.act}` };
 }
 
 const OMARCHY = join(homedir(), ".local/state/omarchy/current");

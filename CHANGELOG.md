@@ -21,6 +21,7 @@
 - In zsh 5.9, which Ubuntu has, Esc also clears the muted rest of the name after the cursor.
 - Installed commands show from their first letters, also ones you never ran. A short command typed in full, such as `ss`, stays first, so Enter runs it.
 - An alias for a program that isn't installed no longer comes first. On Omarchy, `ca` now selects the best match, such as `cal` or `cat`, instead of `Run`.
+- The selected row ends in what Enter does, such as `run` or `insert`, in both styles. A command typed in full shows once, with its description, instead of a second `Run` row.
 - A command typed in full with nothing else to suggest, such as `git status`, no longer opens a list with only `Run`.
 - A command that isn't installed no longer lists its subcommands before you type a space, also in shells opened before an update.
 - `make` no longer lists `GNUmakefile` and `makefile` as targets in a folder without a Makefile.

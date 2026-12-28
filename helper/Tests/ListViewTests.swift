@@ -30,6 +30,21 @@ final class ListViewTests: XCTestCase {
         XCTAssertGreaterThan(ListView.size(for: rows, total: 40, metrics: metrics).height, all)
     }
 
+    func testTheListLeavesRoomForTheActionAtTheEndOfTheRow() {
+        let plain = items(["deploy-production-now"], detail: "Deploy everything to production")
+        var acting = plain
+        acting[0].action = "↵ insert"
+        let width = ListView.actionWidth(acting[0], metrics: metrics)
+        XCTAssertGreaterThan(width, 20)
+        XCTAssertEqual(ListView.size(for: acting, metrics: metrics).width, ListView.size(for: plain, metrics: metrics).width + width - 10 + metrics.detailGap)
+    }
+
+    func testARowTooNarrowForItsActionShowsNone() {
+        var item = items([String(repeating: "long-branch-", count: 20)])[0]
+        item.action = "↵ run"
+        XCTAssertEqual(ListView.ending(item, room: ListView.nameRoom(metrics), metrics: metrics), 0)
+    }
+
     func testSelectedTextIsDarkOnlyOnALightAccent() {
         XCTAssertTrue(ListView.needsDarkInk(IconStore.color(hex: "FFCC00")))
         XCTAssertFalse(ListView.needsDarkInk(IconStore.color(hex: "007AFF")))

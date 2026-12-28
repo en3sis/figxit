@@ -148,6 +148,7 @@ final class ListView: NSView {
     var total = 0
     var column: CGFloat = 0
     static let detailMinimum: CGFloat = 80
+    static let actionPadding: CGFloat = 10
     static let columnShare: CGFloat = 0.45
     static let highlight = NSColor(name: nil) { appearance in
         let accent = NSColor.controlAccentColor
@@ -190,14 +191,31 @@ final class ListView: NSView {
         return room - start >= min(full, detailMinimum) ? (start, min(full, room - start)) : nil
     }
 
+    private static func actionFont(_ m: ListMetrics) -> NSFont {
+        .systemFont(ofSize: m.detailFont.pointSize, weight: .semibold)
+    }
+
+    static func actionWidth(_ item: Item, metrics m: ListMetrics) -> CGFloat {
+        guard let action = item.action, !action.isEmpty else { return 0 }
+        return measure(action, actionFont(m)) + 2 * actionPadding
+    }
+
+    static func ending(_ item: Item, room: CGFloat, metrics m: ListMetrics) -> CGFloat {
+        let width = actionWidth(item, metrics: m)
+        guard width > 0 else { return 0 }
+        let taken = width - 10 + m.detailGap
+        return measure(item.label, m.labelFont) + taken <= room ? taken : 0
+    }
+
     static func hasFooter(items: [Item], note: String?, total: Int) -> Bool {
         note != nil || total > items.count
     }
 
     static func size(for items: [Item], note: String? = nil, total: Int = 0, column: CGFloat? = nil, metrics m: ListMetrics = .current) -> NSSize {
         let column = column ?? Self.column(for: items, metrics: m)
-        let row = items.map { item in
-            max(detailSpan(item, column: column, room: nameRoom(m), metrics: m).map { $0.start + $0.width } ?? 0, min(measure(item.label, m.labelFont), nameRoom(m)))
+        let row = items.map { item -> CGFloat in
+            let text = max(detailSpan(item, column: column, room: nameRoom(m), metrics: m).map { $0.start + $0.width } ?? 0, min(measure(item.label, m.labelFont), nameRoom(m)))
+            return text + ending(item, room: nameRoom(m), metrics: m)
         }.max() ?? 0
         let counter = total > items.count ? measure("\(total)/\(total)", m.detailFont) + m.detailGap : 0
         let footer = (note.map { measure($0, m.detailFont) } ?? 0) + counter
@@ -298,6 +316,20 @@ final class ListView: NSView {
         return text
     }
 
+    private func drawAction(_ item: Item, in row: NSRect, ink: NSColor) {
+        guard let action = item.action else { return }
+        let width = Self.actionWidth(item, metrics: metrics)
+        let end = NSRect(x: row.maxX - width, y: row.minY, width: width, height: row.height)
+        let accent = NSColor.controlAccentColor
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: row, xRadius: metrics.rowRadius, yRadius: metrics.rowRadius).addClip()
+        (item.tint == "D70015" ? accent.blended(withFraction: 0.5, of: IconStore.color(hex: item.tint)) : accent.blended(withFraction: 0.2, of: .black))?.setFill()
+        end.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let text = NSAttributedString(string: action, attributes: [.font: Self.actionFont(metrics), .foregroundColor: ink])
+        Self.draw(text, in: end.insetBy(dx: Self.actionPadding, dy: 0), cut: .byClipping)
+    }
+
     private func drawIcon(_ item: Item, in row: NSRect) {
         guard let name = item.icon else { return }
         let tint = IconStore.color(hex: item.tint)
@@ -350,8 +382,11 @@ final class ListView: NSView {
             let onAccent: NSColor = Self.needsDarkInk(.controlAccentColor) ? .black : .white
             let ink: NSColor = active ? onAccent : .labelColor
             let x = row.minX + metrics.labelOffset
-            let right = row.maxX - 10
-            let span = Self.detailSpan(item, column: column, whole: active, room: right - x, metrics: metrics)
+            let taken = active ? Self.ending(item, room: row.maxX - 10 - x, metrics: metrics) : 0
+            if taken > 0 { drawAction(item, in: row, ink: ink) }
+            let right = row.maxX - 10 - taken
+            let said = taken > 0 && item.detail == "Run"
+            let span = said ? nil : Self.detailSpan(item, column: column, whole: active, room: right - x, metrics: metrics)
             Self.draw(name(item, ink: ink, active: active), in: NSRect(x: x, y: row.minY, width: span.map { $0.start - metrics.detailGap } ?? right - x, height: row.height), cut: .byTruncatingMiddle)
             guard let span, let text = item.detail else { continue }
             let start = x + span.start

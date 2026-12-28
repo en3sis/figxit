@@ -112,7 +112,7 @@ function pidOf(text: string): number | undefined {
 
 const short = (text: string) => (text.length > DETAIL ? `${text.slice(0, DETAIL - 1)}…` : text);
 
-export function show(s: Shown, rows: Candidate[], selected: number, fixed: boolean): Promise<boolean> {
-  const items = rows.map(({ label, detail, icon, tint, group }) => ({ label, detail: detail ? short(detail) : detail, icon, tint, group, hits: [...typedAt(label, s.typed)] }));
+export function show(s: Shown, rows: (Candidate & { action?: string })[], selected: number, fixed: boolean): Promise<boolean> {
+  const items = rows.map(({ label, detail, icon, tint, group, action }) => ({ label, detail: detail ? short(detail) : detail, icon, tint, group, action, hits: [...typedAt(label, s.typed)] }));
   return helper.send({ cmd: "show", id: s.showId, pid: pidOf(s.pid), client: s.origin?.client, grid: s.anchor, caret: s.width - s.lead, items, longest: s.longest, note: s.note, selected, first: s.scroll, fixed, total: s.items.length });
 }

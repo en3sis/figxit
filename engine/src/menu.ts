@@ -376,7 +376,7 @@ function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] 
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
   const look: ListLook = { cols: width, lines: 40, rows: 4, style: all.look.value as ListLook["style"], icons, bare: all.icons.value === "none", hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
   const rows: Row[] = [
-    { label: "ls", detail: "Run", icon: "sf:return" },
+    { label: "ls", detail: "Run", run: true, ...ICONS.command },
     { label: "lsof", detail: "", ...ICONS.command },
     { label: "docs/", detail: "", ...ICONS.folder },
     { label: "Makefile", detail: "", ...ICONS.file },

@@ -11,6 +11,8 @@ export interface Row {
   icon?: string;
   tint?: string;
   group?: string;
+  run?: boolean;
+  download?: string;
   heading?: boolean;
 }
 
@@ -40,6 +42,7 @@ interface Place {
   note?: string;
   typed?: string;
   update?: Update | null;
+  said?: boolean;
 }
 
 const ESC = "\x1b";
@@ -72,7 +75,6 @@ const GLYPHS: Record<string, [string, string, string]> = {
   "play.fill": [">", "\u{f0f1b}", ">"],
   "plus.circle.fill": ["+", "\u{f0415}", "+"],
   "questionmark.circle.fill": ["?", "\u{f02d6}", "?"],
-  return: ["»", "\u{f0311}", "<"],
   scope: ["◊", "\u{f04ce}", "o"],
   "scroll.fill": ["¶", "\u{f0bc3}", "%"],
   "stop.fill": ["×", "\u{f0425}", "x"],
@@ -238,6 +240,28 @@ function opened(look: Look, size: number): string {
   return look.style === "card" ? seg(FRAME[look.icons][5]!, colors.faint, colors.panel) + seg(" ".repeat(size - 1), "", colors.panel) : seg(" ".repeat(size), "", colors.panel);
 }
 
+function actionOf(row: Row, look: Pick<Look, "enter">): string {
+  if (row.download) return "download";
+  if (row.tint === CAUTION) return row.run ? "close" : "insert";
+  return row.run ? "run" : look.enter;
+}
+
+const DESKTOP: Record<string, string> = { ...NAMES.unicode, enter: "↵", tab: "⇥" };
+
+export function desktopAction(row: Row, enter: Look["enter"], keys: KeyTable): string | undefined {
+  const first = keys.run[0];
+  return first && `${DESKTOP[first] ?? first} ${actionOf(row, { enter })}`;
+}
+
+function actionFor(row: Row | undefined, look: Look, column: number, width: number): string | null {
+  const first = (look.keys ?? DEFAULT_KEYS).run[0];
+  if (!row || row.heading || !look.hints || !first) return null;
+  const action = ` ${NAMES[look.icons][first] ?? first} ${actionOf(row, look)} `;
+  const detail = Bun.stringWidth(plain(row.detail ?? ""));
+  const needed = leadOf(look) + Math.max(column, Bun.stringWidth(plain(row.label))) + (detail ? GAP + Math.min(DETAIL_MIN, detail) : 0) + (look.bare && row.tint === CAUTION ? 6 : 0) + GAP + Bun.stringWidth(action);
+  return needed <= width - EDGE ? action : null;
+}
+
 function rowText(row: Row, selected: boolean, look: Look, column: number, width: number, typed?: string): string {
   const ascii = look.icons === "ascii";
   const caution = row.tint === CAUTION;
@@ -248,9 +272,11 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const caret = selected && !band ? seg(CARET[look.icons], join("1", colors.accent), colors.panel) : "";
   const lead = leadOf(look);
   const note = look.bare && caution ? "  prod" : "";
-  const full = plain(row.detail ?? "");
+  const action = selected ? actionFor(row, look, column, width) : null;
+  const full = action && row.run && row.detail === "Run" ? "" : plain(row.detail ?? "");
+  const taken = action ? Bun.stringWidth(action) + GAP : 0;
   const describe = (nameWidth: number) => {
-    const room = width - EDGE - lead - nameWidth - GAP - note.length;
+    const room = width - EDGE - lead - nameWidth - GAP - note.length - taken;
     return room >= Math.min(DETAIL_MIN, Bun.stringWidth(full)) ? clip(full, room, ascii) : "";
   };
   const wide = Bun.stringWidth(plain(row.label)) > column;
@@ -273,10 +299,14 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : colors.dim);
   const start = `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${look.bare ? "" : seg(mark, iconTone, back) + seg("  ", "", back)}`;
   const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected && !wide ? colors.text : colors.dim, back) : ""}`;
-  const tail = detail ? seg(note, colors.danger, back) : "";
-  const used = lead + nameWidth + (detail ? GAP + Bun.stringWidth(detail) + note.length : 0);
+  const described = lead + nameWidth + (detail ? GAP + Bun.stringWidth(detail) + note.length : 0);
+  const end = width - (look.style === "card" ? 1 : round ? EDGE : 2);
+  const segment = (caution ? colors.warn : colors.act) || back;
+  const ending = action ? seg(" ".repeat(end - Bun.stringWidth(action) - described), "", back) + seg(action, join("1", colors.text), segment) : "";
+  const tail = (detail ? seg(note, colors.danger, back) : "") + ending;
+  const used = action ? end : described;
   if (look.style === "card") return closed(text + tail, used, look, width, back);
-  return closed(text + tail, used + (round ? 1 : 0), look, width, back, `${round ? seg("\ue0b4", asForeground(band), colors.panel) : ""}${seg(" ", "", colors.panel)}`);
+  return closed(text + tail, used + (round ? 1 : 0), look, width, back, `${round ? seg("\ue0b4", asForeground(action ? segment : band), colors.panel) : ""}${seg(" ", "", colors.panel)}`);
 }
 
 function textLine(text: string, look: Look, width: number): string {
@@ -330,7 +360,7 @@ function offer(look: Look, update: Update | null | undefined): Hint[] {
 }
 
 function footerParts(look: Look, place: Place, caution: boolean, fits: (hints: number, mark: number) => boolean): { hints: Part; mark: Part } {
-  const groups = keyGroups(look, caution);
+  const groups = keyGroups(look, caution).filter(([, , action]) => !place.said || action !== "run");
   const pairs = (list: Hint[], word: (hint: Hint) => string) => hintText(look, list.map((hint): [string, string] => [hint[0], word(hint)]));
   const runs = groups.filter(([, , action]) => action === "run");
   const full = (list: Hint[]) => pairs(list, ([, word]) => word);
@@ -419,6 +449,7 @@ export function body(lines: Row[], selected: number, place: Place, look: Look): 
   const visible = lines.slice(0, count);
   const caution = visible[selected]?.tint === CAUTION;
   const column = Math.min(Math.floor(width * COLUMN_SHARE), Bun.stringWidth(place.longest ?? longestName(visible)));
+  place = { ...place, said: actionFor(visible[selected], look, column, width) !== null };
   const rows = visible.map((row, at) => (row.heading ? headingText(row, look, width) : rowText(row, at === selected, look, column, width, place.typed)));
   if (place.note) rows.push(textLine(place.note, look, width));
   if (look.style === "card") return [cardTop(look, place, width), ...rows, cardBottom(look, place, caution, width)];

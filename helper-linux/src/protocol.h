@@ -30,6 +30,7 @@ struct Item {
     QString tint;
     QString group;
     QSet<int> hits;
+    QString action = {};
 };
 
 struct Rows {

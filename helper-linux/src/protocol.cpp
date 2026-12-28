@@ -51,6 +51,7 @@ static QList<Item> itemsFrom(const QJsonArray &array)
             object.value(QLatin1String("tint")).toString(),
             object.value(QLatin1String("group")).toString(),
             hits,
+            object.value(QLatin1String("action")).toString(),
         });
     }
     return items;

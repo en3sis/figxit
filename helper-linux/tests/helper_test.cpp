@@ -185,6 +185,17 @@ private Q_SLOTS:
         QCOMPARE(list.fitting(rows, placement, 80, screen).items.size(), 9);
     }
 
+    void theListLeavesRoomForTheActionAtTheEndOfTheRow()
+    {
+        ListWindow list;
+        Rows rows;
+        rows.items = parseItems(R"([{"label":"deploy-production-now","detail":"Deploy everything to production"}])");
+        const int plain = list.sizeFor(rows, list.columnFor(rows)).width();
+        rows.items = parseItems(R"([{"label":"deploy-production-now","detail":"Deploy everything to production","action":"↵ insert"}])");
+        QCOMPARE(rows.items.first().action, QStringLiteral("↵ insert"));
+        QVERIFY(list.sizeFor(rows, list.columnFor(rows)).width() > plain + 30);
+    }
+
     void engineHearsWhichListWasShownAndWhichClosed()
     {
         Rig rig;

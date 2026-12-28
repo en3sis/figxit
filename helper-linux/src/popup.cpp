@@ -97,6 +97,46 @@ std::optional<DetailSpan> ListWindow::detailSpan(const Item &item, qreal column,
     return DetailSpan{start, std::min(full, room - start)};
 }
 
+QFont ListWindow::actionFont() const
+{
+    QFont font = m_detailFont;
+    font.setWeight(QFont::DemiBold);
+    return font;
+}
+
+qreal ListWindow::actionWidth(const Item &item) const
+{
+    return item.action.isEmpty() ? 0 : std::ceil(QFontMetricsF(actionFont()).horizontalAdvance(item.action)) + 2 * actionPadding;
+}
+
+qreal ListWindow::ending(const Item &item, qreal room) const
+{
+    const qreal width = actionWidth(item);
+    if (width == 0) return 0;
+    const qreal taken = width - 10 + m_metrics.detailGap;
+    return nameWidth(item.label) + taken <= room ? taken : 0;
+}
+
+void ListWindow::paintAction(QPainter &painter, const Item &item, const QRectF &row, const QPalette &palette) const
+{
+    const qreal width = actionWidth(item);
+    const QRectF end(row.right() - width, row.top(), width, row.height());
+    const QColor accent = palette.color(QPalette::Highlight);
+    const bool caution = item.tint == QLatin1String("D70015");
+    const QColor toward = caution ? tintColor(item.tint) : QColor(Qt::black);
+    const qreal share = caution ? 0.5 : 0.2;
+    const auto mixed = [share](int from, int to) { return int(std::lround(from + (to - from) * share)); };
+    painter.save();
+    painter.setClipRect(end);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(mixed(accent.red(), toward.red()), mixed(accent.green(), toward.green()), mixed(accent.blue(), toward.blue())));
+    painter.drawRoundedRect(row, m_metrics.rowRadius, m_metrics.rowRadius);
+    painter.restore();
+    painter.setFont(actionFont());
+    painter.setPen(palette.color(QPalette::HighlightedText));
+    painter.drawText(end, Qt::AlignCenter, item.action);
+}
+
 static QString counterText(const Rows &rows, int selected)
 {
     return selected < 0 ? QString::number(rows.total) : QStringLiteral("%1/%2").arg(rows.first + selected + 1).arg(rows.total);
@@ -113,7 +153,7 @@ QSize ListWindow::sizeFor(const Rows &rows, qreal column) const
     qreal row = 0;
     for (const Item &item : rows.items) {
         const auto span = detailSpan(item, column, nameRoom());
-        row = std::max({row, span ? span->start + span->width : 0, std::min(nameWidth(item.label), nameRoom())});
+        row = std::max(row, std::max(span ? span->start + span->width : 0, std::min(nameWidth(item.label), nameRoom())) + ending(item, nameRoom()));
     }
     const qreal counter = rows.total > rows.items.size() ? detail.horizontalAdvance(counterText(rows, rows.total - rows.first - 1)) + m_metrics.detailGap : 0;
     const qreal widest = std::max(row, detail.horizontalAdvance(rows.note) + counter);
@@ -376,9 +416,12 @@ void ListWindow::paint(QPainter &painter, const QSizeF &size, const QPalette &pa
 
         const QColor labelColor = palette.color(active ? QPalette::HighlightedText : QPalette::WindowText);
         const qreal labelX = row.left() + m.labelOffset;
-        const qreal right = row.right() - 10;
+        const qreal taken = active ? ending(item, row.right() - 10 - labelX) : 0;
+        if (taken > 0) paintAction(painter, item, row, palette);
+        const qreal right = row.right() - 10 - taken;
         const QColor highlight = active ? labelColor : highlightInk(palette);
-        const auto span = detailSpan(item, m_column, right - labelX, active);
+        const bool said = taken > 0 && item.detail == QLatin1String("Run");
+        const auto span = said ? std::nullopt : detailSpan(item, m_column, right - labelX, active);
         paintName(painter, item, QRectF(labelX, row.top(), span ? span->start - m.detailGap : right - labelX, row.height()), labelColor, highlight);
 
         if (!span) continue;

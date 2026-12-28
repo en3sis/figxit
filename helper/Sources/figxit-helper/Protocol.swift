@@ -49,6 +49,7 @@ struct Item: Decodable {
     let tint: String?
     let group: String?
     let hits: [Int]?
+    var action: String? = nil
 }
 
 struct Request: Decodable {

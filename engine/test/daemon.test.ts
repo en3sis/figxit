@@ -1153,14 +1153,16 @@ describe("daemon", () => {
   }, 20000);
 
   test("Enter inserts a red row and does not run the line", async () => {
-    expect((await show(type("make deploy-p", 13, prod)))?.items[0]?.tint).toBe("D70015");
+    const row = (await show(type("make deploy-p", 13, prod)))?.items[0];
+    expect([row?.tint, row?.action]).toEqual(["D70015", "↵ insert"]);
     expect(await accept(line("R", 1))).toBe(line("A", 8, "deploy-prod "));
   }, 20000);
 
   test("a red target typed in full keeps its red on the Run row, and Enter closes the list without running", async () => {
     const run = (await show(type("make deploy-prod", 16, prod)))?.items[0];
-    expect(run?.icon).toBe("sf:return");
+    expect(run?.icon).toBe("sf:paperplane.fill");
     expect(run?.tint).toBe("D70015");
+    expect(run?.action).toBe("↵ close");
     expect(await accept(line("R", 1))).toBe(line("A", 0, " "));
   }, 20000);
 
@@ -1177,7 +1179,7 @@ describe("daemon", () => {
   test("Enter refuses a row nobody chose, and the Run row", async () => {
     expect((await show(type("make ")))?.selected).toBe(-1);
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
-    expect((await show(type("git")))?.items[0]?.icon).toBe("sf:return");
+    expect((await show(type("git")))?.items[0]?.icon).toBe("brand:git");
     expect(await accept(line("R", 1))).toBe(line("A", -1, ""));
   }, 20000);
 

@@ -72,8 +72,18 @@ Keys are on the left, 3 spaces apart, in ink with muted actions. The count is on
 
 - With `nerd`, keys are line icons of one weight: `U+F0E79` up and down, `U+F0E73` left and right, `U+F0311` return, `U+F0312` tab. Esc is a word, because its icon is unreadable at this size. With `unicode` and `ascii` all keys are words, because not every default font has arrows.
 - It shows the first key of each action in the `keys-*` settings, and nothing for an action without a key. Up and Down aren't shown. Other keys for them are: `<key> next   <key> previous`. When Enter inserts, only Enter shows, since Tab does the same.
-- If the hints don't fit, only the keys stay. If those don't fit either, only the count does. A selected production row always keeps `enter insert`, even without the count, because Enter works differently there.
+- The Enter hint shows only when no row says it (see Action).
+- If the hints don't fit, only the keys stay. If those don't fit either, only the count does. If a selected production row is too narrow for its action, the footer always keeps `enter insert`, even without the count, because Enter works differently there.
 - The count is `n/N`, or `N` when nothing is selected. It counts only rows you can select.
+
+### Action
+
+The selected row ends in what Enter does: the key, then `run`, `insert`, `close` or `download`, in bold ink. No other row has it.
+
+- It is a flat part of the band in a stronger color: the band mixed 30% toward the accent, or 25% toward red on a production row. It shares the row's own round end and is never a badge inside the row. In the terminal theme it is a darker gray. Without a band it is only bold text.
+- `insert` is for production rows and `enter = insert`. A production target typed in full says `close`, because Enter only closes the list.
+- Its width is taken before the description is cut. If the name and 12 columns of description don't fit beside it, it goes and the footer has the Enter hint.
+- With `hints = off` it doesn't show.
 
 ### Updates in the footer
 
@@ -97,7 +107,7 @@ The engine picks the update once each time the list opens, and reads `updates.js
 
 ### When it opens
 
-Only when a row adds something to the line. If you typed `exec zsh` or `git status` in full and that is the only row, there is no list and no preview. When a command is complete but there are other rows, `Run` comes first, selected. `matching.md` has the rules for rows and their order.
+Only when a row adds something to the line. If you typed `exec zsh` or `git status` in full and that is the only row, there is no list and no preview. When a command is complete but there are other rows, its own row is selected and Enter runs the line. `matching.md` has the rules for rows and their order.
 
 ### Logo
 
@@ -148,7 +158,6 @@ Every icon is one cell wide, and each set has one weight.
 
 | Row | `nerd` | `unicode` (Symbols) | `ascii` |
 | --- | --- | --- | --- |
-| typed line | `U+F0311` return | `»` | `<` |
 | command or subcommand with no verb below | `U+F07B7` prompt sign | `$` | `$` |
 | script or make target with no verb below | `U+F0BC3` scroll | `¶` | `%` |
 | help | `U+F02D6` question mark | `?` | `?` |
@@ -208,7 +217,7 @@ The floating list has the same rows, icons and groups. The helper draws it (`hel
 - **Height:** the same `rows` setting. `auto` is up to half the terminal and at least 8 rows, titles included. A number is a fixed height, which can pass half the terminal but not the screen.
 - **Footer:** when there are more rows than fit, it shows the position, `2/40`, or the count when nothing is selected. A note goes there too.
 - **Icons:** a tool's own row has its logo on its own color, like `git`, `npm` and `docker`. Its commands, branches and values are on gray tiles, so a red one means production.
-- **Selected row:** the system accent, with white text, or black if the accent is light.
+- **Selected row:** the system accent, with white text, or black if the accent is light. It ends in the same action as inline, on the accent mixed 20% toward black, or 50% toward red on a production row.
 - **Colors:** from the desktop: macOS materials and accent, the KDE color scheme, the Omarchy theme, or GNOME's colors and accent.
 - **Background:** on macOS 26 and later, the standard system glass, so it follows the Liquid Glass slider in System Settings. With a tint or the clear style it wouldn't follow the whole slider, or would change color. Earlier versions use the system menu background.
 - **Motion:** it fades in over 80 ms. Moving and closing are immediate.

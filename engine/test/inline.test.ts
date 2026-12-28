@@ -127,10 +127,10 @@ describe("the inline list", () => {
     expect([screen.row, screen.col]).toEqual([0, 7]);
     expect(screen.text(0)).toBe("$ git c");
     expect(screen.text(1)).toBe("");
-    expect(screen.text(2)).toMatch(/^ › \*  checkout +Switch branches$/);
+    expect(screen.text(2)).toMatch(/^ › \*  checkout +Switch branches +enter run$/);
     expect(screen.text(5)).toMatch(/^   ×  clean +Remove untracked files$/);
     expect(screen.text(6)).toBe("");
-    expect(screen.text(7)).toMatch(/^   enter run   tab insert   esc close +1\/4$/);
+    expect(screen.text(7)).toMatch(/^   tab insert   esc close +1\/4$/);
     expect(screen.text(8)).toBe("");
   });
 
@@ -155,14 +155,15 @@ describe("the inline list", () => {
     expect(screen.cells[9]!.some((cell) => cell.back)).toBe(false);
   });
 
-  test("a production row is red and the footer says Enter inserts", () => {
+  test("a production row is red and ends in enter insert", () => {
     const rows = [...ROWS.slice(0, 2), { label: "prod-db", detail: "Production", tint: CAUTION }];
     const screen = drawn(rows, 2, {}, ["$ x "], [0, 4]);
     const cells = screen.cells[4]!;
     const name = cells.slice(6, 13);
     expect(name.map((cell) => cell.char).join("")).toBe("prod-db");
     expect(cells[3]!.red && name.every((cell) => cell.red)).toBe(true);
-    expect(screen.text(6)).toContain("enter insert");
+    expect(screen.text(4)).toMatch(/enter insert$/);
+    expect(screen.text(6)).not.toContain("enter");
     expect(screen.cells[2]!.some((cell) => cell.red)).toBe(false);
   });
 
@@ -229,14 +230,14 @@ describe("the inline list", () => {
   const footOf = (extra: Partial<Look>) => drawn(ROWS, 0, { cols: 80, ...extra }, ["$"], [0, 1]).text(7).trim().replace(/ {4,}/, " | ");
 
   test("the footer keys follow the icon set: Nerd key symbols in Nerd mode, words otherwise", () => {
-    expect(footOf({ icons: "nerd" })).toBe("\u{f0311} run   \u{f0312} insert   esc close | 1/4");
-    expect(footOf({ icons: "unicode" })).toBe("enter run   tab insert   esc close | 1/4");
-    expect(footOf({ icons: "ascii" })).toBe("enter run   tab insert   esc close | 1/4");
+    expect(footOf({ icons: "nerd" })).toBe("\u{f0312} insert   esc close | 1/4");
+    expect(footOf({ icons: "unicode" })).toBe("tab insert   esc close | 1/4");
+    expect(footOf({ icons: "ascii" })).toBe("tab insert   esc close | 1/4");
   });
 
   test("the footer names the keys you bound, and leaves out an action with no key", () => {
     const keys = { next: ["tab", "down"], previous: ["shift-tab", "up"], insert: [], run: ["enter"], close: ["escape"], update: ["ctrl-o"] } as Look["keys"];
-    expect(footOf({ keys })).toBe("tab next   shift-tab previous   enter run   esc close | 1/4");
+    expect(footOf({ keys })).toBe("tab next   shift-tab previous   esc close | 1/4");
   });
 
   test("with hints off there is no footer", () => {
@@ -290,7 +291,7 @@ describe("the inline list", () => {
 
   test("with Symbols icons the list uses only characters every default macOS and Linux monospace font has", () => {
     const everyFont = new Set([..."‹›«»•×·…◊─│┌┐└┘"]);
-    const kinds = ["sf:return", "sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:info.circle.fill", "sf:bookmark.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
+    const kinds = ["sf:terminal.fill", "brand:git", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:cloud.fill", "sf:cylinder.fill", "sf:flag.fill", "sf:tag.fill", "sf:book.fill", "sf:questionmark.circle.fill", "sf:plus.circle.fill", "sf:info.circle.fill", "sf:bookmark.fill", "sf:arrowshape.turn.up.right.fill", "sf:unknown"];
     const rows: Row[] = [...kinds.map((icon, at) => ({ label: `row${at}`, detail: "kind", icon })), { label: "~/a/very/long/path/that/does/not/fit/in/the/row/at/all/anymore/really", detail: "folder", icon: "sf:folder.fill" }];
     const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["enter"], close: ["escape"], update: ["ctrl-o"] } as Look["keys"];
     const drawn = (["plain", "card"] as const).flatMap((style) => [false, true].flatMap((moved) =>
@@ -303,10 +304,10 @@ describe("the inline list", () => {
   });
 
   test("each verb and kind has one glyph per icon set, one cell wide, and a prompt sign for any other command", () => {
-    const icons = ["sf:return", "sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:greaterthan.square.fill", "sf:bookmark.fill", "sf:checkmark", "sf:display", "sf:terminal.fill", "brand:git"];
-    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe("»>+××#~v^*/•◊«*$o+@$$");
-    expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe("<>+xx#~v^*/-oh*$o+@$$");
-    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0311 f0f1b f0096 f0425 f0a7a f01a7 f140c f0120 f14df f08bb f024b f0214 f04ce f02da f062c f018d f0718 f012c f0379 f07b7 f07b7");
+    const icons = ["sf:play.fill", "sf:checkmark.circle.fill", "sf:stop.fill", "sf:trash.fill", "sf:hammer.fill", "sf:checklist", "sf:arrow.down.circle.fill", "sf:paperplane.fill", "sf:gearshape.2.fill", "sf:folder.fill", "sf:doc.fill", "sf:scope", "sf:clock.arrow.circlepath", "sf:arrow.triangle.branch", "sf:greaterthan.square.fill", "sf:bookmark.fill", "sf:checkmark", "sf:display", "sf:terminal.fill", "brand:git"];
+    expect(icons.map((icon) => glyph(icon, "unicode")).join("")).toBe(">+××#~v^*/•◊«*$o+@$$");
+    expect(icons.map((icon) => glyph(icon, "ascii")).join("")).toBe(">+xx#~v^*/-oh*$o+@$$");
+    expect(icons.map((icon) => glyph(icon, "nerd").codePointAt(0)!.toString(16)).join(" ")).toBe("f0f1b f0096 f0425 f0a7a f01a7 f140c f0120 f14df f08bb f024b f0214 f04ce f02da f062c f018d f0718 f012c f0379 f07b7 f07b7");
     for (const set of ["unicode", "nerd", "ascii"] as const) for (const icon of icons) expect(Bun.stringWidth(glyph(icon, set))).toBe(1);
   });
 });
@@ -571,21 +572,21 @@ describe("the design", () => {
     expect(text[1]).toMatch(/^   DEVELOP ─+   $/);
     expect(Bun.stringWidth(text[1]!)).toBe(80);
     expect(text[2]!.trimEnd()).toBe("   >  dev       Start the dev server");
-    expect(text[3]!.trimEnd()).toBe("   +  test      Run the tests");
+    expect(text[3]!.trimEnd()).toMatch(/^   \+  test      Run the tests {39}enter run$/);
     expect(text[5]).toMatch(/^   DEPLOY ─+   $/);
     expect(text[6]!.trimEnd()).toBe("   ^  release   Publish a release");
-    expect(text.at(-2)).toMatch(/^   enter run   tab insert   esc close +2\/5   $/);
+    expect(text.at(-2)).toMatch(/^   tab insert   esc close +2\/5   $/);
     expect(text.at(-1)!.trim()).toBe("");
   });
 
   test("with no icons, names start where the icons were, in both designs, and a production row says prod", () => {
     const lines = listOf(GROUPED, 1, { palette: LIGHT, cols: 80, bare: true });
     const text = lines.map((line) => strip(line).trimEnd());
-    expect(text.slice(1, 7)).toEqual(["   DEVELOP " + "─".repeat(66), "   dev       Start the dev server", "   test      Run the tests", "   lint      Check the code", "   DEPLOY " + "─".repeat(67), "   release   Publish a release  prod"]);
+    expect(text.slice(1, 7)).toEqual(["   DEVELOP " + "─".repeat(66), "   dev       Start the dev server", `   test      Run the tests${" ".repeat(42)}enter run`, "   lint      Check the code", "   DEPLOY " + "─".repeat(67), "   release   Publish a release  prod"]);
     expect(lines[3]).toContain(`\x1b[${LIGHT.band}m`);
     expect(lines[6]).toContain(`\x1b[${LIGHT.danger}m  prod`);
     const card = listOf(GROUPED, 1, { palette: LIGHT, cols: 80, bare: true, style: "card" }).map(strip);
-    expect(card[3]).toMatch(/^│  test      Run the tests +│$/);
+    expect(card[3]).toMatch(/^│  test      Run the tests +enter run │$/);
     expect(card[6]).toMatch(/^│  release   Publish a release  prod +│$/);
     for (const line of card) expect(Bun.stringWidth(line)).toBe(80);
   });
@@ -599,11 +600,11 @@ describe("the design", () => {
     const text = draw({}).map(strip);
     expect(text[0]).toMatch(/^┌─ make ─+ 2\/5 ─┐$/);
     expect(text[1]).toMatch(/^│  DEVELOP ─+  │$/);
-    expect(text[3]).toMatch(/^│  \+  test      Run the tests +│$/);
-    expect(text.at(-1)).toMatch(/^└─+ enter run   tab insert   esc close ─┘$/);
+    expect(text[3]).toMatch(/^│  \+  test      Run the tests +enter run │$/);
+    expect(text.at(-1)).toMatch(/^└─+ tab insert   esc close ─┘$/);
     for (const line of text) expect(Bun.stringWidth(line)).toBe(60);
     expect(draw({ icons: "nerd" }).map(strip)[0]).toMatch(/^╭─ make ─+ 2\/5 ─╮$/);
-    expect(draw({ icons: "ascii" }).map(strip).at(-1)).toMatch(/^\+-+ enter run   tab insert   esc close -\+$/);
+    expect(draw({ icons: "ascii" }).map(strip).at(-1)).toMatch(/^\+-+ tab insert   esc close -\+$/);
     expect(draw({ hints: false }).map(strip).at(-1)).toMatch(/^└─+┘$/);
     expect(draw({})[3]).toContain(`\x1b[${LIGHT.band}m`);
   });
@@ -661,10 +662,35 @@ describe("the design", () => {
     const ends = `\x1b[${LIGHT.band.replace("48;", "38;")}m`;
     const nerd = listOf(GROUPED, 1, { palette: LIGHT, cols: 80, icons: "nerd" })[3]!;
     expect(nerd).toContain(`${ends}\ue0b6`);
-    expect(nerd).toContain(`${ends}\ue0b4`);
+    expect(nerd).toContain(`\x1b[${LIGHT.act.replace("48;", "38;")}m\ue0b4`);
     expect(Bun.stringWidth(strip(nerd))).toBe(80);
     expect(listOf(GROUPED, 1, { palette: LIGHT, cols: 80 })[3]).not.toMatch(/[\ue0b6\ue0b4]/);
     expect(listOf(GROUPED, 1, { palette: LIGHT, cols: 80, icons: "nerd", style: "card" }).join("")).not.toMatch(/[\ue0b6\ue0b4]/);
+  });
+
+  test("the selected row ends in what Enter does, in a stronger color, and no other row has it", () => {
+    const rows: Row[] = [{ label: "dev", detail: "Start", run: true }, { label: "docs", detail: "Write" }, { label: "ship", detail: "Deploy", tint: CAUTION }, { label: "ship-all", detail: "Deploy", tint: CAUTION, run: true }];
+    const row = (at: number, extra: Partial<Look> = {}) => listOf(rows, at, { palette: LIGHT, cols: 60, rows: 10, ...extra }).slice(1, 5);
+    expect(row(0)[0]).toContain(`\x1b[${LIGHT.act}m\x1b[1m enter run `);
+    expect(row(2)[2]).toContain(`\x1b[${LIGHT.warn}m\x1b[1m enter insert `);
+    expect(row(3)[3]).toContain(" enter close ");
+    expect(row(0, { enter: "insert" })[0]).toContain(" enter run ");
+    expect(row(1, { enter: "insert" })[1]).toContain(" enter insert ");
+    const keys = { next: ["down"], previous: ["up"], insert: ["tab"], run: ["ctrl-y"], close: ["escape"], update: ["ctrl-o"] } as Look["keys"];
+    expect(row(0, { keys })[0]).toContain(" ctrl-y run ");
+    expect(row(1).filter((line) => line.includes("enter"))).toHaveLength(1);
+    expect(row(-1).join("")).not.toContain("enter");
+    expect(row(0, { hints: false }).join("")).not.toContain("enter");
+  });
+
+  test("a row too narrow for the action leaves it in the footer, and its description is cut before the action", () => {
+    const rows: Row[] = [{ label: "test", detail: "Run every test in the repository and report the ones that fail" }];
+    const wide = listOf(rows, 0, { palette: LIGHT, cols: 60 }).map(strip);
+    expect(wide[1]).toMatch(/…   +enter run  +$/);
+    const narrow = listOf(rows, 0, { palette: LIGHT, cols: 34 }).map(strip);
+    expect(narrow[1]).not.toContain("enter");
+    expect(narrow.at(-2)).toContain("enter");
+    for (const line of [...wide, ...narrow.slice(0, 3)]) expect([60, 34]).toContain(Bun.stringWidth(line));
   });
 
   test("typed letters are accent and bold, on the band too", () => {
@@ -771,19 +797,19 @@ describe("the same at every width", () => {
     const LIGHT = brand("true", "light", true);
     for (const cols of [50, 80]) {
       const foot = listOf(items, 0, { palette: LIGHT, cols, rows: 10 }).at(-2)!;
-      expect(foot).toContain(`\x1b[0m\x1b[${LIGHT.panel}menter`);
-      expect(foot).toContain(`\x1b[${LIGHT.dim}m run`);
+      expect(foot).toContain(`\x1b[0m\x1b[${LIGHT.panel}mtab`);
+      expect(foot).toContain(`\x1b[${LIGHT.dim}m insert`);
       expect(foot).toContain(`\x1b[${LIGHT.dim}m1/${items.length}`);
       expect(foot).not.toMatch(/\x1b\[1[;m]/);
     }
   });
 
-  test("the short footer names enter insert on a production row", () => {
+  test("the short footer names enter insert on a production row too narrow to say it", () => {
     const rows = [{ label: "release", detail: "Publish", tint: CAUTION }, { label: "stage", detail: "Stage" }];
     const foot = (selected: number) => strip(listOf(rows, selected, { palette: brand("true"), cols: 40, rows: 10 }).at(-1)!).trim().replace(/ {4,}/, " | ");
     expect(foot(0)).toBe("enter insert   esc close | 1/2");
-    expect(foot(1)).toBe("enter   tab   esc | 2/2");
-    expect(strip(listOf(rows, 0, { cols: 80 }).at(-1)!).match(/insert/g)).toHaveLength(1);
+    expect(foot(1)).toBe("tab insert   esc close | 2/2");
+    expect(strip(listOf(rows, 0, { cols: 80 }).at(-1)!)).not.toContain("insert");
   });
 
   test("the count counts rows only: the last of five reads 5/5", () => {
@@ -835,7 +861,7 @@ describe("cell by cell at 90 columns", () => {
       const text = strip(line);
       const band = text.includes("release");
       cells.forEach((back, at) => {
-        expect([at, back]).toEqual([at, band && at >= 1 && at < 88 ? LIGHT.band : LIGHT.panel]);
+        expect([at, back]).toEqual([at, !band || at < 1 || at >= 88 ? LIGHT.panel : at >= 74 ? LIGHT.warn : LIGHT.band]);
       });
     }
   });

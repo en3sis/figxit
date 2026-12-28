@@ -51,7 +51,7 @@ After `omarchy-`, the list has the installed `omarchy-*` programs and those from
 
 ## When the command is complete
 
-If the word is a command that runs in this shell and Figxit knows it, the first row is `Run`, already selected, when other rows follow. Enter runs the line as typed.
+If the word is a command that runs in this shell and Figxit knows it, the first row is `Run`, already selected, when other rows follow. Enter runs the line as typed. The `Run` row has the command's own name, icon and description. It says `Run` where the description would be if it has none and the row doesn't end in `run`.
 
 - With subcommands, they follow: `cargo` shows `Run`, `add`, `build`, `new`. Options, files and folders wait for the space.
 - Without subcommands, other commands with the same start follow: `ls` shows `Run`, `lsof`.
@@ -61,7 +61,7 @@ If the word is a command that runs in this shell and Figxit knows it, the first 
 
 A complete file or folder name also gets `Run` when longer names start the same way: `view docs` shows `Run`, `docs-old/`, `docs/`.
 
-A complete target or script in a group (a Makefile `##@` section or a spec category) also keeps its own row there: `make site` shows `Run`, then SITE with `site` and `site-build`. Without a group, it has no row of its own.
+A complete name shows once. A target, script or subcommand in a group (a Makefile `##@` section or a spec category) stays in its group, first and selected: `make site` shows SITE with `site` and `site-build`. It also shows when it is alone, as for `make dev`. If other rows have no group, it has none either, so it stays first.
 
 ## Which row is selected
 
@@ -81,4 +81,4 @@ After the space, a command with a spec still lists its subcommands and options, 
 
 - You typed nothing.
 - Nothing matches.
-- The only match is what you already typed: `sed`, `git status`. A production target is the exception: its red `Run` shows alone, so Enter doesn't run it by accident.
+- The only match is what you already typed: `sed`, `git status`. There are two exceptions. A production target shows its red `Run` alone, so Enter doesn't run it by accident. A name from a group shows alone.
