@@ -238,6 +238,10 @@ function replyHex(reply: string): string {
   return `#${found.slice(1, 4).map((part) => Math.round((parseInt(part, 16) / (16 ** part.length - 1)) * 255).toString(16).padStart(2, "0")).join("")}`;
 }
 
+export function typedColor(ink: string, depth: Depth, text: string): string {
+  return depth === "basic" ? "" : paint(inkColors(ink)[1], 38, depth) || text;
+}
+
 function inkColors(ink: string): [string, string] {
   const [back = "", fore = ""] = ink.split(" ").map(replyHex);
   return [back, fore];

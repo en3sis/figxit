@@ -242,7 +242,7 @@ Group titles and production rows always show, whatever the theme, panel or numbe
 
 ## Preview after the cursor
 
-In zsh, the rest of the selected name shows muted after the cursor while the list is open. If you type `make re` and `release` is selected, you see `make re▊lease`. The cursor stays where you type.
+In zsh, the rest of the selected name shows muted after the cursor while the list is open, inline and IDE-style. If you type `make re` and `release` is selected, you see `make re▊lease`. The cursor stays where you type.
 
 - It shows only when the name starts with what you typed, and never for download rows.
 - It uses the theme's muted color (`fg=#67696c` in en3sis light, the nearest with 256 colors). Where muted is dim (2), it uses `fg=8`, because zsh can't dim.
@@ -250,6 +250,7 @@ In zsh, the rest of the selected name shows muted after the cursor while the lis
 - If you type its next letter, the rest stays without waiting for the engine. Any other edit clears it.
 - It is cut at the end of the line and never wraps.
 - `preview = off` turns it off. Setup doesn't ask about it.
+- While a selected row completes the word, what you typed of it is in the normal text color, also with `preview = off`. A syntax highlighter would show it as an error, such as `st` in `make st`, though Enter runs `make stats`. It uses the text color the terminal reports, else the theme's; if neither is known, nothing changes. The highlighter's color comes back when no row is selected or the list closes.
 - fish has its own suggestion, and bash has none.
 
 ## Drawing

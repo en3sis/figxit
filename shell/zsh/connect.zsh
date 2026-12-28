@@ -100,7 +100,11 @@ _figxit_apply() {
   fi
   if [[ $f[1] == P ]]; then
     _figxit_inline=1
-    _figxit_paint "$f[2]$_figxit_sep$f[3]" $f[4] "$f[5]" "$f[6]"
+    _figxit_paint "$f[2]$_figxit_sep$f[3]" "$f[4]" "$f[5]" "$f[6]" "$f[7]" "$f[8]"
+    return
+  fi
+  if [[ $f[1] == W ]]; then
+    _figxit_paint "$f[2]$_figxit_sep$f[3]" "" "$f[4]" "$f[5]" "$f[6]" "$f[7]"
     return
   fi
   [[ $1 == S${_figxit_sep}0 ]] && _figxit_erase restore
@@ -131,7 +135,7 @@ _figxit_recv() {
   (( _figxit_stalled )) && zle _figxit_redraw "${last[@]}"
   if [[ $line == Q$_figxit_sep* ]]; then
     zle _figxit_ask "${last[@]}" -- ${line#*$_figxit_sep}
-  elif [[ $line == P$_figxit_sep* || $line == S${_figxit_sep}0* ]]; then
+  elif [[ $line == [PW]$_figxit_sep* || $line == S${_figxit_sep}0* ]]; then
     zle _figxit_draw "${last[@]}" -- $line
   else
     _figxit_apply $line
@@ -140,42 +144,63 @@ _figxit_recv() {
 
 _figxit_paint() {
   _figxit_deferred=()
-  [[ $1 == "$CURSOR$_figxit_sep$BUFFER" && -n $2 && $BUFFER != *$'\n'* ]] && _figxit_editing && (( CURSOR == $#BUFFER && ! _figxit_held && ! _figxit_stale )) || return 0
+  [[ $1 == "$CURSOR$_figxit_sep$BUFFER" && $BUFFER != *$'\n'* ]] && _figxit_editing && (( CURSOR == $#BUFFER && ! _figxit_held && ! _figxit_stale )) || return 0
   if (( PENDING )); then
     _figxit_deferred=("$@")
     return 0
   fi
+  if [[ -z $2 ]]; then
+    _figxit_preview "$3" "$4" "$5" "$6"
+    return 0
+  fi
   print -rn -- $'\e[?2026h' >/dev/tty
-  _figxit_preview "$3" "$4"
+  _figxit_preview "$3" "$4" "$5" "$6"
   print -rn -- $2 >/dev/tty
   _figxit_drawn=1 _figxit_drawn_width=${(m)#BUFFER} _figxit_shown=1
   (( _figxit_visible )) || { _figxit_visible=1; _figxit_lone 1 }
 }
 
 _figxit_draw() {
-  local before=$_figxit_post
+  local before=$_figxit_post$_figxit_word
   _figxit_apply $1
-  [[ -n $before && -z $_figxit_post ]] && zle -R
+  [[ $1 == S* && $before != "$_figxit_post$_figxit_word" ]] && zle -R
   _figxit_shade
   return 0
 }
 
 _figxit_preview() {
   [[ -n $WIDGET ]] || return 0
-  local text=$1 room=$(( COLUMNS - (_figxit_prompt_width + ${(m)#BUFFER}) % COLUMNS - 1 ))
+  local before="$POSTDISPLAY$_figxit_sep$region_highlight" text=$1 room=$(( COLUMNS - (_figxit_prompt_width + ${(m)#BUFFER}) % COLUMNS - 1 ))
   while (( $#text && ${(m)#text} > room )); do text=${text[1,-2]}; done
-  [[ $text == "$_figxit_post" && $POSTDISPLAY == "$_figxit_post" ]] && _figxit_post_line=$BUFFER && return 0
   if [[ -z $text ]]; then
-    [[ -n $_figxit_post ]] && _figxit_unpreview && zle -R
-    return 0
+    _figxit_unpreview
+  elif [[ $text != "$_figxit_post" || $POSTDISPLAY != "$_figxit_post" ]]; then
+    [[ -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] || _figxit_saved=$POSTDISPLAY
+    _figxit_unlight
+    POSTDISPLAY=$text _figxit_post=$text
+    _figxit_hl=${2:-fg=8}
+    is-at-least 5.9 && _figxit_hl+=" memo=figxit"
+    region_highlight+=("$#BUFFER $(( $#BUFFER + $#text )) $_figxit_hl")
   fi
-  [[ -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] || _figxit_saved=$POSTDISPLAY
-  _figxit_unlight
-  POSTDISPLAY=$text _figxit_post=$text _figxit_post_line=$BUFFER
-  _figxit_hl=${2:-fg=8}
-  is-at-least 5.9 && _figxit_hl+=" memo=figxit"
-  region_highlight+=("$#BUFFER $(( $#BUFFER + $#text )) $_figxit_hl")
-  zle -R
+  _figxit_unword
+  _figxit_post_line=$BUFFER _figxit_word=$3
+  if (( _figxit_word )); then
+    _figxit_word_hl=$4
+    is-at-least 5.9 && _figxit_word_hl+=" memo=figxit"
+    _figxit_reword
+  fi
+  [[ $before == "$POSTDISPLAY$_figxit_sep$region_highlight" ]] || zle -R
+}
+
+_figxit_unword() {
+  (( _figxit_word )) || return 0
+  region_highlight=("${(@)region_highlight:#* $_figxit_word_hl}")
+}
+
+_figxit_reword() {
+  _figxit_unword
+  (( _figxit_word )) && [[ $BUFFER == "$_figxit_post_line" ]] || return 0
+  region_highlight+=("$(( $#BUFFER - _figxit_word )) $#BUFFER $_figxit_word_hl")
 }
 
 _figxit_unlight() {
@@ -190,6 +215,7 @@ _figxit_unlight() {
 }
 
 _figxit_relight() {
+  _figxit_reword
   [[ -n $_figxit_hl && -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] || return 0
   local h
   for h in $region_highlight; do
@@ -199,24 +225,27 @@ _figxit_relight() {
 }
 
 _figxit_follow() {
-  [[ -n $WIDGET && -n $_figxit_post && "$CURSOR$_figxit_sep$BUFFER" != "$#_figxit_post_line$_figxit_sep$_figxit_post_line" ]] || return 0
+  [[ -n $WIDGET && -n $_figxit_post$_figxit_post_line && "$CURSOR$_figxit_sep$BUFFER" != "$#_figxit_post_line$_figxit_sep$_figxit_post_line" ]] || return 0
   local typed=${BUFFER#"$_figxit_post_line"}
-  if (( CURSOR == $#BUFFER )) && [[ $BUFFER == "$_figxit_post_line"?* && $_figxit_post == "$typed"?* && $POSTDISPLAY == "$_figxit_post" ]]; then
+  if (( CURSOR == $#BUFFER )) && [[ $BUFFER == "$_figxit_post_line"?* && -n $_figxit_post && $_figxit_post == "$typed"?* && $POSTDISPLAY == "$_figxit_post" ]]; then
     local hl=$_figxit_hl
     _figxit_unlight
     _figxit_post=${_figxit_post:$#typed} _figxit_post_line=$BUFFER _figxit_hl=$hl
     POSTDISPLAY=$_figxit_post
     region_highlight+=("$#BUFFER $(( $#BUFFER + $#_figxit_post )) $_figxit_hl")
+    (( _figxit_word )) && (( _figxit_word += $#typed ))
+    _figxit_reword
   else
     _figxit_unpreview
   fi
 }
 
 _figxit_unpreview() {
-  [[ -n $WIDGET && -n $_figxit_post ]] || return 0
-  [[ $POSTDISPLAY == "$_figxit_post" ]] && POSTDISPLAY=${${1:+$_figxit_saved}:-}
+  [[ -n $WIDGET && -n $_figxit_post$_figxit_post_line ]] || return 0
+  [[ -n $_figxit_post && $POSTDISPLAY == "$_figxit_post" ]] && POSTDISPLAY=${${1:+$_figxit_saved}:-}
   _figxit_unlight
-  _figxit_post= _figxit_saved= _figxit_post_line=
+  _figxit_unword
+  _figxit_post= _figxit_saved= _figxit_post_line= _figxit_word=0
 }
 
 _figxit_erase() {

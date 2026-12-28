@@ -8400,21 +8400,21 @@ describe("zsh preview after the cursor", () => {
   const dump = join(dir, "dump");
   const memo = Bun.spawnSync(["zsh", "-fc", "autoload is-at-least; is-at-least 5.9 && print -n ' memo=figxit'"]).stdout.toString();
   mkdirSync(zdot, { recursive: true });
-  writeFileSync(
-    join(zdot, ".zshrc"),
-    [
-      "PS1='> '",
-      `source ${root}/shell/zsh/figxit.zsh`,
-      `_dump() { print -r -- "POST [$POSTDISPLAY] HL [$region_highlight]" >>${dump} }`,
-      "_auto() { POSTDISPLAY=' auto' }",
-      "_wipe() { region_highlight=() }",
-      "zle -N _dump; zle -N _auto; zle -N _wipe",
-      "bindkey '^G' _dump; bindkey '^B' _auto; bindkey '^O' _wipe",
-      "",
-    ].join("\n"),
-  );
+  const rc = [
+    "PS1='> '",
+    `source ${root}/shell/zsh/figxit.zsh`,
+    `_dump() { print -r -- "POST [$POSTDISPLAY] HL [$region_highlight]" >>${dump} }`,
+    "_auto() { POSTDISPLAY=' auto' }",
+    "_wipe() { region_highlight=() }",
+    "zle -N _dump; zle -N _auto; zle -N _wipe",
+    "bindkey '^G' _dump; bindkey '^B' _auto; bindkey '^O' _wipe",
+    "",
+  ].join("\n");
 
-  async function previewShell() {
+  const RED = "_red() { region_highlight=(); (( $#BUFFER > 5 )) && region_highlight=(\"5 $#BUFFER fg=red\") }\n_insert() { zle .self-insert; _red }\nzle -N self-insert _insert\n";
+
+  async function previewShell(ui = "inline", extra = "") {
+    writeFileSync(join(zdot, ".zshrc"), `${rc}${extra}`);
     let client: Socket | undefined;
     const state = { received: "", out: "" };
     const sock = join(dir, "e.sock");
@@ -8432,7 +8432,7 @@ describe("zsh preview after the cursor", () => {
     });
     const proc = Bun.spawn(["zsh", "-d", "-i"], {
       cwd: dir,
-      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_UI: "inline", FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
+      env: { PATH: "/usr/bin:/bin", HOME: dir, ZDOTDIR: zdot, FIGXIT_UI: ui, FIGXIT_BASE_URL: "http://127.0.0.1:9", FIGXIT_EARLIER_APP: "/nonexistent", FIGXIT_SOCK: sock, TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" },
       terminal: {
         cols: 80,
         rows: 24,
@@ -8488,6 +8488,35 @@ describe("zsh preview after the cursor", () => {
       shell.client().write(`S${SEP}0\n`);
       await Bun.sleep(200);
       expect(await shell.dumped()).toBe("POST [ auto] HL []");
+    } finally {
+      shell.close();
+    }
+  });
+
+  const marks = (line: string, preview: string, word: number) => `W${SEP}${[...line].length}${SEP}${line}${SEP}${preview}${SEP}fg=#6c707a${SEP}${word}${SEP}fg=#112233\n`;
+
+  test("in IDE-style the rest of the name shows too, and a highlighter's red on the typed word comes back on close", async () => {
+    const shell = await previewShell("ide", RED);
+    const ghost = `fg=#6c707a${memo}`;
+    const typed = `fg=#112233${memo}`;
+    const settled = async (send: string) => {
+      shell.client().write(send);
+      await Bun.sleep(200);
+      return shell.dumped();
+    };
+    try {
+      await shell.type("make st", "make st");
+      expect(await shell.dumped()).toBe("POST [] HL [5 7 fg=red]");
+      const from = shell.state.out.length;
+      expect(await settled(`S${SEP}1\n${marks("make st", "ats", 2)}`)).toBe(`POST [ats] HL [5 7 fg=red 7 10 ${ghost} 5 7 ${typed}]`);
+      expect(shell.state.out.slice(from)).toContain(`${ESC}[38;2;17;34;51mt`);
+      expect(shell.state.out.slice(from)).not.toContain(`${ESC}[J`);
+      expect(await settled(marks("make st", "op", 2))).toBe(`POST [op] HL [5 7 fg=red 7 9 ${ghost} 5 7 ${typed}]`);
+      await shell.type("o", "make sto");
+      expect(await shell.dumped()).toBe(`POST [p] HL [5 8 fg=red 8 9 ${ghost} 5 8 ${typed}]`);
+      expect(await settled(marks("make st", "ats", 2))).toContain("POST [p]");
+      expect(await settled(marks("make sto", "", 3))).toBe(`POST [] HL [5 8 fg=red 5 8 ${typed}]`);
+      expect(await settled(`S${SEP}0\n`)).toBe("POST [] HL [5 8 fg=red]");
     } finally {
       shell.close();
     }

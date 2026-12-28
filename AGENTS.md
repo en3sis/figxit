@@ -49,7 +49,8 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
     - `T` quit.
   - Engine to shell:
     - `S` list shown or hidden;
-    - `P` inline frame, then the preview text and its zsh highlight style when there is one;
+    - `P` inline frame, then the preview text, its zsh highlight style, the length of the word being completed and its style, when a selected row completes it;
+    - `W` the same without a frame, for zsh in IDE-style;
     - `M` notice printed at the next prompt;
     - `Q` cursor question;
     - `A` accept reply.
@@ -153,7 +154,7 @@ The config is the file `~/.config/figxit/config`, in `key = value` lines. A syst
 | `theme` | `auto`, `omarchy`, `en3sis`, `terminal` | Inline colors. `auto` uses the Omarchy theme if present, else en3sis. `FIGXIT_THEME` overrides it |
 | `updates` | `notify`, `auto`, `off` | `notify` prints a notice at the prompt. `auto` also installs in the background, through the same path as `figxit update` |
 | `panel` | `none`, `tint` | Tinted background behind the inline list |
-| `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the inline list is open |
+| `preview` | `on`, `off` | In zsh, the rest of the selected name shows muted after the cursor while the list is open, in both styles |
 | `history` | `on`, `off` | Record the commands you run. `off` keeps what is stored and still ranks from it |
 | `history-ignore` | patterns, comma separated | Lines never stored. `*` matches anything; without `*` a pattern matches any line containing it, and one in double quotes only that line |
 | `files-first` | command names, comma separated | These commands list files before folders, whatever their spec says (`docs/design/matching.md`) |

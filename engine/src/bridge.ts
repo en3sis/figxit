@@ -279,7 +279,7 @@ export class Bridge {
 
   fromEngine(line: string) {
     if (line.startsWith(`P${SEP}`)) return this.paint(line);
-    if (line === `S${SEP}1` && this.inline) return;
+    if (line.startsWith(`W${SEP}`) || (line === `S${SEP}1` && this.inline)) return;
     if (line === `S${SEP}0`) this.erase();
     if (line === `S${SEP}0${SEP}1`) {
       this.shownSent = false;

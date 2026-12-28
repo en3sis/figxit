@@ -9,13 +9,14 @@ import { updateExtras } from "./extras";
 import { refreshSpecs } from "./registry/store";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, keys, settings, uiName } from "./config";
-import { body, capacity, desktopAction, draw, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
+import { body, capacity, completed, desktopAction, draw, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
 import { ignored, lockFile } from "./libc";
 import { ENGINE_ERROR, ENGINE_SOCK, HISTORY_DB, LAST_ENGINE_ERROR, replaced, SHELL_ALIASES } from "./paths";
 import { announce, noteCrash } from "./notices";
 import { shellEnv, type ShellEnv } from "./generators";
 import { parseEnv, parseHello, SEP, type HerdrTarget, type TmuxTarget } from "./protocol";
-import { chooseUi, hintsFrom, look, type Hints } from "./ui";
+import { typedColor } from "./palette";
+import { chooseUi, depth, hintsFrom, look, type Hints } from "./ui";
 import { updateMark } from "./update-mark";
 import { check, install, readState, startAutoUpdate, stateFile, type UpdateState } from "./update";
 import { reachable, writer, type Writer } from "./socket";
@@ -265,9 +266,26 @@ function askClient(s: Session) {
   if (s.tmux && !s.client) void tmuxQuery(s.tmux, TMUX_CLIENT).then((found) => (s.client = found?.trim() ?? ""));
 }
 
-function drawInline(s: Session) {
+function lookOf(s: Session) {
   const [cols, lines] = sizeOf(s);
   const shape = look(cols, lines, s.hints?.term ?? "", s.hints?.colorterm ?? "", s.hints?.colorfgbg ?? "", s.hints?.shade ?? "", [s.term, s.client], s.hints?.ssh ?? false, undefined, s.hints?.ls ?? "");
+  return { ...shape, depth: depth(s.hints?.term ?? "", s.hints?.colorterm ?? "") };
+}
+
+function lineMarks(s: Session, { palette, depth }: ReturnType<typeof lookOf>): string {
+  const item = chosen(s, s.items[s.selected]) ? s.items[s.selected] : undefined;
+  const after = settings().preview.value === "off" ? "" : preview(item, s.typed);
+  const color = typedColor(s.hints?.shade ?? "", depth, palette.text);
+  const word = color ? completed(item, s.typed) : 0;
+  return after || word ? `${SEP}${after}${SEP}${previewStyle(palette.dim)}${SEP}${word}${SEP}${previewStyle(color)}` : "";
+}
+
+function markLine(s: Session) {
+  if (!s.inline && s.hints?.inline && s.visible && s.fresh) s.socket.write(`W${SEP}${s.edit}${lineMarks(s, lookOf(s))}\n`);
+}
+
+function drawInline(s: Session) {
+  const shape = lookOf(s);
   s.rows = Math.max(1, capacity(shape));
   const view = windowed(s.items, s.selected, s.scroll, s.rows);
   s.scroll = view.top;
@@ -277,8 +295,7 @@ function drawInline(s: Session) {
   const rows = body(view.lines, selected, place, shape);
   if (rows.length === 0) return hide(s);
   const text = draw(rows);
-  const after = selected >= 0 && settings().preview.value !== "off" ? preview(s.items[s.selected], s.typed) : "";
-  const line = `P${SEP}${s.edit}${SEP}${text}${after ? `${SEP}${after}${SEP}${previewStyle(shape.palette.dim)}` : ""}\n`;
+  const line = `P${SEP}${s.edit}${SEP}${text}${lineMarks(s, shape)}\n`;
   const sent = `${s.seq}${SEP}${line}`;
   if (!s.visible || sent !== s.drawn) s.socket.write(line);
   s.drawn = sent;
@@ -395,6 +412,7 @@ helper.onShown = (id, dropped, rows) => {
   s.rows = rows ?? s.rows;
   if (chosen(s, s.items[s.selected]) && (s.selected < s.scroll || s.selected >= s.scroll + s.rows)) render(s, true);
   else if (dropped > 0) helper.send({ cmd: "select", selected: s.selected - s.scroll });
+  markLine(s);
 };
 helper.onHidden = dismiss;
 helper.onClose = () => {
@@ -429,6 +447,7 @@ function navigate(s: Session, direction: string) {
   if (s.inline) render(s, true);
   else if (s.anchor && s.scroll === scroll) helper.send({ cmd: "select", selected: s.selected - s.scroll });
   else render(s, true);
+  markLine(s);
 }
 
 function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = false) {

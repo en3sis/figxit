@@ -1807,6 +1807,64 @@ describe.skipIf(process.platform !== "darwin")("a daemon for someone who used th
   }, 30000);
 });
 
+describe("the rest of the selected name in an IDE-style zsh", () => {
+  async function withMarks(check: (session: { type: (text: string) => Promise<string[] | undefined>; key: (name: string) => Promise<string | undefined>; got: string[]; work: string }) => Promise<void>) {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "Makefile"), "stats:\nstop:\n");
+    const got: string[] = [];
+    let toEngine: Socket<unknown> | undefined;
+    const fromEngine = lines((reply) => {
+      const message = JSON.parse(reply);
+      if (message.cmd === "show") toEngine?.write(`${JSON.stringify({ event: "shown", id: message.id })}\n`);
+    });
+    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { open: (socket) => void (toEngine = socket), data: (_socket, chunk) => fromEngine(chunk) } });
+    let shell: Socket | undefined;
+    const started = await start(work, lines((reply) => {
+      got.push(reply);
+      const f = reply.split(SEP);
+      if (f[0] === "Q") shell?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    }));
+    shell = started.shell;
+    const ask = (text: string, wanted: (reply: string) => boolean) => {
+      got.length = 0;
+      shell!.write(`${text}\n`);
+      return poll(() => got.find(wanted));
+    };
+    const mark = (reply: string) => reply.startsWith(`W${SEP}`);
+    try {
+      shell!.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "ide", "", "1", "xterm-256color", "truecolor", "", "rgb:ffff/ffff/ffff rgb:1111/2222/3333")}\nL\n`);
+      await check({
+        got,
+        work,
+        type: async (text) => (await ask(line("E", text.length, work, text, "120 30"), mark))?.split(SEP),
+        key: (name) => ask(line("K", name), (reply) => mark(reply) || reply === line("S", 0)),
+      });
+    } finally {
+      shell?.end();
+      started.daemon.kill();
+      await started.daemon.exited;
+      helper.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  test("follows what you type and the arrow keys, and draws no inline list", () =>
+    withMarks(async ({ type, key, got }) => {
+      expect(await type("make ")).toEqual(["W", "5", "make "]);
+      expect(await type("make st")).toEqual(["W", "7", "make st", "ats", "fg=#67696c", "2", "fg=#112233"]);
+      expect((await key("down"))?.split(SEP)[3]).toBe("op");
+      expect(await key("esc")).toBe(line("S", 0));
+      expect(got.some((reply) => reply.startsWith(`P${SEP}`))).toBe(false);
+    }), 30000);
+
+  test("with preview = off only the color of the typed word is sent", () =>
+    withMarks(async ({ type, work }) => {
+      writeFileSync(join(work, "figxit-config"), "preview = off\n");
+      const f = await type("make st");
+      expect([f?.[3], f?.[5]]).toEqual(["", "2"]);
+    }), 30000);
+});
+
 describe.skipIf(process.platform !== "darwin")("a shell open while the list style changes", () => {
   test("the list stays under the prompt until the IDE-style helper answers, then floats, and goes back with ui = inline", async () => {
     const work = mkdtempSync("/tmp/fx");

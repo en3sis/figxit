@@ -479,6 +479,11 @@ export function preview(item: { label: string; insert?: string; run?: unknown; d
   return text.slice(typed.length).join("");
 }
 
+export function completed(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): number {
+  if (!item || item.run || item.download || plain((item.insert ?? item.label).trimEnd()) === word) return 0;
+  return [...word].length;
+}
+
 export function previewStyle(dim: string): string {
   const parts = dim.split(";").map(Number);
   if (parts[0] === 38 && parts[1] === 2) return `fg=#${parts.slice(2, 5).map((part) => part.toString(16).padStart(2, "0")).join("")}`;
