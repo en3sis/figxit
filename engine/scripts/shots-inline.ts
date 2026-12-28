@@ -1,9 +1,20 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { body, grouped, longestName, type Look, preview, windowed } from "../src/inline";
 import { brand } from "../src/palette";
-import { history, now, ops, project, root, work } from "./fixture";
 
+if (!process.env.SHOTS_HOME) {
+  const home = mkdtempSync(join(tmpdir(), "figxit-shots-home-"));
+  mkdirSync(join(home, ".ssh"));
+  writeFileSync(join(home, ".ssh/config"), ["PROD", "PROD-DB", "staging", "kara", "backup"].map((host) => `Host ${host}\n`).join(""));
+  const root = process.env.FIGXIT_ROOT ?? join(import.meta.dir, "../../dist/figxit");
+  const child = Bun.spawnSync([process.execPath, import.meta.path], { env: { ...process.env, HOME: home, SHOTS_HOME: home, FIGXIT_ROOT: root }, stdio: ["inherit", "inherit", "inherit"] });
+  rmSync(home, { recursive: true, force: true });
+  process.exit(child.exitCode ?? 1);
+}
+
+const { history, now, ops, project, root, work } = await import("./fixture");
 const { suggest } = await import("../src/suggest");
 
 const out = join(root, "internal/docs/img/inline");
@@ -62,10 +73,11 @@ function cells(line: string): Cell[] {
 }
 
 function glyphs(line: Cell[], x: number, y: number, ink: string): string {
+  const backs: string[] = [];
   const parts: string[] = [];
   line.forEach(({ text, back, ink: color = ink, bold, underline }, at) => {
     const left = x + at * CELL;
-    if (back) parts.push(`<rect x="${left}" y="${y}" width="${CELL + 0.4}" height="${LINE}" fill="${back}"/>`);
+    if (back) backs.push(`<rect x="${left}" y="${y}" width="${CELL + 0.4}" height="${LINE}" fill="${back}"/>`);
     if (text === "\ue0b6") parts.push(`<path d="M${left + CELL + 0.4} ${y}a${CELL} ${LINE / 2} 0 0 0 0 ${LINE}z" fill="${color}"/>`);
     else if (text === "\ue0b4") parts.push(`<path d="M${left} ${y}a${CELL} ${LINE / 2} 0 0 1 0 ${LINE}z" fill="${color}"/>`);
     else if (text === "─") parts.push(`<rect x="${left}" y="${y + 11}" width="${CELL + 0.4}" height="1" fill="${color}"/>`);
@@ -76,13 +88,13 @@ function glyphs(line: Cell[], x: number, y: number, ink: string): string {
       if (underline) parts.push(`<rect x="${left}" y="${y + 19}" width="${CELL}" height="1.2" fill="${color}"/>`);
     }
   });
-  return parts.join("");
+  return [...backs, ...parts].join("");
 }
 
 function png(svg: string, file: string, width: number, height: number) {
   const source = join(work, "shot.svg");
   writeFileSync(source, `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${svg}</svg>`);
-  const run = Bun.spawnSync(["rsvg-convert", "-z", "2", source, "-o", file], { env: { ...process.env, FONTCONFIG_FILE: fontConfig } });
+  const run = Bun.spawnSync(["rsvg-convert", "-z", "2", source, "-o", file], { env: { ...process.env, FONTCONFIG_FILE: fontConfig, PANGOCAIRO_BACKEND: "fc" } });
   console.log(`${run.exitCode === 0 ? "ok  " : "FAIL"} ${file.slice(root.length + 1)}`);
 }
 
