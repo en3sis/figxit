@@ -31,7 +31,7 @@ const CELL = `\x1b[14t\x1b[16t${ITERM ? "\x1b]1337;ReportCellSize\x07" : ""}`;
 export const QUERY = `\x1b[c${CELL}\x1b[6n\x1b[5n`;
 export const SHADE = "\x1b]11;?\x07\x1b]10;?\x07\x1b[5n";
 const END = "\x1b[5n";
-export const ERASE = "\x1b7\x1b[1B\r\x1b[J\x1b8";
+export const ERASE = "\x1b[?2026h\x1b7\x1b[1B\r\x1b[J\x1b8\x1b[?2026l";
 const KEYS: Record<string, string> = {
   "\r": "enter",
   "\n": "enter",

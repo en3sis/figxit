@@ -8493,6 +8493,21 @@ describe("zsh preview after the cursor", () => {
     }
   });
 
+  test("closing the list is one synchronized update, so the cursor stays in place", async () => {
+    const shell = await previewShell();
+    try {
+      await shell.type("make re", "make re");
+      await shell.paint("");
+      const from = shell.state.out.length;
+      shell.client().write(`S${SEP}0\n`);
+      await shell.until("erase", () => shell.state.out.slice(from).includes(`${ESC}[J`));
+      await Bun.sleep(100);
+      expect(shell.state.out.slice(from)).toContain(`${ESC}[?2026h${ESC}7${ESC}[1B\r${ESC}[J${ESC}8${ESC}[?2026l`);
+    } finally {
+      shell.close();
+    }
+  });
+
   test("typing the next letter of the preview keeps the rest of it, and a different letter clears it before the engine answers", async () => {
     const shell = await previewShell();
     try {

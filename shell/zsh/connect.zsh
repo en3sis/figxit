@@ -223,7 +223,7 @@ _figxit_erase() {
   _figxit_unpreview $1
   (( _figxit_drawn )) || return 0
   _figxit_drawn=0
-  print -rn -- $'\e7\e[1B\r\e[J\e8' >/dev/tty
+  print -rn -- $'\e[?2026h\e7\e[1B\r\e[J\e8\e[?2026l' >/dev/tty
 }
 
 _figxit_moved() {

@@ -49,7 +49,7 @@ _figxit_send() {
     return 1
   fi
   if (( _figxit_left )) && [[ $1 == N* ]]; then
-    { printf '\e7\e[1B\r\e[J\e8' >/dev/tty; } 2>/dev/null
+    { printf '\e[?2026h\e7\e[1B\r\e[J\e8\e[?2026l' >/dev/tty; } 2>/dev/null
     _figxit_left=0
   fi
   (( _figxit_trap )) && trap '' PIPE

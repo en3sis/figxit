@@ -1204,7 +1204,7 @@ describe("fish bridge", () => {
 
 describe("the inline list in bash", () => {
   const BASH = line("H", 1, "", "", "/bin", "", "", "", "", 1, 1, "", "", "", "xterm");
-  const ERASE = "\x1b7\x1b[1B\r\x1b[J\x1b8";
+  const ERASE = "\x1b[?2026h\x1b7\x1b[1B\r\x1b[J\x1b8\x1b[?2026l";
 
   test("draws the frame of the latest line, tells the shell once, and never hands the frame to it", () => {
     const { bridge, drawn, shell } = rig();

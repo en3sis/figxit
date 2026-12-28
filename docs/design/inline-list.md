@@ -245,7 +245,7 @@ In zsh, the rest of the selected name shows muted after the cursor while the lis
 
 ## Drawing
 
-- Each frame is one synchronized update (`ESC[?2026h` to `ESC[?2026l`). Ghostty, iTerm2, kitty and WezTerm then show the whole list at once. Other terminals ignore it.
+- Each frame, and closing the list, is one synchronized update (`ESC[?2026h` to `ESC[?2026l`). Ghostty, iTerm2, kitty and WezTerm then show the whole list at once. Other terminals ignore it.
 - The list fits its rows on every key, so the footer is always right under the last one.
 - When a key leaves nothing to list, the old rows stay up to 180 ms, so `cat` and then a space goes from one list to the next. The keys already work as with no list. Enter, Tab, Esc, Ctrl-C and an empty line clear the rows at once.
 - There are no fades or slides. They need extra frames, which delay each key.
