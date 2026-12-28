@@ -1807,6 +1807,55 @@ describe.skipIf(process.platform !== "darwin")("a daemon for someone who used th
   }, 30000);
 });
 
+describe.skipIf(process.platform !== "darwin")("a shell open while the list style changes", () => {
+  test("the list stays under the prompt until the IDE-style helper answers, then floats, and goes back with ui = inline", async () => {
+    const work = mkdtempSync("/tmp/fx");
+    writeFileSync(join(work, "Makefile"), "build:\ndeploy:\n");
+    const config = join(work, "figxit-config");
+    writeFileSync(config, "ui = inline\n");
+    const got: string[] = [];
+    let shell: Socket | undefined;
+    const started = await start(work, lines((reply) => {
+      got.push(reply);
+      const f = reply.split(SEP);
+      if (f[0] === "Q") shell?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
+    }), { FIGXIT_UI: "" });
+    shell = started.shell;
+    const shown: any[] = [];
+    let helper: ReturnType<typeof Bun.listen> | undefined;
+    const type = () => {
+      got.length = shown.length = 0;
+      shell!.write(`L\n${line("E", 5, work, "make ", "120 30")}\n`);
+    };
+    const inline = () => poll(() => got.find((reply) => reply.startsWith(`P${SEP}`)));
+    const floating = () => poll(() => shown.find((message) => message.cmd === "show"));
+    try {
+      shell!.write(`${line("H", process.pid, "", "", process.env.PATH ?? "", "", "", "", "", "", "1", "", "", "", "xterm-256color")}\n`);
+      type();
+      expect(await inline()).toBeDefined();
+      writeFileSync(config, "ui = ide\n");
+      type();
+      expect(await inline()).toBeDefined();
+      const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
+      helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
+      shell!.write("L\n");
+      await Bun.sleep(300);
+      type();
+      expect(await floating()).toBeDefined();
+      expect(got.some((reply) => reply.startsWith(`P${SEP}`))).toBe(false);
+      writeFileSync(config, "ui = inline\n");
+      type();
+      expect(await inline()).toBeDefined();
+    } finally {
+      shell?.end();
+      started.daemon.kill();
+      await started.daemon.exited;
+      helper?.stop(true);
+      rmSync(work, { recursive: true, force: true });
+    }
+  }, 30000);
+});
+
 describe.skipIf(process.platform !== "darwin")("a daemon whose IDE-style helper has no Accessibility after a split pane", () => {
   test("an IDE-style shell is told once to allow it", async () => {
     const work = mkdtempSync("/tmp/fx");

@@ -215,8 +215,14 @@ function sizeOf(s: Session): [number, number] {
 
 function choose(s: Session) {
   if (!s.hints || s.forcedInline) return;
-  s.inline = chooseUi(s.hints, settings().ui).ui === "inline";
+  s.inline = chooseUi(s.hints, settings().ui).ui === "inline" || awaitsHelper(s);
   s.rows = VISIBLE;
+}
+
+function awaitsHelper(s: Session): boolean {
+  if (process.platform !== "darwin" || !helper.missing || !s.hints?.inline || uiName(s.hints.ui) === "ide") return false;
+  void helper.ready();
+  return true;
 }
 
 function fallBack(s: Session): boolean {
@@ -302,7 +308,10 @@ function render(s: Session, scrolled = false) {
   const table = keys();
   const rows = s.items.slice(s.scroll, s.scroll + (fixed ? Number(height) : TALLEST)).map((item) => ({ ...item, action: desktopAction(item, enter, table) }));
   void show(s, rows, chosen(s, s.items[s.selected]) ? s.selected - s.scroll : -1, fixed).then((sent) => {
-    if (!sent && active === s && s.showId === shows && fallBack(s)) render(s);
+    if (sent || active !== s || s.showId !== shows) return;
+    if (awaitsHelper(s)) s.inline = true;
+    else if (!fallBack(s)) return;
+    render(s);
   });
 }
 

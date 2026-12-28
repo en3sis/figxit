@@ -11,6 +11,7 @@ export class Helper {
   private connecting: Promise<boolean> | null = null;
   private opening: Promise<boolean> | null = null;
   private launchedAt = 0;
+  missing = false;
   private pending = "";
   private decoder = new TextDecoder();
   onShown: ((id: number, dropped: number, rows: number | undefined) => void) | null = null;
@@ -62,6 +63,7 @@ export class Helper {
         },
       });
       this.socket = writer(socket);
+      this.missing = false;
       return true;
     } catch {
       this.socket = null;
@@ -86,12 +88,17 @@ export class Helper {
     if (await this.open()) this.socket?.write(JSON.stringify(message) + "\n");
   }
 
+  ready(): Promise<boolean> {
+    this.connecting ??= this.connect().finally(() => {
+      this.connecting = null;
+    });
+    return this.connecting;
+  }
+
   async send(message: object): Promise<boolean> {
-    if (!this.socket) {
-      this.connecting ??= this.connect().finally(() => {
-        this.connecting = null;
-      });
-      if (!(await this.connecting)) return false;
+    if (!this.socket && !(await this.ready())) {
+      this.missing = true;
+      return false;
     }
     this.socket?.write(JSON.stringify(message) + "\n");
     return this.socket !== null;
