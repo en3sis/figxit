@@ -2,80 +2,82 @@
 
 # Figxit
 
-Autocomplete for the terminal on macOS and Linux. As you type in zsh, bash, or fish, Figxit lists commands, subcommands, options, files, Makefile targets, and `package.json` scripts, ranked by what you use in the current project.
+The autocomplete for your terminal, on macOS and Linux. See commands, subcommands, options, files, Makefile targets, and `package.json` scripts as you type, in zsh, bash, and fish.
 
-Free and open source. No account, no AI chat, no telemetry.
+- **Its own completions** for 800+ tools, about 660 read from the current version of the tool, refreshed once a day
+- **What you use most comes first**, for each project
+- **Typing never waits for the list**
+- **Free and open source.** No account, no AI, no telemetry
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/make-dark.png">
   <img src="assets/make.png" width="714" alt="Terminal window with make typed and the inline list of Makefile targets under the prompt, grouped by section, with their help text">
 </picture>
 
+## Install
+
+On macOS and Linux:
+
+```bash
+curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
+```
+
+Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit setup`.
+
+The script checks the download, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and starts setup, which adds one line to your shell's startup file. Then open a new terminal and type a command.
+
+You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2, which is too old.
+
+| Command | What it does |
+|---|---|
+| `figxit config` | Change settings |
+| `figxit update` | Install a new version. `figxit config set updates auto` does it in the background |
+| `figxit status` | Show what is running and what needs fixing |
+| `figxit uninstall` | Remove Figxit |
+
 ## Two list styles
 
-The installer asks which one you want. Change it later in `figxit config`, or with `figxit config set ui inline` or `figxit config set ui ide`. Both come in the same install.
+Pick one during setup. Switch at any time with `figxit config set ui inline` or `figxit config set ui ide`.
 
-- **Inline** (the default): the shell draws the list under the prompt. It works over SSH, in tmux, in any terminal, and on the Linux console, and needs no permission. zsh and bash.
-- **IDE-style**: a floating list at the cursor, drawn by a small helper. On macOS it uses Accessibility for split panes and editor terminals. On Linux it runs on KDE Plasma 6.6 or later, GNOME 50, and Hyprland, on Wayland. fish always uses this style.
+- **Inline** (the default) opens under the prompt, in zsh and bash. It works over SSH, in tmux, and on the Linux console, and needs no permission.
+- **IDE-style** floats at the cursor, in zsh, bash, and fish. On macOS, split panes and editor terminals need Accessibility. On Linux, it needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. fish has only this style.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/ide-make-dark.png">
   <img src="assets/ide-make.png" width="760" alt="Terminal window with make typed and the IDE-style list of Makefile targets floating at the cursor">
 </picture>
 
-## Features
-
-- **Commands you run, with their icons**: type `p` for `python3`, `pnpm`, `psql`
-- **Subcommands and options** for 800+ tools: `git ch`, `docker run --`
-- **Live values**: git branches, SSH hosts, files and folders
-- **Makefile targets and `package.json` scripts**, with their help text
-- **Ranked by your history** in the current folder and repository
-- **Red icons for production**: Enter inserts those rows without running them
-- **Your aliases**: `k get ` completes like `kubectl get `, and `git co ` like `git checkout `
-- **zoxide**: `z rack` lists the folders `z` would jump to
-- **zsh, bash, and fish**, on macOS and Linux, locally or over SSH
-
-## Why it exists
-
-Fig put autocomplete in the terminal: type `git ` and see every subcommand with a short description. Fig joined AWS in 2023 and shut down in September 2024. Its autocomplete moved to Amazon Q Developer CLI, then to Kiro CLI, and [Kiro CLI 3.0](https://kiro.dev/changelog/cli/3-0/) removed it in November 2026 with no replacement.
-
-Figxit is a direct replacement for that autocomplete, on macOS and Linux, open source and maintained.
-
-The open alternatives each miss a part:
-
-- Shell completion opens only when you press Tab, and does not know what you use most.
-- Tools that draw the list inside the terminal have to wrap your shell.
-- History search finds past commands, but does not show what a command can do.
-
-Figxit does all three: the list opens as you type, it knows 800+ tools, and your history sets the order.
-
 ## What it does
 
 ### Subcommands and options
 
-Figxit has specs for 800+ tools. About 660 of them, such as `git`, `docker`, `npm` and `kubectl`, are read from the tool's current version. The rest are converted from the open source Fig specs or written by hand. Type a command and a space for its subcommands, or a dash for its options.
+Type a command and a space for its subcommands, or a dash for its options. About 660 of the 800+ tools, such as `git`, `docker`, `npm` and `kubectl`, are read from their current version. The rest started from the open source Fig completions or are written by hand.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/git-dark.png">
   <img src="assets/git.png" width="714" alt="Terminal window with git ch typed and the inline list of matching git subcommands">
 </picture>
 
-Specs also fill in live values: git branches after `git checkout `, hosts after `ssh `, files and folders where a command takes a path. Your git and gh aliases work too: `git co ` completes like `git checkout `. So do your shell aliases and fish abbreviations: with `alias k=kubectl`, `k get ` completes like `kubectl get `. For a shell function or anything else your shell doesn't list as an alias, add a line like `k=kubectl` to `~/.config/figxit/aliases`. The file takes the lines `alias` prints, its lines win over your shell's aliases, and edits apply right away.
+You also get git branches after `git checkout `, hosts after `ssh `, and files where a command takes a path.
+
+### Your aliases
+
+Shell, git and gh aliases and fish abbreviations work: `k get ` completes like `kubectl get `, and `git co ` like `git checkout `. For a shell function, add a line like `k=kubectl` to `~/.config/figxit/aliases`. Lines there win over your shell's aliases and apply right away.
 
 ### Makefile targets and scripts
 
-`make ` lists the targets in the current folder, with their help text. `npm run `, `pnpm `, `yarn `, and `bun run ` list the scripts in `package.json`, with the command each one runs. See [Conventions](#conventions) for the help text and the icons.
+`make ` lists your targets with their help text. `npm run `, `pnpm `, `yarn `, and `bun run ` list the scripts in `package.json`, with the command each one runs. See [Conventions](#conventions) for the help text and the icons.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/scripts-dark.png">
   <img src="assets/scripts.png" width="606" alt="Terminal window with npm run typed and the inline list of package.json scripts with the command each one runs">
 </picture>
 
-### Ranking from your history
+### Your most used first
 
-Figxit keeps its own history of the commands you run, in `~/.local/state/figxit/history.db`. Words you used in this folder, in this repository, or recently come first. On the first run it imports your earlier zsh, bash, fish, and [Atuin](https://atuin.sh) history once.
+What you use in this folder, in this repository, or recently comes first. Figxit imports your zsh, bash, fish, and [Atuin](https://atuin.sh) history once, then keeps its own in `~/.local/state/figxit/history.db`.
 
-`figxit history` opens a screen with one row per command: search it, delete a command, or never record it again. `figxit history ignore '<pattern>'` keeps matching lines out and deletes the stored ones, and `figxit config set history off` stops recording.
+`figxit history` lets you search it, delete a command, or never record it again. `figxit history ignore '<pattern>'` deletes matching lines and keeps them out. `figxit config set history off` stops recording.
 
 ### zoxide
 
@@ -83,7 +85,7 @@ Figxit keeps its own history of the commands you run, in `~/.local/state/figxit/
 
 ## Conventions
 
-Figxit follows conventions many projects already use. All of them are optional.
+Figxit reads conventions many projects already follow. All are optional.
 
 ### Makefile help text
 
@@ -98,7 +100,7 @@ release: ## [prod] Publish the app
 
 | You write | Figxit shows |
 |---|---|
-| `##@ Development` | A section name in front of the targets below it |
+| `##@ Development` | A section title above its targets |
 | `dev: ## Start the stack` | "Start the stack" as the description of `dev` |
 | `release: ## [prod] Publish the app` | A red icon on `release`. The tag itself is hidden |
 
@@ -114,27 +116,13 @@ A row gets a red icon when:
 | The name has the word `prod` or `production` | `deploy:prod`, `api-prod`, `prod-db-1` |
 | A Makefile target has a tag in its help text | `release: ## [prod] Publish the app` |
 
-It applies to Makefile targets, `package.json` scripts, and live values like SSH hosts and Docker contexts. It does not apply to files, subcommands, options, or your history. Enter inserts a red row without running it.
+Enter inserts a red row without running it. Red applies to Makefile targets, `package.json` scripts, and values like SSH hosts and Docker contexts, not to files, subcommands, options, or your history.
 
 ### Icons from the name
 
-A verb in a target, script or subcommand name picks the icon: `dev`, `start`, and `serve` get play, `test` a check, `build` a hammer, `lint` a checklist, `db:migrate` a database, and `dev-down` a stop. The list is in `engine/src/verbs.ts`.
+The name of a target, script or subcommand picks its icon: `dev`, `start`, and `serve` share one, and `test`, `build`, `lint`, `db:migrate`, and `dev-down` have their own. The list is in `engine/src/verbs.ts`.
 
-## Install
-
-On macOS and Linux:
-
-```bash
-curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
-```
-
-Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit setup`.
-
-The script checks the download against the release's SHA256SUMS, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and opens the setup, which adds one line to your shell's startup file and asks how the list looks. Then open a new terminal and type a command.
-
-You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2 and too old.
-
-Everything else runs from the `figxit` command: `figxit update` installs new versions (with `updates = auto` they install in the background), `figxit config` changes settings, `figxit status` shows what is running and what needs fixing, and `figxit uninstall` removes Figxit.
+## Install notes
 
 On macOS, IDE-style uses a small helper, `~/.local/lib/figxit/FigxitHelper.app`. It has no window, Dock icon or menu bar icon. It draws the list, holds the Accessibility permission, and carries the input method for Zed and Herdr.app. On Linux, a Qt helper draws the list on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
 
@@ -170,6 +158,10 @@ When Esc does something on its own, like closing the list or leaving vi insert m
 
 With IDE-style on macOS, split panes need Accessibility, and editor terminals need a setting. See below. The inline list needs neither.
 
+## Coming from Fig
+
+Fig shut down in September 2024. Its autocomplete moved to Amazon Q Developer CLI, then to Kiro CLI, and [Kiro CLI 3.0](https://kiro.dev/changelog/cli/3-0/) removed it in November 2026. Figxit is an open source replacement for that autocomplete. It does not have Fig's scripts, dotfile sync, or team sharing.
+
 ## Extra completions
 
 The completions for the AWS CLI (3.7 MB), the Azure CLI (1.1 MB) and the Google Cloud CLI (0.4 MB) are not in the install, to keep it small. Download them in the terminal:
@@ -184,9 +176,9 @@ Until you download one, typing `aws ` (or `az `, `gcloud `) shows a row to downl
 
 ## IDE-style on macOS: panes, editors, and Accessibility
 
-This section is about IDE-style. The inline list is drawn by the shell and needs none of it.
+The inline list needs none of this.
 
-To place the list, Figxit needs to know where the text area of your terminal is on screen. Without Accessibility, macOS only tells it where the window is. That is enough when one shell fills the window, but not when the window has more than one text area.
+To place the floating list, Figxit needs to know where your terminal text is on screen. Without Accessibility, macOS only says where the window is. That is enough when one shell fills the window.
 
 These work without Accessibility:
 
@@ -232,7 +224,7 @@ flowchart LR
     engine -- "rows, IDE-style only" --> helper["Helper<br>Swift or Qt"]
 ```
 
-- **Shell script** (`shell/`): sends the line to the engine after each key, without waiting. It waits only when you press Tab or Enter with the list open. For the inline list, it prints what the engine draws.
+- **Shell script** (`shell/`): sends the line to the engine after each key, and does not wait for the list. It waits only when you press Tab or Enter with the list open. For the inline list, it prints what the engine draws.
 - **Engine** (`engine/`): one process for all your shells. It keeps the specs and your history in memory, builds the list, ranks it, and draws the inline list. Values that need a command, like git branches, arrive a moment later, so the first rows are never slow. The same program is the `figxit` command.
 - **Helper**, for IDE-style only: on macOS `helper/`, a Swift app with no window that draws the list at the cursor without taking focus. On Linux, `helper-linux/` does the same with Qt.
 
