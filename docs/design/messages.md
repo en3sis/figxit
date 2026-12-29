@@ -52,6 +52,18 @@ Install, update and uninstall draw their steps. The code is `engine/src/steps.ts
 - A question has buttons, with the selected one filled in the accent, or in red when it deletes. When something is deleted, the button that keeps it is selected first. Keys are under the buttons, in words.
 - Without color or a terminal, and in the background, steps print as Done lines and questions as `[y/N]`.
 
+## Installing
+
+The install is one flow with one header. A title with a line separates its parts: the install steps, `Quick Config`, and `Next`.
+
+- Quick Config has five rows: Shells, List, Icons, Theme and History. Done is selected, so Enter accepts what was found. Up and Down reach a row, Left and Right change it.
+- Done and Open Settings both set everything up. Open Settings then opens the settings. Esc skips and changes nothing.
+- After Done, each row shows its result in place.
+- Whatever changes more than Figxit's own files asks first: packages, a font, Accessibility, moving Figxit.app to the Trash. It asks only when a choice needs it, and names the command it runs.
+- `Next` is last: how to start, change and check Figxit.
+- With Nerd icons, each step and row has its own icon in place of `•`. A problem is still a red `!`. Changing Icons redraws Quick Config at once.
+- Under 56 columns the descriptions go.
+
 ## Rules
 
 - One fact per line. If you need "since", "because", "so", "only", "which" or "yet", cut that part or start a new line.

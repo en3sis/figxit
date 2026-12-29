@@ -52,6 +52,15 @@ export function importOnce(path = HISTORY_DB): string | null {
   }
 }
 
+export function storeCount(path = HISTORY_DB): number {
+  const store = new Store(path);
+  try {
+    return store.count();
+  } finally {
+    store.close();
+  }
+}
+
 export function storeSummary(path = HISTORY_DB): string {
   const store = new Store(path);
   try {

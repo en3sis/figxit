@@ -6,6 +6,33 @@ fail() {
   exit 1
 }
 
+nerd_icons() {
+  [ "$dot" = '•' ] && [ "$TERM" != linux ] || return 1
+  case ${FIGXIT_ICONS:-} in nerd) return 0 ;; ?*) return 1 ;; esac
+  case $(sed -n 's/^ *icons *= *//p' "${FIGXIT_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/figxit/config}" 2>/dev/null | tail -n 1) in
+    nerd*) return 0 ;;
+    unicode* | ascii* | none*) return 1 ;;
+  esac
+  names="$TERM ${TERM_PROGRAM:-} ${KITTY_WINDOW_ID:+kitty} ${WEZTERM_PANE:+wezterm} ${GHOSTTY_RESOURCES_DIR:+ghostty}"
+  [ -z "${TMUX:-}" ] || names="$names $(tmux display -p '#{client_termname} #{client_termtype}' 2>/dev/null || true)"
+  case $names in *[Gg]hostty* | *[Kk]itty* | *[Ww]ez[Tt]erm*) return 0 ;; esac
+  [ -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ] || return 1
+  if [ "$(uname -s)" = Darwin ]; then
+    ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null | grep -qiE 'nerd ?font|NF[MP]?[-_. ]'
+  else
+    fc-list : family 2>/dev/null | grep -qi nerd
+  fi
+}
+
+icon() {
+  case $1 in
+    Download) echo "${download_icon:-$dot}" ;;
+    Check) echo "${check_icon:-$dot}" ;;
+    Install) echo "${install_icon:-$dot}" ;;
+    Replace) echo "${replace_icon:-$dot}" ;;
+  esac
+}
+
 style() {
   drawn=
   [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ] || return 0
@@ -22,6 +49,11 @@ style() {
   case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
     *[Uu][Tt][Ff]8* | *[Uu][Tt][Ff]-8*) dot='•' logo='›=' bar='━' ;;
   esac
+  gap=' '
+  if nerd_icons; then
+    gap='  '
+    download_icon=$(printf '\363\260\204\240') check_icon=$(printf '\363\260\263\210') install_icon=$(printf '\363\260\217\227') replace_icon=$(printf '\363\260\223\241')
+  fi
   if [ "$bar" = '━' ] && [ "$TERM" != linux ]; then frames='⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧'; fi
   columns=$( (stty size </dev/tty) 2>/dev/null | cut -d' ' -f2)
   [ "${columns:-0}" -gt 0 ] 2>/dev/null || columns=80
@@ -36,7 +68,7 @@ header() {
 }
 
 line() {
-  printf '  %s%s%s %s%-11s%s%s%s%s' "$1" "$2" "$plain" "$bold" "$3" "$plain" "$dim" "$4" "$plain"
+  printf '  %s%s%s%s%s%-11s%s%s%s%s' "$1" "$2" "$plain" "$gap" "$bold" "$3" "$plain" "$dim" "$4" "$plain"
 }
 
 repeated() {
@@ -83,7 +115,7 @@ step() {
     exit 1
   fi
   [ -z "$watched" ] || value="$(megabytes "$(wc -c <"$watched")") MB"
-  printf '%s%s\n' "$clear" "$(line "$accent" "$dot" "$title" "$value")"
+  printf '%s%s\n' "$clear" "$(line "$accent" "$(icon "$title")" "$title" "$value")"
 }
 
 cancelled() {
@@ -148,6 +180,31 @@ packages() {
   esac
 }
 
+missing_packages() {
+  case $1 in
+    apt)
+      shift
+      dpkg-query -W -f='${db:Status-Abbrev}|${Package}, ${Provides}\n' 2>/dev/null | sed -n 's/^ii *|//p' | tr ',' '\n' | sed 's/^ *//; s/ .*//' >"$tmp/installed"
+      for package in "$@"; do grep -qxF "$package" "$tmp/installed" || echo "$package"; done
+      ;;
+    pacman) shift && pacman -T "$@" ;;
+    dnf)
+      shift
+      for package in "$@"; do rpm -q --whatprovides "$package" >/dev/null 2>&1 || echo "$package"; done
+      ;;
+  esac
+}
+
+wait_for_packages() {
+  mv "$helper" "$1/share/figxit-helper"
+  [ -n "$install" ] && [ -n "$names" ] || return 0
+  set -- "$1" $(echo "$install" | sed 's/^sudo //; s/ install / /; s/ -S --needed / /')
+  folder=$1 tool=$2
+  shift 2
+  still=$(missing_packages "$tool" "$@" || true)
+  echo "$tool" ${still:-"$@"} >"$folder/share/helper-packages"
+}
+
 check_helper() {
   if [ "$(uname -s)" = Darwin ]; then
     codesign --verify --strict "$1/bin/figxit-engine" 2>/dev/null || fail "the downloaded figxit-engine is not signed"
@@ -162,9 +219,9 @@ check_helper() {
     missing=
   fi
   [ -n "$missing" ] || return 0
-  rm -f "$helper"
   names=$(echo "$missing" | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//')
   install=$(packages)
+  wait_for_packages "$1"
   if [ -z "$names" ]; then
     note="IDE-style needs newer versions of this system's libraries. Update the system, then run figxit update."
   elif [ -n "$install" ]; then
@@ -173,9 +230,7 @@ check_helper() {
     note="IDE-style needs libraries this system does not have: $names. Install them, then run figxit update."
   fi
   echo "$note" >"$1/share/helper-missing"
-  if [ -n "$drawn" ]; then
-    echo "$install" >"$tmp/packages"
-  else
+  if [ -z "$drawn" ]; then
     echo "Figxit installs without IDE-style. $note"
   fi
 }
@@ -188,19 +243,17 @@ check_archive() {
 }
 
 notes() {
-  if [ -f "$tmp/packages" ]; then
-    printf '\n  %s!%s IDE-style needs packages\n' "$danger" "$plain"
-    needed=$(cat "$tmp/packages")
-    if [ -n "$needed" ]; then
-      printf '    %s%s%s\n    %sfigxit update%s\n' "$accent" "$needed" "$plain" "$accent" "$plain"
-    else
-      printf '    %s%s%s\n' "$dim" "$(cat "$tmp/figxit/share/helper-missing")" "$plain"
-    fi
-  fi
   if [ -s "$tmp/log" ]; then
     echo
     sed 's/^/  /' "$tmp/log"
   fi
+}
+
+ask_replace() {
+  [ "$(uname -s)" = Darwin ] && [ -z "${FIGXIT_UPDATING:-}" ] && [ "$1" != /dev/null ] || return 0
+  "$tmp/figxit/bin/figxit-engine" migrate --ask <"$1" && return
+  printf '  Nothing changed\n\n'
+  exit 1
 }
 
 draw_install() {
@@ -215,6 +268,8 @@ draw_install() {
   [ "$(uname -s)" != Darwin ] || checked="signature and checksum"
   step Download '' "$tmp/$name" fetch_archive "$base/$name" "$tmp/$name"
   step Check "$checked" '' check_archive
+  ask_replace "$1"
+  printf '\033[?25l'
   trap '' INT
   busy=1
   place=${FIGXIT_PREFIX:-$HOME/.local/lib/figxit}
@@ -223,6 +278,11 @@ draw_install() {
   step Install "$place" '' bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit"
   trap - INT TERM
   printf '\033[?25h'
+  if grep -q "Figxit.app to the Trash" "$tmp/log"; then
+    printf '%s\n' "$(line "$accent" "$(icon Replace)" Replace 'Figxit.app, now in the Trash')"
+    grep -vE "Figxit.app to the Trash|^Open a new terminal|^$" "$tmp/log" >"$tmp/log.rest" || true
+    mv "$tmp/log.rest" "$tmp/log"
+  fi
   notes
   [ -n "${FIGXIT_UPDATING:-}" ] || bash "$tmp/figxit/share/install.sh" --setup <"$1"
 }

@@ -3,9 +3,9 @@ import * as say from "./say";
 import { version } from "../package.json";
 import { configCommand } from "./config-command";
 import { doctor } from "./doctor";
-import { importOnce } from "./history/command";
+import { importOnce, storeCount } from "./history/command";
 import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
-import { access, accessAllowed, applyInput, askAccess, prepare, start, statusLine, stop } from "./lifecycle";
+import { access, accessAllowed, addWaitingHelper, allowInSetup, applyInput, askAccess, prepare, quietly, sessionUi, start, statusLine, stop, unlock, waitingPackages } from "./lifecycle";
 import { findShell, init, isExecutable, loginShell, setupFile, setupIn, SHELLS } from "./shells";
 
 const HELP = `Usage:  figxit <command>
@@ -93,7 +93,7 @@ switch (command) {
     if (!argument && process.stdin.isTTY && process.stdout.isTTY) process.exit(await setupCommand([]));
     process.exit(init(argument));
   case "migrate":
-    process.exit((await import("./migrate")).migrate());
+    process.exit(process.argv[3] === "--ask" ? await (await import("./migrate")).askReplace() : (await import("./migrate")).migrate());
   case "start":
     process.exit(await start());
   case "access":
@@ -157,10 +157,24 @@ async function setupCommand(args: string[]): Promise<number> {
     ask: async (question: string) => (await import("./steps")).confirm(question, { label: "Install" }, "Not now", "not now"),
     install: async (command: string) => (await Bun.spawn(["/bin/sh", "-c", command], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0,
     prepare,
+    noDesktop: () => sessionUi({ value: "ide", source: "user" }).ui !== "ide",
+    packages: () => waitingPackages(),
+    addHelper: () => addWaitingHelper(),
+    unlock,
+    quietly,
+    access: allowInSetup,
+    again: async () => (await import("./steps")).confirm("", { label: "Try again" }, "Use Inline", "use Inline", 0),
     status: statusLine,
     accessAllowed,
     askAccess,
     applyInput,
+    remembered: () => {
+      try {
+        return storeCount();
+      } catch {
+        return 0;
+      }
+    },
     history: () => {
       try {
         return importOnce();

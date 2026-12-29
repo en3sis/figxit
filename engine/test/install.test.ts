@@ -207,6 +207,32 @@ test("get.sh installs nothing from an archive that does not match SHA256SUMS", (
   expect(existsSync(join(work, "lib/figxit"))).toBe(false);
 });
 
+test.skipIf(process.platform === "darwin")("get.sh keeps an IDE-style helper whose libraries are missing, and names only the packages that are not installed", () => {
+  const { work, env } = setup();
+  const folder = join(work, "download/figxit");
+  writeFileSync(join(folder, "bin/figxit-helper"), "helper", { mode: 0o755 });
+  Bun.spawnSync(["cp", installer, join(folder, "share/install.sh")]);
+  writeFileSync(join(work, "tools/ldd"), "#!/bin/sh\necho 'libEGL.so.1 => not found'\n", { mode: 0o755 });
+  writeFileSync(join(work, "tools/dpkg-query"), "#!/bin/sh\necho 'ii |libglib2.0-0t64, libglib2.0-0 (= 2.80)'\necho 'ii |libx11-6, '\necho 'rc |libegl1, '\n", { mode: 0o755 });
+  const release = join(work, "release");
+  mkdirSync(release);
+  const name = `figxit-linux-${process.arch === "arm64" ? "aarch64" : "x86_64"}.tar.gz`;
+  Bun.spawnSync(["tar", "-czf", join(release, name), "figxit"], { cwd: join(work, "download") });
+  writeFileSync(join(release, "SHA256SUMS"), `${new Bun.CryptoHasher("sha256").update(readFileSync(join(release, name))).digest("hex")}  ${name}\n`);
+  const script = readFileSync(getter, "utf8").replace("[ -r /etc/os-release ] && ids=$(. /etc/os-release && echo \" ${ID:-} ${ID_LIKE:-} \")", 'ids=" debian "');
+  writeFileSync(join(work, "get.sh"), script);
+  const result = Bun.spawnSync(["sh", join(work, "get.sh")], { env: { ...env, FIGXIT_BASE_URL: `file://${release}` }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  expect(result.exitCode).toBe(0);
+  const root = join(work, "lib/figxit");
+  expect(existsSync(join(root, "bin/figxit-helper"))).toBe(false);
+  expect(readFileSync(join(root, "share/figxit-helper"), "utf8")).toBe("helper");
+  const packages = readFileSync(join(root, "share/helper-packages"), "utf8").trim().split(" ");
+  expect(packages[0]).toBe("apt");
+  expect(packages).toContain("libegl1");
+  expect(packages).not.toContain("libglib2.0-0");
+  expect(packages).not.toContain("libx11-6");
+});
+
 test("a preview's get.sh installs from the preview release, and a stable get.sh from the latest", () => {
   const out = temp(mkdtempSync(join(tmpdir(), "figxit-release-")));
   const files = (release: string) => {

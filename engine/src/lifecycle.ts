@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { version } from "../package.json";
 import { dirname, join } from "node:path";
 import * as say from "./say";
@@ -8,9 +8,11 @@ import { ENGINE_SOCK, HELPER_SOCK, helperPath, installRoot, selfCommand } from "
 import { isExecutable } from "./shells";
 import { chooseUi, envHints } from "./ui";
 import { reachable, request } from "./socket";
+import { choose, spin } from "./steps";
+import { terminal } from "./prompt";
 
-export function sessionUi() {
-  return chooseUi(envHints(), settings().ui);
+export function sessionUi(setting = settings().ui) {
+  return chooseUi(envHints(), setting);
 }
 
 async function startEngine(): Promise<number> {
@@ -107,12 +109,79 @@ export function helperMissing(root: string): string {
   }
 }
 
+export function waitingPackages(root = installRoot(), uid = process.getuid?.() ?? 0, sudo = Bun.which("sudo")): { command: string; packages: string[] } | null {
+  if (!root || !existsSync(join(root, "share/figxit-helper"))) return null;
+  let packages: string[] = [];
+  let tool = "";
+  try {
+    [tool = "", ...packages] = readFileSync(join(root, "share/helper-packages"), "utf8").trim().split(/\s+/);
+  } catch {}
+  const command = { apt: "apt install -y", dnf: "dnf install -y", pacman: "pacman -S --needed --noconfirm" }[tool];
+  if (!command || packages.length === 0 || !packages.every((name) => /^[\w.+-]+$/.test(name)) || (uid !== 0 && !sudo)) return null;
+  return { command: `${uid === 0 ? "" : "sudo "}${command} ${packages.join(" ")}`, packages };
+}
+
+export function addWaitingHelper(root = installRoot()): string | null {
+  const waiting = root && join(root, "share/figxit-helper");
+  if (!waiting || !existsSync(waiting)) return null;
+  const lib = join(root, "lib");
+  const ldd = Bun.spawnSync(["ldd", "-r", waiting], { env: { ...process.env, LC_ALL: "C", ...(existsSync(lib) ? { LD_LIBRARY_PATH: lib } : {}) }, stdout: "pipe", stderr: "pipe" });
+  const missing = `${ldd.stdout}${ldd.stderr}`.split("\n").filter((line) => /not found|undefined symbol/.test(line));
+  if (missing.length) return `IDE-style still needs ${missing[0]!.trim().split(/\s+/)[0]}`;
+  try {
+    renameSync(waiting, helperPath(root));
+    for (const name of ["helper-missing", "helper-packages"]) rmSync(join(root, "share", name), { force: true });
+    return null;
+  } catch (error) {
+    return `can't add the IDE-style helper: ${(error as Error).message}`;
+  }
+}
+
+export async function unlock(command: string): Promise<boolean> {
+  if (!command.startsWith("sudo ")) return true;
+  return (await Bun.spawn(["sudo", "-v", "-p", "  [sudo] password for %p: "], { stdio: ["inherit", "inherit", "inherit"] }).exited) === 0;
+}
+
+export async function quietly(command: string): Promise<string | null> {
+  const run = Bun.spawn(["/bin/sh", "-c", `{ ${command}; } 2>&1`], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const [output, code] = await Promise.all([new Response(run.stdout).text(), run.exited]);
+  return code === 0 ? null : output.trim() || `exit ${code}`;
+}
+
+export async function allowInSetup(): Promise<boolean> {
+  if (await trusted()) return true;
+  const colors = say.shades(process.stdout);
+  if (!colors) return allowAccess(true);
+  console.log("\n  Allow Figxit in Accessibility");
+  say.note("  System Settings > Privacy & Security > Accessibility");
+  console.log("");
+  const { io, restore } = await terminal(false);
+  let picked: number | string;
+  try {
+    picked = await choose(io, [{ label: "Open it" }, { label: "Later" }], 0, "later", colors);
+  } finally {
+    restore();
+  }
+  if (picked !== 0) return false;
+  await tell("access");
+  let stopped = false;
+  return spin("Access", waitForAccess(() => stopped), () => void (stopped = true));
+}
+
+async function waitForAccess(stopped: () => boolean): Promise<boolean> {
+  for (let half = 0; half < 360 && !stopped(); half++) {
+    await Bun.sleep(500);
+    if (await trusted()) return true;
+  }
+  return false;
+}
+
 export async function prepare(step: "helper" | "access"): Promise<string | null> {
   if (step === "access") return (await allowAccess(Boolean(process.stdin.isTTY)), null);
   if (await reachable(HELPER_SOCK)) return null;
   const root = installRoot();
   if (!root) return "the IDE-style helper is not installed. Run figxit update";
-  if (process.platform !== "darwin" && !isExecutable(helperPath(root))) return helperMissing(root);
+  if (process.platform !== "darwin" && !isExecutable(helperPath(root)) && (addWaitingHelper(root) !== null || !isExecutable(helperPath(root)))) return helperMissing(root);
   await launchHelper(root);
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(100);

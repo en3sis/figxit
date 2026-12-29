@@ -80,7 +80,8 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/doctor.ts` | `figxit status`: what is running and in use. `figxit doctor` still works |
 | `engine/src/screen.ts` | What the settings and history screens share: title, footer, scrolling, colors |
 | `engine/src/steps.ts` | The steps, buttons and questions of update, setup, uninstall and `history clear` |
-| `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit config` in a terminal, and `figxit setup`, the installer's name for it: flags, plan and apply; the first-run summary and the settings screen with its live preview; terminal keys |
+| `engine/src/setup.ts`, `menu.ts`, `prompt.ts` | `figxit config` in a terminal, and `figxit setup`, the installer's name for it: flags, plan and apply; the settings screen with its live preview; terminal keys |
+| `engine/src/quick.ts` | Quick Config, which the installer and a first `figxit setup` open: five choices inline, Done and Open Settings, the questions for the font and packages, the results, and Next |
 | `engine/src/config.ts`, `config-command.ts` | Config keys and files, and `figxit config` |
 | `engine/src/update.ts`, `update-command.ts` | `figxit update`: runs the release's `get.sh`, checked against SHA256SUMS, on macOS and Linux. And the check for a new version, every 4 hours |
 | `engine/src/migrate.ts` | `figxit migrate`, which `install.sh` runs: moves the old app's settings and shell lines and puts the old Figxit.app in the Trash. And the hand-off from the last Figxit.app update to the installed engine |

@@ -50,7 +50,7 @@ Type imports count too. Files in the same module can import each other, as `menu
 | `updates` | `update` |
 | `daemon` | `daemon`, `notices`, `downloads`, `update-mark` |
 | `bridge` | `bridge` |
-| `cli` | `say`, `steps`, `screen`, `prompt`, `menu`, `setup`, `shells`, `lifecycle`, `doctor`, `uninstall`, `migrate`, `changelog`, `config-command`, `update-command`, `specs-command`, `specs-test`, `history/command`, `history/browse` |
+| `cli` | `say`, `steps`, `screen`, `prompt`, `menu`, `setup`, `quick`, `shells`, `lifecycle`, `doctor`, `uninstall`, `migrate`, `changelog`, `config-command`, `update-command`, `specs-command`, `specs-test`, `history/command`, `history/browse` |
 
 JSON and theme files go with the file that reads them.
 

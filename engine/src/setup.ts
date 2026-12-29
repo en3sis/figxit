@@ -4,11 +4,14 @@ import { dirname } from "node:path";
 import { adoptEarlier, settings, setSetting, uiName, userConfig, valid, type Key } from "./config";
 import { fontHint } from "./fonts";
 import * as say from "./say";
+import { shades } from "./say";
 import { selfCommand, tilde } from "./paths";
 import { shellQuote, SHELLS, commandPath } from "./shells";
-import { firstRun, menu, themeNote, type MenuDeps } from "./menu";
+import { menu, type MenuDeps } from "./menu";
 import { terminal, type Io } from "./prompt";
-import { iconSet } from "./ui";
+import { next, quickConfig } from "./quick";
+import { drawn, header, nerdSteps } from "./steps";
+import { version } from "../package.json";
 
 export interface Deps {
   names: string[];
@@ -297,60 +300,49 @@ export async function setup(args: string[], deps: MenuDeps, io?: Io): Promise<nu
     say.fail("figxit setup", "no zsh, bash or fish found");
     return 1;
   }
+  const color = io !== undefined || shades(process.stdout) !== null;
+  const installing = Boolean(process.env.FIGXIT_STEPS);
+  const first = installing || detect(deps).every((shell) => !shell.found);
+  if (first) {
+    if (!installing && drawn()) header(`v${version}`);
+    const own = io ? null : await terminal(false);
+    const quick = await quickConfig(io ?? own!.io, deps, command, color, () => own?.restore());
+    if (quick.code !== 0) return quick.code;
+    if (quick.settings) await openMenu(deps, command, color, io, true);
+    const colors = io || !color ? null : shades(process.stdout);
+    for (const line of next(deps, command, process.stdout.columns || 80, colors, nerdSteps())) console.log(line);
+    console.log("");
+    return 0;
+  }
+  const { done, code } = await openMenu(deps, command, color, io);
+  if (done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());
+  if (done.length === 0) console.log("Nothing changed");
+  if (detect(deps).every((shell) => !shell.found)) comeBack(deps, command);
+  return code;
+}
+
+async function openMenu(deps: MenuDeps, command: string[], color: boolean, io?: Io, inside = false): Promise<{ done: string[]; code: number }> {
   const own = io ? null : await terminal(false);
-  const screenIo = io ?? own!.io;
-  const color = io !== undefined || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
+  const screen = io ?? own!.io;
   let result: { done: string[]; code: number };
   try {
-    for (;;) {
-      const first = detect(deps).every((shell) => !shell.found);
-      if (first) {
-        const chosen = shells.filter((shell) => shell.name === login && !shell.old);
-        const choice = await firstRun(screenIo, summary(chosen, settings().ui.value, deps.nerdFont()), color);
-        if (choice === "cancel" || choice === "interrupt") {
-          own?.restore();
-          console.log("Nothing changed");
-          comeBack(deps, command);
-          return choice === "interrupt" ? 130 : 1;
-        }
-        if (choice === "setup") {
-          own?.restore();
-          return finish(plan(chosen, settings().ui.value, command, process.platform), chosen.map((shell) => shell.name), deps, command, true);
-        }
-      }
-      screenIo.full?.(true);
-      result = await menu(screenIo, deps, command, color);
-      screenIo.full?.(false);
-      if (!first || result.done.length > 0 || result.code !== 0) break;
-    }
+    screen.full?.(true);
+    result = await menu(screen, deps, command, color);
+    screen.full?.(false);
   } finally {
     own?.restore();
   }
+  if (inside && result.done.length) console.log("");
   for (const line of result.done) {
     if (line.startsWith("! ")) say.fail("figxit config", line.slice(2));
-    else say.done(doneText(line));
+    else console.log(`${inside ? "  " : ""}${say.doneLine(doneText(line))}`);
   }
-  if (result.done.some((line) => / figxit (to|from|in) /.test(line))) reloadLine(deps.loginShell());
   if (result.done.includes("icons = nerd") && !deps.nerdFont()) await fontLine(deps, true);
   if (result.done.some((line) => line.startsWith("zed-terminals = "))) await deps.applyInput?.();
-  if (result.done.length === 0) console.log("Nothing changed");
-  if (detect(deps).every((shell) => !shell.found)) comeBack(deps, command);
-  return result.code;
+  return result;
 }
 
 function comeBack(deps: Deps, command: string[]): void {
   const run = deps.which("figxit") ? "figxit" : command.map((word) => tilde(word)).join(" ");
   console.log(`No shell loads Figxit yet. Run ${run} setup to add it.`);
-}
-
-function summary(chosen: Shell[], ui: string, nerd: boolean): [string, string, string][] {
-  const none = settings().icons.value === "none";
-  const icons = iconSet(settings().icons.value, false, () => nerd);
-  return [
-    ["Shells", chosen.map((shell) => shell.name).join(", ") || "none", chosen.length ? `Adds one line to ${chosen.map((shell) => tilde(shell.file)).join(" and ")}` : "No supported shell found"],
-    ["List", ui === "ide" ? "IDE-style" : "Inline", ui === "ide" ? popupNote(process.platform) || "Floats at the cursor" : "Opens under the prompt"],
-    ["Icons", none ? "None" : icons === "nerd" ? "Nerd" : "Symbols", none ? "Names only" : icons === "nerd" ? "Nerd Font found" : "No Nerd Font found"],
-    ["Theme", settings().theme.value === "auto" ? "System" : settings().theme.value, themeNote(settings().theme.value)],
-    ["History", settings().history.value === "on" ? "On" : "Off", "Imports shell and atuin history"],
-  ];
 }

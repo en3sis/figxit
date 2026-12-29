@@ -1,5 +1,6 @@
 import { version } from "../package.json";
 import { settings } from "./config";
+import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { badge } from "./inline";
 import type { Palette } from "./palette";
 import { terminal, type Io } from "./prompt";
@@ -11,6 +12,31 @@ export interface Choice {
   label: string;
   danger?: boolean;
 }
+
+const NERD: Record<string, string> = {
+  Download: "\u{f0120}",
+  Check: "\u{f0cc8}",
+  Install: "\u{f03d7}",
+  Replace: "\u{f04e1}",
+  Shells: "\u{f07b7}",
+  List: "\u{f0279}",
+  Icons: "\u{f0832}",
+  Theme: "\u{f0e0c}",
+  History: "\u{f02da}",
+  Font: "\u{f06d6}",
+  Packages: "\u{f03d4}",
+  Helper: "\u{f0614}",
+  Access: "\u{f0340}",
+  Start: "\u{f0f1b}",
+  Settings: "\u{f08bb}",
+  Status: "\u{f140c}",
+  Specs: "\u{f0b64}",
+  Figxit: "\u{f03d7}",
+  State: "\u{f1632}",
+  Engine: "\u{f140c}",
+  "Set up": "\u{f0f1b}",
+  "IDE-style": "\u{f0614}",
+};
 
 const BRAILLE = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
 const PLAIN = ["|", "/", "-", "\\"];
@@ -37,22 +63,35 @@ export function versionChange(latest: string): string {
   return `${paint(shades(process.stdout)?.dim ?? "", `v${version} →`)} v${latest}`;
 }
 
-export function stepLine(mark: "done" | "problem", name: string, value: string): string {
-  const colors = shades(process.stdout);
-  const sign = mark === "done" ? paint(colors?.accent ?? "", "•") : paint(colors?.danger ?? "", "!");
-  return `  ${sign} ${paint("1", name.padEnd(11))}${paint(colors?.dim ?? "", value)}`;
+let terminalNerd: boolean | null = null;
+
+export function nerdSteps(): boolean {
+  if (!drawn()) return false;
+  terminalNerd ??= nerdAvailable(shellTerminals(), overSsh());
+  return iconSet(settings().icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => terminalNerd!) === "nerd";
 }
 
-export async function spin<T>(name: string, work: Promise<T>): Promise<T> {
+export function stepIcon(name: string, nerd: boolean): string {
+  return (nerd && NERD[name]) || "•";
+}
+
+export function stepLine(mark: "done" | "problem", name: string, value: string, nerd = nerdSteps()): string {
+  const colors = shades(process.stdout);
+  const sign = mark === "done" ? paint(colors?.accent ?? "", stepIcon(name, nerd)) : paint(colors?.danger ?? "", "!");
+  return `  ${sign}${nerd ? "  " : " "}${paint("1", name.padEnd(11))}${paint(colors?.dim ?? "", value)}`;
+}
+
+export async function spin<T>(name: string, work: Promise<T>, onStop?: () => void): Promise<T> {
   const colors = shades(process.stdout);
   const frames = /UTF-?8/i.test(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || "") && process.env.TERM !== "linux" ? BRAILLE : PLAIN;
   let at = 0;
   const draw = () => process.stdout.write(`${CLEAR}  ${paint(colors?.accent ?? "", frames[at++ % frames.length]!)} ${paint("1", name)}`);
   const stop = () => {
+    if (onStop) return onStop();
     process.stdout.write(`${CLEAR}\x1b[?25h`);
     process.exit(130);
   };
-  process.once("SIGINT", stop);
+  process.on("SIGINT", stop);
   process.stdout.write("\x1b[?25l");
   draw();
   const timer = setInterval(draw, 100);
@@ -65,14 +104,19 @@ export async function spin<T>(name: string, work: Promise<T>): Promise<T> {
   }
 }
 
-export function buttons(choices: Choice[], cursor: number, escape: string, colors: Palette | null): string[] {
+export function buttonLine(choices: Choice[], cursor: number, colors: Palette | null): string {
   const shown = choices.map(({ label, danger }, at) => {
     if (at !== cursor) return `  ${label}  `;
     if (!colors) return `[ ${label} ]`;
     return paint(danger ? `1;7;${colors.danger}` : colors.badge, `  ${label}  `);
   });
-  const keys = [["left/right", "choose"], ["enter", "confirm"], ["esc", escape]].map(([key, does]) => `${key} ${paint(colors?.dim ?? "", does!)}`);
-  return [`  ${shown.join(" ")}`, "", `  ${keys.join("   ")}`];
+  return `  ${shown.join(" ")}`;
+}
+
+export function buttons(choices: Choice[], cursor: number, escape: string, colors: Palette | null, hints?: (list: [string, string][]) => string): string[] {
+  const keys: [string, string][] = [["left/right", "choose"], ["enter", "confirm"], ["esc", escape]];
+  const plain = () => `  ${keys.map(([key, does]) => `${key} ${paint(colors?.dim ?? "", does)}`).join("   ")}`;
+  return [buttonLine(choices, cursor, colors), "", hints ? hints(keys) : plain()];
 }
 
 export async function choose(io: Io, choices: Choice[], start: number, escape: string, colors: Palette | null): Promise<number | "cancel" | "interrupt"> {
@@ -90,13 +134,13 @@ export async function choose(io: Io, choices: Choice[], start: number, escape: s
   }
 }
 
-export async function confirm(question: string, yes: Choice, no: string, escape = no.toLowerCase()): Promise<boolean> {
+export async function confirm(question: string, yes: Choice, no: string, escape = no.toLowerCase(), start = 1): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
   if (!drawn()) return /^y(es)?$/i.test((prompt(`${question} [y/N]`) ?? "").trim());
   if (question) console.log(`${question}\n`);
   const { io, restore } = await terminal(false);
   try {
-    return (await choose(io, [yes, { label: no }], 1, escape, shades(process.stdout))) === 0;
+    return (await choose(io, [yes, { label: no }], start, escape, shades(process.stdout))) === 0;
   } finally {
     restore();
   }

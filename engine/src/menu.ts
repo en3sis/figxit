@@ -9,7 +9,6 @@ import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
 import { fontCommand } from "./fonts";
 import { frame, pad, screenGraphics } from "./screen";
-import { choose } from "./steps";
 import { depth, iconSet } from "./ui";
 import { ACTIONS, DEFAULT_KEYS, type Action } from "./keys";
 import { withoutInit } from "./uninstall";
@@ -21,6 +20,14 @@ export interface MenuDeps extends Deps {
   accessAllowed?(): Promise<boolean>;
   askAccess?(): Promise<void>;
   applyInput?(): Promise<number>;
+  remembered?(): number;
+  noDesktop?(): boolean;
+  packages?(): { command: string; packages: string[] } | null;
+  unlock?(command: string): Promise<boolean>;
+  quietly?(command: string): Promise<string | null>;
+  addHelper?(): string | null;
+  again?(): Promise<boolean>;
+  access?(): Promise<boolean>;
 }
 
 type Item =
@@ -561,17 +568,4 @@ export async function menu(io: Io, deps: MenuDeps, command: string[], color: boo
     }
     draw();
   }
-}
-
-export function firstRunLines(rows: [string, string, string][], color: boolean, brand: string): string[] {
-  const p = (code: string, text: string) => (color && code ? `\x1b[${code}m${text}\x1b[0m` : text);
-  return ["", `${brand}${p("0", "")}  ${p("1", "Set up")}`, "", ...rows.map(([label, value, note]) => `  ${p("2", pad(label, 9))} ${p("1", pad(value, 18))} ${p("2", note)}`), "", ""];
-}
-
-export async function firstRun(io: Io, rows: [string, string, string][], color: boolean): Promise<"setup" | "settings" | "cancel" | "interrupt"> {
-  const colors = palette({ theme: settings().theme.value, depth: depth(process.env.TERM ?? "", process.env.COLORTERM ?? ""), background: io.background ?? "", tint: false, ink: io.ink });
-  const brand = color ? badge({ icons: "unicode", palette: colors, graphics: screenGraphics() })[0] : "FIGXIT";
-  io.write(firstRunLines(rows, color, brand).join("\r\n"));
-  const chosen = await choose(io, [{ label: "Set up" }, { label: "Settings" }, { label: "Cancel" }], 0, "cancel", color ? colors : null);
-  return typeof chosen === "string" ? chosen : (["setup", "settings", "cancel"] as const)[chosen]!;
 }

@@ -17,7 +17,7 @@ const MODULES: Record<string, { files: string[]; may: string[] }> = {
   completion: { files: ["suggest", "match", "secret-args", "sources", "aliases"], may: ["core", "rows", "specs", "history"] },
   daemon: { files: ["daemon", "notices", "downloads", "update-mark"], may: ["core", "rows", "specs", "history", "completion", "render", "popup", "updates"] },
   cli: {
-    files: ["say", "steps", "screen", "prompt", "menu", "setup", "shells", "lifecycle", "doctor", "uninstall", "migrate", "changelog", "config-command", "update-command", "specs-command", "specs-test", "history/command", "history/browse"],
+    files: ["say", "steps", "screen", "prompt", "menu", "setup", "quick", "shells", "lifecycle", "doctor", "uninstall", "migrate", "changelog", "config-command", "update-command", "specs-command", "specs-test", "history/command", "history/browse"],
     may: ["core", "rows", "specs", "history", "completion", "render", "popup", "updates"],
   },
 };

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseKeys } from "../src/prompt";
 import { figxitCommand, plan, popupNote, unresolved, setup, type Deps } from "../src/setup";
+import { addWaitingHelper, waitingPackages } from "../src/lifecycle";
+import { shellChoices } from "../src/quick";
 import { pinnedEnv } from "./env";
 import { temp } from "./temp";
 
@@ -191,28 +193,29 @@ function keysAt(width: number, ...list: string[]) {
   };
 }
 
-test("the first run shows what it will set up, and Set up writes the login shell's line and runs the doctor", async () => {
+test("the first run opens Quick Config, and Done writes the login shell's line without the long status", async () => {
   const found = deps();
   const typed = keys("enter");
   expect(await setup([], found, typed.io)).toBe(0);
-  expect(typed.screen()).toMatch(/FIGXIT.*Set up/);
-  expect(typed.screen()).toContain("Settings");
+  expect(typed.last()).toContain("Quick Config ───");
+  expect(typed.last()).toMatch(/Done\s+Open Settings/);
   expect(typed.last()).toMatch(/Shells\s+zsh\s+Adds one line to /);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^eval "\$\(\/\S+\/figxit init zsh\)"\n$/);
   expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
-  expect(found.doctors).toBe(1);
+  expect(found.doctors).toBe(0);
 });
 
-test("Cancel, Esc and Ctrl-C on the first run write nothing", async () => {
-  expect(await setup([], deps(), keys("down", "down", "enter").io)).toBe(1);
+test("Esc and Ctrl-C in Quick Config write nothing, also after a change", async () => {
+  expect(await setup([], deps(), keys("down", "down", "right", "cancel").io)).toBe(1);
   expect(await setup([], deps(), keys("cancel").io)).toBe(1);
   expect(await setup([], deps(), keys("interrupt").io)).toBe(130);
   expect(readdirSync(work)).toEqual([]);
 });
 
-test("Esc in Settings on the first run goes back to what setup will do", async () => {
-  const typed = keys("down", "enter", "cancel", "enter");
+test("Open Settings sets up first, then opens the settings", async () => {
+  const typed = keys("right", "enter", "cancel");
   expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(typed.last()).toMatch(/› Shells\s+zsh/);
   expect(readFileSync(join(work, ".zshrc"), "utf8")).toMatch(/^eval "\$\(\/\S+\/figxit init zsh\)"\n$/);
 });
 
@@ -221,11 +224,81 @@ test("leaving setup with no shell set up says how to run it again", async () => 
   const log = console.log;
   console.log = (...words: unknown[]) => void printed.push(words.join(" "));
   try {
-    await setup([], deps(), keys("cancel").io);
+    const typed = keys("cancel");
+    await setup([], deps(), typed.io);
+    printed.push(typed.last());
   } finally {
     console.log = log;
   }
-  expect(printed.join("\n")).toContain("Run figxit setup to add it");
+  expect(printed.join("\n")).toContain("Skipped · no shell loads Figxit yet");
+  expect(printed.join("\n")).toMatch(/Set up\s+figxit setup/);
+});
+
+test("Quick Config changes a value with the arrows, and Done saves only what changed", async () => {
+  const typed = keys("up", "right", "up", "right", "enter", "enter");
+  expect(await setup([], deps(), typed.io)).toBe(0);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\ntheme = en3sis\nhistory = off\n");
+  expect(typed.last()).toMatch(/History\s+Off\s+Stops recording/);
+});
+
+test("Quick Config offers the login shell first, then all, then each", () => {
+  const shell = (name: string, found = false, old = false) => ({ name, version: "", file: "", found, stale: null, old, login: name === "zsh" });
+  expect(shellChoices([shell("zsh"), shell("bash")], "zsh")).toEqual([["zsh"], ["zsh", "bash"], ["bash"]]);
+  expect(shellChoices([shell("zsh"), shell("bash", true)], "zsh")).toEqual([["bash"], ["zsh", "bash"]]);
+  expect(shellChoices([shell("zsh", false, true), shell("bash")], "zsh")).toEqual([["bash"]]);
+});
+
+const ideKeys = ["up", "up", "up", "up", "right", "enter", "enter"];
+
+test("picking IDE-style asks before it installs the missing packages, then starts the helper", async () => {
+  const ran: string[] = [];
+  const found = { ...deps(), noDesktop: () => false, packages: () => ({ command: "sudo apt install -y libegl1", packages: ["libegl1"] }), unlock: async () => true, quietly: async (command: string) => (ran.push(command), null), addHelper: () => null };
+  const typed = keys(...ideKeys, "enter");
+  expect(await setup([], found, typed.io)).toBe(0);
+  expect(typed.last()).toContain("Install 1 package for IDE-style?");
+  expect(ran).toEqual(["sudo apt install -y libegl1"]);
+  expect(found.prepared).toEqual(["helper"]);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = ide\n");
+});
+
+test("Use Inline, or packages that fail to install, leave the inline list on", async () => {
+  const ran: string[] = [];
+  const found = { ...deps(), noDesktop: () => false, packages: () => ({ command: "apt install -y libegl1", packages: ["libegl1"] }), quietly: async (command: string) => (ran.push(command), "E: no network"), again: async () => false };
+  expect(await setup([], found, keys(...ideKeys, "right", "enter").io)).toBe(0);
+  expect(ran).toEqual([]);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
+  rmSync(join(work, ".zshrc"));
+  expect(await setup([], found, keys(...ideKeys, "enter").io)).toBe(0);
+  expect(ran).toEqual(["apt install -y libegl1"]);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = inline\n");
+  expect(found.prepared).toEqual([]);
+});
+
+test("without a desktop, IDE-style is saved and nothing is installed or started", async () => {
+  const found = { ...deps(), noDesktop: () => true, packages: () => ({ command: "apt install -y libegl1", packages: ["libegl1"] }) };
+  const typed = keys(...ideKeys);
+  expect(await setup([], found, typed.io)).toBe(0);
+  expect(typed.screen()).toContain("Needs a desktop · Inline here");
+  expect(found.prepared).toEqual([]);
+  expect(readFileSync(join(work, "config"), "utf8")).toBe("ui = ide\n");
+});
+
+test("the waiting helper names its packages, and moves into place once its libraries load", () => {
+  const root = join(work, "figxit");
+  for (const folder of ["share", "bin"]) mkdirSync(join(root, folder), { recursive: true });
+  expect(waitingPackages(root, 1000, "/usr/bin/sudo")).toBeNull();
+  copyFileSync("/bin/ls", join(root, "share/figxit-helper"));
+  writeFileSync(join(root, "share/helper-missing"), "note");
+  writeFileSync(join(root, "share/helper-packages"), "apt libegl1 libproxy1v5\n");
+  expect(waitingPackages(root, 1000, "/usr/bin/sudo")).toEqual({ command: "sudo apt install -y libegl1 libproxy1v5", packages: ["libegl1", "libproxy1v5"] });
+  expect(waitingPackages(root, 0, null)?.command).toBe("apt install -y libegl1 libproxy1v5");
+  expect(waitingPackages(root, 1000, null)).toBeNull();
+  writeFileSync(join(root, "share/helper-packages"), "apt libegl1;reboot\n");
+  expect(waitingPackages(root, 0, null)).toBeNull();
+  if (process.platform === "darwin") return;
+  expect(addWaitingHelper(root)).toBeNull();
+  expect(existsSync(join(root, "bin/figxit-helper"))).toBe(true);
+  expect(readdirSync(join(root, "share"))).toEqual([]);
 });
 
 test("once a shell loads figxit, setup opens on a list of sections, each with a summary", async () => {

@@ -24,7 +24,7 @@ curl -fsSL https://github.com/en3sis/figxit/releases/download/preview/get.sh | s
 
 `figxit update` installs new betas, and 1.0 when it is out.
 
-The script checks the download, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and starts setup, which adds one line to your shell's startup file. Then open a new terminal and type a command.
+The script checks the download, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and opens Quick Config. Press Enter for the settings it found, or change them first. It adds one line to your shell's startup file. Then open a new terminal and type a command.
 
 You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zsh, bash 5, or fish 4. The bash that comes with macOS is 3.2, which is too old.
 

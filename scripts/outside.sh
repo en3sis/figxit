@@ -123,22 +123,17 @@ flow() {
 
   say "Install"
   run_line "clear; $install"
-  wait_for "left/right choose" 60
+  wait_for "Open Settings" 60
   check "setup shows what it will do" on_screen "Shells +$shell +Adds one line to ~/$rc"
-  check "the installer names each step" on_screen "• Install +~/.local/lib/figxit"
+  check "the installer names each step" on_screen "Install +~/.local/lib/figxit"
+  check "there is one FIGXIT header" bash -c "[ \$(tmux -L '$socket' capture-pane -p -S -300 -t main | grep -c 'FIGXIT') = 1 ]"
   type_keys Right
   type_keys Enter
   wait_for "Changes save as you make them"
   echo "✓ setup reads keys, and Settings opens"
   type_keys Escape
-  wait_for "left/right choose"
-  echo "✓ Esc in Settings goes back to what setup will do"
-  type_keys Enter
-  wait_for "Open a new terminal or run" 30
-  wait_for "this terminal" 30
-  check "setup says it added the line" on_screen "Added figxit to ~/$rc"
-  check "the doctor notes no shell yet, without a warning" on_screen "^· shells +none yet · open a new terminal"
-  check "the doctor shows the engine running" on_screen "^• engine +running"
+  wait_for "Start +exec $shell" 30
+  check "setup says it added the line" on_screen "Shells +$shell +Added to ~/$rc"
   check "the line is in ~/$rc" grep -q "init $shell" "$home/$rc"
 
   say "Use"
@@ -166,7 +161,7 @@ flow() {
   newer=$(next_version "$current")
   echo "$newer" >"$srv/version"
   run_line "clear; figxit update"
-  wait_for "• Install +~/.local/lib/figxit" 60
+  wait_for "Install +~/.local/lib/figxit" 60
   check "figxit update offers and installs the newer version" on_screen "v$current → v$newer"
   wait_for "c see what changed" 30
   rm -f "$home/.local/state/figxit/changelog-seen"
@@ -182,9 +177,9 @@ flow() {
 
   say "Install over it"
   run_line "clear; $install"
-  wait_for "Changes save as you make them" 60
-  type_keys Escape
-  wait_for "Nothing changed" 30
+  wait_for "Already set up" 60
+  type_keys Enter
+  wait_for "Start +exec $shell" 30
   check "installing over this layout needs no new terminal" bash -c "! tmux -L '$socket' capture-pane -p -S -300 -t main | grep -q 'Open a new terminal to use'"
   run_line "clear; figxit doctor"
   wait_for "this terminal +loaded"
@@ -213,9 +208,9 @@ flow() {
   run_line "exec $shell"
   sleep 2
   run_line "clear; $install"
-  wait_for "left/right choose" 60
+  wait_for "Open Settings" 60
   type_keys Escape
-  wait_for "No shell loads Figxit yet. Run .* setup to add it." 20
+  wait_for "Set up +.*figxit setup" 20
   echo "✓ leaving setup says how to come back"
   run_line "clear; ~/.local/bin/figxit doctor"
   wait_for "this terminal"

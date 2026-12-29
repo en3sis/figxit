@@ -8,7 +8,7 @@ import { helperMissing } from "./lifecycle";
 import { helperPath, ownRoot } from "./paths";
 import { refreshSpecs, specsVersion } from "./registry/store";
 import * as say from "./say";
-import { drawn, header, pressed, spin, stepLine, stepTones, versionChange } from "./steps";
+import { drawn, header, nerdSteps, pressed, spin, stepLine, stepTones, versionChange } from "./steps";
 import { availableUpdate, download, type Install, install, keepSeen, listed, missingHelper, readState, releaseBases, upgradeCommand, writeState } from "./update";
 
 export function whatChanged(): string {
@@ -55,7 +55,7 @@ async function updateDrawn(kind: Install): Promise<number> {
     if (repair) say.note("  Adding IDE-style");
     const ignore = () => {};
     process.on("SIGINT", ignore);
-    const code = await place(release.base, false, { FIGXIT_TONES: stepTones() });
+    const code = await place(release.base, false, { FIGXIT_TONES: stepTones(), FIGXIT_ICONS: nerdSteps() ? "nerd" : "plain" });
     process.off("SIGINT", ignore);
     if (code !== 0 || repair) return code;
     console.log(`\n  Updated to v${release.version}\n`);

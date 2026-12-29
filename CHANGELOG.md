@@ -7,7 +7,7 @@
 - Inline, new: the list opens under the prompt, drawn by the shell. It needs no app, no permission and no display, so it works over SSH, in tmux, in any terminal and on the Linux console. zsh and bash for now; fish keeps IDE-style.
 - The inline list has two designs, Plain and Card (a frame around the list), and three icon sets: Nerd, Symbols and None. Pick them under Look in `figxit config`.
 - The list grows with the terminal, up to half its height, in both styles. Set a fixed height under Look, or with `figxit config set rows 10`.
-- IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, Figxit names them and the command that installs them, and `figxit update` then adds IDE-style.
+- IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. If packages are missing, setup lists them and installs them when you say yes. `figxit update` adds IDE-style if you install them yourself.
 - While those packages are missing, `figxit update` no longer downloads the version you already have.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.
 - One `figxit` command installs, updates, uninstalls and changes every setting, on both systems. On macOS, IDE-style uses a small helper inside `~/.local/lib/figxit`, with no window, menu bar icon or updater of its own.
@@ -19,6 +19,7 @@
 - In zsh, a word that the selected row completes is no longer in your syntax highlighter's error color, such as `st` in `make st`.
 - IDE-style shows Makefile and script sections as headers, like the inline list.
 - `figxit config` is one settings screen with a live preview: shells, list style, look, icons, keys, files and history. `figxit config set` still changes one setting.
+- The installer does the whole setup in one go. Quick Config opens right under the install, with your shells, list style, icons, theme and history. Done accepts what it found, and Open Settings opens every setting after. It asks before it installs packages or a font, or replaces Figxit.app.
 - Homebrew has one `figxit` package for macOS and Linux: `brew install en3sis/tap/figxit`, then `figxit setup`. It replaces the cask, and `brew upgrade figxit` updates it.
 - `figxit update` installs new versions, shows the progress of the download, and says which version of Figxit and of the specs you have. With `updates = auto` they install in the background. Figxit looks for new versions every 4 hours and shows them in the list footer. Open zsh and bash shells load a new version at their next prompt.
 - Figxit keeps its own history of the commands you run and ranks suggestions by it, per folder and repository. Earlier history from zsh, bash, fish and atuin is imported once. `history-ignore` keeps lines out.

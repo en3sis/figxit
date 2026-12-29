@@ -92,6 +92,19 @@ export function handOff(args: string[], from = payload(), engine = installedEngi
   process.exit(Bun.spawnSync([engine, ...args], { stdio: ["inherit", "inherit", "inherit"], env }).exitCode ?? 1);
 }
 
+export async function askReplace(apps = oldApps()): Promise<number> {
+  const app = apps.find((path) => existsSync(path) && bundleId(path) === BUNDLE_ID);
+  if (process.platform !== "darwin" || !app) return 0;
+  const read = Bun.spawnSync(["defaults", "read", join(app, "Contents/Info"), "CFBundleShortVersionString"], { stdout: "pipe", stderr: "ignore" });
+  const number = read.exitCode === 0 ? ` ${read.stdout.toString().trim()}` : "";
+  const { confirm, drawn } = await import("./steps");
+  if (!drawn()) return (await confirm(`Replace Figxit.app${number}? It moves to the Trash and your settings stay.`, { label: "Replace" }, "Cancel")) ? 0 : 1;
+  console.log(`\n  \x1b[1mReplace Figxit.app${number}?\x1b[0m`);
+  say.note("  Moves the app to the Trash and keeps your settings");
+  console.log("");
+  return (await confirm("", { label: "Replace" }, "Cancel", "cancel", 0)) ? 0 : 1;
+}
+
 export async function leaveOldApp(kind = install()): Promise<void> {
   if (process.platform !== "darwin" || kind !== "brew" || !oldApps().some((app) => existsSync(app))) return;
   const problem = await restart();
