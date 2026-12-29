@@ -12,7 +12,6 @@ export interface Row {
   tint?: string;
   group?: string;
   run?: boolean;
-  download?: string;
   heading?: boolean;
 }
 
@@ -241,7 +240,6 @@ function opened(look: Look, size: number): string {
 }
 
 function actionOf(row: Row, look: Pick<Look, "enter">): string {
-  if (row.download) return "download";
   if (row.tint === CAUTION) return row.run ? "close" : "insert";
   return row.run ? "run" : look.enter;
 }
@@ -471,16 +469,16 @@ export function draw(rows: string[]): string {
   return `${SYNC_ON}${ESC}[?7l${`${ESC}D`.repeat(rows.length)}${ESC}[${rows.length}A${ESC}7${drawn}${ESC}8${ESC}[?7h${SYNC_OFF}`;
 }
 
-export function preview(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): string {
-  if (!item || item.run || item.download) return "";
+export function preview(item: { label: string; insert?: string; run?: unknown } | undefined, word: string): string {
+  if (!item || item.run) return "";
   const text = [...plain((item.insert ?? item.label).trimEnd())];
   const typed = [...word];
   if (text.length <= typed.length || text.slice(0, typed.length).join("") !== word) return "";
   return text.slice(typed.length).join("");
 }
 
-export function completed(item: { label: string; insert?: string; run?: unknown; download?: unknown } | undefined, word: string): number {
-  if (!item || item.run || item.download || plain((item.insert ?? item.label).trimEnd()) === word) return 0;
+export function completed(item: { label: string; insert?: string; run?: unknown } | undefined, word: string): number {
+  if (!item || item.run || plain((item.insert ?? item.label).trimEnd()) === word) return 0;
   return [...word].length;
 }
 

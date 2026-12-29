@@ -42,8 +42,7 @@ const modules = new Map<string, Promise<Spec | null>>(
 );
 
 export function specNames(): string[] {
-  const file = specsFile();
-  return [...new Set([...modules.keys(), ...(file?.names ?? []), ...Object.keys(file?.separate ?? {})])];
+  return [...new Set([...modules.keys(), ...[...(specsFile()?.names ?? [])].filter((name) => !name.includes("/"))])];
 }
 
 export function commandIcon(command: string | undefined): Icon | null {

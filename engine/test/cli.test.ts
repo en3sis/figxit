@@ -605,29 +605,6 @@ async function runCli(env: Record<string, string | undefined>, ...args: string[]
   return { args, code: await child.exited, stderr: (await new Response(child.stderr).text()).replace(/\x1b\[[0-9;]*m/g, "") };
 }
 
-test("extras add refuses a name that only Object.prototype has, and downloads nothing", async () => {
-  const work = mkdtempSync(join(tmpdir(), "figxit-extra-names-"));
-  const requests: string[] = [];
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch(request) {
-      requests.push(new URL(request.url).pathname);
-      return new Response("", { status: 404 });
-    },
-  });
-  try {
-    const env = { ...pinnedEnv(work), FIGXIT_SPECS_URL: `${server.url.href}specs`, FIGXIT_SPECS_KEY: SIGNING_KEY };
-    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
-      expect(await runCli(env, "extras", "add", name)).toEqual({ args: ["extras", "add", name], code: 1, stderr: `figxit extras: ${name} is not an extra. Run figxit extras to see the list\n` });
-    }
-    expect(requests).toEqual([]);
-  } finally {
-    server.stop(true);
-    rmSync(work, { recursive: true, force: true });
-  }
-}, 30000);
-
 test("init with no shell name opens setup in a terminal, and prints nothing for a shell file to run", async () => {
   const work = mkdtempSync(join(tmpdir(), "figxit-shell-names-"));
   try {
@@ -730,8 +707,7 @@ test("an unknown option or a stray word exits 2 and does nothing", () => {
     expect(run("update", "--chek")).toEqual({ code: 2, err: "figxit update: unknown option --chek. Run figxit help\n" });
     expect(run("stop", "--help").code).toBe(2);
     expect(existsSync(join(work, "stopped"))).toBe(false);
-    expect(run("extras", "foo").code).toBe(2);
-    expect(run("extras", "add", "aws", "az").code).toBe(2);
+    expect(run("extras").code).toBe(2);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

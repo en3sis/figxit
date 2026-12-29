@@ -14,8 +14,10 @@ const MINUTE = 60_000;
 const ASK_SECONDS = 10;
 const SLOW_SECONDS = 60;
 const TIMED_OUT = [124, 137];
-const LIFE_SECONDS = 1800;
+const LIFE_SECONDS = 2700;
 const MAX_OUTPUT = 4_000_000;
+const MAX_TABLE = 100_000_000;
+const TABLE_SECONDS = 900;
 const MAX_PACKAGES = 150;
 const REMOVE_TRIES = 25;
 const MAX_THREADS = 2048;
@@ -105,9 +107,10 @@ export interface Box {
   ask: (args: string[]) => Promise<string>;
   page: (name: string) => Promise<string>;
   contains: (text: string) => Promise<boolean>;
+  script?: (python: string, text: string) => Promise<string>;
 }
 
-async function docker(args: string[], options: { input?: string; timeout?: number } = {}): Promise<{ code: number; out: string; error: string }> {
+async function docker(args: string[], options: { input?: string; timeout?: number; most?: number } = {}): Promise<{ code: number; out: string; error: string }> {
   const proc = Bun.spawn(["docker", ...args], {
     stdin: options.input === undefined ? "ignore" : new Blob([options.input]),
     stdout: "pipe",
@@ -120,7 +123,7 @@ async function docker(args: string[], options: { input?: string; timeout?: numbe
     let size = 0;
     for await (const part of stream) {
       size += part.length;
-      if (size > MAX_OUTPUT) {
+      if (size > (options.most ?? MAX_OUTPUT)) {
         proc.kill("SIGKILL");
         return "";
       }
@@ -247,6 +250,11 @@ export async function inContainer<T>(tool: string, source: Source, use: (box: Bo
       },
       page: async (name) => (await inside(["sh", "-c", PAGE, "sh", name])).out,
       contains: async (text) => (await inside(["sh", "-c", 'grep -qF -- "$2" "$(readlink -f "$(command -v "$1")")"', "sh", tool, text])).code === 0,
+      script: async (python, text) => {
+        const { code, out, error } = await docker(["exec", "--interactive", "--env", `PREFIX=${PREFIX}`, "--env", `EXTENSIONS=${PREFIX}/extensions`, container, "timeout", "--signal", "KILL", String(TABLE_SECONDS), "sh", "-c", `exec ${python} -`], { input: text, timeout: 2 * TABLE_SECONDS * 1000, most: MAX_TABLE });
+        if (code !== 0 || !out) throw new Error(`the commands of ${tool} could not be read: ${error.trim().split("\n").at(-1)?.slice(0, 200) || `exit ${code}`}`);
+        return out.replaceAll(HOME, "~");
+      },
     });
     const refused = await docker(["exec", container, "cat", "/sys/fs/cgroup/pids.events"]);
     if (/^max [1-9]/m.test(refused.out)) throw new Error(`${tool} needs more than ${MAX_THREADS} threads, so some of its help is missing`);

@@ -26,7 +26,7 @@ engine() {
 }
 
 resources() {
-  rm -rf "$ROOT/share/specs" "$ROOT/share/extras.json"
+  rm -rf "$ROOT/share/specs"
   bun run engine/scripts/fetch-specs.ts "$ROOT/share/specs-registry"
   rsync -a --delete --include='*/' --include='*.zsh' --include='*.bash' --include='*.fish' --exclude='*' \
     shell/ "$ROOT/share/shell/"

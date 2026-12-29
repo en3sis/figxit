@@ -4,9 +4,7 @@ import { dirname, join } from "node:path";
 import { TMUX_CLIENT } from "./logo";
 import { helper, padReady, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
 import { History } from "./history";
-import { download, downloadRow } from "./downloads";
-import { updateExtras } from "./extras";
-import { refreshSpecs } from "./registry/store";
+import { forgetSeparate, refreshSpecs } from "./registry/store";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
 import { adoptEarlier, keys, settings, uiName } from "./config";
 import { body, capacity, completed, desktopAction, draw, grouped, longestName, preview, previewStyle, windowed, type Update } from "./inline";
@@ -70,7 +68,6 @@ interface Session {
   line: string;
   cwd: string;
   point: number;
-  prompted: string | null;
   pid: string;
   aliases: ReadonlyMap<string, string>;
   commands: Commands | null;
@@ -104,11 +101,6 @@ export function utf16Index(text: string, chars: number): number {
   return [...text].slice(0, Math.max(0, chars)).join("").length;
 }
 
-function withRow(result: Suggestion | null, row: Candidate | null, cursor: number): Suggestion | null {
-  if (!row) return result;
-  return { remove: 0, tokenStart: cursor, ...result, items: [row, ...(result?.items ?? [])] };
-}
-
 function run(s: Session) {
   const editing = edit(s, s.point, s.cwd, s.line);
   const seq = s.seq;
@@ -119,15 +111,6 @@ function run(s: Session) {
 
 function refresh(s: Session) {
   if (s.line) run(s);
-}
-
-function startDownload(s: Session, name: string) {
-  const finished = download(name);
-  const line = s.line;
-  refresh(s);
-  finished.then(() => {
-    if (active === s && s.line === line) refresh(s);
-  });
 }
 
 function configureHistory() {
@@ -259,7 +242,7 @@ const REPLACED_MS = 10_000;
 async function checkUpdates() {
   updates = await check(Date.now());
   startAutoUpdate(updates, installed);
-  if (settings().updates.value !== "off") void refreshSpecs().then(updateExtras);
+  if (settings().updates.value !== "off") void refreshSpecs();
 }
 
 function askClient(s: Session) {
@@ -367,8 +350,6 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   const result = await shellEnv.run(s.env, () => suggest(buffer, cursor, cwd, history, Date.now(), aliasesFor(s.aliases), () => seq !== s.seq, s.commands ? installedIn(s.commands) : undefined));
   result.more?.catch(() => undefined);
   if (seq !== s.seq) return;
-  const row = downloadRow(s, buffer, cursor);
-  if (row) result.now = withRow(result.now, row, cursor);
   if (!result.now && !result.more) return leave(s);
 
   let loaded = false;
@@ -381,7 +362,7 @@ async function edit(s: Session, cursor: number, cwd: string, buffer: string) {
   }
 
   if (!result.more) return;
-  const full = withRow(await result.more, row, cursor);
+  const full = await result.more;
   loaded = true;
   if (seq !== s.seq) return;
   if (!full) {
@@ -457,11 +438,6 @@ function accept(s: Session, id: string | undefined, typedOnly: boolean, runs = f
     s.socket.write(`${head}${SEP}-1${SEP}\n`);
     return;
   }
-  if (item.download) {
-    s.socket.write(`${head}${SEP}0${SEP}\n`);
-    startDownload(s, item.download);
-    return;
-  }
   if (item.run) {
     s.socket.write(`${head}${SEP}0${SEP} \n`);
     hide(s);
@@ -523,7 +499,6 @@ function onLine(s: Session, line: string, latest: boolean) {
       history.refresh();
       s.anchorKey = null;
       s.line = "";
-      s.prompted = null;
       hide(s);
       choose(s);
       announce(s);
@@ -552,7 +527,6 @@ function onLine(s: Session, line: string, latest: boolean) {
     case "X":
       s.anchorKey = null;
       s.line = "";
-      s.prompted = null;
       hide(s);
       break;
     case "G":
@@ -619,7 +593,7 @@ export async function daemon() {
   void checkUpdates();
   setInterval(checkUpdates, HOUR);
   setInterval(quitIfReplaced, REPLACED_MS);
-  updateExtras();
+  forgetSeparate();
 }
 
 function openHistory() {
@@ -663,7 +637,6 @@ function newSession(socket: Writer): Session {
     line: "",
     cwd: "",
     point: 0,
-    prompted: null,
     pid: "",
     aliases: new Map(),
     commands: null,

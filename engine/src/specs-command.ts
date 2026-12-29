@@ -8,11 +8,11 @@ import { SPEC_NAME, tilde, userSpecsDir } from "./paths";
 import { apply } from "./registry/apply";
 import { audit, isNote, sharedNames, type Finding } from "./registry/audit";
 import { checkFile, checkFolder } from "./registry/check";
-import { pack, packSeparate, type Separate } from "./registry/file";
+import { pack, split } from "./registry/file";
 import { readFolder, readJson } from "./registry/folder";
 import { versionIn, type Built, type Command, type Generated, type Source, type Tests } from "./registry/format";
 import { merge } from "./registry/merge";
-import { separateName, SPECS_REPO } from "./registry/origin";
+import { SPECS_REPO } from "./registry/origin";
 import { draft, read } from "./registry/readers";
 import { forThisSystem, specsFile } from "./registry/store";
 import * as say from "./say";
@@ -166,24 +166,17 @@ function build(out: string, released: number): number {
   const key = createPrivateKey(secret);
   const home = specsHome();
   const specs: Record<string, Built> = {};
-  const separate: Record<string, Separate> = {};
   for (const name of foldersIn(home)) {
     const folder = readFolder(join(home, name));
     const problems = checkFolder(folder);
     if (problems.length) return report(name, problems);
     const { spec } = merge(folder.generated, folder.edits, folder.source);
-    if (!folder.source.separate) {
-      specs[name] = spec;
-      continue;
-    }
-    const alone = packSeparate(released, spec, key);
-    writeFileSync(separateName(out, name), alone.data);
-    separate[name] = alone.separate;
-    say.done(`${separateName(out, name)}: ${Math.ceil(alone.data.length / 1024)} KB`);
+    if (folder.source.split) Object.assign(specs, split(spec));
+    else specs[name] = spec;
   }
-  const data = pack(released, specs, key, { separate });
+  const data = pack(released, specs, key);
   writeFileSync(out, data);
-  say.done(`${out}: ${Object.keys(specs).length} specs, ${Math.ceil(data.length / 1024)} KB`);
+  say.done(`${out}: ${Object.keys(specs).filter((name) => !name.includes("/")).length} specs, ${Math.ceil(data.length / 1024)} KB`);
   return 0;
 }
 

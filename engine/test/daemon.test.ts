@@ -3,7 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
-import { pack, packSeparate, type Separate } from "../src/registry/file";
+import { pack } from "../src/registry/file";
 import { utf16Index } from "../src/daemon";
 import { pinnedEnv } from "./env";
 import { writeSpecs } from "./specs";
@@ -81,10 +81,6 @@ describe("daemon", () => {
   let lateCursor = 0;
   let daemon: ReturnType<typeof Bun.spawn> | undefined;
   let helper: ReturnType<typeof Bun.listen> | undefined;
-  let extras: ReturnType<typeof Bun.serve> | undefined;
-  let status = 503;
-  let release = () => {};
-  let gate = Promise.resolve();
   const event = (name: string, id: number) => `${JSON.stringify({ event: name, id })}\n`;
   const fits = (most: number, dropped = 0) => (message: any) =>
     message.cmd === "show" ? `${JSON.stringify({ event: "shown", id: message.id, dropped, rows: Math.min(most, message.items.length - dropped) })}\n` : "";
@@ -119,7 +115,6 @@ describe("daemon", () => {
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, "bin", "zoxide"), "#!/bin/sh\nfor term; do :; done\ncase $term in slow*) sleep 0.8; echo /tmp/$term; exit ;; esac\nsleep 0.1\necho /tmp/alpha\necho /tmp/alps\n", { mode: 0o755 });
     writeFileSync(join(work, "engine-error"), "Error: from an earlier run\n");
-    writeFileSync(join(work, "extra-prompts"), "null\n");
     const specs = join(work, "user-specs");
     mkdirSync(specs);
     writeFileSync(
@@ -145,27 +140,13 @@ describe("daemon", () => {
       chmodSync(join(specs, `${name}.js`), 0o644);
     }
     const keys = generateKeyPairSync("ed25519");
-    const separate: Record<string, Separate> = {};
-    for (const name of ["aws", "az", "gcloud"]) {
-      const alone = packSeparate(1, { name, commands: { "from-download": {} } }, keys.privateKey);
-      writeFileSync(join(work, `served-${name}`), alone.data);
-      separate[name] = alone.separate;
-    }
-    writeFileSync(join(work, "specs"), pack(1, {}, keys.privateKey, { separate }));
-    extras = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      async fetch(request) {
-        await gate;
-        return status === 200 ? new Response(Bun.file(join(work, new URL(request.url).pathname.slice(1)))) : new Response("", { status });
-      },
-    });
+    writeFileSync(join(work, "specs"), pack(1, {}, keys.privateKey));
     helper = listen();
     const env = {
       ...pinnedEnv(work),
       FIGXIT_SOCK: join(work, "e.sock"),
       FIGXIT_HELPER_SOCK: join(work, "h.sock"),
-      FIGXIT_SPECS_URL: `http://127.0.0.1:${extras.port}/served`,
+      FIGXIT_SPECS_URL: "http://127.0.0.1:9/specs",
       FIGXIT_SPECS_KEY: keys.publicKey.export({ format: "der", type: "spki" }).toString("base64"),
     };
     daemon = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "daemon", work], { env, stdout: "ignore", stderr: "ignore" });
@@ -187,8 +168,6 @@ describe("daemon", () => {
     shell?.end();
     daemon?.kill();
     helper?.stop(true);
-    release();
-    extras?.stop(true);
     await daemon?.exited;
     rmSync(work, { recursive: true, force: true });
   });
@@ -484,82 +463,6 @@ describe("daemon", () => {
     } finally {
       a.end();
       b.end();
-    }
-  }, 20000);
-
-  test("a broken extra-prompts file still offers the download", async () => {
-    writeFileSync(join(work, "extra-prompts"), "null\n");
-    const message = await show(type("aws "));
-    expect(message?.items[0]?.label).toBe("Download aws completions");
-  }, 20000);
-
-  async function download(name: string, code: number, dismiss: (a: Session, b: Session) => Promise<unknown>) {
-    status = code;
-    gate = new Promise((resolve) => (release = resolve));
-    const a = await session(3);
-    const b = await session(13);
-    try {
-      a.send("L", E(`${name} `));
-      expect((await poll(() => a.shows()[0]))?.items[0]?.label).toBe(`Download ${name} completions`);
-      expect(await poll(() => a.state() === line("S", 1) || undefined)).toBe(true);
-      a.send("A");
-      expect(await poll(() => a.shows().find((message) => message.items[0]?.label === `Downloading ${name} completions…`))).toBeDefined();
-      expect(await dismiss(a, b)).toBeDefined();
-      const shows = a.shows().length;
-      const states = a.got.length;
-      const queries = a.queries();
-      release();
-      for (let label = "Downloading"; label.startsWith("Downloading"); ) {
-        const from = b.shows().length;
-        b.send(E(`${name} `));
-        label = (await poll(() => b.shows()[from]))?.items[0]?.label ?? "";
-      }
-      expect(a.shows().slice(shows)).toEqual([]);
-      expect(a.got.slice(states)).not.toContain(line("S", 1));
-      expect(a.queries()).toBe(queries);
-      expect(await poll(() => b.state() === line("S", 1) || undefined)).toBe(true);
-    } finally {
-      release();
-      a.end();
-      b.end();
-    }
-  }
-
-  for (const [name, dismiss] of [
-    ["Esc", (a) => (a.send(line("K", "esc")), hidden(a))],
-    ["Esc and a hide", (a) => (a.send(line("K", "esc"), "N"), hidden(a))],
-    ["the helper hiding the popup", (a) => (toEngine?.write(event("hidden", a.shows().at(-1).id)), hidden(a))],
-    ["another shell's popup", (a, b) => (b.send("L", E("make d")), hidden(a))],
-    [
-      "closing the shell",
-      (a) => {
-        const from = shown.length;
-        a.end();
-        return poll(() => shown.slice(from).find((message) => message.cmd === "hide"));
-      },
-    ],
-  ] as [string, (a: Session, b: Session) => Promise<unknown>][]) {
-    test(`a failed extras download after ${name}: the popup stays closed`, () => download("aws", 503, dismiss), 20000);
-  }
-
-  test("an extras download after Esc: the popup stays closed", () => download("gcloud", 200, (a) => (a.send(line("K", "esc")), hidden(a))), 20000);
-
-  test("an extras download with the popup still open: the downloaded list replaces the row", async () => {
-    status = 200;
-    gate = new Promise((resolve) => (release = resolve));
-    const a = await session(3);
-    try {
-      a.send("L", E("az "));
-      expect((await poll(() => a.shows()[0]))?.items[0]?.label).toBe("Download az completions");
-      expect(await poll(() => a.state() === line("S", 1) || undefined)).toBe(true);
-      a.send("A");
-      expect(await poll(() => a.shows().find((message) => message.items[0]?.label === "Downloading az completions…"))).toBeDefined();
-      release();
-      expect(await poll(() => a.shows().find((message) => !message.items[0]?.label.startsWith("Download")))).toBeDefined();
-      expect(a.state()).toBe(line("S", 1));
-    } finally {
-      release();
-      a.end();
     }
   }, 20000);
 

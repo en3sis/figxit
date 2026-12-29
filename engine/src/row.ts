@@ -11,7 +11,6 @@ export interface Candidate {
   run?: boolean;
   likely?: boolean;
   matched?: boolean;
-  download?: string;
   group?: string;
 }
 

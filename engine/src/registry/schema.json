@@ -40,11 +40,12 @@
             "pypi": { "$ref": "#/$defs/package" },
             "crate": { "$ref": "#/$defs/package" },
             "gem": { "$ref": "#/$defs/package" },
+            "cask": { "$ref": "#/$defs/package" },
             "github": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$" },
             "apt": { "$ref": "#/$defs/package" }
           }
         },
-        "read": { "enum": ["cobra", "clap", "help", "man", "manual"] },
+        "read": { "enum": ["cobra", "clap", "help", "man", "manual", "aws", "az", "gcloud"] },
         "install": { "type": "array", "items": { "$ref": "#/$defs/package" } },
         "packages": { "type": "array", "items": { "$ref": "#/$defs/package" } },
         "fetch": { "$ref": "#/$defs/words" },
@@ -59,7 +60,7 @@
         "man": { "type": "string", "pattern": "^[\\w.-]+(\\{command\\})?$" },
         "skip": { "$ref": "#/$defs/words" },
         "also": { "$ref": "#/$defs/words" },
-        "separate": { "type": "boolean" },
+        "split": { "type": "boolean" },
         "os": { "enum": ["macos", "linux"] }
       }
     },

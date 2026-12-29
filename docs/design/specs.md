@@ -79,12 +79,13 @@ The versions and options here are made up.
 }
 ```
 
-`version` says where the tool comes from: `brew`, `npm`, `pypi`, `crate`, `gem`, `apt` (an Ubuntu package) or `github` (`owner/repository`, from its latest release). These fields help with tools that need more:
+`version` says where the tool comes from: `brew`, `cask` (a Homebrew cask), `npm`, `pypi`, `crate`, `gem`, `apt` (an Ubuntu package) or `github` (`owner/repository`, from its latest release). These fields help with tools that need more:
 
 - `packages` are Ubuntu packages the tool needs in its container.
 - `asset` is a pattern for the file of a GitHub release, when more than one fits.
 - `fetch` has the lines that install the tool, in place of the usual ones. They run in the first container, with `$PREFIX`, `$VERSION`, `$ARCH` and `unpack <url> <name> [<sha256>]`. What they put in `project/` is in the folder the tool runs in.
 - `arch` is `x86_64` for a tool without an arm64 build.
+- `split` stores each large group of commands as a part of its own in the specs file.
 - `list` is a command that prints all commands: one name a line, or one usage a line, as `tmux list-commands` does.
 
 An edit changes only the fields it names. If its command no longer exists, the build fails.
@@ -191,9 +192,16 @@ A tool we read is someone else's program, so it is never downloaded or run on yo
 
 1. Figxit asks Homebrew's JSON API which packages the tool needs. This is data only.
 2. A first container downloads them, checks each one against its published SHA-256 and unpacks it. npm packages install without their scripts. PyPI, crates.io, RubyGems and Ubuntu packages are checked by their own installers. A file of a GitHub release is checked if GitHub publishes its SHA-256. A download in `fetch` is checked only if the line names a SHA-256.
-3. A second container, with no network, runs the tool. Figxit asks it for one help text at a time and parses the text outside.
+3. A second container, with no network, runs the tool. Figxit asks it for one help text at a time and parses the text outside. For `aws`, `az` and `gcloud` it runs a script there that prints the tool's own table of commands.
 
 Both containers have no access to your files, environment, credentials or the Docker socket. They run as a normal user with no capabilities, a read-only system, and limits on memory, processor and processes. A question has 10 seconds and 4 MB. One that gets no answer is asked again with 60 seconds. If the tool runs out of processes, the reading is refused, because some of its help would be missing. The result must fit the schema. Both containers and their volume are deleted at the end.
+
+### Tools with thousands of commands
+
+`aws` has 22,000 commands and `az` 16,000, so asking for each help text would take hours. `"read": "aws"`, `"az"` and `"gcloud"` each run a Python script inside the container (`engine/src/registry/readers/python/`). It loads the tool's own code, walks its table of commands and prints it as JSON, which must fit the schema like any other reading. `aws` takes half a minute, `az` and `gcloud` one to two.
+
+- `az` also loads the source of its extensions, which `fetch` puts in `$PREFIX/extensions`, one folder each. Packages that only an extension needs are left out and stand-ins take their place. Eight extensions have no public source that can be read, so their commands come from Fig's collection.
+- `gcloud` leaves `alpha` and `beta` out of its table. They list what `gcloud` itself does.
 
 ### Homebrew as a source
 
@@ -235,7 +243,7 @@ Figxit looks for a new one every day and loads it without a restart. It refuses 
 
 Everyone downloads the same file, so we never learn which tools you use. Every build of Figxit includes the newest file, or the one `FIGXIT_SPECS_FILE` names, so a new install works offline and an update has the new specs right away.
 
-`aws`, `az` and `gcloud` are large. They have `separate` in `source.json`, and each is a signed file of its own in the same release, such as `figxit-specs-aws`. The main file lists them with their size and a hash of what they contain, so Figxit downloads one again only when that tool changed. In such a file each service is a part of its own, and the engine reads only the service you type: all of `aws` takes 8 seconds to prepare, `aws ec2` 9 ms.
+`aws`, `az` and `gcloud` are large. They have `split` in `source.json`: each service is a part of its own in the file, and the engine reads only the service you type. All of `aws` takes 8 seconds to prepare, `aws ec2` 9 ms. Earlier versions downloaded the three on their own to keep the file small. They take it from 3.1 to 8.4 MB, and opening it takes 18 ms in place of 8.
 
 Figxit uses your own spec from `~/.config/figxit/specs` first, then ours. A file in a newer format is refused and the one in use stays.
 

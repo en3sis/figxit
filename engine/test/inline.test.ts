@@ -913,11 +913,10 @@ describe("the preview after the cursor", () => {
     expect(preview({ label: "release" }, "")).toBe("release");
   });
 
-  test("is empty for a fuzzy match, a whole name, a run row or a download row", () => {
+  test("is empty for a fuzzy match, a whole name or a run row", () => {
     expect(preview({ label: "release" }, "rl")).toBe("");
     expect(preview({ label: "release" }, "release")).toBe("");
     expect(preview({ label: "rerun", run: true }, "re")).toBe("");
-    expect(preview({ label: "redis", download: "redis" }, "re")).toBe("");
     expect(preview(undefined, "re")).toBe("");
   });
 

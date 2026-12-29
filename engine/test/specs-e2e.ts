@@ -111,9 +111,7 @@ try {
   check("ssh lists the hosts of ~/.ssh/config", await shows("ssh rehearsal", /rehearsal-host\s+SSH host/));
 
   for (const [tool, line, wanted] of [["aws", "aws ec2 describe-instances --instance-i", /--instance-ids\s+\S/], ["az", "az storage acc", /account\s+\S/], ["gcloud", "gcloud compute inst", /instances\s+\S/]] as const) {
-    check(`${tool} offers its download`, await shows(`${tool} `, new RegExp(`Download ${tool} completions`)));
-    await keys("Tab");
-    check(`${tool} lists its commands once downloaded`, (await until(() => existsSync(join(work, `specs-${tool}`)))) && (await shows(line, wanted)));
+    check(`${tool} lists its current commands`, await shows(line, wanted));
   }
 
   addCommand("gh", "rehearse", "Added by the rehearsal");

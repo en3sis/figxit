@@ -17,7 +17,8 @@ import { emit, locate, registerSpec, trySpec } from "../src/specs";
 import { History } from "../src/history";
 import { suggest } from "../src/suggest";
 import { hostsIn, programName, SYSTEM_VALUES } from "../src/registry/system-values";
-import { assetFor } from "../src/registry/readers/download";
+import { assetFor, downloadOf } from "../src/registry/readers/download";
+import { isTable, readTable } from "../src/registry/readers/tables";
 import { debianVersion } from "../src/registry/readers/container";
 import { ENGINE_VALUES, fillCommand } from "../src/registry/values";
 import { pinnedEnv } from "./env";
@@ -593,6 +594,85 @@ console.log(JSON.stringify(out));
   });
 });
 
+describe("a large spec in the main file", () => {
+  let result: Record<string, any> = {};
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-large-")));
+
+  beforeAll(async () => {
+    mkdirSync(join(work, "state"));
+    for (const name of ["specs-aws", "specs-az", "specs-gcloud", "extra-prompts", "other"]) writeFileSync(join(work, "state", name), "old");
+    writeFileSync(
+      join(work, "run.ts"),
+      `
+import { generateKeyPairSync } from "node:crypto";
+import { readdirSync, writeFileSync } from "node:fs";
+import { History } from "${root}/src/history";
+import { pack, split, unpack } from "${root}/src/registry/file";
+import { forgetSeparate } from "${root}/src/registry/store";
+import { suggest } from "${root}/src/suggest";
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+process.env.FIGXIT_SPECS_KEY = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+const aws = {
+  name: "aws",
+  values: { buckets: { choices: ["photos"] } },
+  options: { "--region": { inherited: true, args: [{ choices: ["eu-west-1"] }] } },
+  commands: { s3: { about: "Storage", commands: { ls: { args: [{ values: "buckets" }] } } }, help: { about: "Show help" } },
+};
+const data = pack(100, { ...split(aws), git: { name: "git", commands: { add: {} } } }, privateKey);
+writeFileSync("${work}/state/specs", data);
+const labels = async (line: string) => {
+  const { now, more } = await suggest(line, line.length, "/", new History("/nonexistent"), 0);
+  return ((more ? await more : now)?.items ?? []).filter((item) => !item.run).map((item) => item.label);
+};
+const out: Record<string, unknown> = { parts: [...unpack(data, publicKey).names].sort() };
+out.services = await labels("aws ");
+out.nested = await labels("aws s3 ls ");
+out.inherited = await labels("aws s3 ls --region ");
+forgetSeparate();
+out.files = readdirSync("${work}/state").sort();
+console.log(JSON.stringify(out));
+`,
+    );
+    const run = Bun.spawn([process.execPath, join(work, "run.ts")], { env: { ...pinnedEnv(work), FIGXIT_SOCK: join(work, "state/engine.sock") }, stdout: "pipe" });
+    result = JSON.parse(await new Response(run.stdout).text());
+  });
+
+  test("each service is a part that loads on its own, with the options of the whole tool", () => {
+    expect(result.parts).toEqual(["aws", "aws/s3", "git"]);
+    expect(result.services).toEqual(["help", "s3"]);
+    expect(result.nested).toEqual(["photos"]);
+    expect(result.inherited).toEqual(["eu-west-1"]);
+  });
+
+  test("the files that earlier versions downloaded on their own are removed", () => {
+    expect(result.files).toEqual(["other", "specs"]);
+  });
+});
+
+describe("tools read from their own tables", () => {
+  const box = (out: string, asked: string[] = []) => ({
+    version: "1.0.0",
+    ask: async () => "",
+    page: async () => "",
+    contains: async () => false,
+    script: async (python: string, text: string) => {
+      asked.push(python, text);
+      return out;
+    },
+  });
+
+  test("each has its script and its Python", async () => {
+    for (const [tool, python, text] of [["aws", "readlink", "create_clidriver"], ["az", "uv/azure-cli/bin/python", "get_default_cli"], ["gcloud", "python3", "cli-trees"]] as const) {
+      const asked: string[] = [];
+      expect(isTable(tool)).toBe(true);
+      expect(await readTable(box(JSON.stringify({ name: tool, commands: { list: { about: "List" } } }), asked), tool)).toEqual({ commands: { list: { about: "List" } } });
+      expect(asked[0]).toContain(python);
+      expect(asked[1]).toContain(text);
+    }
+    expect(isTable("help")).toBe(false);
+  });
+});
+
 describe("lists from folders, files and the system", () => {
   const rowsOf = async (values: NonNullable<Edits["values"]>, line: string, cwd = "/", outputs?: Record<string, unknown>) => {
     const { spec, problems: found } = merge(tool({ open: { args: [{ name: "id" }] } }), { values, edit: { open: { args: [{ values: Object.keys(values) }] } } });
@@ -898,4 +978,14 @@ test("an option written with one dash and several letters isn't split into flags
   const labels = async (whole: boolean, word: string) => emit(await locate(compile({ name: "tool", wholeFlags: whole, options: { "-a": {}, "-b": { args: [{ choices: ["x"] }] } } }), ["tool", word]), "").statics.map((row) => row.label);
   expect(await labels(false, "-ab")).toEqual(["x"]);
   expect(await labels(true, "-ab")).toEqual([]);
+});
+
+test("a Homebrew cask gives the version before its build number", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ version: "596.0.2,abc" })) as unknown as typeof fetch;
+  try {
+    expect(await downloadOf("gcloud", { version: { cask: "gcloud-cli" }, read: "gcloud", fetch: ["true"] }, "arm64_linux")).toEqual({ version: "596.0.2", lines: ["true"] });
+  } finally {
+    globalThis.fetch = real;
+  }
 });

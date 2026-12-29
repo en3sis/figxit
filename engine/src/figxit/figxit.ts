@@ -1,5 +1,4 @@
 import { SETTINGS } from "../config";
-import { EXTRAS } from "../extras";
 import type { Spec } from "../specs";
 
 const ABOUT: Record<string, string> = {
@@ -41,8 +40,6 @@ const valueArg: Spec = {
     },
   },
 };
-
-const extraArg: Spec = { name: "extra", strict: true, suggestions: Object.entries(EXTRAS).map(([name, description]) => ({ name, description })) };
 
 export const figxit: Spec = {
   name: "figxit",
@@ -91,15 +88,6 @@ export const figxit: Spec = {
       ],
     },
     { name: "status", description: "Show what is running", options: [{ name: "--json", description: "Print JSON" }] },
-    {
-      name: "extras",
-      description: "Add extra completions",
-      subcommands: [
-        { name: "add", description: "Download an extra", args: extraArg },
-        { name: "remove", description: "Remove an extra", args: extraArg },
-      ],
-      options: [{ name: "--json", description: "Print JSON" }],
-    },
     {
       name: "specs",
       description: "Add, test and update the spec of a tool",

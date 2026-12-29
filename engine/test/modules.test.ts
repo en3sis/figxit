@@ -11,11 +11,11 @@ const MODULES: Record<string, { files: string[]; may: string[] }> = {
   bridge: { files: ["bridge"], may: ["core"] },
   updates: { files: ["update"], may: ["core"] },
   history: { files: ["history/index", "history/store", "history/import", "history/secrets"], may: ["core"] },
-  specs: { files: ["specs", "generators", "extras", "figxit/", "registry/"], may: ["core", "rows"] },
+  specs: { files: ["specs", "generators", "figxit/", "registry/"], may: ["core", "rows"] },
   render: { files: ["inline", "palette", "logo", "fonts", "ui"], may: ["core", "rows"] },
   popup: { files: ["popup/"], may: ["core", "rows"] },
   completion: { files: ["suggest", "match", "secret-args", "sources", "aliases"], may: ["core", "rows", "specs", "history"] },
-  daemon: { files: ["daemon", "notices", "downloads", "update-mark"], may: ["core", "rows", "specs", "history", "completion", "render", "popup", "updates"] },
+  daemon: { files: ["daemon", "notices", "update-mark"], may: ["core", "rows", "specs", "history", "completion", "render", "popup", "updates"] },
   cli: {
     files: ["say", "steps", "screen", "prompt", "menu", "setup", "quick", "shells", "lifecycle", "doctor", "uninstall", "migrate", "changelog", "config-command", "update-command", "specs-command", "specs-test", "history/command", "history/browse"],
     may: ["core", "rows", "specs", "history", "completion", "render", "popup", "updates"],

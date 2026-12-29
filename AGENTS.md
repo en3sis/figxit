@@ -63,7 +63,7 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
   - `aliases/` (one file per shell pid);
   - `engine-error` (why the engine stopped, while it is down), moved to `engine-error.last` when it starts again, which tells the next prompt once and shows in `figxit status`;
   - `history.db` (the commands you ran, mode 0600; `figxit uninstall` keeps it, `--purge` deletes it);
-  - `specs` (the signed file with our specs), `specs-aws`, `specs-az` and `specs-gcloud` (the ones downloaded on their own) and `specs.json` (when it was last checked);
+  - `specs` (the signed file with our specs) and `specs.json` (when it was last checked);
   - `updates.json` and `update.log`;
   - `changelog-seen` (the newest version `figxit changelog` showed);
   - `enter-inserts` and `zed-input`, written by the old macOS app, moved into the config once (`earlier-adopted`);
@@ -90,11 +90,9 @@ shell (zsh, bash, fish)  ──unix socket──>  engine (Bun)  ──unix sock
 | `engine/src/specs-command.ts`, `specs-test.ts` | `figxit specs`: draft, test, update, report and build specs |
 | `engine/scripts/read-converted.ts` | Updates a spec that came from Fig's collection from the tool's current version |
 | `engine/scripts/fetch-specs.ts` | Puts the newest signed specs file in a build, or the one `FIGXIT_SPECS_FILE` names |
-| `engine/src/extras.ts` | The specs downloaded on their own, `aws`, `az` and `gcloud` (`figxit extras`) |
 | `engine/src/uninstall.ts` | `figxit uninstall`: shell lines, state, the install folder and the macOS helper's settings. Keeps the config |
 | `engine/src/daemon.ts` | The engine: sessions, the protocol, inline and popup drawing |
 | `engine/src/notices.ts` | The notices printed at the next prompt |
-| `engine/src/downloads.ts` | The row that offers and downloads an extra spec |
 | `engine/src/bridge.ts` | The bash bridge |
 | `engine/src/protocol.ts` | `SEP` and `parseHello` |
 | `engine/src/row.ts`, `repo.ts` | What a row holds, and finding the repository of a folder |

@@ -2,12 +2,13 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as say from "./say";
-import { earlierExtrasDir } from "./extras";
 import { restart } from "./lifecycle";
 import { configDir, ENGINE_SOCK, helperPath, HISTORY_DB, ownRoot, tilde } from "./paths";
 import { setupsIn } from "./shells";
 import { confirm, drawn, header, spin, stepLine } from "./steps";
 import { install } from "./update";
+
+const EARLIER_SPECS = "Library/Application Support/Figxit/specs";
 
 type Step = { name: string; value: string; text: string; run: () => Promise<string | null> | string | null };
 
@@ -65,7 +66,7 @@ export function steps(root = ownRoot(), kind = install(), platform = process.pla
     const text = kept.length > 0 ? `Delete ${tilde(state)}, except ${basename(HISTORY_DB)}` : `Delete ${tilde(state)}`;
     all.push({ name: "State", value: tilde(state), text, run: () => (kept.length > 0 ? clearExcept(state, kept) : rmSync(state, { recursive: true, force: true }), null) });
   }
-  const extras = earlierExtrasDir();
+  const extras = process.env.FIGXIT_EXTRAS_DIR ?? join(homedir(), EARLIER_SPECS);
   if (existsSync(extras)) all.push({ name: "Specs", value: tilde(extras), text: `Delete ${tilde(extras)}`, run: () => (rmSync(extras, { recursive: true, force: true }), null) });
   const installer = root && kind === "own" ? join(root, "share/install.sh") : null;
   if (installer && existsSync(installer)) {

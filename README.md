@@ -165,18 +165,6 @@ With IDE-style on macOS, split panes need Accessibility, and editor terminals ne
 
 Fig shut down in September 2024. Its autocomplete moved to Amazon Q Developer CLI, then to Kiro CLI, and [Kiro CLI 3.0](https://kiro.dev/changelog/cli/3-0/) removed it in November 2026. Figxit is an open source replacement for that autocomplete. It does not have Fig's scripts, dotfile sync, or team sharing.
 
-## Extra completions
-
-The completions for the AWS CLI (3.7 MB), the Azure CLI (1.1 MB) and the Google Cloud CLI (0.4 MB) are not in the install, to keep it small. Download them in the terminal:
-
-```bash
-figxit extras             # list them
-figxit extras add aws     # download one
-figxit extras remove aws  # remove it
-```
-
-Until you download one, typing `aws ` (or `az `, `gcloud `) shows a row to download it at the top of the list. Pick it with Tab, or with the arrow keys and Enter. It stops showing after five times if you don't pick it.
-
 ## IDE-style on macOS: panes, editors, and Accessibility
 
 The inline list needs none of this.
@@ -252,11 +240,10 @@ The specs live in [figxit-specs](https://github.com/en3sis/figxit-specs). Only t
 
 Figxit runs on your computer. It stores the commands you run in `~/.local/state/figxit/history.db`, readable only by you, reads the files in the current folder, and sends neither anywhere.
 
-Figxit makes three kinds of network requests of its own:
+Figxit makes two kinds of network requests of its own:
 
 - The update check, every 4 hours, which reads one file from the latest release on GitHub.
 - The daily specs download, one signed file from [figxit-specs](https://github.com/en3sis/figxit-specs) on GitHub. It is the same file for everyone, so it doesn't show which tools you use.
-- Extra completions, also from figxit-specs, only the ones you download. When one of them changes, the engine downloads the new version.
 
 `figxit config set updates off` turns off the update check and the daily specs download.
 

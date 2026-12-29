@@ -5,6 +5,7 @@ const NAMES: Record<string, RegExp> = {
   pypi: /^[\w.-]+$/,
   crate: /^[\w-]+$/,
   gem: /^[\w.-]+$/,
+  cask: /^[\w@.-]+$/,
   github: /^[\w.-]+\/[\w.-]+$/,
 };
 const VERSION = /^\d+(\.\d+)*[\w.-]*$/;
@@ -58,6 +59,7 @@ export async function downloadOf(tool: string, source: Source, tag: Tag): Promis
 async function latest(kind: string, name: string, tool: string, source: Source, tag: Tag): Promise<Download> {
   if (kind === "pypi") return { version: (await json(`https://pypi.org/pypi/${name}/json`)).info.version, lines: [`uv tool install "${name}==$VERSION"`] };
   if (kind === "gem") return { version: (await json(`https://rubygems.org/api/v1/gems/${name}.json`)).version, lines: [`gem install ${name} --version "$VERSION" --no-document --bindir "$PREFIX/bin"`] };
+  if (kind === "cask") return { version: String((await json(`https://formulae.brew.sh/api/cask/${name}.json`)).version).split(",")[0], lines: [] };
   if (kind === "crate") return { version: (await json(`https://crates.io/api/v1/crates/${name}`)).crate.max_stable_version, lines: [`cargo install ${name} --version "$VERSION" --locked --root "$PREFIX"`] };
   const release = await json(`https://api.github.com/repos/${name}/releases/latest`);
   const version = String(release.tag_name).replace(/^\D+/, "");

@@ -16,7 +16,6 @@ Commands:
   config      Change settings
   status      Show what is running
   history     Browse the commands you ran
-  extras      Add extra completions
   specs       Add, test and update the spec of a tool
   update      Update Figxit
   changelog   Show what changed
@@ -28,49 +27,6 @@ Commands:
 
 v${version}
 `;
-
-function megabytes(bytes: number): string {
-  return `${(bytes / 1e6).toFixed(1)} MB`;
-}
-
-async function extrasCommand(args: string[]): Promise<number> {
-  const { addExtra, extras, removeExtra } = await import("./extras");
-  const [action, name] = args;
-  const most = action === "add" || action === "remove" ? 2 : 1;
-  if (![undefined, "add", "remove", "--json"].includes(action) || args.length > most) {
-    say.fail("figxit extras", "usage: figxit extras [add|remove <name>]");
-    return 2;
-  }
-  if (action === "add" || action === "remove") {
-    if (!name) {
-      say.fail("figxit extras", `missing name`, "figxit extras");
-      return 2;
-    }
-    const error = action === "add" ? await addExtra(name) : removeExtra(name);
-    if (error) say.fail("figxit extras", error);
-    else say.done(`${action === "add" ? "Added" : "Removed"} ${name}`);
-    return error ? 1 : 0;
-  }
-  const list = extras();
-  if (action === "--json") {
-    const { brandIcon } = await import("./brands");
-    const rows = list.map(({ name, title, state, bytes }) => ({ name, title, state, bytes, ...(brandIcon(name) ?? { icon: "sf:cloud.fill", tint: name === "az" ? "0078D4" : "FF9900" }) }));
-    console.log(JSON.stringify(rows));
-    return 0;
-  }
-  if (list.length === 0) {
-    console.log("No extras in this version");
-    return 0;
-  }
-  say.rows(
-    list.map((extra) =>
-      extra.state === "installed"
-        ? { state: "ok", name: extra.name, value: extra.title }
-        : { state: "off", name: extra.name, value: `${extra.title} · ${extra.state === "outdated" ? "outdated" : `${megabytes(extra.bytes)} download`}`, fix: `figxit extras add ${extra.name}` },
-    ),
-  );
-  return 0;
-}
 
 const [command, argument] = process.argv.slice(2);
 (await import("./migrate")).handOff(process.argv.slice(2));
@@ -100,8 +56,6 @@ switch (command) {
     process.exit(await access());
   case "stop":
     process.exit(await stop());
-  case "extras":
-    process.exit(await extrasCommand(process.argv.slice(3)));
   case "specs":
     process.exit(await (await import("./specs-command")).specsCommand(process.argv.slice(3)));
   case "update":

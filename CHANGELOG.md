@@ -49,9 +49,10 @@
 - Options that take several values, such as `trivy image --severity HIGH,CRITICAL`, complete after each comma.
 - Commands that start with a dash, such as `networksetup -getinfo`, list their values.
 - About 660 tools, such as `git`, `docker`, `npm`, `kubectl` and `find`, complete the commands and options of their current versions.
+- `aws`, `az` and `gcloud` list the commands and options of their current versions. `az` includes the ones of its extensions.
 - Subcommands that start with a dash, such as `cmake --build`, show after you type the dash too.
 - System commands such as `ls`, `sed` and `ps` list the options of the system you are on, macOS or Linux. Figxit downloads new specs once a day, without a Figxit update. `updates = off` stops it.
-- The specs of 800+ tools are in [figxit-specs](https://github.com/en3sis/figxit-specs), so each can be fixed without a Figxit update. `aws`, `az` and `gcloud` stay separate downloads, now also from there. If you had one, Figxit replaces it with the new version. On Linux, where earlier versions included all three, the update downloads the ones whose command you have.
+- The specs of 800+ tools are in [figxit-specs](https://github.com/en3sis/figxit-specs), so each can be fixed without a Figxit update. `aws`, `az` and `gcloud` are included, so there is nothing more to download, and `figxit extras` is gone.
 - `figxit specs new <tool>` drafts a completion spec from a tool's Homebrew or npm package, into `~/.config/figxit/specs`. A spec is four JSON files you can edit. `figxit specs test` runs its tests, `figxit specs audit` finds names listed twice and broken texts, and `figxit specs update` reads the newest version. `new` and `update` run the tool only in a Docker container without network or access to your files.
 - `figxit history` opens a screen with one row per command: runs, failures, time, last run and folder. Search it, delete a command, or never record it again.
 - Change the list keys with the `keys-*` settings. Vi mode gets the list too.
@@ -79,6 +80,5 @@
 - In Ghostty with window padding, the first IDE-style list no longer covers the line you type.
 - In a full screen terminal with the Dock on the left, the IDE-style list opens at the cursor.
 - `figxit status` shows what is running and in use, the number of tools with specs and the figxit-specs version, and names each problem and the command that fixes it. `figxit uninstall` removes everything and keeps your config unless you add `--purge`.
-- `figxit uninstall` also deletes the extra completions you downloaded.
 - `figxit changelog` shows what changed since the version you last saw.
 - `figxit init` typed on its own opens `figxit setup`.

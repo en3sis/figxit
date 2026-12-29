@@ -3,6 +3,7 @@ import { checkFile } from "../check";
 import { inContainer, type Box } from "./container";
 import { commandFrom, manOptions, parseHelp, type Help } from "./help";
 import { manBox, parseMan } from "./man";
+import { isTable, readTable } from "./tables";
 import { tidy } from "./tidy";
 
 type HelpCommand = Help["commands"] extends Map<string, infer Entry> ? Entry : never;
@@ -195,6 +196,13 @@ export async function readMan(box: Box, tool: string, source: Source): Promise<G
 export async function read(tool: string, source: Source): Promise<Generated> {
   if (source.read === "manual") throw new Error(`${tool} is written by hand`);
   if (source.read === "man") return readMan(manBox(tool), tool, source);
+  const { read } = source;
+  if (isTable(read)) {
+    return inContainer(tool, source, async (box) => {
+      if (!box.version) throw new Error(`${tool} needs a version in source.json`);
+      return checkedReading(tool, box.version, await readTable(box, read));
+    });
+  }
   return inContainer(tool, source, (box) => readFrom(box, tool, source));
 }
 

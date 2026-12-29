@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
 import { settings } from "./config";
-import { updateExtras } from "./extras";
 import { helperMissing } from "./lifecycle";
 import { helperPath, ownRoot } from "./paths";
 import { refreshSpecs, specsVersion } from "./registry/store";
@@ -33,7 +32,7 @@ async function place(base: string, quiet: boolean, env: Record<string, string> =
 
 async function updateDrawn(kind: Install): Promise<number> {
   try {
-    const refreshing = refreshSpecs(true).then(async (found) => (await updateExtras(), found));
+    const refreshing = refreshSpecs(true);
     const found = await spin("Checking for updates", availableUpdate(releaseBases()));
     const repair = found || kind !== "own" ? null : await missingHelper(releaseBases());
     header(found ? versionChange(found.version) : `v${version}`);
@@ -74,7 +73,6 @@ export async function update(args: string[]): Promise<number> {
     const shown = !args.includes("--check") && !args.includes("--background");
     if (shown) progress("Checking for updates");
     const specs = shown ? await refreshSpecs(true, undefined, undefined, () => progress("Downloading specs")) : {};
-    if (shown) await updateExtras();
     const looking = availableUpdate(releaseBases());
     const waiting = await looking.catch(() => null);
     if (shown) progress("");
