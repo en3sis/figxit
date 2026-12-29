@@ -1205,6 +1205,7 @@ describe("focus reports", () => {
           await z.settle("visible=1 [ls file] 7");
           hidden();
           await z.settle("visible=0 [ls file] 7");
+          await z.answered();
           z.type("\t");
           await until("question", () => (/do you wish to see all|Display all/.test(z.out()) ? true : undefined));
           const mark = z.out().length;
@@ -2348,6 +2349,7 @@ describe("zsh cursor query", () => {
         z.engine("Q\x1f8");
         await z.until("answer to 8", () => z.sent().includes("SENT C|8"));
         expect({ queries: z.queries(), sent: z.sent() }).toEqual({ queries: 2, sent: ["SENT C|6|5|12|120|35|20|8|600|960", "SENT C|7", "SENT C|8"] });
+        await z.line();
         const prompts = z.prompts();
         z.type("\x03");
         await z.until("new prompt", () => z.prompts() > prompts);
@@ -3482,6 +3484,7 @@ describe("zsh widgets that Figxit wraps", () => {
         "[[ $FX_SUGGEST == before ]] && precmd_functions+=(_fx_wrap)",
         "[[ $FX_SEARCH == before ]] && _fx_search",
         `source ${root}/shell/zsh/figxit.zsh`,
+        "_figxit_shaded=1",
         "[[ $FX_SUGGEST == after ]] && precmd_functions+=(_fx_wrap)",
         "[[ $FX_SEARCH == after ]] && _fx_search",
         "[[ -n $FX_BREAK ]] && bindkey -M isearch '\\e' send-break",
@@ -4868,6 +4871,7 @@ describe.skipIf(!bash)("bash with the bridge", () => {
       "bind -x '\"\\e[24~\": _fx_line'",
       'eval "$FX_SETUP"',
       `source ${root}/shell/bash/figxit.bash`,
+      "_figxit_shaded=1",
       "",
     ].join("\n"),
   );
@@ -5417,6 +5421,7 @@ describe.skipIf(!bash)("bash readline commands", () => {
         "PS1='> '",
         "unset HISTFILE",
         `source ${root}/shell/bash/figxit.bash`,
+        "_figxit_shaded=1",
         "[[ $FX_MODE == vi ]] && set -o vi",
         "[[ -n $FX_NOVARS ]] && shopt -u promptvars",
         'history -r "$FX_HISTORY"',
@@ -6371,6 +6376,7 @@ describe("Tab and Enter", () => {
       "PS1='> '",
       'mk() { print -r -- "RAN mk $*" >> $FX_OUT }',
       `source ${root}/shell/zsh/figxit.zsh`,
+      "_figxit_shaded=1",
       "functions[_fx_apply]=$functions[_figxit_apply]",
       '_figxit_apply() { _fx_apply "$@"; print -r -- "FLAG $_figxit_visible" >> $FX_OUT }',
       '_fx_line() { print -r -- "LINE [$BUFFER]" >> $FX_OUT }',
@@ -6386,6 +6392,7 @@ describe("Tab and Enter", () => {
       "unset HISTFILE",
       'mk() { echo "RAN mk $*" >> "$FX_OUT"; }',
       `source ${root}/shell/bash/figxit.bash`,
+      "_figxit_shaded=1",
       '_fx_line() { echo "LINE [$READLINE_LINE]" >> "$FX_OUT"; }',
       "bind -x '\"\\e[24~\": _fx_line'",
       "",
@@ -7234,6 +7241,7 @@ describe.skipIf(!bash)("bash numeric arguments", () => {
       "unset HISTFILE",
       "bind 'set enable-bracketed-paste on'",
       `source ${root}/shell/bash/figxit.bash`,
+      "_figxit_shaded=1",
       "_figxit_open() { _figxit_out=1; }",
       '_figxit_send() { printf \'%s\\n\' "$1" >> "$FX_OUT"; }',
       "[[ $FX_MODE == vi ]] && set -o vi",
@@ -7643,6 +7651,7 @@ describe.skipIf(!bash)("bash typing burst", () => {
       "PS1='> '",
       "unset HISTFILE",
       `source ${root}/shell/bash/figxit.bash`,
+      "_figxit_shaded=1",
       "[[ $FX_MODE == vi ]] && set -o vi",
       'eval "$FX_RC"',
       '_figxit_open() { [[ -n $_figxit_out ]] && return 0; _figxit_pid=$$; exec {_figxit_out}>>"$FX_OUT" {_figxit_in}<>"$FX_ENGINE"; }',
