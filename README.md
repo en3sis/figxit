@@ -16,13 +16,13 @@ The autocomplete for your terminal, on macOS and Linux. See commands, subcommand
 
 ## Install
 
-On macOS and Linux:
+Version 1.0 is in beta. To try it on macOS or Linux:
 
 ```bash
-curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
+curl -fsSL https://github.com/en3sis/figxit/releases/download/preview/get.sh | sh
 ```
 
-Or with Homebrew: `brew install en3sis/tap/figxit`, then `figxit setup`.
+`figxit update` installs new betas, and 1.0 when it is out.
 
 The script checks the download, installs Figxit into `~/.local/lib/figxit`, links `~/.local/bin/figxit`, and starts setup, which adds one line to your shell's startup file. Then open a new terminal and type a command.
 
@@ -34,6 +34,12 @@ You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zs
 | `figxit update` | Install a new version. `figxit config set updates auto` does it in the background |
 | `figxit status` | Show what is running and what needs fixing |
 | `figxit uninstall` | Remove Figxit |
+
+### Stable version for macOS
+
+The stable version is the macOS app. Download [Figxit.dmg](https://figxit.com/download/Figxit.dmg) or run `brew install --cask en3sis/tap/figxit`. Its code and guide are on the [`prev1` branch](https://github.com/en3sis/figxit/tree/prev1).
+
+On a Mac with the app, the beta takes over its settings and moves Figxit.app to the Trash. To go back, run `figxit uninstall` and install the app again.
 
 ## Two list styles
 

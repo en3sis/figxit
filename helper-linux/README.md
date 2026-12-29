@@ -22,7 +22,7 @@ Reports from other setups help: open an issue with what you run and what `figxit
 ## Install
 
 ```bash
-curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh
+curl -fsSL https://github.com/en3sis/figxit/releases/download/preview/get.sh | sh
 ```
 
 It downloads the build for your machine (x86_64 or aarch64), checks it against `SHA256SUMS`, and installs Figxit as described below. There is nothing else to install. The build carries Qt 6.10 and LayerShellQt, and uses them when the system's own are missing or older, as on GNOME. Those need glibc 2.43 or later, as in Ubuntu 26.04 and Fedora 44. With the system's own Qt 6.10 and LayerShellQt 6.6, glibc 2.34 is enough.
