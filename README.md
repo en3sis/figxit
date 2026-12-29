@@ -2,7 +2,7 @@
 
 # Figxit
 
-Inline or IDE autocomplete for your terminal, on macOS and Linux. See commands, subcommands, options, files, Makefile targets, and `package.json` scripts as you type, in zsh, bash, and fish.
+Inline or IDE-style autocomplete for your terminal, on macOS and Linux. See commands, subcommands, options, files, Makefile targets, and `package.json` scripts as you type, in zsh, bash, and fish.
 
 - **Its own completions** for 800+ tools, updated once a day
 - **What you use most comes first**, for each project
