@@ -148,7 +148,7 @@ _figxit_esc() {
 _figxit_modal() {
   _figxit_unpush
   _figxit_drain
-  _figxit_visible=0 _figxit_shown=0 _figxit_last=
+  _figxit_visible=0 _figxit_shown=0 _figxit_last= _figxit_owed=0
   _figxit_send N
 }
 

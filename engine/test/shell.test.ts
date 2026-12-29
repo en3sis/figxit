@@ -8768,6 +8768,19 @@ describe("terminal background", () => {
       }
     }, 40000);
 
+    test.skipIf(shell === "bash" && !bash)(`${shell} sends the line when the color answer arrives right behind the last key`, async () => {
+      const z = await early(shell, () => {});
+      try {
+        await z.until("color question", () => z.screen().includes(`${ESC}]11;?`));
+        z.type(`ls${COLORS}`);
+        await z.until("line", () => z.received().some((line) => line.startsWith(`E${SEP}`) && line.split(SEP)[3] === "ls"));
+        await z.until("color", () => z.color() === "rgb:f3f3/f4f4/f8f8 rgb:2020/2121/2424");
+        expect(z.screen()).not.toContain("rgb:");
+      } finally {
+        z.stop();
+      }
+    }, 40000);
+
     test.skipIf(shell === "bash" && !bash)(`${shell} tells a slow color answer from the cursor answer right behind it`, async () => {
       const z = await early(
         shell,

@@ -259,6 +259,7 @@ export class Bridge {
         if (this.left) this.drawn = false;
         this.left = false;
         this.idle();
+        this.unwatch();
         break;
       case "X":
         this.erase();

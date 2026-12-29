@@ -6,7 +6,7 @@ _figxit_hook() {
 }
 
 _figxit_update() {
-  _figxit_meta=
+  _figxit_meta= _figxit_owed=0
   _figxit_rewrap
   if (( _figxit_recall )); then
     _figxit_recall=0 _figxit_shown=0
@@ -18,12 +18,12 @@ _figxit_update() {
     [[ "$READLINE_POINT$_figxit_sep$READLINE_LINE" == "$_figxit_last" ]] || _figxit_last=
     _figxit_burst "$1"
     READLINE_POINT=${#READLINE_LINE}
-    [[ -z $_figxit_pushed ]] || return 0
+    [[ -z $_figxit_pushed ]] || { _figxit_owed=1; return 0; }
   fi
   [[ -n $_figxit_out ]] || return 0
   local state="$READLINE_POINT$_figxit_sep$READLINE_LINE"
   if read -t 0; then
-    [[ $state == "$_figxit_last" ]] || _figxit_last=
+    [[ $state == "$_figxit_last" ]] || _figxit_last= _figxit_owed=1
     return 0
   fi
   [[ $state == "$_figxit_last" ]] && return 0
@@ -96,7 +96,7 @@ _figxit_prompt() {
   [[ -z ${1-} && -n $_figxit_stamp ]] && _figxit_reload && { _figxit_prompt reloaded; return; }
   _figxit_watch 0
   _figxit_last=
-  _figxit_visible=0 _figxit_left=0 _figxit_shown=0 _figxit_meta=
+  _figxit_visible=0 _figxit_left=0 _figxit_shown=0 _figxit_meta= _figxit_owed=0
   [[ -n $_figxit_bound ]] || _figxit_keytimeout
   local mode=emacs
   shopt -q -o vi && mode=vi

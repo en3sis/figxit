@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Socket } from "bun";
-import { advance, Bridge, current, launcher, type Located, parseReports, QUERY, splitTyped } from "../src/bridge";
+import { advance, Bridge, current, launcher, type Located, parseReports, QUERY, SHADE, splitTyped } from "../src/bridge";
 import { pinnedEnv } from "./env";
 
 const SEP = "\x1f";
@@ -132,7 +132,7 @@ function fishBridge(options: { engine?: boolean; status?: boolean; taken?: boole
   };
 }
 
-function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; typing?: () => boolean; locate?: (cols: string, lines: string) => Located } = {}) {
+function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; typing?: () => boolean; quiet?: () => boolean; locate?: (cols: string, lines: string) => Located } = {}) {
   const engine: string[] = [];
   const drawn: string[] = [];
   const shell: string[] = [];
@@ -160,6 +160,7 @@ function rig(options: { connected?: boolean; tty?: boolean; draw?: boolean; typi
     retype: (keys, until) => Boolean(retyped.push([keys.toString("latin1"), until])),
     draw: (text) => options.draw !== false && Boolean(drawn.push(text)),
     ...(options.typing ? { typing: options.typing } : {}),
+    ...(options.quiet ? { quiet: options.quiet } : {}),
     ...(options.locate ? { locate: options.locate } : {}),
   });
   const tick = (ms: number) => {
@@ -930,6 +931,20 @@ describe("bash bridge", () => {
     tick(10);
     expect(tty).toEqual([]);
     expect(engine.at(-1)).toBe(line("C", 4));
+  });
+
+  test("asks for the colors only while the line is edited, not during a search or a y/n question", () => {
+    const { bridge, tty, tick } = rig({ quiet: () => true });
+    bridge.fromShell(line("H", 1, "", "", "/bin", ""));
+    bridge.fromShell("q");
+    bridge.fromShell(line("E", 3, "/p", "git"));
+    tick(10);
+    bridge.fromShell("N");
+    for (let turn = 0; turn < 5; turn++) tick(10);
+    expect(tty).toEqual([]);
+    bridge.fromShell(line("E", 4, "/p", "gits"));
+    for (let turn = 0; turn < 5; turn++) tick(10);
+    expect(tty).toEqual([SHADE]);
   });
 
   test("tells the shell at Enter if a report is still on its way", () => {

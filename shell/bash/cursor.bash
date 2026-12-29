@@ -155,6 +155,6 @@ _figxit_report_end() {
   _figxit_replies=1
   _figxit_answered
   _figxit_send k
-  _figxit_release "$1"
+  _figxit_release "$1" || (( ! _figxit_owed )) || _figxit_update
   return 0
 }
