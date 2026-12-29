@@ -95,6 +95,10 @@ export function handOff(args: string[], from = payload(), engine = installedEngi
 export async function askReplace(apps = oldApps()): Promise<number> {
   const app = apps.find((path) => existsSync(path) && bundleId(path) === BUNDLE_ID);
   if (process.platform !== "darwin" || !app) return 0;
+  if (!process.stdin.isTTY) {
+    say.fail("figxit", `${tilde(app)} is still there. Run the install in a terminal, so it can ask before it replaces the app.`);
+    return 1;
+  }
   const read = Bun.spawnSync(["defaults", "read", join(app, "Contents/Info"), "CFBundleShortVersionString"], { stdout: "pipe", stderr: "ignore" });
   const number = read.exitCode === 0 ? ` ${read.stdout.toString().trim()}` : "";
   const { confirm, drawn } = await import("./steps");

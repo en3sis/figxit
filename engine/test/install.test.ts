@@ -207,6 +207,25 @@ test("get.sh installs nothing from an archive that does not match SHA256SUMS", (
   expect(existsSync(join(work, "lib/figxit"))).toBe(false);
 });
 
+test("without colors, get.sh asks about Figxit.app before it installs, and a no changes nothing", () => {
+  const { work, env } = setup();
+  const folder = join(work, "download/figxit");
+  writeFileSync(join(folder, "bin/figxit-engine"), `#!/bin/sh\necho "$@" >>"${work}/engine.log"\n[ "$2" != --ask ]\n`, { mode: 0o755 });
+  Bun.spawnSync(["cp", installer, join(folder, "share/install.sh")]);
+  writeFileSync(join(work, "tools/uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
+  writeFileSync(join(work, "tools/codesign"), "#!/bin/sh\n", { mode: 0o755 });
+  const release = join(work, "release");
+  mkdirSync(release);
+  const name = "figxit-macos.tar.gz";
+  Bun.spawnSync(["tar", "-czf", join(release, name), "figxit"], { cwd: join(work, "download"), env: { ...process.env, COPYFILE_DISABLE: "1" } });
+  writeFileSync(join(release, "SHA256SUMS"), `${new Bun.CryptoHasher("sha256").update(readFileSync(join(release, name))).digest("hex")}  ${name}\n`);
+  const result = Bun.spawnSync(["sh", getter], { env: { ...env, FIGXIT_BASE_URL: `file://${release}` }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  expect(result.exitCode).toBe(1);
+  expect(result.stdout.toString()).toContain("Nothing changed");
+  expect(readFileSync(join(work, "engine.log"), "utf8")).toBe("migrate --ask\n");
+  expect(existsSync(join(work, "lib/figxit"))).toBe(false);
+});
+
 test.skipIf(process.platform === "darwin")("get.sh keeps an IDE-style helper whose libraries are missing, and names only the packages that are not installed", () => {
   const { work, env } = setup();
   const folder = join(work, "download/figxit");

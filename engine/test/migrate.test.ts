@@ -44,6 +44,17 @@ test.skipIf(process.platform !== "darwin")("migrate moves the old Figxit app to 
   expect(readdirSync(join(work, ".Trash"))).toEqual(["Figxit.app"]);
 });
 
+test.skipIf(process.platform !== "darwin")("without a terminal to ask in, migrate --ask leaves the old app and says no", () => {
+  const work = temp(mkdtempSync(join(tmpdir(), "figxit-migrate-")));
+  const app = join(work, "Applications/Figxit.app");
+  oldApp(app, "dev.figxit.helper");
+  const env = { ...pinnedEnv(work), FIGXIT_OLD_APPS: app, PATH: "/usr/bin:/bin" };
+  const result = Bun.spawnSync([process.execPath, cli, "migrate", "--ask"], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain("Run the install in a terminal");
+  expect(existsSync(app)).toBe(true);
+});
+
 test("an engine inside the old app hands off to the installed one only once", () => {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-handoff-")));
   const script = `import { handOff } from ${JSON.stringify(join(import.meta.dir, "../src/migrate"))}; handOff(["init", "zsh"], ${JSON.stringify(work)}, ${JSON.stringify(join(work, "none/bin/figxit-engine"))}); console.log("kept");`;

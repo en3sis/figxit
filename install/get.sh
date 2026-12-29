@@ -250,7 +250,7 @@ notes() {
 }
 
 ask_replace() {
-  [ "$(uname -s)" = Darwin ] && [ -z "${FIGXIT_UPDATING:-}" ] && [ "$1" != /dev/null ] || return 0
+  [ "$(uname -s)" = Darwin ] && [ -z "${FIGXIT_UPDATING:-}" ] || return 0
   "$tmp/figxit/bin/figxit-engine" migrate --ask <"$1" && return
   printf '  Nothing changed\n\n'
   exit 1
@@ -304,19 +304,17 @@ main() {
   trap 'rm -rf "$tmp"; [ -z "$drawn" ] || printf "\\033[?25h"' EXIT
 
   keys=$(terminal)
+  (exec <"$keys") 2>/dev/null || keys=/dev/null
   if [ -n "$drawn" ]; then
-    (exec <"$keys") 2>/dev/null || keys=/dev/null
     draw_install "$keys"
     return
   fi
   echo "Downloading $name"
   fetch_archive "$base/$name" "$tmp/$name"
   check_archive
-  if [ -z "${FIGXIT_UPDATING:-}" ] && (exec <"$keys") 2>/dev/null; then
-    bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" <"$keys"
-  else
-    bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" </dev/null
-  fi
+  ask_replace "$keys"
+  [ -z "${FIGXIT_UPDATING:-}" ] || keys=/dev/null
+  bash "$tmp/figxit/share/install.sh" --from "$tmp/figxit" <"$keys"
 }
 
 main "$@"
