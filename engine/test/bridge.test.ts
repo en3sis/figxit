@@ -666,7 +666,7 @@ describe("fish bridge on a terminal", () => {
     "waits for a slow reply without spinning",
     async () => {
       const cpu: number[] = [];
-      for (const rest of [0, 40]) {
+      for (const rest of [0, 200]) {
         const bridge = fishBridge();
         try {
           await bridge.start();
@@ -676,7 +676,7 @@ describe("fish bridge on a terminal", () => {
           cpu.push(await bridge.stop());
         }
       }
-      expect((cpu[1]! - cpu[0]!) / 10).toBeLessThan(5);
+      expect((cpu[1]! - cpu[0]!) / 10).toBeLessThan(25);
     },
     20000,
   );
