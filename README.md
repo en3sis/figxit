@@ -2,9 +2,9 @@
 
 # Figxit
 
-The autocomplete for your terminal, on macOS and Linux. See commands, subcommands, options, files, Makefile targets, and `package.json` scripts as you type, in zsh, bash, and fish.
+Inline or IDE autocomplete for your terminal, on macOS and Linux. See commands, subcommands, options, files, Makefile targets, and `package.json` scripts as you type, in zsh, bash, and fish.
 
-- **Its own completions** for 800+ tools, about 660 read from the current version of the tool, refreshed once a day
+- **Its own completions** for 800+ tools, updated once a day
 - **What you use most comes first**, for each project
 - **Typing never waits for the list**
 - **Free and open source.** No account, no AI, no telemetry
@@ -48,16 +48,13 @@ Pick one during setup. Switch at any time with `figxit config set ui inline` or 
 - **Inline** (the default) opens under the prompt, in zsh and bash. It works over SSH, in tmux, and on the Linux console, and needs no permission.
 - **IDE-style** floats at the cursor, in zsh, bash, and fish. On macOS, split panes and editor terminals need Accessibility. On Linux, it needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. fish has only this style.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/ide-make-dark.png">
-  <img src="assets/ide-make.png" width="760" alt="Terminal window with make typed and the IDE-style list of Makefile targets floating at the cursor">
-</picture>
+<img src="assets/ide-make.png" width="570" alt="make typed at the prompt and the IDE-style list of Makefile targets floating below it, grouped by section, with their help text">
 
 ## What it does
 
 ### Subcommands and options
 
-Type a command and a space for its subcommands, or a dash for its options. About 660 of the 800+ tools, such as `git`, `docker`, `npm` and `kubectl`, are read from their current version. The rest started from the open source Fig completions or are written by hand.
+Type a command and a space for its subcommands, or a dash for its options. This works for 800+ tools, such as `git`, `docker`, `npm` and `kubectl`. Some of these completions started from the open source Fig ones.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/git-dark.png">

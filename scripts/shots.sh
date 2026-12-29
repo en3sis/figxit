@@ -16,5 +16,3 @@ cd ..
 SIGN_ID=- scripts/build.sh helper
 cd engine
 HOME=$home bun run scripts/shots.ts
-cp ../internal/docs/img/scene/make.png ../assets/ide-make.png
-cp ../internal/docs/img/scene/make-dark.png ../assets/ide-make-dark.png
