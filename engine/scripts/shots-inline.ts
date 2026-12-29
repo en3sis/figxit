@@ -7,7 +7,7 @@ import { brand } from "../src/palette";
 if (!process.env.SHOTS_HOME) {
   const home = mkdtempSync(join(tmpdir(), "figxit-shots-home-"));
   mkdirSync(join(home, ".ssh"));
-  writeFileSync(join(home, ".ssh/config"), ["PROD", "PROD-DB", "staging", "kara", "backup"].map((host) => `Host ${host}\n`).join(""));
+  writeFileSync(join(home, ".ssh/config"), ["PROD", "PROD-DB", "staging", "blog", "backup"].map((host) => `Host ${host}\n`).join(""));
   const root = process.env.FIGXIT_ROOT ?? join(import.meta.dir, "../../dist/figxit");
   const child = Bun.spawnSync([process.execPath, import.meta.path], { env: { ...process.env, HOME: home, SHOTS_HOME: home, FIGXIT_ROOT: root }, stdio: ["inherit", "inherit", "inherit"] });
   rmSync(home, { recursive: true, force: true });
@@ -19,7 +19,7 @@ const { suggest } = await import("../src/suggest");
 
 const out = join(root, "internal/docs/img/inline");
 const fonts = join(root, "internal/brand/fonts");
-mkdirSync(join(out, "scene"), { recursive: true });
+for (const folder of ["scene", "wide", "narrow"]) mkdirSync(join(out, folder), { recursive: true });
 
 const fontConfig = join(work, "fonts.conf");
 writeFileSync(
@@ -146,6 +146,12 @@ for (const [name, buffer, cwd, rows, cols] of shots) {
   const full = (result.more ? await result.more : null) ?? result.now;
   const items = grouped(full?.items ?? []);
   const word = buffer.slice(buffer.length - (full?.remove ?? 0));
+  for (const [folder, cols] of [["wide", 58], ["narrow", 36]] as const) {
+    const look: Look = { cols, lines: 40, rows, style: "plain", icons: "nerd", hints: true, palette: brand("true", "light", false), enter: "run" };
+    const view = windowed(items, 0, 0, rows);
+    const list = body(view.lines, view.selected, { index: 0, total: items.length, typed: word, longest: longestName(items) }, look).slice(1);
+    png(list.map((line, at) => glyphs(cells(line), 0, at * LINE, INK.light)).join(""), join(out, folder, `${name}.png`), cols * CELL, list.length * LINE);
+  }
   for (const mode of ["light", "dark"] as const) {
     const colors = brand("true", mode, false);
     const look: Look = { cols, lines: 40, rows, style: "plain", icons: "nerd", hints: true, palette: colors, enter: "run" };
