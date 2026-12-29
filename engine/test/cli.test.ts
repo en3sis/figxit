@@ -634,7 +634,7 @@ test("init with no shell name opens setup in a terminal, and prints nothing for 
     expect(await runCli(pinnedEnv(work), "init")).toEqual({ args: ["init"], code: 2, stderr: "figxit init: missing shell, use zsh, bash or fish. Run figxit init zsh\n" });
     let screen = "";
     const main = join(import.meta.dir, "../src/main.ts");
-    const opened = Bun.spawn([process.execPath, main, "init"], { env: { ...pinnedEnv(work), TERM: "xterm-256color" }, terminal: { cols: 100, rows: 40, data: (_terminal, chunk) => void (screen += new TextDecoder().decode(chunk)) } });
+    const opened = Bun.spawn([process.execPath, main, "init"], { env: { ...pinnedEnv(work), TERM: "xterm-256color", NO_COLOR: "1" }, terminal: { cols: 100, rows: 40, data: (_terminal, chunk) => void (screen += new TextDecoder().decode(chunk)) } });
     await poll(() => (screen.length > 200 ? true : undefined));
     opened.kill();
     await opened.exited;
