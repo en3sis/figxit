@@ -75,6 +75,7 @@
 - On Linux, the IDE-style list opens at the cursor in terminals opened under another window name, as Omarchy does.
 - On Linux, the letters you typed stay marked in a shortened name.
 - On Linux, IDE-style has a soft shadow and fades in, and on GNOME it uses GNOME's colors and accent.
+- In Terminal on macOS, the list no longer shows a boxed `?` at the ends of the selected row and in place of file icons.
 - Icons follow an installed Nerd Font, with a plain set for basic terminals. Colors follow the theme: en3sis, your Omarchy theme, or your terminal's own colors.
 - One-letter options match by exact case, so Enter on `git -c` or `cp -r` no longer swaps in `-C` or `-R`.
 - In Ghostty with window padding, the first IDE-style list no longer covers the line you type.

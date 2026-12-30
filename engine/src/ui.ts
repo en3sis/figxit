@@ -1,4 +1,4 @@
-import { nerdAvailable } from "./fonts";
+import { highGlyphsOnly, nerdAvailable } from "./fonts";
 import { keys, settings, sourceText, uiName, type Setting } from "./config";
 import type { Look } from "./inline";
 import { background, palette, type Depth } from "./palette";
@@ -73,6 +73,7 @@ export function look(cols: number, lines: number, term: string, colorterm = "", 
     rows: all.rows.value === "auto" ? Math.max(8, Math.floor(lines / 2)) : Number(all.rows.value),
     style: all.look.value as Look["style"],
     icons: iconSet(all.icons.value, basic, () => nerdAvailable([term, ...outer], ssh, installed)),
+    highGlyphs: highGlyphsOnly(outer),
     bare: all.icons.value === "none",
     hints: all.hints.value === "on",
     palette: palette({ theme: all.theme.value, depth: depth(term, colorterm), background: background(colorfgbg, shade), tint: all.panel.value === "tint", ls, ink: shade }),

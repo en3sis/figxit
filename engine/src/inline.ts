@@ -21,6 +21,7 @@ export interface Look {
   rows: number;
   style: "plain" | "card";
   icons: "unicode" | "nerd" | "ascii";
+  highGlyphs?: boolean;
   bare?: boolean;
   hints: boolean;
   palette: Palette;
@@ -88,6 +89,7 @@ export function plain(text: string): string {
 
 const FOLDERS = new Set(["folder.fill", "arrowshape.turn.up.right.fill"]);
 const nerd = (hex: string | undefined) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : undefined);
+const low = (char: string) => char >= "\ue000" && char <= "\uf8ff";
 const table = (map: Record<string, string>, key: string) => (Object.hasOwn(map, key) ? map[key] : undefined);
 
 function isFolder(icon: string | undefined): boolean {
@@ -107,11 +109,11 @@ function fileGlyph(icon: string, label: string): string | undefined {
   return undefined;
 }
 
-export function glyph(icon: string | undefined, icons: Look["icons"], label?: string): string {
+export function glyph(icon: string | undefined, icons: Look["icons"], label?: string, highGlyphs = false): string {
   const name = icon?.replace(/^sf:/, "") ?? "";
   if (icons === "nerd" && label) {
     const typed = fileGlyph(name, label);
-    if (typed) return typed;
+    if (typed && !(highGlyphs && low(typed))) return typed;
   }
   const column = icons === "unicode" ? 0 : icons === "nerd" ? 1 : 2;
   return GLYPHS[name]?.[column] ?? OTHER[icons];
@@ -202,8 +204,8 @@ const keyGroups = (look: Look, caution: boolean): Hint[] => {
 
 const BOX: Record<Look["icons"], string> = { nerd: "\ued75", unicode: "", ascii: "" };
 
-function updateMarks(icons: Look["icons"], update: Update): [string, string] {
-  const box = BOX[icons] ? `${BOX[icons]} ` : "";
+function updateMarks(look: Pick<Look, "icons" | "highGlyphs">, update: Update): [string, string] {
+  const box = BOX[look.icons] && !look.highGlyphs ? `${BOX[look.icons]} ` : "";
   const version = `v${update.version}`;
   return [update.state === "available" ? `${box}${version} available` : `${box}updated to ${version}`, `${box}${version}`];
 }
@@ -266,7 +268,7 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
   const colors = look.palette;
   const band = selected ? colors.band : "";
   const back = band || colors.panel;
-  const round = band.startsWith("48;") && look.style === "plain" && look.icons === "nerd";
+  const round = band.startsWith("48;") && look.style === "plain" && look.icons === "nerd" && !look.highGlyphs;
   const caret = selected && !band ? seg(CARET[look.icons], join("1", colors.accent), colors.panel) : "";
   const lead = leadOf(look);
   const note = look.bare && caution ? "  prod" : "";
@@ -293,7 +295,7 @@ function rowText(row: Row, selected: boolean, look: Look, column: number, width:
     else runs.push([char, hits.has(at)]);
   });
   const label = runs.map(([text, matched]) => seg(text, matched ? hit : tone, back)).join("");
-  const mark = glyph(row.icon, look.icons, row.label);
+  const mark = glyph(row.icon, look.icons, row.label, look.highGlyphs);
   const iconTone = caution ? colors.danger : folder ? colors.folder : (row.icon === "sf:doc.fill" && fileColor(colors.files, plain(row.label))) || (selected ? colors.accent : colors.dim);
   const start = `${opened(look, 1)}${round ? seg("\ue0b6", asForeground(band), colors.panel) : caret || seg(" ", "", back)}${seg(" ", "", back)}${look.bare ? "" : seg(mark, iconTone, back) + seg("  ", "", back)}`;
   const text = `${start}${label}${seg(" ".repeat(nameWidth - Bun.stringWidth(name)), "", back)}${detail ? seg(" ".repeat(GAP), "", back) + seg(detail, selected && !wide ? colors.text : colors.dim, back) : ""}`;
@@ -365,7 +367,7 @@ function footerParts(look: Look, place: Place, caution: boolean, fits: (hints: n
   const brief = (list: Hint[]) => pairs(list.filter(([, , action]) => action !== "next" && action !== "previous"), ([, word, action]) => (action === "update" || (action === "run" && caution) ? word : ""));
   const last = runs.length ? pairs(runs, ([, word]) => word) : NOTHING;
   const tone = place.update?.state === "available" ? look.palette.accent : look.palette.dim;
-  const marks = place.update ? updateMarks(look.icons, place.update).map((text): Part => [seg(text, tone, look.palette.panel), Bun.stringWidth(text)]) : null;
+  const marks = place.update ? updateMarks(look, place.update).map((text): Part => [seg(text, tone, look.palette.panel), Bun.stringWidth(text)]) : null;
   const offered = [...groups, ...offer(look, place.update)];
   const forms: [Part, Part][] = marks
     ? [[full(offered), marks[0]!], [full(offered), marks[1]!], [brief(offered), marks[1]!], [brief(groups), marks[1]!], ...(caution ? ([[last, marks[1]!], [brief(groups), NOTHING], [last, NOTHING]] as [Part, Part][]) : ([[NOTHING, marks[1]!]] as [Part, Part][]))]

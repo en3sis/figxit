@@ -668,6 +668,18 @@ describe("the design", () => {
     expect(listOf(GROUPED, 1, { palette: LIGHT, cols: 80, icons: "nerd", style: "card" }).join("")).not.toMatch(/[\ue0b6\ue0b4]/);
   });
 
+  test("in Terminal, a Nerd list uses no character from U+E000 to U+F8FF, which Terminal shows as a boxed ?", () => {
+    expect(look(80, 24, "xterm-256color", "", "", "", ["Apple_Terminal"]).highGlyphs).toBe(true);
+    expect(look(80, 24, "xterm-256color", "", "", "", ["iTerm.app"]).highGlyphs).toBe(false);
+    const rows: Row[] = [{ label: "Makefile", detail: "File", icon: "sf:doc.fill" }, { label: "node_modules/", icon: "sf:folder.fill" }, { label: "Downloads/", icon: "sf:folder.fill" }];
+    const drawn = (extra: Partial<Look>) => frame(rows, 0, { index: 0, total: 3, update: { state: "available", version: "2.1.0" } }, { ...LOOK, palette: LIGHT, cols: 110, icons: "nerd", ...extra });
+    expect(drawn({})).toMatch(/[\ue000-\uf8ff]/);
+    const terminal = drawn({ highGlyphs: true });
+    expect(terminal).not.toMatch(/[\ue000-\uf8ff]/);
+    for (const icon of ["\u{f0214}", "\u{f024b}", "\u{f024d}", "\u{f0311} run"]) expect(terminal).toContain(icon);
+    expect(Bun.stringWidth(strip(listOf(rows, 0, { palette: LIGHT, cols: 80, icons: "nerd", highGlyphs: true })[1]!))).toBe(80);
+  });
+
   test("the selected row ends in what Enter does, in a stronger color, and no other row has it", () => {
     const rows: Row[] = [{ label: "dev", detail: "Start", run: true }, { label: "docs", detail: "Write" }, { label: "ship", detail: "Deploy", tint: CAUTION }, { label: "ship-all", detail: "Deploy", tint: CAUTION, run: true }];
     const row = (at: number, extra: Partial<Look> = {}) => listOf(rows, at, { palette: LIGHT, cols: 60, rows: 10, ...extra }).slice(1, 5);

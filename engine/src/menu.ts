@@ -7,7 +7,7 @@ import { omarchyColors, palette, type Background, type Palette } from "./palette
 import { tilde } from "./paths";
 import type { Io } from "./prompt";
 import { apply, detect, plan, popupNote, type Deps, type Shell } from "./setup";
-import { fontCommand } from "./fonts";
+import { fontCommand, highGlyphsOnly } from "./fonts";
 import { frame, pad, screenGraphics } from "./screen";
 import { depth, iconSet } from "./ui";
 import { ACTIONS, DEFAULT_KEYS, type Action } from "./keys";
@@ -381,7 +381,7 @@ function previewCard(deps: MenuDeps, colors: Palette, width: number, p: (code: s
 function previewLines(deps: MenuDeps, colors: Palette, width: number): string[] {
   const all = settings();
   const icons = iconSet(all.icons.value, depth(process.env.TERM ?? "", process.env.COLORTERM ?? "") === "basic", () => deps.nerdFont());
-  const look: ListLook = { cols: width, lines: 40, rows: 4, style: all.look.value as ListLook["style"], icons, bare: all.icons.value === "none", hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
+  const look: ListLook = { cols: width, lines: 40, rows: 4, style: all.look.value as ListLook["style"], icons, highGlyphs: highGlyphsOnly([process.env.TERM_PROGRAM ?? ""]), bare: all.icons.value === "none", hints: all.hints.value === "on", palette: colors, enter: all.enter.value as ListLook["enter"], keys: keys(all) };
   const rows: Row[] = [
     { label: "ls", detail: "Run", run: true, ...ICONS.command },
     { label: "lsof", detail: "", ...ICONS.command },

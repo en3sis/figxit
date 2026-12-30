@@ -49,6 +49,10 @@ export function nerdAvailable(terminals: string[], ssh: boolean, installed: () =
   return nerdTerminal(...terminals) || (!ssh && installed());
 }
 
+export function highGlyphsOnly(terminals: string[]): boolean {
+  return terminals.includes("Apple_Terminal");
+}
+
 const LINUX_FONT = "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf";
 
 export function fontCommand(platform = process.platform, ssh = overSsh()): string | undefined {
