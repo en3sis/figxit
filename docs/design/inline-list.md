@@ -47,7 +47,7 @@ Card:
 ### Rows
 
 - The list is as wide as the terminal, up to 160 columns.
-- A plain row is 3 spaces, the icon, 2 spaces, the name, 3 spaces, the description. The band behind the selected row goes from the 2nd column to 2 columns before the edge. Its ends are round with Nerd icons (`U+E0B6`, `U+E0B4`) and square without.
+- A plain row is 3 spaces, the icon, 2 spaces, the name, 3 spaces, the description. The band behind the selected row goes from the 2nd column to 2 columns before the edge. Its ends are round with Nerd icons (`U+E0B6`, `U+E0B4`) and square without, or in Terminal on macOS.
 - A card row is the same, with the frame in the first and last column and the band filling the space between. The top edge has the command in bold and the count, the bottom edge the update and the keys. The frame is round with Nerd icons, square with Symbols, and `+`, `-` and `|` with ASCII. With `hints = off` the bottom edge is a plain line.
 - Without icons, the icon and its 2 spaces go and names start in the 4th column, in both designs. Production rows say `prod` in red after the description. The frame and the footer keys stay as `auto` picks them.
 - A command without a known verb has a prompt sign as its icon, a script or make target has a scroll.
@@ -139,6 +139,8 @@ On a selected production row, Enter inserts without running, and the footer says
 - `nerd` when there is a Nerd Font;
 - `ascii` on basic terminals, such as the Linux console;
 - `unicode`, called Symbols, everywhere else.
+
+Terminal on macOS draws a Nerd icon from an installed font only from `U+F0000` up. It shows a boxed `?` for `U+E000` to `U+F8FF`, unless the profile's own font is a Nerd Font. In Terminal, Nerd leaves those out: the band has square ends, files and folders with such an icon have the plain one, and the update has no box.
 
 `none` draws no row icons. Any value you set wins over `auto`.
 
