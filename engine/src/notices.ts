@@ -50,7 +50,7 @@ async function askAccess(s: Reader, now: number): Promise<Notice | null> {
     access = { at: now, trusted: probe ? Boolean(probe.axTrusted) : true };
   }
   if (access.trusted || !daily(ACCESS_ASKED, now)) return null;
-  return { key: "access", text: "IDE-style needs Accessibility for split panes", command: "figxit access" };
+  return { key: "access", text: "IDE-style needs Accessibility to find this terminal's text", command: "figxit access" };
 }
 
 function say(s: Reader, found: Notice) {
