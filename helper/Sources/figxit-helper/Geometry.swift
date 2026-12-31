@@ -18,6 +18,12 @@ struct Target {
     let window: (id: Int, frame: CGRect)?
 }
 
+struct SideTabs: Equatable {
+    let width: CGFloat
+    let left: Bool
+    let margin: CGFloat
+}
+
 enum Refusal: String, Error {
     case behind = "terminal not in front"
     case floatingWithoutAccess = "terminal window floats, and Accessibility is off"
@@ -39,6 +45,9 @@ enum Geometry {
     static let assumedTitlebar: CGFloat = 28
     static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
     static let cellPadding: [String: CGSize] = ["com.github.wez.wezterm": CGSize(width: 1, height: 0.5)]
+    static let iTerm = "com.googlecode.iterm2"
+    static let spareColumns: CGFloat = 100
+    static let scrollBar: CGFloat = 17
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
     private static var treeRequested: Set<pid_t> = []
@@ -336,6 +345,15 @@ enum Geometry {
         return abs(scaled - estimate) <= abs(raw - estimate) ? scaled : raw
     }
 
+    static func iTermSetting(_ key: String) -> Double? {
+        (CFPreferencesCopyAppValue(key as CFString, iTerm as CFString) as? NSNumber)?.doubleValue
+    }
+
+    static func sideTabs(_ bundleId: String, setting: (String) -> Double? = iTermSetting) -> SideTabs? {
+        guard bundleId == iTerm, let position = setting("TabViewType"), position == 2 || position == 3 else { return nil }
+        return SideTabs(width: CGFloat(setting("LeftTabBarWidth") ?? 150).rounded(), left: position == 2, margin: CGFloat(setting("TerminalMargin") ?? 5))
+    }
+
     static func locate(grid: Grid, terminal: Terminal, window: CGRect?) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
         let surface = AXIsProcessTrusted() ? axSurface(terminal) : nil
@@ -344,7 +362,7 @@ enum Geometry {
     }
 
     static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat,
-                      bundle: (pid_t) -> URL? = bundleURL) -> (placement: Placement?, split: Bool) {
+                      bundle: (pid_t) -> URL? = bundleURL, tabs: (String) -> SideTabs? = { sideTabs($0) }) -> (placement: Placement?, split: Bool) {
         let bundleId = terminal.bundleId ?? ""
         if surface == nil, electron(terminal, bundle: bundle) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
@@ -354,7 +372,8 @@ enum Geometry {
             let check = fit(grid: grid, base: window, focused: false, scale: scale, physical: physical, padCells: padCells)
             if check.placement == nil { return check }
         }
-        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: physical, padCells: padCells)
+        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: physical, padCells: padCells,
+                   tabs: surface == nil ? tabs(bundleId) : nil)
     }
 
     static func windowWide(_ surface: CGRect, in window: CGRect) -> Bool {
@@ -362,7 +381,8 @@ enum Geometry {
             && surface.minY - window.minY <= 2 * assumedTitlebar
     }
 
-    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool, padCells: CGSize = .zero) -> (placement: Placement?, split: Bool) {
+    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool, padCells: CGSize = .zero,
+                    tabs: SideTabs? = nil) -> (placement: Placement?, split: Bool) {
         if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
         let fixedX = CGFloat(grid.padX ?? 0)
         let fixedY = CGFloat(grid.padY ?? 0)
@@ -394,16 +414,25 @@ enum Geometry {
             (base.width - span(cellW) * cellW - 2 * padX, base.height - rows * cellH - 2 * padY)
         }
 
+        func besideTabs(_ cellW: CGFloat, _ cellH: CGFloat) -> Bool {
+            guard let tabs = tabs else { return false }
+            let rest = spare(cellW, cellH).w - tabs.width - 2 * tabs.margin
+            return rest >= -1 && rest <= cellW + scrollBar
+        }
+
+        func spareLimit(_ cellW: CGFloat) -> CGFloat {
+            tabs.map { 2 * $0.margin + cellW + scrollBar } ?? min(spareColumns, 0.12 * base.width)
+        }
+
         func fills(_ cellW: CGFloat, _ cellH: CGFloat) -> Bool {
             let (spareW, spareH) = spare(cellW, cellH)
-            return spareW >= -0.02 * base.width && spareW <= 0.12 * base.width
+            return spareW >= -0.02 * base.width && (spareW <= spareLimit(cellW) || besideTabs(cellW, cellH))
                 && spareH >= -0.02 * base.height && spareH <= max(100, 0.2 * base.height)
         }
 
         func split(_ cellW: CGFloat, _ cellH: CGFloat) -> Bool {
             let (spareW, spareH) = spare(cellW, cellH)
-            return spareW >= -0.02 * base.width && spareH >= -0.02 * base.height
-                && (spareW > 0.12 * base.width || spareH > max(100, 0.2 * base.height))
+            return spareW >= -0.02 * base.width && spareH >= -0.02 * base.height && !fills(cellW, cellH)
         }
 
         if grid.pane == true, source == "cg", let pxW = grid.cellPxW, let pxH = grid.cellPxH {
@@ -424,6 +453,7 @@ enum Geometry {
         }
 
         var left = base.minX + padX
+        if let tabs = tabs, tabs.left, besideTabs(cellW, cellH) { left += tabs.width + tabs.margin }
         top += padY
         if let balance = grid.balance {
             func half(_ length: CGFloat) -> CGFloat { max(0, (length * scale / 2).rounded(.down) / scale) }
