@@ -248,6 +248,47 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(result.placement?.yTop, 425 + 3 * 17)
     }
 
+    private func iTerm(cols: Int, width: CGFloat, tabs: SideTabs?) -> (placement: Placement?, split: Bool) {
+        Geometry.place(grid: grid(#"{"cols":\#(cols),"rows":25,"col":9,"row":2,"cellPxW":7,"cellPxH":16,"pane":true}"#),
+                       terminal: Terminal(pid: 1, name: nil, bundleId: "com.googlecode.iterm2"), surface: nil,
+                       window: CGRect(x: 100, y: 80, width: width, height: 432), scale: 2,
+                       bundle: { _ in Self.bundle("com.googlecode.iterm2") }, tabs: { _ in tabs })
+    }
+
+    func testITermWithTabsOnTheLeftPlacesTheListAtTheCursor() {
+        let tabs = SideTabs(width: 150, left: true, margin: 5)
+        XCTAssertEqual(iTerm(cols: 80, width: 720, tabs: tabs).placement?.x, 100 + 155 + 63)
+        XCTAssertEqual(iTerm(cols: 193, width: 1512, tabs: tabs).placement?.x, 100 + 155 + 63)
+    }
+
+    func testITermWithTabsOnTheRightPlacesTheListAtTheCursor() {
+        XCTAssertEqual(iTerm(cols: 80, width: 720, tabs: SideTabs(width: 150, left: false, margin: 5)).placement?.x, 100 + 63)
+    }
+
+    func testITermWithItsSideTabsHiddenPlacesTheListAtTheCursor() {
+        XCTAssertEqual(iTerm(cols: 80, width: 570, tabs: SideTabs(width: 150, left: true, margin: 5)).placement?.x, 100 + 63)
+    }
+
+    func testITermSplitBesideTabsOnTheLeftIsHidden() {
+        let result = iTerm(cols: 40, width: 720, tabs: SideTabs(width: 150, left: true, margin: 5))
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testWideWindowWithUnexplainedSpaceBesideTheTextIsHidden() {
+        let result = iTerm(cols: 193, width: 1512, tabs: nil)
+        XCTAssertNil(result.placement)
+        XCTAssertTrue(result.split)
+    }
+
+    func testSideTabsAreReadFromTheSettingsOfITermOnly() {
+        let left = ["TabViewType": 2.0, "LeftTabBarWidth": 180]
+        XCTAssertEqual(Geometry.sideTabs("com.googlecode.iterm2", setting: { left[$0] }), SideTabs(width: 180, left: true, margin: 5))
+        XCTAssertEqual(Geometry.sideTabs("com.googlecode.iterm2", setting: { $0 == "TabViewType" ? 3 : nil }), SideTabs(width: 150, left: false, margin: 5))
+        XCTAssertNil(Geometry.sideTabs("com.googlecode.iterm2", setting: { _ in nil }))
+        XCTAssertNil(Geometry.sideTabs("com.apple.Terminal", setting: { left[$0] }))
+    }
+
     func testWezTermQuarterPaneOnARetinaScreenIsHidden() {
         let result = place(#"{"cols":59,"rows":20,"col":6,"row":2,"cellPxW":16,"cellPxH":32,"pane":true}"#, in: "com.github.wez.wezterm",
                            window: CGRect(x: 100, y: 80, width: 979, height: 684))

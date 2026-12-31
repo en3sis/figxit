@@ -46,7 +46,7 @@ On a Mac with the app, the beta takes over its settings and moves Figxit.app to 
 Pick one during setup. Switch at any time with `figxit config set ui inline` or `figxit config set ui ide`.
 
 - **Inline** (the default) opens under the prompt, in zsh and bash. It works over SSH, in tmux, and on the Linux console, and needs no permission.
-- **IDE-style** floats at the cursor, in zsh, bash, and fish. On macOS, split panes and editor terminals need Accessibility. On Linux, it needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. fish has only this style.
+- **IDE-style** floats at the cursor, in zsh, bash, and fish. On macOS, split panes, editor terminals and windows where Figxit can't tell where the text starts need Accessibility. On Linux, it needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. fish has only this style.
 
 <img src="assets/ide-make.png" width="570" alt="make typed at the prompt and the IDE-style list of Makefile targets floating below it, grouped by section, with their help text">
 
@@ -173,7 +173,7 @@ To place the floating list, Figxit needs to know where your terminal text is on 
 
 These work without Accessibility:
 
-- one shell in each window or tab
+- one shell in each window or tab, also with iTerm2's tab bar on the left or right
 - tmux panes, because tmux reports where the pane is
 - herdr panes, because herdr reports where the pane is
 
@@ -183,6 +183,7 @@ These need Accessibility, and the list stays hidden without it:
 - one tmux session attached in two splits (the list shows in the focused one)
 - the terminal in VS Code or Cursor, with or without tmux
 - Ghostty's quick terminal, because Ghostty does not become the front app while it is open
+- a window where something else takes space beside the text, like the toolbelt in iTerm2
 
 To allow it, run `figxit access`. It opens System Settings > Privacy & Security > Accessibility (called Device Control and Data Access in macOS 27) at Figxit and waits until you turn it on. `figxit config` does the same when you pick IDE-style. The first time Figxit finds one of these terminals without the permission, the next prompt says to run `figxit access`, and `figxit status` shows the state.
 
@@ -225,7 +226,7 @@ The specs live in [figxit-specs](https://github.com/en3sis/figxit-specs). Only t
 
 - fish has no inline list yet, and always uses IDE-style.
 - IDE-style on Linux needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. Elsewhere, and over SSH, it falls back to the inline list.
-- IDE-style on macOS, without Accessibility: the list stays hidden in split panes of the terminal app, in editor terminals and in Ghostty's quick terminal.
+- IDE-style on macOS, without Accessibility: the list stays hidden in split panes of the terminal app, in editor terminals, in Ghostty's quick terminal, and where something else takes space beside the text.
 - IDE-style in kitty and WezTerm: the list stays hidden in split panes.
 - IDE-style in VS Code, Cursor and other Electron apps needs the `editor-terminals` setting, and in Zed and Herdr.app the experimental `zed-terminals` setting.
 - fish: the list is off in vi mode.

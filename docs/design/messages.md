@@ -84,6 +84,6 @@ The install is one flow with one header. A title with a line separates its parts
 | `ok   icons              ascii, chosen from the terminal and fonts, no Nerd Font found. Nerd icons need a Nerd Font. Install one with brew install --cask font-symbols-only-nerd-font, then restart the terminal.` | `•  icons   ascii · no Nerd Font found` |
 | `Simple symbols, since no Nerd Font is installed` | `Symbols, no Nerd Font found` |
 | `Records nothing new. What is stored still orders the list` | `Stops recording` |
-| `Needed for split panes and editor terminals. Enter opens System Settings` | `Needed in split panes · enter opens Settings` |
+| `Needed for split panes and editor terminals. Enter opens System Settings` | `Needed to find your text · enter opens Settings` |
 | `! Engine not running · open a new terminal to start it` | `! engine not running` |
 | `Figxit can now show the list under the prompt. Run figxit config to choose it or keep IDE-style.` | `figxit: the list can now open under the prompt. Run figxit config` |

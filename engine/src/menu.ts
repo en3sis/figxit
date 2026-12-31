@@ -283,7 +283,7 @@ function itemText(item: Item, here: boolean, state: State, colors: Palette, p: (
         ? [true, "Allowed", ""]
         : state.access === "waiting"
           ? [null, "Waiting", "Turn on Figxit in Privacy & Security > Accessibility"]
-          : [false, "Not allowed", "Needed in split panes · enter opens Settings"];
+          : [false, "Not allowed", "Needed to find your text · enter opens Settings"];
   const sign = ok === true ? p(colors.accent, "•") : ok === false ? p(colors.danger, "!") : p(colors.dim, "…");
   return `${mark} ${pad(item.label, LABEL)}${sign} ${p("1", value)}${" ".repeat(Math.max(1, VALUE - 2 - Bun.stringWidth(value)))}${p(colors.dim, note)}`;
 }
