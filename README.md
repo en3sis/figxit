@@ -33,6 +33,7 @@ You need macOS 13 or later on Apple Silicon, or Linux on x86_64 or arm64, and zs
 | `figxit config` | Change settings |
 | `figxit update` | Install a new version. `figxit config set updates auto` does it in the background |
 | `figxit status` | Show what is running and what needs fixing |
+| `figxit status --geometry` | Show the last IDE-style popup measured by the running helper, across terminals. Add `--json` for structured output. Distances use logical screen units. The helper keeps only the latest measurement in memory, without command text or suggestions. |
 | `figxit uninstall` | Remove Figxit |
 
 ### Stable version for macOS

@@ -775,3 +775,32 @@ test("a folder that holds only the IDE-style helper counts as the install, as ma
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("status --geometry reports only the last popup measurements", async () => {
+  const work = mkdtempSync("/tmp/fx");
+  const path = join(work, "h.sock");
+  let reply = {};
+  const server = Bun.listen({ unix: path, socket: { data(socket) { socket.write(JSON.stringify(reply) + "\n"); } } });
+  const run = async (...flags: string[]) => {
+    const proc = Bun.spawn([process.execPath, cli, "status", "--geometry", ...flags], {
+      env: { ...pinnedEnv(work), FIGXIT_HELPER_SOCK: path }, stdout: "pipe", stderr: "pipe",
+    });
+    return { text: await new Response(proc.stdout).text(), code: await proc.exited };
+  };
+  try {
+    expect(JSON.parse((await run("--json")).text).error).toContain("No popup");
+    const geometry = { terminal: "Ghostty", desktop: "gnome", scale: 1.25, source: "ax", balance: "off", cols: 80, rows: 24,
+      cellWidth: 8, cellHeight: 20, insetX: 2, insetY: 2, popupX: 60, popupY: 90, gap: 6 };
+    reply = { ...geometry, items: ["private"], line: "private" };
+    expect(JSON.parse((await run("--json")).text)).toEqual(geometry);
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(result.text).toContain("focused pane");
+    expect(result.text).toMatch(/Cursor gap\s+6/);
+    expect(result.text).not.toContain("private");
+  } finally {
+    server.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  }
+  expect((await run("--json")).code).toBe(1);
+});

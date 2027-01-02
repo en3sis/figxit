@@ -87,7 +87,7 @@ export const figxit: Spec = {
         { name: "clear", description: "Delete all history", options: [{ name: "--yes", description: "Clear without asking" }] },
       ],
     },
-    { name: "status", description: "Show what is running", options: [{ name: "--json", description: "Print JSON" }] },
+    { name: "status", description: "Show what is running", options: [{ name: "--geometry", description: "Show the last IDE-style popup position" }, { name: "--json", description: "Print JSON" }] },
     {
       name: "specs",
       description: "Add, test and update the spec of a tool",

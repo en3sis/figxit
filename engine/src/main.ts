@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import * as say from "./say";
 import { version } from "../package.json";
 import { configCommand } from "./config-command";
-import { doctor } from "./doctor";
+import { doctor, geometryStatus } from "./doctor";
 import { importOnce, storeCount } from "./history/command";
 import { nerdAvailable, overSsh, shellTerminals } from "./fonts";
 import { access, accessAllowed, addWaitingHelper, allowInSetup, applyInput, askAccess, prepare, quietly, sessionUi, start, statusLine, stop, unlock, waitingPackages } from "./lifecycle";
@@ -30,7 +30,7 @@ v${version}
 
 const [command, argument] = process.argv.slice(2);
 (await import("./migrate")).handOff(process.argv.slice(2));
-const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], status: ["--json"], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"], changelog: ["--all"] };
+const OPTIONS: Record<string, string[]> = { start: [], access: [], stop: [], status: ["--json", "--geometry"], doctor: ["--app", "--json"], update: ["--check", "--scheduled", "--background"], changelog: ["--all"] };
 const stray = command !== undefined && Object.hasOwn(OPTIONS, command) ? process.argv.slice(3).find((arg) => !OPTIONS[command]!.includes(arg)) : undefined;
 if (stray !== undefined) {
   say.fail(`figxit ${command}`, `unknown option ${stray}`, "figxit help");
@@ -75,6 +75,7 @@ switch (command) {
   case "history":
     process.exit(await (await import("./history/command")).historyCommand(process.argv.slice(3)));
   case "status":
+    if (process.argv.includes("--geometry")) process.exit(await geometryStatus(process.argv.includes("--json")));
   case "doctor":
     process.exit(await doctor(process.argv.includes("--app"), process.argv.includes("--json")));
   case "--version":

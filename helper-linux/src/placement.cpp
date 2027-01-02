@@ -22,7 +22,8 @@ Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, const T
     const CursorFit fit = figxitFit(cells, surface, policy);
     if (fit.status != CursorPlaced) return {std::nullopt, fit.status == CursorSplit};
     return {Placement{focused ? QStringLiteral("ax") : QStringLiteral("cg"), base, fit.cellWidth, fit.cellHeight,
-                      base.left() + fit.x, base.top() + fit.yTop, base.top() + fit.yBelow}, false};
+                      base.left() + fit.x, base.top() + fit.yTop, base.top() + fit.yBelow,
+                      policy.paddingMode == PaddingFixed ? QStringLiteral("off") : balance}, false};
 }
 
 std::optional<QRectF> visibleSurface(const QRectF &frame, bool inScrollPane, const std::optional<QRectF> &parent)

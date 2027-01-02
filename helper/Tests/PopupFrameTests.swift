@@ -6,6 +6,18 @@ final class PopupFrameTests: XCTestCase {
     private let visible = NSRect(x: 0, y: 70, width: 1728, height: 1015)
     private let size = NSSize(width: 300, height: 66)
 
+    func testGeometryMeasuresTheGapAboveAndBelowTheCursor() throws {
+        let grid = try JSONDecoder().decode(Grid.self, from: Data(#"{"cols":80,"rows":24,"col":2,"row":1}"#.utf8))
+        let terminal = Terminal(pid: 1, name: "Terminal", bundleId: nil)
+        let placement = Placement(source: "ax", surface: Rect(.zero), cellW: 8, cellH: 20, x: 18, yTop: 100, yBelow: 120)
+        for y in [28, 126] {
+            let frame = CGRect(x: 18, y: y, width: 300, height: 66)
+            let report = PopupGeometry(terminal: terminal, grid: grid, placement: placement, popup: frame)
+            XCTAssertEqual(report.gap, 6)
+            XCTAssertEqual(report.insetX, 2)
+        }
+    }
+
     private func frame(x: Double, yTop: Double, yBelow: Double) -> NSRect? {
         let placement = Placement(source: "cg", surface: Rect(.zero), cellW: 8, cellH: 17, x: x, yTop: yTop, yBelow: yBelow)
         return PopupController.frame(size: size, placement: placement, primary: primary, visible: visible)

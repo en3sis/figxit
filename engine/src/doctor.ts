@@ -200,3 +200,39 @@ function historyRow(): Check {
     return [false, "history", `can't read ${tilde(HISTORY_DB)} · ${(error as Error).message}`];
   }
 }
+
+export async function geometryStatus(json: boolean): Promise<number> {
+  const { reached, reply } = await request(HELPER_SOCK, { cmd: "geometry" }, 500);
+  const fields = ["cols", "rows", "cellWidth", "cellHeight", "insetX", "insetY", "popupX", "popupY", "gap"] as const;
+  if (!reply || !fields.every((key) => Number.isFinite(reply[key]))) {
+    const error = !reached ? "Popup helper is not running. Start IDE-style with figxit config."
+      : reply && !Object.keys(reply).length ? "No popup measured yet. Open an IDE-style list and try again."
+      : "Popup geometry unavailable. Check figxit status and update the helper.";
+    if (json) console.log(JSON.stringify({ error }));
+    else console.error(`figxit status: ${error}`);
+    return 1;
+  }
+  const label = (value: unknown) => typeof value === "string" && value ? value.replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "unknown";
+  const terminal = label(reply.terminal);
+  const desktop = label(reply.desktop);
+  const scale = Number.isFinite(reply.scale) ? reply.scale : null;
+  const source = label(reply.source);
+  const balance = label(reply.balance);
+  if (json) {
+    const measurements = Object.fromEntries(fields.map((key) => [key, reply[key]]));
+    console.log(JSON.stringify({ terminal, desktop, scale, source, balance, ...measurements }));
+    return 0;
+  }
+  const number = (key: typeof fields[number]) => Number((reply[key] as number).toFixed(2));
+  const rows = [
+    ["Terminal", terminal], ["Desktop", desktop], ["Scale", scale ?? "unknown"],
+    ["Grid", `${number("cols")} × ${number("rows")}`],
+    ["Cell", `${number("cellWidth")} × ${number("cellHeight")}`],
+    ["Grid inset", `${number("insetX")}, ${number("insetY")}`],
+    ["Balance", balance], ["Source", source === "ax" ? "focused pane" : source === "cg" ? "window" : source],
+    ["Popup origin", `${number("popupX")}, ${number("popupY")}`], ["Cursor gap", number("gap")],
+  ] as const;
+  console.log("Last IDE-style popup (logical screen units)");
+  for (const [name, value] of rows) console.log(`${name.padEnd(16)}${value}`);
+  return 0;
+}

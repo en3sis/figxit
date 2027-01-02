@@ -17,6 +17,7 @@ struct Placement {
     qreal x = 0;
     qreal yTop = 0;
     qreal yBelow = 0;
+    QString balance = QStringLiteral("off");
 };
 
 constexpr qreal popupGap = 6;
