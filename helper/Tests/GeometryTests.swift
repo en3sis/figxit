@@ -62,6 +62,55 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(result.placement?.yTop, 80 + 42 + 42)
     }
 
+    func testGhosttyPaddingFollowsConfigChangesAndRespectsZero() throws {
+        let config = Self.apps.appendingPathComponent("config")
+        let included = Self.apps.appendingPathComponent("padding")
+        var reads = 0
+        let ghostty = Ghostty(files: [config]) {
+            reads += 1
+            guard let text = try? String(contentsOf: included, encoding: .utf8) else { return "config-file = \(included.path)" }
+            return "config-file = \(included.path)\n" + text
+        }
+        let cursor = grid(#"{"cols":100,"rows":30,"col":3,"row":1,"cellPxW":8,"cellPxH":20,"pane":true}"#)
+        let area = CGRect(x: 0, y: 0, width: 824, height: 632)
+        func position(_ grid: Grid, app: String = Ghostty.bundleID) -> Placement? {
+            Geometry.place(grid: grid, terminal: Terminal(pid: 1, name: nil, bundleId: app), surface: area, window: nil,
+                           scale: 1, ghostty: ghostty).placement
+        }
+        XCTAssertEqual(position(cursor, app: "unknown")?.x, 24)
+        XCTAssertEqual(reads, 0)
+        XCTAssertEqual(position(cursor)?.x, 26)
+        XCTAssertEqual(position(cursor)?.yBelow, 42)
+        XCTAssertEqual(reads, 1)
+        try "window-padding-x = 12\nwindow-padding-y = 16".write(to: included, atomically: true, encoding: .utf8)
+        XCTAssertEqual(position(cursor)?.x, 36)
+        XCTAssertEqual(position(cursor)?.yBelow, 56)
+        XCTAssertEqual(reads, 2)
+        let explicit = grid(#"{"cols":100,"rows":30,"col":3,"row":1,"cellPxW":8,"cellPxH":20,"padX":0,"padY":0}"#)
+        XCTAssertEqual(position(explicit)?.x, 24)
+        try "window-padding-x = 0\nwindow-padding-y = 0".write(to: included, atomically: true, encoding: .utf8)
+        XCTAssertEqual(position(cursor)?.yBelow, 40)
+        try FileManager.default.removeItem(at: included)
+        XCTAssertEqual(position(cursor)?.yBelow, 42)
+    }
+
+    func testGhosttyBalancesTmuxAndFocusedSplitPanes() {
+        let ghostty = Ghostty(files: [Self.apps]) { "window-padding-x = 8\nwindow-padding-y = 10\nwindow-padding-balance = true" }
+        let terminal = Terminal(pid: 1, name: nil, bundleId: Ghostty.bundleID)
+        let frame = CGRect(x: 100, y: 50, width: 820, height: 628)
+        let tmux = grid(#"{"cols":100,"rows":30,"col":4,"row":2,"cellPxW":16,"cellPxH":40}"#)
+        let full = CGRect(x: 100, y: 22, width: 820, height: 656)
+        let result = Geometry.place(grid: tmux, terminal: terminal, surface: nil, window: full, scale: 2, ghostty: ghostty)
+        XCTAssertEqual(result.placement?.x, 142)
+        XCTAssertEqual(result.placement?.yBelow, 122)
+        let split = grid(#"{"cols":100,"rows":30,"col":4,"row":2,"cellPxW":16,"cellPxH":40,"pane":true}"#)
+        let wide = CGRect(x: 100, y: 22, width: 1640, height: 656)
+        XCTAssertTrue(Geometry.place(grid: split, terminal: terminal, surface: nil, window: wide, scale: 2, ghostty: ghostty).split)
+        let focused = Geometry.place(grid: split, terminal: terminal, surface: frame, window: wide, scale: 2, ghostty: ghostty)
+        XCTAssertEqual(focused.placement?.x, 142)
+        XCTAssertEqual(focused.placement?.yBelow, 122)
+    }
+
     func testBalancedPaddingPlacesTheListUnderTheTypedLine() {
         func placed(_ balance: String, height: CGFloat = 1292, focused: Bool = true) -> Placement? {
             fit(#"{"cols":91,"rows":66,"col":2,"row":3,"cellPxW":9,"cellPxH":19,"padX":16,"padY":10\#(balance)}"#,

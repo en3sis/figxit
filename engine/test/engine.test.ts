@@ -7,7 +7,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane, termPad } from "../src/popup/geometry";
+import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane } from "../src/popup/geometry";
 import { brandIcon, ICONS } from "../src/brands";
 import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
@@ -2109,44 +2109,39 @@ describe("atuin history", () => {
 });
 
 describe("tmux position", () => {
-  const pad = (term: string) => (term.includes("ghostty") ? { x: 10, y: 2 } : { x: 0, y: 0 });
-
   test("adds the pane offset and keeps the cell size", () => {
-    expect(parseTmux("0 1 7 20 200 52 17 37 on bottom xterm-ghostty\n", pad)).toEqual({
+    expect(parseTmux("0 1 7 20 200 52 17 37 on bottom\n")).toEqual({
       cols: 200,
       rows: 52,
       col: 7,
       row: 21,
-      padX: 10,
-      padY: 2,
       cellPxW: 17,
       cellPxH: 37,
     });
   });
 
   test("a status line at the top moves the row down", () => {
-    expect(parseTmux("0 0 3 4 80 24 0 0 on top xterm-256color", pad)!.row).toBe(5);
-    expect(parseTmux("0 0 3 4 80 24 0 0 2 top xterm-256color", pad)!.row).toBe(6);
+    expect(parseTmux("0 0 3 4 80 24 0 0 on top")!.row).toBe(5);
+    expect(parseTmux("0 0 3 4 80 24 0 0 2 top")!.row).toBe(6);
   });
 });
 
 describe("tmux pane kept between words", () => {
-  const pad = () => ({ x: 0, y: 0 });
-  const origin = parseOrigin("100 1 7 20 200 52 17 37 on top xterm-ghostty 100 50\n", pad)!;
+  const origin = parseOrigin("100 1 7 20 200 52 17 37 on top 100 50\n")!;
 
   test("adds the cursor the shell reports in the pane", () => {
-    const cursor = parseShell(["4", "9", "100", "50"], { x: 0, y: 0 })!;
+    const cursor = parseShell(["4", "9", "100", "50"])!;
     expect(placeInPane(origin, cursor)).toMatchObject({ cols: 200, rows: 52, col: 108, row: 5, cellPxW: 17, cellPxH: 37 });
   });
 
   test("a pane of another size needs a new origin", () => {
-    const cursor = parseShell(["4", "9", "80", "50"], { x: 0, y: 0 })!;
+    const cursor = parseShell(["4", "9", "80", "50"])!;
     expect(placeInPane(origin, cursor)).toBeNull();
   });
 
   test("keeps the pid of the client tmux names, and none for a detached session", () => {
-    expect(parseOrigin("100 1 7 20 200 52 17 37 on top xterm-ghostty 100 50 4321\n", pad)?.client).toBe(4321);
-    expect(parseOrigin("0 0 8 0     on bottom  80 24 \n", pad)?.client).toBeUndefined();
+    expect(parseOrigin("100 1 7 20 200 52 17 37 on top 100 50 4321\n")?.client).toBe(4321);
+    expect(parseOrigin("0 0 8 0     on bottom 80 24 \n")?.client).toBeUndefined();
   });
 });
 
@@ -2162,7 +2157,7 @@ describe("herdr panes", () => {
         },
       },
     });
-  const cursor = parseShell(["5", "3", "133", "49", "32", "16"], { x: 0, y: 0 })!;
+  const cursor = parseShell(["5", "3", "133", "49", "32", "16"])!;
   const split = reply([
     ["w1:p1", 0, 0, 67, 25],
     ["w1:p3", 67, 0, 67, 25],
@@ -2225,46 +2220,38 @@ describe("herdr panes", () => {
 });
 
 describe("cursor report from the shell", () => {
-  test.skipIf(process.platform !== "linux")("Ghostty leaves window padding to the Linux helper", () => {
-    expect(termPad("ghostty")).toEqual({ x: 0, y: 0 });
-  });
-
-  const pad = { x: 4, y: 2 };
-
   test("turns the 1-based cursor report into a 0-based cell and keeps the cell size as height then width", () => {
-    expect(parseShell(["12", "8", "120", "30", "34", "16"], pad)).toEqual({
+    expect(parseShell(["12", "8", "120", "30", "34", "16"])).toEqual({
       cols: 120,
       rows: 30,
       col: 7,
       row: 11,
       cellPxW: 16,
       cellPxH: 34,
-      padX: 4,
-      padY: 2,
       pane: true,
     });
   });
 
   test("derives the cell size from the text area when the terminal reports no cell size", () => {
-    const grid = parseShell(["1", "1", "100", "40", "", "", "1360", "1650"], pad)!;
+    const grid = parseShell(["1", "1", "100", "40", "", "", "1360", "1650"])!;
     expect([grid.cellPxW, grid.cellPxH]).toEqual([16.5, 34]);
-    expect(parseShell(["1", "1", "100", "40", "34", "16", "1400", "1700"], pad)!.cellPxW).toBe(16);
-    const points = parseShell(["1", "1", "120", "35", "21.0", "8.5", "777", "987"], pad)!;
+    expect(parseShell(["1", "1", "100", "40", "34", "16", "1400", "1700"])!.cellPxW).toBe(16);
+    const points = parseShell(["1", "1", "120", "35", "21.0", "8.5", "777", "987"])!;
     expect([points.cellPxW, points.cellPxH]).toEqual([8.5, 21]);
   });
 
   test("sends no cell size when the terminal reports none", () => {
-    const grid = parseShell(["3", "1", "80", "24", ""], pad)!;
+    const grid = parseShell(["3", "1", "80", "24", ""])!;
     expect(grid.cellPxW).toBeUndefined();
     expect(grid.cellPxH).toBeUndefined();
     expect([grid.row, grid.col]).toEqual([2, 0]);
   });
 
   test("rejects an empty or broken report", () => {
-    expect(parseShell([], pad)).toBeNull();
-    expect(parseShell(["", "", "80", "24"], pad)).toBeNull();
-    expect(parseShell(["5", "x", "80", "24"], pad)).toBeNull();
-    expect(parseShell(["0", "3", "80", "24"], pad)).toBeNull();
+    expect(parseShell([])).toBeNull();
+    expect(parseShell(["", "", "80", "24"])).toBeNull();
+    expect(parseShell(["5", "x", "80", "24"])).toBeNull();
+    expect(parseShell(["0", "3", "80", "24"])).toBeNull();
   });
 });
 

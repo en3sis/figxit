@@ -2,7 +2,7 @@ import { chmodSync, closeSync, mkdirSync, renameSync, statSync, unlinkSync, writ
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { TMUX_CLIENT } from "./logo";
-import { helper, padReady, parseShell, place, show, termPad, tmuxQuery, type Grid, type Origin } from "./popup";
+import { helper, parseShell, place, show, tmuxQuery, type Grid, type Origin } from "./popup";
 import { History } from "./history";
 import { forgetSeparate, refreshSpecs } from "./registry/store";
 import { aliasesFor, installedIn, shellAliases, shellCommands, sweepAliases, type Commands } from "./aliases";
@@ -473,7 +473,6 @@ function onLine(s: Session, line: string, latest: boolean) {
       if (hello.path) process.env.PATH = hello.path;
       s.env = envFrom({ ...process.env });
       s.term = hello.term;
-      void padReady(s.term);
       s.herdr = hello.herdr;
       s.pid = hello.pid;
       s.aliases = shellAliases(s.pid);
@@ -492,7 +491,7 @@ function onLine(s: Session, line: string, latest: boolean) {
       s.commands = shellCommands(s.pid);
       break;
     case "C":
-      if (Number(f[1]) === s.seq) s.cursor?.(parseShell(f.slice(2), termPad(s.term)));
+      if (Number(f[1]) === s.seq) s.cursor?.(parseShell(f.slice(2)));
       break;
     case "L":
       askClient(s);

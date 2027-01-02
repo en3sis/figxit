@@ -172,12 +172,28 @@ private Q_SLOTS:
             else qputenv("XDG_CONFIG_HOME", previous);
         });
 
-        Rig rig;
+        Rig rig({.focus = true});
         rig.locator->current = konsole;
         rig.locator->current->appId = "com.mitchellh.ghostty";
         rig.locator->current->client = QRect(0, 0, 824, 642);
         QVERIFY(ok(rig.send(showRequest)));
         QCOMPARE(rig.surface->places.last().topLeft(), QPoint(90, 142));
+        QByteArray explicitZero = showRequest;
+        explicitZero.replace(R"("pane":true)", R"("padX":0,"padY":0,"pane":true)");
+        QVERIFY(ok(rig.send(explicitZero)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(80, 126));
+        QByteArray tmux = showRequest;
+        tmux.replace(R"("pane":true)", R"("pane":false)");
+        QVERIFY(ok(rig.send(tmux)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(90, 142));
+        rig.locator->current->client.setWidth(1648);
+        QCOMPARE(error(rig.send(showRequest)), QStringLiteral("split pane"));
+        rig.focus->areaPid = konsole.pid;
+        rig.focus->area = QRectF(20, 10, 824, 642);
+        QVERIFY(ok(rig.send(showRequest)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(110, 152));
+        rig.focus->area.reset();
+        rig.locator->current->client.setWidth(824);
         config.write("window-padding-balance = true\n");
         config.flush();
         QVERIFY(ok(rig.send(showRequest)));
@@ -186,6 +202,15 @@ private Q_SLOTS:
         config.close();
         QVERIFY(ok(rig.send(showRequest)));
         QCOMPARE(rig.surface->places.last().topLeft(), QPoint(92, 147));
+        QVERIFY(config.remove());
+        QVERIFY(ok(rig.send(showRequest)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(82, 128));
+        config.setFileName(dir.filePath("ghostty/config.ghostty"));
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        config.write("window-padding-x = 0\nwindow-padding-y = 0\n");
+        config.close();
+        QVERIFY(ok(rig.send(showRequest)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(80, 126));
     }
 
     void listFillsHalfTheTerminalAndKeepsTheSelectedRow()

@@ -17,7 +17,7 @@ static bool valid(const Grid &grid)
     const auto within = [](int value, int low, int high) { return value >= low && value <= high; };
     const auto size = [](double value) { return std::isfinite(value) && value >= 0; };
     return within(grid.cols, 1, 10000) && within(grid.rows, 1, 10000) && within(grid.col, 0, grid.cols) && within(grid.row, 0, grid.rows)
-        && size(grid.cellPxW.value_or(0)) && size(grid.cellPxH.value_or(0)) && size(grid.padX) && size(grid.padY);
+        && size(grid.cellPxW.value_or(0)) && size(grid.cellPxH.value_or(0)) && size(grid.padX.value_or(0)) && size(grid.padY.value_or(0));
 }
 
 static Grid gridFrom(const QJsonObject &object)
@@ -29,8 +29,8 @@ static Grid gridFrom(const QJsonObject &object)
     grid.row = object.value(QLatin1String("row")).toInt();
     grid.cellPxW = number(object, "cellPxW");
     grid.cellPxH = number(object, "cellPxH");
-    grid.padX = object.value(QLatin1String("padX")).toDouble();
-    grid.padY = object.value(QLatin1String("padY")).toDouble();
+    grid.padX = number(object, "padX");
+    grid.padY = number(object, "padY");
     grid.balance = object.value(QLatin1String("balance")).toString();
     grid.pane = object.value(QLatin1String("pane")).toBool();
     grid.right = object.value(QLatin1String("right")).toBool();

@@ -43,7 +43,7 @@ enum Shown {
 
 enum Geometry {
     static let assumedTitlebar: CGFloat = 28
-    static let physicalPixels: Set<String> = ["com.mitchellh.ghostty", "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
+    static let physicalPixels: Set<String> = [Ghostty.bundleID, "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
     static let cellPadding: [String: CGSize] = ["com.github.wez.wezterm": CGSize(width: 1, height: 0.5)]
     static let iTerm = "com.googlecode.iterm2"
     static let spareColumns: CGFloat = 100
@@ -362,10 +362,11 @@ enum Geometry {
     }
 
     static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat,
-                      bundle: (pid_t) -> URL? = bundleURL, tabs: (String) -> SideTabs? = { sideTabs($0) }) -> (placement: Placement?, split: Bool) {
+                      bundle: (pid_t) -> URL? = bundleURL, ghostty: Ghostty = .shared, tabs: (String) -> SideTabs? = { sideTabs($0) }) -> (placement: Placement?, split: Bool) {
         let bundleId = terminal.bundleId ?? ""
         if surface == nil, electron(terminal, bundle: bundle) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
+        let grid = bundleId == Ghostty.bundleID ? ghostty.padded(grid) : grid
         let physical = physicalPixels.contains(bundleId)
         let padCells = cellPadding[bundleId] ?? .zero
         if let surface = surface, let window = window, windowWide(surface, in: window) {

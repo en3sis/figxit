@@ -3,7 +3,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
+#include <sys/stat.h>
 
 namespace
 {
@@ -25,12 +27,11 @@ const Known known[] = {
     {"kitty", "kitty", true, 0.5, "kitty/kitty.conf", &kittyPadding},
 };
 
-QString readConfig(const char *path)
+QString configPath(const char *path)
 {
     QString config = qEnvironmentVariable("XDG_CONFIG_HOME");
     if (!config.startsWith(QLatin1Char('/'))) config = QDir::homePath() + QStringLiteral("/.config");
-    QFile file(config + QLatin1Char('/') + QLatin1String(path));
-    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    return config + QLatin1Char('/') + QLatin1String(path);
 }
 
 QString lastMatch(const QString &text, const QString &pattern)
@@ -46,10 +47,26 @@ QString lastMatch(const QString &text, const QString &pattern)
 TerminalProfile terminalProfile(const QString &appId, const QString &program)
 {
     const auto profile = [](const Known &terminal) {
-        const QString config = readConfig(terminal.config);
+        struct Cache {
+            QString path;
+            struct stat stamp{};
+            TerminalProfile profile;
+        };
+        static QHash<QString, Cache> profiles;
+        QString path = configPath(terminal.config);
+        if (terminal.padding == &ghosttyPadding && QFileInfo::exists(path + ".ghostty")) path += ".ghostty";
+        Cache &cached = profiles[QLatin1String(terminal.program)];
+        struct stat stamp{};
+        stat(QFile::encodeName(path).constData(), &stamp);
+        if (cached.path == path && cached.stamp.st_ino == stamp.st_ino && cached.stamp.st_size == stamp.st_size
+            && cached.stamp.st_mtim.tv_sec == stamp.st_mtim.tv_sec && cached.stamp.st_mtim.tv_nsec == stamp.st_mtim.tv_nsec)
+            return cached.profile;
+        QFile file(path);
+        const QString config = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
         TerminalProfile result{terminal.devicePixels, terminal.padding(config), terminal.spareAbove, {}};
         if (terminal.padding == &ghosttyPadding)
             result.balance = lastMatch(config, QStringLiteral("^\\s*window-padding-balance\\s*=\\s*(true|equal|false)\\b"));
+        cached = {path, stamp, result};
         return result;
     };
     for (const Known &terminal : known)
