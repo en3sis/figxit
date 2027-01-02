@@ -1,4 +1,5 @@
 import AppKit
+import PlacementCore
 import ApplicationServices
 
 struct Terminal {
@@ -16,12 +17,6 @@ struct Target {
     let terminal: Terminal
     let floating: Bool
     let window: (id: Int, frame: CGRect)?
-}
-
-struct SideTabs: Equatable {
-    let width: CGFloat
-    let left: Bool
-    let margin: CGFloat
 }
 
 enum Refusal: String, Error {
@@ -42,12 +37,6 @@ enum Shown {
 }
 
 enum Geometry {
-    static let assumedTitlebar: CGFloat = 28
-    static let physicalPixels: Set<String> = [Ghostty.bundleID, "net.kovidgoyal.kitty", "com.github.wez.wezterm"]
-    static let cellPadding: [String: CGSize] = ["com.github.wez.wezterm": CGSize(width: 1, height: 0.5)]
-    static let iTerm = "com.googlecode.iterm2"
-    static let spareColumns: CGFloat = 100
-    static let scrollBar: CGFloat = 17
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
     private static var treeRequested: Set<pid_t> = []
@@ -339,19 +328,7 @@ enum Geometry {
     }
 
     static func cellPoints(px: Double?, scale: CGFloat, estimate: CGFloat) -> CGFloat {
-        guard let px = px, px > 0 else { return estimate }
-        let scaled = CGFloat(px) / scale
-        let raw = CGFloat(px)
-        return abs(scaled - estimate) <= abs(raw - estimate) ? scaled : raw
-    }
-
-    static func iTermSetting(_ key: String) -> Double? {
-        (CFPreferencesCopyAppValue(key as CFString, iTerm as CFString) as? NSNumber)?.doubleValue
-    }
-
-    static func sideTabs(_ bundleId: String, setting: (String) -> Double? = iTermSetting) -> SideTabs? {
-        guard bundleId == iTerm, let position = setting("TabViewType"), position == 2 || position == 3 else { return nil }
-        return SideTabs(width: CGFloat(setting("LeftTabBarWidth") ?? 150).rounded(), left: position == 2, margin: CGFloat(setting("TerminalMargin") ?? 5))
+        figxitCellSize(px ?? 0, scale, estimate)
     }
 
     static func locate(grid: Grid, terminal: Terminal, window: CGRect?) -> (placement: Placement?, split: Bool) {
@@ -362,121 +339,31 @@ enum Geometry {
     }
 
     static func place(grid: Grid, terminal: Terminal, surface: CGRect?, window: CGRect?, scale: CGFloat,
-                      bundle: (pid_t) -> URL? = bundleURL, ghostty: Ghostty = .shared, tabs: (String) -> SideTabs? = { sideTabs($0) }) -> (placement: Placement?, split: Bool) {
+                      bundle: (pid_t) -> URL? = bundleURL, ghostty: Ghostty = .shared, tabs: (String) -> SideTabs? = { TerminalProfile.sideTabs($0) }) -> (placement: Placement?, split: Bool) {
         let bundleId = terminal.bundleId ?? ""
         if surface == nil, electron(terminal, bundle: bundle) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
-        let grid = bundleId == Ghostty.bundleID ? ghostty.padded(grid) : grid
-        let physical = physicalPixels.contains(bundleId)
-        let padCells = cellPadding[bundleId] ?? .zero
+        let policy = TerminalProfile.policy(for: bundleId, grid: grid, ghostty: ghostty, tabs: surface == nil ? tabs(bundleId) : nil)
         if let surface = surface, let window = window, windowWide(surface, in: window) {
-            let check = fit(grid: grid, base: window, focused: false, scale: scale, physical: physical, padCells: padCells)
+            let check = fit(grid: grid, base: window, focused: false, scale: scale, policy: policy)
             if check.placement == nil { return check }
         }
-        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, physical: physical, padCells: padCells,
-                   tabs: surface == nil ? tabs(bundleId) : nil)
+        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, policy: policy)
     }
 
     static func windowWide(_ surface: CGRect, in window: CGRect) -> Bool {
         abs(surface.minX - window.minX) <= 1 && abs(surface.maxX - window.maxX) <= 1 && abs(surface.maxY - window.maxY) <= 1
-            && surface.minY - window.minY <= 2 * assumedTitlebar
+            && surface.minY - window.minY <= 2 * TerminalProfile.assumedTitlebar
     }
 
-    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool, padCells: CGSize = .zero,
-                    tabs: SideTabs? = nil) -> (placement: Placement?, split: Bool) {
-        if grid.right == true, grid.cellPxW == nil || grid.cellPxH == nil { return (nil, false) }
-        let fixedX = CGFloat(grid.padX ?? 0)
-        let fixedY = CGFloat(grid.padY ?? 0)
-        let cols = CGFloat(max(grid.cols, 1))
-        let rows = CGFloat(max(grid.rows, 1))
-        let source = focused ? "ax" : "cg"
-        var cellW = cellPoints(px: grid.cellPxW, scale: scale, estimate: (base.width - 2 * fixedX) / cols)
-        var cellH: CGFloat = 0
-        var padX: CGFloat { fixedX + padCells.width * cellW }
-        var padY: CGFloat { fixedY + padCells.height * cellH }
-
-        var top: CGFloat
-        if source == "ax" {
-            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - 2 * fixedY) / rows)
-            top = base.minY
-        } else if grid.cellPxH != nil {
-            cellH = cellPoints(px: grid.cellPxH, scale: scale, estimate: (base.height - assumedTitlebar - 2 * fixedY) / rows)
-            top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
-        } else {
-            cellH = (base.height - assumedTitlebar - 2 * fixedY) / rows
-            top = base.minY + assumedTitlebar
-        }
-
-        func span(_ cellW: CGFloat) -> CGFloat {
-            grid.right == true ? max(cols, ((base.width - 2 * padX) / cellW + 0.01).rounded(.down)) : cols
-        }
-
-        func spare(_ cellW: CGFloat, _ cellH: CGFloat) -> (w: CGFloat, h: CGFloat) {
-            (base.width - span(cellW) * cellW - 2 * padX, base.height - rows * cellH - 2 * padY)
-        }
-
-        func besideTabs(_ cellW: CGFloat, _ cellH: CGFloat) -> Bool {
-            guard let tabs = tabs else { return false }
-            let rest = spare(cellW, cellH).w - tabs.width - 2 * tabs.margin
-            return rest >= -1 && rest <= cellW + scrollBar
-        }
-
-        func spareLimit(_ cellW: CGFloat) -> CGFloat {
-            tabs.map { 2 * $0.margin + cellW + scrollBar } ?? min(spareColumns, 0.12 * base.width)
-        }
-
-        func fills(_ cellW: CGFloat, _ cellH: CGFloat) -> Bool {
-            let (spareW, spareH) = spare(cellW, cellH)
-            return spareW >= -0.02 * base.width && (spareW <= spareLimit(cellW) || besideTabs(cellW, cellH))
-                && spareH >= -0.02 * base.height && spareH <= max(100, 0.2 * base.height)
-        }
-
-        func split(_ cellW: CGFloat, _ cellH: CGFloat) -> Bool {
-            let (spareW, spareH) = spare(cellW, cellH)
-            return spareW >= -0.02 * base.width && spareH >= -0.02 * base.height && !fills(cellW, cellH)
-        }
-
-        if grid.pane == true, source == "cg", let pxW = grid.cellPxW, let pxH = grid.cellPxH {
-            let fits = cols * CGFloat(pxW) <= base.width * 1.02 && rows * CGFloat(pxH) <= base.height * 1.02
-            let unit = physical || !fits ? scale : 1
-            cellW = CGFloat(pxW) / unit
-            cellH = CGFloat(pxH) / unit
-            guard fills(cellW, cellH) else { return (nil, split(cellW, cellH)) }
-            top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
-        } else if grid.pane == true, source == "cg" {
-            return (nil, false)
-        } else if grid.pane != true, source == "cg", grid.cellPxW != nil, grid.cellPxH != nil, !fills(cellW, cellH) {
-            return (nil, split(cellW, cellH))
-        }
-
-        if grid.right == true {
-            top = base.minY + max(0, base.height - rows * cellH - 2 * padY)
-        }
-
-        var left = base.minX + padX
-        if let tabs = tabs, tabs.left, besideTabs(cellW, cellH) { left += tabs.width + tabs.margin }
-        top += padY
-        if let balance = grid.balance {
-            func half(_ length: CGFloat) -> CGFloat { max(0, (length * scale / 2).rounded(.down) / scale) }
-            let titlebar = focused ? 0 : min(assumedTitlebar, max(0, base.height - rows * cellH - 2 * padY))
-            let height = base.height - titlebar
-            let lines = grid.right == true ? max(rows, ((height - 2 * padY) / cellH + 0.01).rounded(.down)) : rows
-            let above = half(height - lines * cellH)
-            left = base.minX + half(base.width - span(cellW) * cellW)
-            top = base.minY + titlebar + (balance == "equal" ? above : min(above, half(2 * padX + cellW))) + (lines - rows) * cellH
-        }
-
-        let x = left + (span(cellW) - cols + CGFloat(grid.col)) * cellW
-        let yTop = top + CGFloat(grid.row) * cellH
-        return (Placement(
-            source: source,
-            surface: Rect(base),
-            cellW: Double(cellW),
-            cellH: Double(cellH),
-            x: Double(x),
-            yTop: Double(yTop),
-            yBelow: Double(yTop + cellH)
-        ), false)
+    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, policy: PlacementPolicy) -> (placement: Placement?, split: Bool) {
+        let cells = TerminalGrid(cols: Int32(grid.cols), rows: Int32(grid.rows), col: Int32(grid.col), row: Int32(grid.row),
+                                 cellWidth: grid.cellPxW ?? 0, cellHeight: grid.cellPxH ?? 0, pane: grid.pane == true, right: grid.right == true)
+        let surface = TerminalSurface(width: base.width, height: base.height, scale: scale, focused: focused)
+        let fit = figxitFit(cells, surface, policy)
+        guard fit.status == CursorPlaced else { return (nil, fit.status == CursorSplit) }
+        return (Placement(source: focused ? "ax" : "cg", surface: Rect(base), cellW: fit.cellWidth, cellH: fit.cellHeight,
+                          x: base.minX + fit.x, yTop: base.minY + fit.yTop, yBelow: base.minY + fit.yBelow), false)
     }
 
     static func probe(grid: Grid?) -> ProbeReply {

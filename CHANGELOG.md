@@ -9,6 +9,7 @@
 - The list grows with the terminal, up to half its height, in both styles. Set a fixed height under Look, or with `figxit config set rows 10`.
 - IDE-style: the floating list at the cursor, as in earlier versions. On Linux it works on KDE Plasma 6.6 or later, GNOME 50 or 51 and Hyprland, on Wayland. If packages are missing, setup lists them and installs them when you say yes. `figxit update` adds IDE-style if you install them yourself.
 - On Linux, the IDE-style list follows Ghostty's window padding in points.
+- On macOS, the IDE-style list stays responsive while Ghostty reloads its padding.
 - On macOS and Linux, the IDE-style list picks up changes to Ghostty's padding without restarting Figxit.
 - While those packages are missing, `figxit update` no longer downloads the version you already have.
 - Inline is the default for new installs. If you used the earlier Mac app you keep IDE-style, and your settings move over on their own.

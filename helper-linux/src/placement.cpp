@@ -3,82 +3,26 @@
 #include <algorithm>
 #include <cmath>
 
-static qreal cellPoints(std::optional<double> px, qreal scale, qreal estimate)
+#include <PlacementCore.h>
+
+Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, const TerminalProfile &terminal)
 {
-    if (!px || *px <= 0) return estimate;
-    const qreal scaled = *px / scale;
-    const qreal raw = *px;
-    return std::abs(scaled - estimate) <= std::abs(raw - estimate) ? scaled : raw;
-}
-
-Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical, qreal spareAbove)
-{
-    const bool known = grid.cellPxW && grid.cellPxH;
-    if (grid.right && !known) return {};
-    const qreal padX = grid.padX.value_or(0);
-    const qreal padY = grid.padY.value_or(0);
-    const qreal cols = std::max(grid.cols, 1);
-    const qreal rows = std::max(grid.rows, 1);
-    const QString source = focused ? QStringLiteral("ax") : QStringLiteral("cg");
-
-    qreal cellW = cellPoints(grid.cellPxW, scale, (base.width() - 2 * padX) / cols);
-    qreal cellH;
-    qreal top;
-    if (focused) {
-        cellH = cellPoints(grid.cellPxH, scale, (base.height() - 2 * padY) / rows);
-        top = base.top();
-    } else if (grid.cellPxH) {
-        cellH = cellPoints(grid.cellPxH, scale, (base.height() - 2 * padY) / rows);
-        top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
-    } else {
-        cellH = (base.height() - 2 * padY) / rows;
-        top = base.top();
-    }
-
-    const auto span = [&](qreal w) { return grid.right ? std::max(cols, std::floor((base.width() - 2 * padX) / w + 0.01)) : cols; };
-    const auto spareW = [&](qreal w) { return base.width() - span(w) * w - 2 * padX; };
-    const auto spareH = [&](qreal h) { return base.height() - rows * h - 2 * padY; };
-    const auto fills = [&](qreal w, qreal h) {
-        return spareW(w) >= -0.02 * base.width() && spareW(w) <= 0.12 * base.width()
-            && spareH(h) >= -0.02 * base.height() && spareH(h) <= std::max<qreal>(100, 0.2 * base.height());
-    };
-    const auto split = [&](qreal w, qreal h) {
-        return spareW(w) >= -0.02 * base.width() && spareH(h) >= -0.02 * base.height()
-            && (spareW(w) > 0.12 * base.width() || spareH(h) > std::max<qreal>(100, 0.2 * base.height()));
-    };
-
-    if (grid.pane && !focused && known) {
-        const bool fits = cols * *grid.cellPxW <= base.width() * 1.02 && rows * *grid.cellPxH <= base.height() * 1.02;
-        const qreal unit = physical || !fits ? scale : 1;
-        cellW = *grid.cellPxW / unit;
-        cellH = *grid.cellPxH / unit;
-        if (!fills(cellW, cellH)) return {std::nullopt, split(cellW, cellH)};
-        top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
-    } else if (grid.pane && !focused && (cellH < 1.6 * cellW || cellH > 3 * cellW)) {
-        return {};
-    } else if (!grid.pane && !focused && known && !fills(cellW, cellH)) {
-        return {std::nullopt, split(cellW, cellH)};
-    }
-    if (grid.right) top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
-
-    qreal left = base.left() + padX;
-    top += padY;
-    if (grid.balance == QLatin1String("true") || grid.balance == QLatin1String("equal")) {
-        const auto half = [scale](qreal size) { return std::max<qreal>(0, std::floor(size * scale / 2) / scale); };
-        left = base.left() + half(base.width() - span(cellW) * cellW);
-        const qreal above = half(base.height() - rows * cellH);
-        top = base.top() + (grid.balance == QLatin1String("equal") ? above : std::min(above, half(2 * padX + cellW)));
-    }
-
-    Placement placement;
-    placement.source = source;
-    placement.surface = base;
-    placement.cellW = cellW;
-    placement.cellH = cellH;
-    placement.x = left + (span(cellW) - cols + grid.col) * cellW;
-    placement.yTop = top + grid.row * cellH;
-    placement.yBelow = placement.yTop + cellH;
-    return {placement, false};
+    const TerminalGrid cells{grid.cols, grid.rows, grid.col, grid.row, grid.cellPxW.value_or(0), grid.cellPxH.value_or(0), grid.pane, grid.right};
+    const TerminalSurface surface{base.width(), base.height(), scale, focused};
+    PlacementPolicy policy{};
+    policy.devicePixels = terminal.devicePixels;
+    policy.allowEstimatedPane = true;
+    policy.spareAbove = terminal.spareAbove;
+    const bool provided = grid.padX || grid.padY || !grid.balance.isEmpty();
+    policy.paddingX = provided ? grid.padX.value_or(0) : terminal.padding.x();
+    policy.paddingY = provided ? grid.padY.value_or(0) : terminal.padding.y();
+    const QString &balance = provided ? grid.balance : terminal.balance;
+    if (balance == QLatin1String("equal")) policy.paddingMode = PaddingEqual;
+    if (balance == QLatin1String("true")) policy.paddingMode = PaddingBalanced;
+    const CursorFit fit = figxitFit(cells, surface, policy);
+    if (fit.status != CursorPlaced) return {std::nullopt, fit.status == CursorSplit};
+    return {Placement{focused ? QStringLiteral("ax") : QStringLiteral("cg"), base, fit.cellWidth, fit.cellHeight,
+                      base.left() + fit.x, base.top() + fit.yTop, base.top() + fit.yBelow}, false};
 }
 
 std::optional<QRectF> visibleSurface(const QRectF &frame, bool inScrollPane, const std::optional<QRectF> &parent)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(figxit-helper-linux LANGUAGES CXX)
+project(figxit-helper-linux LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,9 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Widgets Network DBus Svg)
 find_package(Qt6 6.5 OPTIONAL_COMPONENTS Test)
 find_package(LayerShellQt 6.6 REQUIRED)
 
+set(placement_core ../helper/Sources/PlacementCore)
 add_library(figxit-core STATIC
+  ${placement_core}/PlacementCore.c
   src/helper.cpp
   src/hyprland.cpp
   src/icons.cpp
@@ -26,6 +28,7 @@ add_library(figxit-core STATIC
   src/focus.h
   src/locator.h
 )
+target_include_directories(figxit-core PRIVATE ${placement_core}/include)
 target_compile_options(figxit-core PRIVATE -Wall -Wextra)
 target_link_libraries(figxit-core PUBLIC Qt6::Gui Qt6::DBus Qt6::Svg)
 
