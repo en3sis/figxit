@@ -56,6 +56,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .failed(let reason):
             fail("\(reason)\n\nMake sure your user owns that folder and can write to it, then open Figxit again.")
         }
+        Ghostty.shared.onChange = { [weak self] in
+            guard let self, let shown = self.shown, shown.terminal.bundleId == Ghostty.bundleID,
+                  Geometry.frontTerminal()?.pid == shown.terminal.pid else { return }
+            let window = Geometry.cgWindow(pid: shown.terminal.pid, floating: shown.floating)
+            guard window?.id == shown.window, window?.frame == shown.frame,
+                  let placement = Geometry.locate(grid: shown.grid, terminal: shown.terminal, window: window?.frame).placement else { return }
+            self.popup.show(shown.rows, placement: placement)
+        }
         if Geometry.frontTerminal()?.bundleId == Ghostty.bundleID { Ghostty.shared.prepare() }
         self.server = server
         caret.send = server.send

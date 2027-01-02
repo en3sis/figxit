@@ -62,6 +62,31 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(result.placement?.yTop, 80 + 42 + 42)
     }
 
+    private func refresh(_ ghostty: Ghostty) {
+        let changed = expectation(description: "Ghostty settings loaded")
+        ghostty.onChange = { changed.fulfill() }
+        ghostty.prepare()
+        wait(for: [changed], timeout: 2)
+        ghostty.onChange = nil
+    }
+
+    func testGhosttyKeepsThePreviousPaddingDuringASlowRefresh() throws {
+        let file = Self.apps.appendingPathComponent("slow")
+        let release = DispatchSemaphore(value: 0)
+        let ghostty = Ghostty(files: [file]) {
+            if !FileManager.default.fileExists(atPath: file.path) { return "window-padding-x = 12" }
+            _ = release.wait(timeout: .now() + 2)
+            return "window-padding-x = 6"
+        }
+        refresh(ghostty)
+        try Data().write(to: file)
+        let cursor = grid(#"{"cols":80,"rows":24,"col":0,"row":0}"#)
+        XCTAssertEqual(ghostty.padded(cursor).padX, 12)
+        release.signal()
+        refresh(ghostty)
+        XCTAssertEqual(ghostty.padded(cursor).padX, 6)
+    }
+
     func testGhosttyPaddingFollowsConfigChangesAndRespectsZero() throws {
         let config = Self.apps.appendingPathComponent("config")
         let included = Self.apps.appendingPathComponent("padding")
@@ -79,23 +104,28 @@ final class GeometryTests: XCTestCase {
         }
         XCTAssertEqual(position(cursor, app: "unknown")?.x, 24)
         XCTAssertEqual(reads, 0)
+        refresh(ghostty)
         XCTAssertEqual(position(cursor)?.x, 26)
         XCTAssertEqual(position(cursor)?.yBelow, 42)
         XCTAssertEqual(reads, 1)
         try "window-padding-x = 12\nwindow-padding-y = 16".write(to: included, atomically: true, encoding: .utf8)
+        refresh(ghostty)
         XCTAssertEqual(position(cursor)?.x, 36)
         XCTAssertEqual(position(cursor)?.yBelow, 56)
         XCTAssertEqual(reads, 2)
         let explicit = grid(#"{"cols":100,"rows":30,"col":3,"row":1,"cellPxW":8,"cellPxH":20,"padX":0,"padY":0}"#)
         XCTAssertEqual(position(explicit)?.x, 24)
         try "window-padding-x = 0\nwindow-padding-y = 0".write(to: included, atomically: true, encoding: .utf8)
+        refresh(ghostty)
         XCTAssertEqual(position(cursor)?.yBelow, 40)
         try FileManager.default.removeItem(at: included)
+        refresh(ghostty)
         XCTAssertEqual(position(cursor)?.yBelow, 42)
     }
 
     func testGhosttyBalancesTmuxAndFocusedSplitPanes() {
         let ghostty = Ghostty(files: [Self.apps]) { "window-padding-x = 8\nwindow-padding-y = 10\nwindow-padding-balance = true" }
+        refresh(ghostty)
         let terminal = Terminal(pid: 1, name: nil, bundleId: Ghostty.bundleID)
         let frame = CGRect(x: 100, y: 50, width: 820, height: 628)
         let tmux = grid(#"{"cols":100,"rows":30,"col":4,"row":2,"cellPxW":16,"cellPxH":40}"#)
@@ -109,6 +139,14 @@ final class GeometryTests: XCTestCase {
         let focused = Geometry.place(grid: split, terminal: terminal, surface: frame, window: wide, scale: 2, ghostty: ghostty)
         XCTAssertEqual(focused.placement?.x, 142)
         XCTAssertEqual(focused.placement?.yBelow, 122)
+    }
+
+    func testBalancedPaddingRoundsInDevicePixelsBelowTheTitlebar() throws {
+        let cursor = grid(#"{"cols":100,"rows":30,"col":3,"row":1,"cellPxW":12,"cellPxH":30,"balance":"equal","pane":true}"#)
+        let base = CGRect(x: 100, y: 50, width: 811, height: 643)
+        let fit = try XCTUnwrap(Geometry.fit(grid: cursor, base: base, focused: false, scale: 1.5, physical: true).placement)
+        XCTAssertEqual(fit.x, 124 + 8.0 / 1.5, accuracy: 0.001)
+        XCTAssertEqual(fit.yBelow, 118 + 11.0 / 1.5, accuracy: 0.001)
     }
 
     func testBalancedPaddingPlacesTheListUnderTheTypedLine() {
@@ -332,10 +370,10 @@ final class GeometryTests: XCTestCase {
 
     func testSideTabsAreReadFromTheSettingsOfITermOnly() {
         let left = ["TabViewType": 2.0, "LeftTabBarWidth": 180]
-        XCTAssertEqual(Geometry.sideTabs("com.googlecode.iterm2", setting: { left[$0] }), SideTabs(width: 180, left: true, margin: 5))
-        XCTAssertEqual(Geometry.sideTabs("com.googlecode.iterm2", setting: { $0 == "TabViewType" ? 3 : nil }), SideTabs(width: 150, left: false, margin: 5))
-        XCTAssertNil(Geometry.sideTabs("com.googlecode.iterm2", setting: { _ in nil }))
-        XCTAssertNil(Geometry.sideTabs("com.apple.Terminal", setting: { left[$0] }))
+        XCTAssertEqual(TerminalProfile.sideTabs("com.googlecode.iterm2", setting: { left[$0] }), SideTabs(width: 180, left: true, margin: 5))
+        XCTAssertEqual(TerminalProfile.sideTabs("com.googlecode.iterm2", setting: { $0 == "TabViewType" ? 3 : nil }), SideTabs(width: 150, left: false, margin: 5))
+        XCTAssertNil(TerminalProfile.sideTabs("com.googlecode.iterm2", setting: { _ in nil }))
+        XCTAssertNil(TerminalProfile.sideTabs("com.apple.Terminal", setting: { left[$0] }))
     }
 
     func testWezTermQuarterPaneOnARetinaScreenIsHidden() {

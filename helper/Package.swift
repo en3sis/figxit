@@ -5,9 +5,10 @@ let package = Package(
     name: "figxit-helper",
     platforms: [.macOS(.v13)],
     targets: [
+        .target(name: "PlacementCore"),
         .executableTarget(
             name: "figxit-helper",
-            dependencies: ["figxit-caret"],
+            dependencies: ["figxit-caret", "PlacementCore"],
             path: "Sources/figxit-helper"
         ),
         .executableTarget(

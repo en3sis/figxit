@@ -4,9 +4,11 @@ final class Ghostty {
     static let bundleID = "com.mitchellh.ghostty"
     static let shared = Ghostty()
 
-    private let queue = DispatchQueue(label: "figxit.ghostty")
+    var onChange: (() -> Void)?
+    private var loading = false
+    private var retryAfter = Date.distantPast
     private let roots: [URL]
-    private let read: () -> String
+    private let read: () -> String?
     private var files: [URL] = []
     private struct Stamp: Equatable {
         let inode: ino_t
@@ -27,7 +29,7 @@ final class Ghostty {
     private var y = 2.0
     private var balance: String?
 
-    init(files: [URL] = Ghostty.configFiles, read: @escaping () -> String = Ghostty.showConfig) {
+    init(files: [URL] = Ghostty.configFiles, read: @escaping () -> String? = Ghostty.showConfig) {
         roots = files
         self.read = read
     }
@@ -40,7 +42,7 @@ final class Ghostty {
         }
     }
 
-    private static func showConfig() -> String {
+    private static func showConfig() -> String? {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["FIGXIT_GHOSTTY"] ?? "/Applications/Ghostty.app/Contents/MacOS/ghostty")
@@ -48,22 +50,21 @@ final class Ghostty {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return "" }
+        do { try process.run() } catch { return nil }
         DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : ""
+        return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
 
-    private func refresh() {
-        guard files.isEmpty || files.map(Stamp.init) != stamps else { return }
+    private func apply(_ config: String) {
         files = roots
         x = 2
         y = 2
         balance = nil
-        for line in read().split(separator: "\n") {
+        for line in config.split(separator: "\n") {
             let pair = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard pair.count == 2 else { continue }
             let value = pair[1]
@@ -80,18 +81,32 @@ final class Ghostty {
     }
 
     func prepare() {
-        queue.async { self.refresh() }
+        guard !loading, Date() >= retryAfter, files.isEmpty || files.map(Stamp.init) != stamps else { return }
+        loading = true
+        let watched = files.isEmpty ? roots : files
+        let before = watched.map(Stamp.init)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let config = self.read()
+            DispatchQueue.main.async {
+                self.loading = false
+                guard let config else {
+                    self.retryAfter = Date().addingTimeInterval(5)
+                    return
+                }
+                guard watched.map(Stamp.init) == before else { return self.prepare() }
+                self.apply(config)
+                self.onChange?()
+            }
+        }
     }
 
     func padded(_ grid: Grid) -> Grid {
         guard grid.padX == nil, grid.padY == nil, grid.balance == nil else { return grid }
-        return queue.sync {
-            refresh()
-            var result = grid
-            result.padX = x
-            result.padY = y
-            result.balance = balance
-            return result
-        }
+        prepare()
+        var result = grid
+        result.padX = x
+        result.padY = y
+        result.balance = balance
+        return result
     }
 }
