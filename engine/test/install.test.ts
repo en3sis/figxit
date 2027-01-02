@@ -8,6 +8,11 @@ import { temp } from "./temp";
 const installer = join(import.meta.dir, "../../install/install.sh");
 const getter = join(import.meta.dir, "../../install/get.sh");
 
+test("GNOME Shell 50 and 51 can load the bundled extension", async () => {
+  const metadata = await Bun.file(join(import.meta.dir, "../../helper-linux/gnome/figxit@figxit.com/metadata.json")).json();
+  expect(metadata["shell-version"]).toEqual(expect.arrayContaining(["50", "51"]));
+});
+
 function setup() {
   const work = temp(mkdtempSync(join(tmpdir(), "figxit-install-")));
   const from = join(work, "download/figxit");

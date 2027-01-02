@@ -46,7 +46,7 @@ On a Mac with the app, the beta takes over its settings and moves Figxit.app to 
 Pick one during setup. Switch at any time with `figxit config set ui inline` or `figxit config set ui ide`.
 
 - **Inline** (the default) opens under the prompt, in zsh and bash. It works over SSH, in tmux, and on the Linux console, and needs no permission.
-- **IDE-style** floats at the cursor, in zsh, bash, and fish. On macOS, split panes, editor terminals and windows where Figxit can't tell where the text starts need Accessibility. On Linux, it needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. fish has only this style.
+- **IDE-style** floats at the cursor, in zsh, bash, and fish. On macOS, split panes, editor terminals and windows where Figxit can't tell where the text starts need Accessibility. On Linux, it needs KDE Plasma 6.6 or later, GNOME 50 or 51, or Hyprland, on Wayland. fish has only this style.
 
 <img src="assets/ide-make.png" width="570" alt="make typed at the prompt and the IDE-style list of Makefile targets floating below it, grouped by section, with their help text">
 
@@ -127,7 +127,7 @@ The name of a target, script or subcommand picks its icon: `dev`, `start`, and `
 
 ## Install notes
 
-On macOS, IDE-style uses a small helper, `~/.local/lib/figxit/FigxitHelper.app`. It has no window, Dock icon or menu bar icon. It draws the list, holds the Accessibility permission, and carries the input method for Zed and Herdr.app. On Linux, a Qt helper draws the list on KDE Plasma 6.6 or later, GNOME 50 and Hyprland, on Wayland. On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
+On macOS, IDE-style uses a small helper, `~/.local/lib/figxit/FigxitHelper.app`. It has no window, Dock icon or menu bar icon. It draws the list, holds the Accessibility permission, and carries the input method for Zed and Herdr.app. On Linux, a Qt helper draws the list on KDE Plasma 6.6 or later, GNOME 50 or 51 and Hyprland, on Wayland. On GNOME, log out and back in once after the first install, so GNOME loads the Figxit extension that shows the list.
 
 If you installed the earlier Figxit.app, its last update moves you to `~/.local/lib/figxit` once: your settings move into `~/.config/figxit/config`, your shell lines point at the new `figxit`, and Figxit.app goes to the Trash.
 
@@ -156,7 +156,7 @@ When Esc does something on its own, like closing the list or leaving vi insert m
 | Shells | zsh, bash 5 or later, fish 4 or later |
 | Inline list | Any terminal that reports its cursor position, tmux, SSH, and the Linux console. zsh and bash |
 | IDE-style on macOS | Ghostty, iTerm2, Terminal. VS Code and Cursor with Accessibility and a setting. Zed and Herdr.app, experimental, with a setting |
-| IDE-style on Linux | KDE Plasma 6.6 or later, GNOME 50, and Hyprland, on Wayland |
+| IDE-style on Linux | KDE Plasma 6.6 or later, GNOME 50 or 51, and Hyprland, on Wayland |
 | Multiplexers | tmux and herdr |
 
 With IDE-style on macOS, split panes need Accessibility, and editor terminals need a setting. See below. The inline list needs neither.
@@ -225,7 +225,7 @@ The specs live in [figxit-specs](https://github.com/en3sis/figxit-specs). Only t
 ## Limits
 
 - fish has no inline list yet, and always uses IDE-style.
-- IDE-style on Linux needs KDE Plasma 6.6 or later, GNOME 50, or Hyprland, on Wayland. Elsewhere, and over SSH, it falls back to the inline list.
+- IDE-style on Linux needs KDE Plasma 6.6 or later, GNOME 50 or 51, or Hyprland, on Wayland. Elsewhere, and over SSH, it falls back to the inline list.
 - IDE-style on macOS, without Accessibility: the list stays hidden in split panes of the terminal app, in editor terminals, in Ghostty's quick terminal, and where something else takes space beside the text.
 - IDE-style in kitty and WezTerm: the list stays hidden in split panes.
 - IDE-style in VS Code, Cursor and other Electron apps needs the `editor-terminals` setting, and in Zed and Herdr.app the experimental `zed-terminals` setting.

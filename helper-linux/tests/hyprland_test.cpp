@@ -181,7 +181,7 @@ private Q_SLOTS:
         QCOMPARE(alacrittyPadding(QStringLiteral("[window]\npadding = { x = 6, y = 8 }\n")), QPointF(6, 8));
         QCOMPARE(kittyPadding(QStringLiteral("window_padding_width 15\n")), QPointF(20, 20));
         QCOMPARE(kittyPadding(QStringLiteral("window_padding_width 3 6\n")), QPointF(8, 4));
-        QCOMPARE(ghosttyPadding(QStringLiteral("window-padding-x = 14\nwindow-padding-y = 12\n")), QPointF(14, 12));
+        QCOMPARE(ghosttyPadding(QStringLiteral("window-padding-x = 14\nwindow-padding-y = 30\n")), QPointF(18, 40));
     }
 };
 

@@ -7,7 +7,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane } from "../src/popup/geometry";
+import { herdrUi, parseOrigin, parseShell, parseTmux, placeHerdr, placeInPane, termPad } from "../src/popup/geometry";
 import { brandIcon, ICONS } from "../src/brands";
 import { History } from "../src/history";
 import { atuinDb, fileProblem, ownGroup, privateGroup, trusted, trustedPath } from "../src/paths";
@@ -2225,6 +2225,10 @@ describe("herdr panes", () => {
 });
 
 describe("cursor report from the shell", () => {
+  test.skipIf(process.platform !== "linux")("Ghostty leaves window padding to the Linux helper", () => {
+    expect(termPad("ghostty")).toEqual({ x: 0, y: 0 });
+  });
+
   const pad = { x: 4, y: 2 };
 
   test("turns the 1-based cursor report into a 0-based cell and keeps the cell size as height then width", () => {

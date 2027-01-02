@@ -116,9 +116,10 @@ Helper::Located Helper::locate(const Grid &grid, const WindowInfo &target)
     const QRectF base = located.area.value_or(QRectF(target.client));
     const TerminalProfile terminal = terminalProfile(target.appId, programOf(target.pid));
     Grid padded = grid;
-    if (grid.padX == 0 && grid.padY == 0) {
+    if (grid.padX == 0 && grid.padY == 0 && grid.balance.isEmpty()) {
         padded.padX = terminal.padding.x();
         padded.padY = terminal.padding.y();
+        padded.balance = terminal.balance;
     }
     located.fitted = fit(padded, base, located.area.has_value(), located.scale, terminal.devicePixels, terminal.spareAbove);
     return located;
