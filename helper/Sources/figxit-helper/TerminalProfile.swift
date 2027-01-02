@@ -1,4 +1,5 @@
 import Foundation
+import PlacementCore
 
 struct SideTabs: Equatable {
     let width: CGFloat
@@ -6,16 +7,35 @@ struct SideTabs: Equatable {
     let margin: CGFloat
 }
 
-struct TerminalProfile {
+enum TerminalProfile {
+    static let assumedTitlebar: CGFloat = 28
     private static let iTerm = "com.googlecode.iterm2"
-    let physical: Bool
-    let padding: CGSize
-    let grid: Grid
-
-    init(_ bundleID: String, grid: Grid, ghostty: Ghostty) {
-        physical = [Ghostty.bundleID, "net.kovidgoyal.kitty", "com.github.wez.wezterm"].contains(bundleID)
-        padding = bundleID == "com.github.wez.wezterm" ? CGSize(width: 1, height: 0.5) : .zero
-        self.grid = bundleID == Ghostty.bundleID ? ghostty.padded(grid) : grid
+    static func policy(for bundleID: String, grid: Grid, ghostty: Ghostty, tabs: SideTabs?) -> PlacementPolicy {
+        let grid = bundleID == Ghostty.bundleID ? ghostty.padded(grid) : grid
+        var policy = PlacementPolicy()
+        policy.titlebar = assumedTitlebar
+        policy.spareAbove = 1
+        policy.maxSpareWidth = 100
+        policy.paddingX = grid.padX ?? 0
+        policy.paddingY = grid.padY ?? 0
+        if grid.balance == "equal" { policy.paddingMode = PaddingEqual }
+        if grid.balance == "true" { policy.paddingMode = PaddingBalanced }
+        switch bundleID {
+        case "com.github.wez.wezterm":
+            policy.devicePixels = true
+            policy.paddingCols = 1
+            policy.paddingRows = 0.5
+        case Ghostty.bundleID, "net.kovidgoyal.kitty":
+            policy.devicePixels = true
+        default: break
+        }
+        if let tabs {
+            policy.tabs = tabs.left ? TabsLeft : TabsRight
+            policy.tabWidth = tabs.width
+            policy.margin = tabs.margin
+            policy.scrollbar = 17
+        }
+        return policy
     }
 
     static func iTermSetting(_ key: String) -> Double? {

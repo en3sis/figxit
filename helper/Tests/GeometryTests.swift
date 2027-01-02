@@ -31,8 +31,13 @@ final class GeometryTests: XCTestCase {
         try! JSONDecoder().decode(Grid.self, from: Data(json.utf8))
     }
 
+    private func fitGrid(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool) -> (placement: Placement?, split: Bool) {
+        let policy = TerminalProfile.policy(for: physical ? "net.kovidgoyal.kitty" : "", grid: grid, ghostty: .shared, tabs: nil)
+        return Geometry.fit(grid: grid, base: base, focused: focused, scale: scale, policy: policy)
+    }
+
     private func fit(_ json: String, base: CGRect? = nil, focused: Bool = false) -> (placement: Placement?, split: Bool) {
-        Geometry.fit(grid: grid(json), base: base ?? window, focused: focused, scale: 1, physical: false)
+        fitGrid(grid: grid(json), base: base ?? window, focused: focused, scale: 1, physical: false)
     }
 
     private func surface(_ frame: CGRect, in parent: CGRect?, role: String? = "AXScrollArea") -> CGRect? {
@@ -144,7 +149,7 @@ final class GeometryTests: XCTestCase {
     func testBalancedPaddingRoundsInDevicePixelsBelowTheTitlebar() throws {
         let cursor = grid(#"{"cols":100,"rows":30,"col":3,"row":1,"cellPxW":12,"cellPxH":30,"balance":"equal","pane":true}"#)
         let base = CGRect(x: 100, y: 50, width: 811, height: 643)
-        let fit = try XCTUnwrap(Geometry.fit(grid: cursor, base: base, focused: false, scale: 1.5, physical: true).placement)
+        let fit = try XCTUnwrap(fitGrid(grid: cursor, base: base, focused: false, scale: 1.5, physical: true).placement)
         XCTAssertEqual(fit.x, 124 + 8.0 / 1.5, accuracy: 0.001)
         XCTAssertEqual(fit.yBelow, 118 + 11.0 / 1.5, accuracy: 0.001)
     }
@@ -192,7 +197,7 @@ final class GeometryTests: XCTestCase {
     }
 
     func testCellSizeInPixelsOnARetinaScreenStillFits() {
-        let result = Geometry.fit(
+        let result = fitGrid(
             grid: grid(#"{"cols":120,"rows":35,"col":0,"row":0,"cellPxW":16,"cellPxH":42,"pane":true}"#),
             base: window, focused: false, scale: 2, physical: false
         )
@@ -210,7 +215,7 @@ final class GeometryTests: XCTestCase {
         let base = try XCTUnwrap(surface(textArea, in: scrollArea))
         for row in [0, 12, 23] {
             let json = #"{"cols":80,"rows":24,"col":2,"row":\#(row),"padX":0,"padY":0,"pane":true,"cellPxW":\#(580.0 / 80),"cellPxH":\#(353.0 / 24)}"#
-            let placement = try XCTUnwrap(Geometry.fit(grid: grid(json), base: base, focused: true, scale: 2, physical: false).placement)
+            let placement = try XCTUnwrap(fitGrid(grid: grid(json), base: base, focused: true, scale: 2, physical: false).placement)
             XCTAssertEqual(placement.x, 14.5)
             XCTAssertEqual(placement.yTop, 91 + Double(row) * 353 / 24, accuracy: 0.001)
         }

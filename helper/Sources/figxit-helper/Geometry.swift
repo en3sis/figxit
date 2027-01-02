@@ -37,7 +37,6 @@ enum Shown {
 }
 
 enum Geometry {
-    static let assumedTitlebar: CGFloat = 28
     static let axTimeout: Float = 0.05
     static let surfaceDepth = 3
     private static var treeRequested: Set<pid_t> = []
@@ -344,48 +343,25 @@ enum Geometry {
         let bundleId = terminal.bundleId ?? ""
         if surface == nil, electron(terminal, bundle: bundle) { return (nil, true) }
         guard let base = surface ?? window else { return (nil, false) }
-        let profile = TerminalProfile(bundleId, grid: grid, ghostty: ghostty)
+        let policy = TerminalProfile.policy(for: bundleId, grid: grid, ghostty: ghostty, tabs: surface == nil ? tabs(bundleId) : nil)
         if let surface = surface, let window = window, windowWide(surface, in: window) {
-            let check = fit(grid: profile.grid, base: window, focused: false, scale: scale, physical: profile.physical, padCells: profile.padding)
+            let check = fit(grid: grid, base: window, focused: false, scale: scale, policy: policy)
             if check.placement == nil { return check }
         }
-        return fit(grid: profile.grid, base: base, focused: surface != nil, scale: scale, physical: profile.physical, padCells: profile.padding,
-                   tabs: surface == nil ? tabs(bundleId) : nil)
+        return fit(grid: grid, base: base, focused: surface != nil, scale: scale, policy: policy)
     }
 
     static func windowWide(_ surface: CGRect, in window: CGRect) -> Bool {
         abs(surface.minX - window.minX) <= 1 && abs(surface.maxX - window.maxX) <= 1 && abs(surface.maxY - window.maxY) <= 1
-            && surface.minY - window.minY <= 2 * assumedTitlebar
+            && surface.minY - window.minY <= 2 * TerminalProfile.assumedTitlebar
     }
 
-    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, physical: Bool, padCells: CGSize = .zero,
-                    tabs: SideTabs? = nil) -> (placement: Placement?, split: Bool) {
+    static func fit(grid: Grid, base: CGRect, focused: Bool, scale: CGFloat, policy: PlacementPolicy) -> (placement: Placement?, split: Bool) {
         let cells = TerminalGrid(cols: Int32(grid.cols), rows: Int32(grid.rows), col: Int32(grid.col), row: Int32(grid.row),
                                  cellWidth: grid.cellPxW ?? 0, cellHeight: grid.cellPxH ?? 0, pane: grid.pane == true, right: grid.right == true)
-        var surface = TerminalSurface()
-        surface.width = base.width
-        surface.height = base.height
-        surface.scale = scale
-        surface.focused = focused
-        surface.devicePixels = physical
-        surface.paddingX = grid.padX ?? 0
-        surface.paddingY = grid.padY ?? 0
-        surface.paddingCols = padCells.width
-        surface.paddingRows = padCells.height
-        surface.spareAbove = 1
-        surface.titlebar = assumedTitlebar
-        surface.maxSpareWidth = 100
-        surface.equal = grid.balance == "equal"
-        surface.balanced = surface.equal || grid.balance == "true"
-        if let tabs {
-            surface.sideTabs = true
-            surface.tabsLeft = tabs.left
-            surface.tabWidth = tabs.width
-            surface.margin = tabs.margin
-            surface.scrollbar = 17
-        }
-        let fit = figxitFit(cells, surface)
-        guard fit.placed else { return (nil, fit.split) }
+        let surface = TerminalSurface(width: base.width, height: base.height, scale: scale, focused: focused)
+        let fit = figxitFit(cells, surface, policy)
+        guard fit.status == CursorPlaced else { return (nil, fit.status == CursorSplit) }
         return (Placement(source: focused ? "ax" : "cg", surface: Rect(base), cellW: fit.cellWidth, cellH: fit.cellHeight,
                           x: base.minX + fit.x, yTop: base.minY + fit.yTop, yBelow: base.minY + fit.yBelow), false)
     }

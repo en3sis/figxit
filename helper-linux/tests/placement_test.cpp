@@ -19,7 +19,7 @@ class PlacementTest : public QObject
 
     Fit fit(const char *json, std::optional<QRectF> base = std::nullopt, bool focused = false)
     {
-        return ::fit(grid(json), base.value_or(window), focused, 1, false);
+        return ::fit(grid(json), base.value_or(window), focused, 1, {});
     }
 
 private Q_SLOTS:
@@ -34,7 +34,7 @@ private Q_SLOTS:
     void balancedPaddingRoundsInDevicePixels()
     {
         const Grid cursor = grid(R"({"cols":100,"rows":30,"col":3,"row":1,"cellPxW":10,"cellPxH":25,"balance":"equal","pane":true})");
-        const Fit result = ::fit(cursor, QRectF(100, 50, 811, 615), false, 1.25, true, 0);
+        const Fit result = ::fit(cursor, QRectF(100, 50, 811, 615), false, 1.25, {true, {}, 0, {}});
         QVERIFY(result.placement);
         QCOMPARE(result.placement->x, 128.8);
         QCOMPARE(result.placement->yBelow, 97.2);
@@ -43,7 +43,7 @@ private Q_SLOTS:
     void footKeepsItsSpareRowsBelowTheGrid()
     {
         const Grid foot = grid(R"({"cols":116,"rows":62,"col":10,"row":5,"cellPxW":14,"cellPxH":33,"padX":14,"padY":14,"pane":true})");
-        const Fit result = ::fit(foot, QRectF(12, 44, 845, 1061), false, 2, true, 0);
+        const Fit result = ::fit(foot, QRectF(12, 44, 845, 1061), false, 2, {true, {}, 0, {}});
         QCOMPARE(result.placement->x, 96);
         QCOMPARE(result.placement->yTop, 44 + 14 + 5 * 16.5);
     }
@@ -80,7 +80,7 @@ private Q_SLOTS:
 
     void cellSizeInPixelsOnAHiDpiScreenStillFits()
     {
-        const Fit result = ::fit(grid(R"({"cols":120,"rows":35,"col":0,"row":0,"cellPxW":16,"cellPxH":42,"pane":true})"), window, false, 2, false);
+        const Fit result = ::fit(grid(R"({"cols":120,"rows":35,"col":0,"row":0,"cellPxW":16,"cellPxH":42,"pane":true})"), window, false, 2, {});
         QVERIFY(!result.split);
         QCOMPARE(result.placement->cellW, 8);
     }

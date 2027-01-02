@@ -14,11 +14,19 @@ All imports follow the rules today. The files still have to move into a folder p
 | `history` | Store, import, filter and rank the commands you ran | Print or draw |
 | `completion` | Turn a line, a cursor and a folder into ranked rows | Know about sessions, terminals or drawing |
 | `render` | Draw the inline list: frames, colors, themes, fonts, choosing inline or IDE-style | Decide which rows show, or write to a socket |
-| `popup` | Place the IDE-style list and talk to its helper | Know how rows were found |
+| `popup` | Send the cursor grid and completion rows to the native helper | Know how rows were found |
 | `updates` | Know the installed and latest version, check every 4 hours, start an update in the background | Print |
 | `daemon` | Sessions and the protocol. Connects completion, render, popup, history and updates | Do work another module could do |
 | `bridge` | The process between bash or fish and the engine | Import anything but `core` |
 | `cli` | Every `figxit` command, its messages and screens | Be imported by another module |
+
+## IDE-style placement
+
+The engine reports zero-based cursor coordinates and grid dimensions, including tmux and Herdr pane offsets. Each helper finds the window or focused pane and adds its screen origin to the result.
+
+Both helpers compile [PlacementCore](../../helper/Sources/PlacementCore/include/PlacementCore.h). Its inputs are the grid, a measured surface in logical units with its display scale, and a placement policy. The policy describes cell units, padding, window decorations and when estimates are safe. The result gives the top and bottom of the cursor cell relative to the surface. A split needs focused pane bounds. If geometry is unavailable, the helper skips placement.
+
+For another terminal, start with the [macOS profile](../../helper/Sources/figxit-helper/TerminalProfile.swift) or [Linux profiles](../../helper-linux/src/terminals.cpp). Keep config reads, terminal names and desktop APIs there. Change the shared calculation only for rules that apply across terminals. Run its tests with `cd helper && swift test --filter PlacementCoreTests`.
 
 ## What each may import
 

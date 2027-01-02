@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol.h"
+#include "terminals.h"
 
 #include <QRect>
 #include <QRectF>
@@ -25,7 +26,7 @@ struct Fit {
     bool split = false;
 };
 
-Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical, qreal spareAbove = 1);
+Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, const TerminalProfile &terminal);
 
 QRect popupRect(const Placement &placement, QSize size, const QRect &bounds);
 

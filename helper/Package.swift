@@ -20,6 +20,7 @@ let package = Package(
             name: "figxit-caret",
             path: "Sources/figxit-caret"
         ),
+        .testTarget(name: "PlacementCoreTests", dependencies: ["PlacementCore"], path: "PlacementTests"),
         .testTarget(
             name: "figxit-helperTests",
             dependencies: ["figxit-helper"],

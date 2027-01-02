@@ -5,24 +5,22 @@
 
 #include <PlacementCore.h>
 
-Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool physical, qreal spareAbove)
+Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, const TerminalProfile &terminal)
 {
     const TerminalGrid cells{grid.cols, grid.rows, grid.col, grid.row, grid.cellPxW.value_or(0), grid.cellPxH.value_or(0), grid.pane, grid.right};
-    TerminalSurface surface{};
-    surface.width = base.width();
-    surface.height = base.height();
-    surface.scale = scale;
-    surface.focused = focused;
-    surface.devicePixels = physical;
-    surface.allowEstimatedPane = true;
-    surface.paddingX = grid.padX.value_or(0);
-    surface.paddingY = grid.padY.value_or(0);
-    surface.spareAbove = spareAbove;
-    surface.maxSpareWidth = base.width();
-    surface.equal = grid.balance == QLatin1String("equal");
-    surface.balanced = surface.equal || grid.balance == QLatin1String("true");
-    const CursorFit fit = figxitFit(cells, surface);
-    if (!fit.placed) return {std::nullopt, fit.split};
+    const TerminalSurface surface{base.width(), base.height(), scale, focused};
+    PlacementPolicy policy{};
+    policy.devicePixels = terminal.devicePixels;
+    policy.allowEstimatedPane = true;
+    policy.spareAbove = terminal.spareAbove;
+    const bool provided = grid.padX || grid.padY || !grid.balance.isEmpty();
+    policy.paddingX = provided ? grid.padX.value_or(0) : terminal.padding.x();
+    policy.paddingY = provided ? grid.padY.value_or(0) : terminal.padding.y();
+    const QString &balance = provided ? grid.balance : terminal.balance;
+    if (balance == QLatin1String("equal")) policy.paddingMode = PaddingEqual;
+    if (balance == QLatin1String("true")) policy.paddingMode = PaddingBalanced;
+    const CursorFit fit = figxitFit(cells, surface, policy);
+    if (fit.status != CursorPlaced) return {std::nullopt, fit.status == CursorSplit};
     return {Placement{focused ? QStringLiteral("ax") : QStringLiteral("cg"), base, fit.cellWidth, fit.cellHeight,
                       base.left() + fit.x, base.top() + fit.yTop, base.top() + fit.yBelow}, false};
 }
