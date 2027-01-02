@@ -132,3 +132,11 @@ ctest --test-dir helper-linux/build
 
 - See [Where it runs](#where-it-runs).
 - Figxit starts with the first shell prompt, not at login.
+
+## Visual popup tests in UTM
+
+Run `make test-geometry` on macOS with Docker, `utmctl`, Python 3 and Pillow. Use a running Kubuntu 26.04 guest with the same CPU architecture as Docker, the QEMU guest agent, GNOME Shell 50, the Qt helper runtime libraries, and Bun at `~/.bun/bin/bun`. The default guest is `Kubuntu 26.04` and the login defaults to your macOS username. Override them with `UTM_VM` and `UTM_USER`.
+
+The runner builds the checkout, downloads Ubuntu packages into a temporary directory and runs Ghostty, Zsh and tmux on a private 1440 × 900 GNOME display at 100% scale. It checks default, zero, custom and balanced padding, a native split and three tmux layouts. A test extension captures only that display. The test removes its guest workspace on exit.
+
+Each run saves PNGs and `figxit status --geometry --json` reports in a new `dist/geometry.*` folder. The checker looks for the white block cursor, six pixels of space and the light popup border. To recheck a run without the VM, use `python3 scripts/geometry/check.py dist/geometry.EXAMPLE` with the printed folder name.
