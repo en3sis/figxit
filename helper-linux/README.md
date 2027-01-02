@@ -9,7 +9,7 @@ Linux support is early. It works on KDE Plasma, GNOME and Hyprland (including Om
 | | Status |
 |---|---|
 | KDE Plasma 6.6 or later, Wayland | Works. Tested on Kubuntu 26.04 (Plasma 6.6) |
-| GNOME 50 and 51, Wayland | Works through a GNOME Shell extension that the installer adds. Tested in a GNOME 50 and 51.1 session on Kubuntu 26.04 |
+| GNOME 50 and 51, Wayland | Works through a GNOME Shell extension that the installer adds. Tested in a GNOME 50.1 session on Kubuntu 26.04 |
 | Hyprland 0.57, Omarchy | Works. Tested in the Try Omarchy VM (aarch64) with foot |
 | Other distributions with Plasma or GNOME | Not tested yet. The release build's libraries load on Ubuntu 26.04, Fedora 44, and Arch |
 | bash in Konsole, Ptyxis, and the VS Code terminal | Tested |

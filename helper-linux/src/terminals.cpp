@@ -103,5 +103,6 @@ QPointF ghosttyPadding(const QString &config)
 {
     const QString x = lastMatch(config, QStringLiteral("^\\s*window-padding-x\\s*=\\s*(\\d+)"));
     const QString y = lastMatch(config, QStringLiteral("^\\s*window-padding-y\\s*=\\s*(\\d+)"));
-    return QPointF(x.isEmpty() ? 2 : x.toDouble(), y.isEmpty() ? 2 : y.toDouble());
+    const auto pixels = [](const QString &points) { return (points.isEmpty() ? 2u : points.toUInt()) * 4 / 3; };
+    return QPointF(pixels(x), pixels(y));
 }

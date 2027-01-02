@@ -163,7 +163,7 @@ private Q_SLOTS:
         QVERIFY(QDir(dir.path()).mkdir("ghostty"));
         QFile config(dir.filePath("ghostty/config"));
         QVERIFY(config.open(QIODevice::WriteOnly));
-        config.write("window-padding-x = 10\nwindow-padding-y = 12\n");
+        config.write("window-padding-x = 8\nwindow-padding-y = 12\n");
         config.flush();
         const QByteArray previous = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
@@ -175,9 +175,9 @@ private Q_SLOTS:
         Rig rig;
         rig.locator->current = konsole;
         rig.locator->current->appId = "com.mitchellh.ghostty";
-        rig.locator->current->client = QRect(0, 0, 824, 634);
+        rig.locator->current->client = QRect(0, 0, 824, 642);
         QVERIFY(ok(rig.send(showRequest)));
-        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(90, 138));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(90, 142));
         config.write("window-padding-balance = true\n");
         config.flush();
         QVERIFY(ok(rig.send(showRequest)));
@@ -185,7 +185,7 @@ private Q_SLOTS:
         config.write("window-padding-balance = equal\n");
         config.close();
         QVERIFY(ok(rig.send(showRequest)));
-        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(92, 143));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(92, 147));
     }
 
     void listFillsHalfTheTerminalAndKeepsTheSelectedRow()
