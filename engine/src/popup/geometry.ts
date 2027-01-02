@@ -56,13 +56,13 @@ const HERDR_CONFIG = join(homedir(), ".config/herdr/config.toml");
 
 const FORMAT =
   "#{pane_left} #{pane_top} #{cursor_x} #{cursor_y} #{client_width} #{client_height} #{client_cell_width} #{client_cell_height} #{status} #{status-position} #{client_termname} #{pane_width} #{pane_height} #{client_pid}";
-const GHOSTTY = process.env.FIGXIT_GHOSTTY ?? "/Applications/Ghostty.app/Contents/MacOS/ghostty";
+const GHOSTTY = process.env.FIGXIT_GHOSTTY ?? (process.platform === "darwin" ? "/Applications/Ghostty.app/Contents/MacOS/ghostty" : undefined);
 
 let ghosttyPadding: Padding = { x: 2, y: 2 };
 let ghosttyRead: Promise<void> | null = null;
 
 async function readGhosttyPad() {
-  if (!existsSync(GHOSTTY)) return;
+  if (!GHOSTTY || !existsSync(GHOSTTY)) return;
   try {
     const proc = Bun.spawn([GHOSTTY, "+show-config"], { stdout: "pipe", stderr: "ignore" });
     const timer = setTimeout(() => proc.kill(9), 1000);
@@ -124,7 +124,7 @@ export function parseShell(f: string[], pad: Padding): Grid | null {
 }
 
 export function termPad(term: string): Padding {
-  return /ghostty/i.test(term) ? ghosttyPadding : { x: 0, y: 0 };
+  return GHOSTTY && /ghostty/i.test(term) ? ghosttyPadding : { x: 0, y: 0 };
 }
 
 export async function padReady(term: string): Promise<void> {

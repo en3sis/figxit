@@ -4,7 +4,9 @@
 #include "../src/popup.h"
 #include "../src/surface.h"
 
+#include <QDir>
 #include <QFile>
+#include <QScopeGuard>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -153,6 +155,37 @@ private Q_SLOTS:
         QCOMPARE(rig.surface->places.at(0).topLeft(), QPoint(80, 126));
         QVERIFY(rig.window.isVisible());
         QCOMPARE(rig.hidden->count(), 0);
+    }
+
+    void listFollowsGhosttyWindowPadding()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("ghostty"));
+        QFile config(dir.filePath("ghostty/config"));
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        config.write("window-padding-x = 10\nwindow-padding-y = 12\n");
+        config.flush();
+        const QByteArray previous = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+        const auto restore = qScopeGuard([&] {
+            if (previous.isNull()) qunsetenv("XDG_CONFIG_HOME");
+            else qputenv("XDG_CONFIG_HOME", previous);
+        });
+
+        Rig rig;
+        rig.locator->current = konsole;
+        rig.locator->current->appId = "com.mitchellh.ghostty";
+        rig.locator->current->client = QRect(0, 0, 824, 634);
+        QVERIFY(ok(rig.send(showRequest)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(90, 138));
+        config.write("window-padding-balance = true\n");
+        config.flush();
+        QVERIFY(ok(rig.send(showRequest)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(92, 140));
+        config.write("window-padding-balance = equal\n");
+        config.close();
+        QVERIFY(ok(rig.send(showRequest)));
+        QCOMPARE(rig.surface->places.last().topLeft(), QPoint(92, 143));
     }
 
     void listFillsHalfTheTerminalAndKeepsTheSelectedRow()

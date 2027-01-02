@@ -7,6 +7,7 @@ struct TerminalProfile {
     bool devicePixels = false;
     QPointF padding;
     qreal spareAbove = 1;
+    QString balance;
 };
 
 TerminalProfile terminalProfile(const QString &appId, const QString &program);

@@ -19,6 +19,7 @@ struct Grid {
     std::optional<double> cellPxH;
     double padX = 0;
     double padY = 0;
+    QString balance;
     bool pane = false;
     bool right = false;
 };

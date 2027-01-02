@@ -176,7 +176,7 @@ export async function doctor(fromApp: boolean, json: boolean, afterSetup = false
   if (typeof probe?.placeable === "boolean") {
     const gnome = probe.desktop === "gnome";
     const desktop = Object.hasOwn(DESKTOPS, String(probe.desktop)) ? DESKTOPS[String(probe.desktop)]! : "KDE Plasma";
-    checks.push(probe.placeable ? [true, "desktop", desktop] : gnome ? [false, "desktop", "GNOME · Figxit extension not loaded · log out and back in"] : [false, "desktop", "not supported · needs KDE Plasma 6.6, GNOME 50 or Hyprland"]);
+    checks.push(probe.placeable ? [true, "desktop", desktop] : gnome ? [false, "desktop", "GNOME · Figxit extension not loaded · log out and back in"] : [false, "desktop", "not supported · needs KDE Plasma 6.6, GNOME 50 or 51, or Hyprland"]);
   }
   checks.push(...shellRows(), tmux ? [true, "tmux", tilde(tmux)] : [false, "tmux", "not installed"]);
   const splitSeen = existsSync(join(dirname(HELPER_SOCK), "split-pane"));

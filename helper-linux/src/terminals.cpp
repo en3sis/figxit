@@ -45,7 +45,13 @@ QString lastMatch(const QString &text, const QString &pattern)
 
 TerminalProfile terminalProfile(const QString &appId, const QString &program)
 {
-    const auto profile = [](const Known &terminal) { return TerminalProfile{terminal.devicePixels, terminal.padding(readConfig(terminal.config)), terminal.spareAbove}; };
+    const auto profile = [](const Known &terminal) {
+        const QString config = readConfig(terminal.config);
+        TerminalProfile result{terminal.devicePixels, terminal.padding(config), terminal.spareAbove, {}};
+        if (terminal.padding == &ghosttyPadding)
+            result.balance = lastMatch(config, QStringLiteral("^\\s*window-padding-balance\\s*=\\s*(true|equal|false)\\b"));
+        return result;
+    };
     for (const Known &terminal : known)
         if (appId == QLatin1String(terminal.appId)) return profile(terminal);
     for (const Known &terminal : known)

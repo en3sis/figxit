@@ -61,13 +61,22 @@ Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool ph
     }
     if (grid.right) top = base.top() + spareAbove * std::max<qreal>(0, base.height() - rows * cellH - 2 * padY);
 
+    qreal left = base.left() + padX;
+    top += padY;
+    if (grid.balance == QLatin1String("true") || grid.balance == QLatin1String("equal")) {
+        const auto half = [scale](qreal size) { return std::max<qreal>(0, std::floor(size * scale / 2) / scale); };
+        left = base.left() + half(base.width() - span(cellW) * cellW);
+        const qreal above = half(base.height() - rows * cellH);
+        top = base.top() + (grid.balance == QLatin1String("equal") ? above : std::min(above, half(2 * padX + cellW)));
+    }
+
     Placement placement;
     placement.source = source;
     placement.surface = base;
     placement.cellW = cellW;
     placement.cellH = cellH;
-    placement.x = base.left() + padX + (span(cellW) - cols + grid.col) * cellW;
-    placement.yTop = top + padY + grid.row * cellH;
+    placement.x = left + (span(cellW) - cols + grid.col) * cellW;
+    placement.yTop = top + grid.row * cellH;
     placement.yBelow = placement.yTop + cellH;
     return {placement, false};
 }

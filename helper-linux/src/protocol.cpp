@@ -31,6 +31,7 @@ static Grid gridFrom(const QJsonObject &object)
     grid.cellPxH = number(object, "cellPxH");
     grid.padX = object.value(QLatin1String("padX")).toDouble();
     grid.padY = object.value(QLatin1String("padY")).toDouble();
+    grid.balance = object.value(QLatin1String("balance")).toString();
     grid.pane = object.value(QLatin1String("pane")).toBool();
     grid.right = object.value(QLatin1String("right")).toBool();
     return grid;
