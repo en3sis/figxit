@@ -98,6 +98,7 @@ QByteArray Helper::handle(const QByteArray &line, qintptr client)
         Q_EMIT quitRequested();
         return statusReply(true);
     }
+    if (cmd == QLatin1String("geometry")) return QJsonDocument(m_geometry).toJson(QJsonDocument::Compact);
     if (cmd == QLatin1String("probe")) return probe(request->grid);
     return statusReply(false, QStringLiteral("unknown cmd"));
 }
@@ -163,8 +164,16 @@ QString Helper::place(bool fit)
     }
     if (fit) m_shown->rows = m_popup.fitting(m_shown->rows, *fitted.placement, grid.rows, located.screen);
     const QRect rect = m_popup.show(m_shown->rows, *fitted.placement, located.screen);
+    const Placement &p = *fitted.placement;
+    m_geometry = {
+        {"terminal", target.appId}, {"desktop", m_surface->desktop()}, {"scale", located.scale},
+        {"cols", grid.cols}, {"rows", grid.rows}, {"cellWidth", p.cellW}, {"cellHeight", p.cellH},
+        {"source", p.source}, {"insetX", p.x - p.surface.x() - grid.col * p.cellW},
+        {"insetY", p.yTop - p.surface.y() - grid.row * p.cellH}, {"balance", p.balance},
+        {"popupX", rect.x()}, {"popupY", rect.y()},
+        {"gap", std::max(rect.y() - p.yBelow, p.yTop - rect.y() - rect.height())}
+    };
     if (debugging()) {
-        const Placement &p = *fitted.placement;
         std::fprintf(stderr, " -> cell=%.2fx%.2f x=%.1f yTop=%.1f popup=%d,%d %dx%d\n", p.cellW, p.cellH, p.x, p.yTop, rect.x(), rect.y(), rect.width(),
                      rect.height());
     }

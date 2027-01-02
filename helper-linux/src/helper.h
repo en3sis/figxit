@@ -69,4 +69,5 @@ private:
     Popup m_popup;
     std::optional<Shown> m_shown;
     WindowOwners m_owners;
+    QJsonObject m_geometry;
 };

@@ -118,6 +118,33 @@ struct Placement: Encodable {
     let x: Double
     let yTop: Double
     let yBelow: Double
+    var scale: Double? = nil
+    var balance: String? = nil
+}
+
+struct PopupGeometry: Encodable {
+    let terminal: String
+    let desktop = "macOS"
+    let cols, rows: Int
+    let source, balance: String
+    let cellWidth, cellHeight, insetX, insetY, popupX, popupY, gap: Double
+    let scale: Double?
+
+    init(terminal: Terminal, grid: Grid, placement p: Placement, popup: CGRect) {
+        self.terminal = terminal.bundleId ?? terminal.name ?? "unknown"
+        cols = grid.cols
+        rows = grid.rows
+        source = p.source
+        balance = p.balance ?? "off"
+        scale = p.scale
+        cellWidth = p.cellW
+        cellHeight = p.cellH
+        insetX = p.x - p.surface.x - Double(grid.col) * p.cellW
+        insetY = p.yTop - p.surface.y - Double(grid.row) * p.cellH
+        popupX = popup.minX
+        popupY = popup.minY
+        gap = max(popup.minY - p.yBelow, p.yTop - popup.maxY)
+    }
 }
 
 struct ProbeReply: Encodable {

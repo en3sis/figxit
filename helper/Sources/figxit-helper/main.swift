@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private let popup = PopupController()
     private var shown: (terminal: Terminal, floating: Bool, window: Int?, frame: CGRect?, grid: Grid, rows: Rows, caret: Int, id: Int)?
+    private var geometry: PopupGeometry?
     private var shownBy: Int32?
     private var seen: [Int: (window: Int?, floating: Bool)] = [:]
     private var hosts: [pid_t: Terminal?] = [:]
@@ -62,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = Geometry.cgWindow(pid: shown.terminal.pid, floating: shown.floating)
             guard window?.id == shown.window, window?.frame == shown.frame,
                   let placement = Geometry.locate(grid: shown.grid, terminal: shown.terminal, window: window?.frame).placement else { return }
-            self.popup.show(shown.rows, placement: placement)
+            self.display(shown.rows, placement: placement)
         }
         if Geometry.frontTerminal()?.bundleId == Ghostty.bundleID { Ghostty.shared.prepare() }
         self.server = server
@@ -193,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .kept: break
         case .hidden: dismiss(shown.id)
         case .caret: placeAtCaret()
-        case .placed(let placement): popup.show(shown.rows, placement: placement)
+        case .placed(let placement): display(shown.rows, placement: placement)
         }
     }
 
@@ -212,11 +213,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func display(_ rows: Rows, placement: Placement) {
+        popup.show(rows, placement: placement)
+        if let shown, let frame = popup.lastFrame {
+            geometry = PopupGeometry(terminal: shown.terminal, grid: shown.grid, placement: placement, popup: frame)
+        }
+    }
+
     private func open(_ id: Int, _ placement: Placement) {
         guard let shown = shown else { return }
         let fitted = popup.fitting(shown.rows, placement: placement, lines: shown.grid.rows)
         self.shown?.rows = fitted
-        popup.show(fitted, placement: placement)
+        display(fitted, placement: placement)
         report("shown", id, dropped: fitted.first - shown.rows.first, rows: fitted.items.count)
     }
 
@@ -288,6 +296,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forget()
             popup.hide()
             return try? encoder.encode(StatusReply(ok: true, error: nil, placement: nil))
+        case "geometry":
+            guard let geometry else { return Data("{}".utf8) }
+            return try? encoder.encode(geometry)
         case "probe":
             return try? encoder.encode(Geometry.probe(grid: request.grid))
         case "apply":

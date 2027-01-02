@@ -2,6 +2,7 @@
 
 ## 1.0.0
 
+- `figxit status --geometry` shows where the last IDE-style popup opened and how far it was from the cursor.
 - Figxit runs on Linux. On macOS and Linux it installs the same way, with `curl -fsSL https://github.com/en3sis/figxit/releases/latest/download/get.sh | sh`, into `~/.local/lib/figxit`, and `figxit update` installs new versions.
 - Two list styles, on macOS and Linux. Pick one in `figxit config`, or switch any time with `figxit config set ui inline` or `ide`.
 - Inline, new: the list opens under the prompt, drawn by the shell. It needs no app, no permission and no display, so it works over SSH, in tmux, in any terminal and on the Linux console. zsh and bash for now; fish keeps IDE-style.

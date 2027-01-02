@@ -363,7 +363,8 @@ enum Geometry {
         let fit = figxitFit(cells, surface, policy)
         guard fit.status == CursorPlaced else { return (nil, fit.status == CursorSplit) }
         return (Placement(source: focused ? "ax" : "cg", surface: Rect(base), cellW: fit.cellWidth, cellH: fit.cellHeight,
-                          x: base.minX + fit.x, yTop: base.minY + fit.yTop, yBelow: base.minY + fit.yBelow), false)
+                          x: base.minX + fit.x, yTop: base.minY + fit.yTop, yBelow: base.minY + fit.yBelow,
+                          scale: scale, balance: policy.paddingMode == PaddingEqual ? "equal" : policy.paddingMode == PaddingBalanced ? "true" : "off"), false)
     }
 
     static func probe(grid: Grid?) -> ProbeReply {

@@ -450,7 +450,10 @@ final class PopupController {
     static let fewest = 8
     static let gap: CGFloat = 6
 
+    private(set) var lastFrame: CGRect?
+
     func show(_ rows: Rows, placement: Placement) {
+        lastFrame = nil
         let items = rows.items
         guard !items.isEmpty else { return hide() }
         let opening = !panel.isVisible
@@ -466,6 +469,7 @@ final class PopupController {
         let visible = Self.bounds(placement, primary: primary)
         guard let frame = Self.frame(size: size, placement: placement, primary: primary, visible: visible) else { return hide() }
 
+        lastFrame = CGRect(x: frame.minX, y: primary - frame.maxY, width: frame.width, height: frame.height)
         list.fill(rows, column: column)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         if list.superview === panel.contentView { list.frame = panel.contentView?.bounds ?? .zero }

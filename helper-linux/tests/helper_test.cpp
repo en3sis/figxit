@@ -157,6 +157,21 @@ private Q_SLOTS:
         QCOMPARE(rig.hidden->count(), 0);
     }
 
+    void geometryKeepsOnlyMeasurementsAfterThePopupCloses()
+    {
+        Rig rig;
+        rig.locator->current = konsole;
+        QVERIFY(rig.send(R"({"cmd":"geometry"})").isEmpty());
+        QVERIFY(ok(rig.send(showRequest)));
+        rig.send(R"({"cmd":"hide"})");
+        const auto report = rig.send(R"({"cmd":"geometry"})");
+        QCOMPARE(report["terminal"].toString(), konsole.appId);
+        QCOMPARE(report["cols"].toInt(), 100);
+        QCOMPARE(report["popupY"].toInt(), 126);
+        QCOMPARE(report["gap"].toInt(), 6);
+        QVERIFY(!QJsonDocument(report).toJson().contains("deploy"));
+    }
+
     void listFollowsGhosttyWindowPadding()
     {
         QTemporaryDir dir;
