@@ -505,7 +505,7 @@ describe("daemon", () => {
     writeFileSync(log, "");
     writeFileSync(
       join(bin, "tmux"),
-      `#!/bin/sh\ncase "$*" in\n*window_active*) echo >> '${log}'; echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30" ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n*window_active*) echo >> '${log}'; echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom 120 30" ;;\nesac\n`,
     );
     chmodSync(join(bin, "tmux"), 0o755);
     const checks = () => readFileSync(log, "utf8").length;
@@ -1195,6 +1195,17 @@ describe("daemon", () => {
     expect(await hideAfter(closed)).toBeDefined();
   }, 20000);
 
+  test("Ghostty leaves padding to the helper even on the first popup", async () => {
+    const t = await session(24, line("H", process.pid, "", "", process.env.PATH ?? "", "ghostty"));
+    try {
+      t.send("L", E("make d"));
+      const message = await poll(() => t.shows()[0]);
+      expect(message?.grid).toEqual({ cols: 120, rows: 30, col: COL - 2, row: 23, pane: true });
+    } finally {
+      t.end();
+    }
+  });
+
   test("a show names its shell, and in tmux the client that shows the pane, as tmux names it now, without a tmux run of its own", async () => {
     const message = await show(type("make d"));
     expect(message?.pid).toBe(process.pid);
@@ -1207,7 +1218,7 @@ describe("daemon", () => {
     writeFileSync(alone, "");
     writeFileSync(
       join(bin, "tmux"),
-      `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n'#{client_pid}') echo >> '${alone}'; cat '${client}' ;;\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30 $(cat '${client}')" ;;\nesac\n`,
+      `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n'#{client_pid}') echo >> '${alone}'; cat '${client}' ;;\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom 120 30 $(cat '${client}')" ;;\nesac\n`,
     );
     chmodSync(join(bin, "tmux"), 0o755);
     const t = await session(28, line("H", 4242, join(work, "tmux.sock"), "%2", `${bin}:${join(work, "bin")}:${process.env.PATH ?? ""}`, ""));
@@ -1235,7 +1246,7 @@ describe("daemon", () => {
   test("a show in tmux names the client that shows the pane when the shell reports no cursor, as fish in tmux does", async () => {
     const bin = join(work, "bin-no-cursor");
     mkdirSync(bin);
-    writeFileSync(join(bin, "tmux"), `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom xterm-256color 120 30 3333" ;;\nesac\n`);
+    writeFileSync(join(bin, "tmux"), `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n*window_active*) echo "1 1 0" ;;\n*) echo "0 0 10 4 120 30 8 16 on bottom 120 30 3333" ;;\nesac\n`);
     chmodSync(join(bin, "tmux"), 0o755);
     let socket: Socket | undefined;
     const receive = lines((reply) => {
@@ -1524,86 +1535,6 @@ describe("a daemon that starts next to a folder named like an exited shell's pid
       rmSync(work, { recursive: true, force: true });
     }
   }, 20000);
-});
-
-describe("a daemon that reads Ghostty's padding", () => {
-  async function withGhostty(script: (work: string) => string, check: (session: { work: string; shown: any[]; replies: string[]; ghostty: Socket; other: Socket }) => Promise<void>) {
-    const work = mkdtempSync("/tmp/fx");
-    writeFileSync(join(work, "Makefile"), "build:\ndeploy:\n");
-    writeFileSync(join(work, "ghostty"), `#!/bin/sh\n${script(work)}`);
-    chmodSync(join(work, "ghostty"), 0o755);
-    const shown: any[] = [];
-    const fromEngine = lines((reply) => shown.push(JSON.parse(reply)));
-    const helper = Bun.listen({ unix: join(work, "h.sock"), socket: { data: (_socket, chunk) => fromEngine(chunk) } });
-    let ghostty: Socket | undefined;
-    const toGhostty = lines((reply) => {
-      const f = reply.split(SEP);
-      if (f[0] === "Q") ghostty?.write(`${line("C", f[1]!, 5, 7, 120, 30, "")}\n`);
-    });
-    const started = await start(work, toGhostty, { FIGXIT_GHOSTTY: join(work, "ghostty") });
-    ghostty = started.shell;
-    const replies: string[] = [];
-    const toOther = lines((reply) => replies.push(reply));
-    const other = await Bun.connect({ unix: join(work, "e.sock"), socket: { data: (_socket, chunk) => toOther(chunk) } });
-    try {
-      await check({ work, shown, replies, ghostty: ghostty!, other });
-    } finally {
-      writeFileSync(join(work, "release"), "");
-      other.end();
-      ghostty?.end();
-      started.daemon.kill();
-      helper.stop(true);
-      await started.daemon.exited;
-      rmSync(work, { recursive: true, force: true });
-    }
-  }
-
-  const padding = 'echo "window-padding-x = 7"\necho "window-padding-y = 9"\n';
-  const connect = `${line("H", process.pid, "", "", process.env.PATH ?? "", "ghostty")}\n`;
-
-  test("another shell's Tab is answered while Ghostty is slow to report its padding", () =>
-    withGhostty(
-      (work) => `touch "${join(work, "asked")}"\ni=0\nwhile [ ! -e "${join(work, "release")}" ] && [ $i -lt 300 ]; do sleep 0.02; i=$((i + 1)); done\n${padding}`,
-      async ({ work, replies, ghostty, other }) => {
-        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
-        expect(await poll(() => (existsSync(join(work, "asked")) ? true : undefined))).toBe(true);
-        other.write("A\n");
-        expect(await poll(() => replies.find((reply) => reply.startsWith(`A${SEP}`)), 3000)).toBe(line("A", -1, ""));
-      },
-    ), 30000);
-
-  test("a Ghostty shell's first popup waits for Ghostty's padding", () =>
-    withGhostty(
-      () => `sleep 0.3\n${padding}`,
-      async ({ work, shown, ghostty }) => {
-        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
-        const message = await poll(() => shown.find((message) => message.cmd === "show"));
-        expect([message?.grid.padX, message?.grid.padY]).toEqual([7, 9]);
-      },
-    ), 30000);
-
-  test("Ghostty's balanced padding reaches the popup", () =>
-    withGhostty(
-      () => `${padding}echo "window-padding-balance = true"\n`,
-      async ({ work, shown, ghostty }) => {
-        ghostty.write(`${connect}${line("E", 5, work, "make ", "120 30")}\n`);
-        const message = await poll(() => shown.find((message) => message.cmd === "show"));
-        expect(message?.grid.balance).toBe("true");
-      },
-    ), 30000);
-
-  test("in tmux on Ghostty, the first popup waits for Ghostty's padding too", () =>
-    withGhostty(
-      () => `sleep 0.3\n${padding}`,
-      async ({ work, shown, ghostty }) => {
-        mkdirSync(join(work, "bin"));
-        writeFileSync(join(work, "bin", "tmux"), "#!/bin/sh\necho '0 0 6 4 120 31 8 17 on bottom xterm-ghostty 120 30 4242'\n", { mode: 0o755 });
-        const hello = line("H", process.pid, "/tmp/tmux-fake,1,0", "%0", `${join(work, "bin")}:/usr/bin:/bin`, "tmux");
-        ghostty.write(`${hello}\n${line("E", 5, work, "make ", "120 30")}\n`);
-        const message = await poll(() => shown.find((message) => message.cmd === "show"));
-        expect([message?.grid.padX, message?.grid.padY, message?.client]).toEqual([7, 9, 4242]);
-      },
-    ), 30000);
 });
 
 describe("a daemon whose history is still loading", () => {

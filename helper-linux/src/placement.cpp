@@ -15,8 +15,8 @@ Fit fit(const Grid &grid, const QRectF &base, bool focused, qreal scale, bool ph
 {
     const bool known = grid.cellPxW && grid.cellPxH;
     if (grid.right && !known) return {};
-    const qreal padX = grid.padX;
-    const qreal padY = grid.padY;
+    const qreal padX = grid.padX.value_or(0);
+    const qreal padY = grid.padY.value_or(0);
     const qreal cols = std::max(grid.cols, 1);
     const qreal rows = std::max(grid.rows, 1);
     const QString source = focused ? QStringLiteral("ax") : QStringLiteral("cg");

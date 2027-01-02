@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .failed(let reason):
             fail("\(reason)\n\nMake sure your user owns that folder and can write to it, then open Figxit again.")
         }
+        if Geometry.frontTerminal()?.bundleId == Ghostty.bundleID { Ghostty.shared.prepare() }
         self.server = server
         caret.send = server.send
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Geometry.axTimeout)
@@ -222,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func appActivated(_ note: Notification) {
         let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        if app?.bundleIdentifier == Ghostty.bundleID { Ghostty.shared.prepare() }
         guard let shown = shown, Self.hidesPopup(shown: shown.terminal.pid, activated: app?.processIdentifier) else { return }
         dismiss(shown.id)
     }

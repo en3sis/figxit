@@ -7,9 +7,9 @@ struct Grid: Decodable {
     let row: Int
     let cellPxW: Double?
     let cellPxH: Double?
-    let padX: Double?
-    let padY: Double?
-    let balance: String?
+    var padX: Double?
+    var padY: Double?
+    var balance: String?
     let pane: Bool?
     let right: Bool?
 

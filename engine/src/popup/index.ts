@@ -2,11 +2,11 @@ import type { HerdrTarget, TmuxTarget } from "../protocol";
 import { SEP } from "../protocol";
 import type { Writer } from "../socket";
 import type { Candidate } from "../row";
-import { herdrGrid, padReady, placeInPane, tmuxOrigin, tmuxPlace, type Grid, type Origin } from "./geometry";
+import { herdrGrid, placeInPane, tmuxOrigin, tmuxPlace, type Grid, type Origin } from "./geometry";
 import { Helper } from "./helper";
 import { typedAt } from "../row";
 
-export { padReady, parseShell, termPad, tmuxQuery, type Grid, type Origin } from "./geometry";
+export { parseShell, tmuxQuery, type Grid, type Origin } from "./geometry";
 
 const SETTLE_MS = 12;
 const CURSOR_MS = 500;
@@ -27,7 +27,6 @@ interface Placed {
   seq: number;
   width: number;
   lead: number;
-  term: string;
 }
 
 interface Shown extends Placed {
@@ -93,7 +92,6 @@ async function tmuxCursor(s: Placed, seq: number): Promise<Grid | null> {
 
 export async function place(s: Placed, seq: number, key: string): Promise<boolean | null> {
   if (s.anchorKey === key && s.anchor && s.anchor.col + s.width - s.lead + 1 < s.anchor.cols) return true;
-  await padReady(s.term);
   if (seq !== s.seq) return false;
   let grid = s.tmux ? await tmuxCursor(s, seq) : await shellGrid(s, seq);
   if (grid && !s.tmux && s.herdr && seq === s.seq) grid = await herdrGrid(s.herdr, grid);
